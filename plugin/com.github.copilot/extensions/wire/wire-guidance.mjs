@@ -7,13 +7,37 @@
 // Built only from the request and the result's visible data; never about hidden activity.
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const label = day => DAY.test(day ?? "") ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`)) : null;
+// A day as an answer names it ("Dec 9"), with its year when the answer needs it ("Dec 9, 2025").
+export const dayLabel = (day, year = false) => DAY.test(day ?? "")
+    ? `${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`))}${year ? `, ${day.slice(0, 4)}` : ""}` : null;
+// A period of a year or more repeats month-days ("Dec 9 to Dec 9"), so every day an answer names in it carries its year.
+export const yearLong = (from, to) => {
+    if (!DAY.test(from ?? "") || !DAY.test(to ?? "")) return false;
+    const [y, m, d] = from.split("-").map(Number);
+    return new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10) <= to;
+};
+// Both ends of a span, each with its year when the ends fall in different years, and the year once at the end for a year-long
+// span or when `year` asks for it ("Dec 9, 2025 to Dec 9, 2026", "Jan 1 to Dec 31, 2026", "Nov 9 to Nov 23, 2026").
+export function spanEnds(from, to, year = false) {
+    const apart = from.slice(0, 4) !== to.slice(0, 4);
+    return [dayLabel(from, apart), dayLabel(to, year || apart || yearLong(from, to))];
+}
+export const periodLabel = (from, to, year = false) => from === to ? dayLabel(from, year) : spanEnds(from, to, year).join(" to ");
+const label = day => dayLabel(day);
 const shift = (day, delta) => { const date = new Date(`${day}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + delta); return date.toISOString().slice(0, 10); };
 const span = period => period?.from && period?.to ? Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86400000) + 1 : null;
-const range = period => period?.from && period?.to ? (period.from === period.to ? label(period.from) : `${label(period.from)} to ${label(period.to)}`) : "all recorded activity";
+const range = period => period?.from && period?.to ? periodLabel(period.from, period.to) : "all recorded activity";
+// Periods named side by side (a comparison, a period's halves) all carry their years when any two fall in different years,
+// so no side reads "Jan 1 to Dec 9" against "Jan 1 to Dec 31, 2025".
+const sideRange = (...periods) => {
+    const years = new Set(periods.flatMap(period => [period?.from, period?.to]).filter(day => DAY.test(day ?? "")).map(day => day.slice(0, 4))).size > 1;
+    return period => period?.from && period?.to ? periodLabel(period.from, period.to, years) : "all recorded activity";
+};
+// A day inside a period, named with its year when the period is a year or longer.
+const inside = (day, period) => dayLabel(day, yearLong(period?.from, period?.to));
 const dayOf = (iso, timeZone) => iso && timeZone ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)) : null;
 // "on Dec 3" for one day, "from Dec 1 to Dec 3" otherwise, so no prompt reads "from Dec 3 to Dec 3".
-const when = (from, to) => from === to ? `on ${label(from)}` : `from ${label(from)} to ${label(to)}`;
+const when = (from, to) => from === to ? `on ${label(from)}` : `from ${periodLabel(from, to)}`;
 // A prompt with a value it didn't have ("on undefined", "on null") is never offered.
 const MISSING = /\b(undefined|null|NaN)\b/;
 const take = list => list.filter(prompt => prompt && !MISSING.test(prompt)).slice(0, 3);
@@ -160,7 +184,7 @@ function sizeTrendOf(result) {
         const [a, b] = halves.map(half => half[author]);
         if (!a?.interactions && !b?.interactions) return null;
         const who = author === "you" ? "Your prompts" : "Agent prompts";
-        const part = (half, side) => `${range(half)} median ${side.medianCharacters == null ? "none" : `${n(side.medianCharacters)} characters`} (${side.interactions} ${side.interactions === 1 ? "prompt" : "prompts"})`;
+        const part = (half, side) => `${sideRange(...halves)(half)} median ${side.medianCharacters == null ? "none" : `${n(side.medianCharacters)} characters`} (${side.interactions} ${side.interactions === 1 ? "prompt" : "prompts"})`;
         const tell = a.interactions >= 5 && b.interactions >= 5;
         return `${who}: ${part(halves[0], a)}; ${part(halves[1], b)}${tell ? (b.medianCharacters === a.medianCharacters ? ": no change." : `: ${b.medianCharacters > a.medianCharacters ? "larger" : "smaller"} in the second half.`) : ": too few prompts in a half to call a direction."}`;
     }).filter(Boolean);
@@ -178,7 +202,7 @@ function trendOf(result) {
         const count = list.reduce((s, day) => s + day.count, 0), eligible = list.reduce((s, day) => s + day.eligible, 0);
         return { from, to, count, eligible, percent: eligible ? Math.round(count / eligible * 1000) / 10 : null }; };
     const [a, b] = [half(period.from, shift(cut, -1)), half(cut, period.to)];
-    const phrase = side => `${range(side)} ${side.percent}% (${side.count} of ${side.eligible} interactions) had a problem`;
+    const phrase = side => `${sideRange(a, b)(side)} ${side.percent}% (${side.count} of ${side.eligible} interactions) had a problem`;
     if (a.eligible < 10 || b.eligible < 10) return `Required: don't call the trend better or worse; each half of the period had too few interactions to tell (${a.eligible} and ${b.eligible}). Describe the days as the counts show them.`;
     const points = Math.round((b.percent - a.percent) * 10) / 10;
     return `Required: say whether it got better or worse only from this comparison of the period's two halves, never from your impression of the daily counts: ${phrase(a)}; ${phrase(b)}; `
@@ -336,8 +360,8 @@ const guides = {
             suggestions: take([
                 weekPrompt,
                 // A one-day answer already explains that day's failures in full, so asking why one of them failed that day repeats the question.
-                top && asked.from !== asked.to && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(asked.from, asked.to)}?`,
-                n && `Compare ${wide ? `the reliability of my ${calls}` : "my Work IQ reliability"} ${n === 1 ? `on ${label(shift(asked.from, -1))} with ${label(asked.from)}` : `from ${label(shift(asked.from, -n))} to ${label(shift(asked.from, -1))} with ${label(asked.from)} to ${label(asked.to)}`}.`,
+                top && asked.from !== asked.to && `Why did ${top.tool} fail ${inside(dayOf(top.latest, period.timeZone), asked) ? `on ${inside(dayOf(top.latest, period.timeZone), asked)}` : when(asked.from, asked.to)}?`,
+                n && `Compare ${wide ? `the reliability of my ${calls}` : "my Work IQ reliability"} ${n === 1 ? `on ${label(shift(asked.from, -1))} with ${label(asked.from)}` : `from ${periodLabel(shift(asked.from, -n), shift(asked.from, -1))} with ${periodLabel(asked.from, asked.to)}`}.`,
                 !top && `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`,
             ]).filter(prompt => prompt !== failures),
         };
@@ -470,7 +494,7 @@ const guides = {
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
             // already gives the largest prompts, so its next step is the period's tokens).
             suggestions: take([
-                chosen.includes("problems") && worst?.count > 0 && `What failed in Work IQ on ${label(worst.date)}?`,
+                chosen.includes("problems") && worst?.count > 0 && `What failed in Work IQ on ${inside(worst.date, period)}?`,
                 chosen.includes("usage") && !result.usageBy && `Which models used the most tokens in my Work IQ requests ${when(period.from, period.to)}?`,
                 chosen.includes("prompt-size") && !chosen.includes("usage") && `How many tokens did my Work IQ requests use ${when(period.from, period.to)}?`,
             ]),
@@ -480,30 +504,31 @@ const guides = {
     wire_compare_periods(input, result) {
         const { baseline, later } = result;
         const lengths = [span(baseline), span(later)];
+        const side = sideRange(baseline, later), at = period => `${period.from === period.to ? "on" : "from"} ${side(period)}`;
         // Two rolling weeks ending today ("this week against last week") can also be read as calendar weeks: named as the other reading.
         const today = DAY.test(later?.to ?? "") ? dayOf(new Date().toISOString(), result.timeZone ?? "UTC") : null;
         const monday = today && shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
         const weeks = !result.asked && lengths[0] === 7 && lengths[1] === 7 && later.to === today && later.from !== monday && monday !== today
             ? { reading: `the calendar weeks ${range({ from: shift(monday, -7), to: shift(monday, -1) })} and ${range({ from: monday, to: today })} (this week so far)`,
-                prompt: `Compare my Work IQ reliability from ${label(shift(monday, -7))} to ${label(shift(monday, -1))} with ${label(monday)} to ${label(today)}.` } : null;
+                prompt: `Compare my Work IQ reliability from ${periodLabel(shift(monday, -7), shift(monday, -1))} with ${periodLabel(monday, today)}.` } : null;
         // A sharp change in how many calls each side had (half or less, or twice or more) is said in words, not left to the counts:
         // a rate over 7 calls reads differently from one over 72. Unequal periods compare calls per day.
         const [before, after] = [baseline?.totals?.calls ?? 0, later?.totals?.calls ?? 0];
         const perDay = lengths[0] !== lengths[1] && lengths.every(Boolean);
         const [x, y] = perDay ? [before / lengths[0], after / lengths[1]] : [before, after];
         const volume = before && after && Math.abs(before - after) >= 10 && (y <= x / 2 || y >= x * 2)
-            ? `Call volume ${y < x ? "dropped" : "rose"} sharply: ${after} Work IQ tool call${after === 1 ? "" : "s"} ${when(later.from, later.to)} against ${before} ${when(baseline.from, baseline.to)}`
+            ? `Call volume ${y < x ? "dropped" : "rose"} sharply: ${after} Work IQ tool call${after === 1 ? "" : "s"} ${at(later)} against ${before} ${at(baseline)}`
                 + (perDay ? ` (${tenth(y)} against ${tenth(x)} a day).` : ` (${tenth(Math.abs(after - before) / before * 100)}% ${y < x ? "fewer" : "more"}).`) : null;
-        const thin = tooFew([[range(baseline), baseline], [range(later), later]]);
+        const thin = tooFew([[side(baseline), baseline], [side(later), later]]);
         // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
         const asked = result.asked ? ` ${range(result.asked.period)} (this week so far) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, so this compares the last 7 days with the 7 days before.` : "";
         return {
             present: `${thin ? `${NO_VERDICT} ${NO_CAUSE}` : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
-            groupLines: [sideLine(range(baseline), baseline), sideLine(range(later), later)].join("\n"),
+            groupLines: [sideLine(side(baseline), baseline), sideLine(side(later), later)].join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${timeZoneName(result.timeZone)}.${asked} Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
+            reading: { interpretation: `${side(baseline)} against ${side(later)}, ${timeZoneName(result.timeZone)}.${asked} Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
-                later?.totals?.failed > 0 && `What failed in Work IQ ${when(later.from, later.to)}?`,
+                later?.totals?.failed > 0 && `What failed in Work IQ ${at(later)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,
             ]),
         };
@@ -519,7 +544,7 @@ const guides = {
             present: `${thin ? `${NO_VERDICT} ${NO_CAUSE}` : COMPARISON} ${SIDES}`,
             groupLines: [sideLine(name(a, "side A"), a), sideLine(name(b, "side B"), b)].join("\n"),
             ...(thin && { standout: thin }),
-            reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}. Rate differences are in percentage points.`,
+            reading: { interpretation: `${name(a, "side A")} (${sideRange(a.period, b.period)(a.period)}) against ${name(b, "side B")} (${sideRange(a.period, b.period)(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}. Rate differences are in percentage points.`,
                 alternatives: [] },
             suggestions: take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
@@ -611,7 +636,7 @@ const guides = {
         const listBlock = [found, ...[...byCategory].map(([category, list]) => `**${category} (${tally(list)})**\n${list.map(line).join("\n")}`)].join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");
         return { listBlock, listMark: [...byCategory.keys()][0], found, present: `Required: write the reply yourself from \`matches\`: open with \`found\` as written (matches, not calls or requests: one interaction can match more than once), then the matches, before you complete, under these category headings, with their counts as written, in this order, even when there's only one: ${groups.join("; ")}. `
-            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, how many times it matched in that interaction when `count` is over 1, its `quote` in quote marks exactly as given (whole: anything in quote marks is WIRE's text, so a shortened text goes without them), and its evidence link." };
+            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, how many times it matched in that interaction when `count` is over 1, its `quote` in quote marks exactly as given (whole, never shortened further: it is WIRE's text, ending on a whole word, with \"…\" where WIRE's text was cut), and its evidence link." };
     },
 
     wire_eval_patterns(input, result) {
@@ -989,7 +1014,7 @@ const chartBlocks = {
         const { baseline, later, timeZone } = result;
         if (!baseline?.totals?.calls || !later?.totals?.calls) return null;
         const [x, y] = [baseline, later].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
-        const points = Math.round((y - x) * 10) / 10, names = [range(baseline), range(later)];
+        const points = Math.round((y - x) * 10) / 10, names = [baseline, later].map(sideRange(baseline, later));
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
             title: `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
@@ -1255,7 +1280,7 @@ export function guide(tool, input, result) {
         ?? result.visibleOnly?.daily?.reduce((sum, day) => sum + (day.calls ?? 0), 0) ?? null;
     const emptyBlock = responseType === "value" && !laterPage && ["wire_query", "wire_trends", "wire_find_failures"].includes(tool) && callsIn === 0 && !result.asked
         && !result.lastSevenDays?.calls && result.period?.from && result.period?.to
-        ? [extra.reading?.interpretation, `WIRE recorded no Work IQ activity ${result.period.from === result.period.to ? `on ${label(result.period.from)}` : `between ${label(result.period.from)} and ${label(result.period.to)}`}, so there's nothing to count${tool === "wire_find_failures" ? " or explain" : ""} for it.`, next].filter(Boolean).join("\n\n") : null;
+        ? [extra.reading?.interpretation, `WIRE recorded no Work IQ activity ${result.period.from === result.period.to ? `on ${label(result.period.from)}` : `between ${spanEnds(result.period.from, result.period.to).join(" and ")}`}, so there's nothing to count${tool === "wire_find_failures" ? " or explain" : ""} for it.`, next].filter(Boolean).join("\n\n") : null;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
@@ -1263,7 +1288,7 @@ export function guide(tool, input, result) {
         block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
@@ -1350,7 +1375,7 @@ function rates(result) {
     if (pair) {
         const [x, y] = pair.map(side => side.totals.successPercent ?? Math.round(side.totals.succeeded / side.totals.calls * 1000) / 10);
         const points = Math.round((y - x) * 10) / 10;
-        const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? range(side) : ["side a", "side b"][index]));
+        const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));
         lines.push(["change", points === 0 ? `no change in success rate (${x}% in both)` : `${second}: ${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} than ${first} (${y}% against ${x}%)`]);
     }
     return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",

@@ -1,4 +1,4 @@
-import { failureLabels, missingText, timeZoneName } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, missingText, periodLabel, spanEnds, timeZoneName, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -30,12 +30,14 @@ function shiftDay(day, delta) {
     return date.toISOString().slice(0, 10);
 }
 
-const monthDay = day => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`));
+const monthDay = day => dayLabel(day);
 // A chart label for a time bucket: the days it actually covers inside the period, and whether it's a full bucket.
 // A week cut off by the period's start or end, or a bucket that runs through today, is partial and says so.
-export function bucketLabel({ from, to, full, today }) {
-    const days = from === to ? monthDay(from)
-        : from.slice(0, 7) === to.slice(0, 7) ? `${monthDay(from)}–${Number(to.slice(8))}` : `${monthDay(from)}–${monthDay(to)}`;
+// In a period of a year or more (`years`), month-days repeat, so each label carries its year.
+export function bucketLabel({ from, to, full, today, years = false }) {
+    const days = from === to ? dayLabel(from, years)
+        : from.slice(0, 7) === to.slice(0, 7) ? `${monthDay(from)}–${Number(to.slice(8))}${years ? `, ${from.slice(0, 4)}` : ""}`
+        : years ? spanEnds(from, to, true).join("–") : `${monthDay(from)}–${monthDay(to)}`;
     const partial = !full || to >= today;
     return { from, to, label: partial ? `${days} (${to >= today ? "so far" : "partial"})` : days, partial };
 }
@@ -393,6 +395,28 @@ export function searchGap(unreadable) {
     return rest ? `Search couldn't read ${rest} saved ${rest === 1 ? "item" : "items"}, so there may be more matches.` : null;
 }
 
+// WIRE titles a retained message (an interaction, context or reply) by its first 120 characters (graphemes), less any spaces it
+// ends on, which can stop inside a word ("Kelly’s sha") or mid-sentence. Such a title ends instead on its last whole word, marked
+// "…", as WIRE's Search excerpts do; `keep` is where a match in the title ends, so the match itself is never cut. `end` is where
+// WIRE's own text stops.
+const TITLE_GRAPHEMES = 120;
+// The context WIRE's Search keeps on each side of a match (lib/search-text.mjs), before widening it to a whole word.
+const EXCERPT_CONTEXT = 96;
+const titleGraphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
+const WORD = /[\p{L}\p{N}\p{M}_'’-]/u;
+export function wholeWordTitle(title, keep = 0) {
+    const length = [...titleGraphemes.segment(title)].length;
+    // A title a few characters short of the limit was cut where WIRE dropped trailing spaces, unless it ends a sentence.
+    if (length < TITLE_GRAPHEMES - 2 || (length < TITLE_GRAPHEMES && /[.!?…:;)"”]$/u.test(title))) return { text: title, end: title.length, shortened: false };
+    let end = title.length;
+    // At the limit, the last word may be cut: it goes, unless the match runs into it.
+    if (length === TITLE_GRAPHEMES) while (end > 0 && WORD.test(title[end - 1])) end--;
+    if (end < keep || end === 0) end = title.length;
+    end = title.slice(0, end).replace(/[\s,;:–—-]+$/u, "").length || title.length;
+    const text = title.slice(0, end);
+    return { text: /[.!?…]$/u.test(text) ? text : `${text}…`, end, shortened: true };
+}
+
 // One plain line about chats WIRE couldn't read in full, only when that gap can change this answer: scoped to the chats
 // behind the answer's activity, or, when none of those was affected, the chats WIRE couldn't read at all that were active in
 // the question's period (a chat's span from creation to last update overlaps it) or whose dates WIRE doesn't know. A chat
@@ -462,7 +486,7 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
-function groupFailures(calls, timeZone = "UTC") {
+function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const groups = new Map();
     for (const call of calls) {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
@@ -485,14 +509,16 @@ function groupFailures(calls, timeZone = "UTC") {
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
         groups.set(key, group);
     }
-    // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
-    const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
+    // The days each group's failures fall on, on WIRE's clock, as an answer can quote them: with their years in a period of a
+    // year or more (`years`), or when the first and last fall in different years.
+    const day = iso => civilDay(new Date(iso), timeZone);
+    const days = (first, last) => first === last ? dayLabel(first, years) : spanEnds(first, last, years).join("–");
     return [...groups.values()].sort((a, b) => b.count - a.count)
         .map(({ earliest, models, requestIds, byModel, each = [], ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
             ...(byModel?.size > 1 && { modelSplit: each.sort((p, q) => p.at.localeCompare(q.at)).slice(0, 8)
                 .map(call => `${call.started ?? "time not recorded"}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
-                + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
+                + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: days(day(earliest), day(group.latest)) }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -540,7 +566,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const period = periodFilters({ days: days ?? 30, from, to }, { now: now(), timeZone: context.timeZone });
         const snapshot = await read(period);
         const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot), hidden: hiddenIds(snapshot.data),
-            timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration,
+            timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration, years: yearLong(period.from, period.to),
             // Each named failure's request line, without its time (the evidence link carries it).
             request: (call, options) => {
                 const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
@@ -577,7 +603,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return latest && requestFor(snapshot, latest); };
         // A usage answer names why its failures happened: the largest groups (up to seven) in full, each with what was asked (who
         // wrote it, the model and the chat), the rest in brief with the same facts, then WIRE's list of them all.
-        const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone).map(group => ({ ...group, ...(asked(group) && { request: asked(group) }) })),
+        const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) }).map(group => ({ ...group, ...(asked(group) && { request: asked(group) }) })),
             data, session.origin, 7, { hiding: anyHidden() });
         // Smaller groups in brief while they fit (a usage answer stays short); any left are counted with WIRE's link to them all.
         let room = 1024;
@@ -636,7 +662,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             for (let start = bucketOf(`${period.from}T12:00:00Z`); start <= period.to; start = shiftDay(start, bucket === "day" ? 1 : 7)) {
                 const end = bucket === "day" ? start : shiftDay(start, 6);
                 buckets.set(start, bucketLabel({ from: start < period.from ? period.from : start, to: end > period.to ? period.to : end,
-                    full: start >= period.from && end <= period.to, today }));
+                    full: start >= period.from && end <= period.to, today, years: yearLong(period.from, period.to) }));
             }
             return {
                 period: { ...period, timeZone: session.context.timeZone }, filters, splitBy, bucket,
@@ -851,7 +877,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // further pages (`page`), so a busy period never leaves a group bare. Pages are cut the same way on every call.
             const asked = group => { const latest = failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
                 return latest ? requestFor(snapshot, latest) : null; };
-            const groups = groupFailures(failed, context.timeZone).map(group => { const request = asked(group); return request ? { ...group, request } : group; });
+            const groups = groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }).map(group => { const request = asked(group); return request ? { ...group, request } : group; });
             const size = value => JSON.stringify(value ?? []).length;
             // A group in brief becomes one ready line: its data plus its step and labels.
             const lineSize = group => size(group) + 160;
@@ -1143,7 +1169,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                                 : kind === "week" ? shiftDay(point.from, 6) === point.to && new Date(`${point.from}T00:00:00Z`).getUTCDay() === 1
                                 : kind === "month" ? point.from.endsWith("-01") && shiftDay(point.to, 1).endsWith("-01") : true;
                             const label = DAY.test(point.from ?? "") && DAY.test(point.to ?? "")
-                                ? bucketLabel({ from: point.from, to: point.to, full, today: civilDay(now(), session.context.timeZone) }) : { from: point.from, to: point.to };
+                                ? bucketLabel({ from: point.from, to: point.to, full, today: civilDay(now(), session.context.timeZone), years: yearLong(period.from, period.to) }) : { from: point.from, to: point.to };
                             return { ...label, ...totals(point) };
                         }),
                     } : null,
@@ -1284,7 +1310,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(value.periods?.baseline && "historyNote" in value.periods.baseline
                         ? (() => { const notes = [[baseline, value.periods.baseline.historyNote], [later, value.periods.later?.historyNote]].filter(([, note]) => note?.text);
                             const link = notes.find(([, note]) => note.action?.href)?.[1].action;
-                            return notes.length ? { unreadChats: notes.map(([range, note]) => `${[range.from, range.to].map(day => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })).join(" to ")}: ${note.text}`).join(" ")
+                            const years = new Set([baseline.from, baseline.to, later.from, later.to].map(day => String(day).slice(0, 4))).size > 1;
+                            return notes.length ? { unreadChats: notes.map(([range, note]) => `${periodLabel(range.from, range.to, years)}: ${note.text}`).join(" ")
                                 + (link ? ` [${link.label ?? "Collection status"}](${session.origin}${link.href})` : "") } : {}; })()
                         : withUnread(snapshot, session.origin, inPeriods, { ranges: [baseline, later], timeZone: session.context.timeZone, note: false })),
                     ...withheld(anyHidden()),
@@ -1406,9 +1433,21 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     if (same) { same.count++; continue; }
                     const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
                     const card = interactionId ? cards.get(interactionId) : null;
-                    // The line of the excerpt that holds the words searched, whole, so a quote of it is WIRE's text exactly.
-                    const quote = String(hit.excerpt ?? "").split("\n").map(line => line.trim()).find(line => line.toLowerCase().includes(String(query).toLowerCase())) ?? null;
-                    merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, ...(quote && { quote }), field: hit.textMatch?.field ?? null,
+                    // A retained message's title, and a match in it, end on a whole word; the excerpt of a title match is that title.
+                    const inTitle = hit.textMatch?.field === "title", start = hit.textMatch?.excerptStart ?? 0;
+                    const cut = ["interaction", "context", "reply"].includes(hit.type) && typeof hit.title === "string"
+                        ? wholeWordTitle(hit.title, inTitle ? hit.textMatch.end ?? 0 : 0) : null;
+                    const words = cut?.shortened && inTitle && start + String(hit.excerpt ?? "").length >= cut.end ? String(hit.excerpt).slice(0, Math.max(0, cut.end - start)) : null;
+                    const excerpt = words === null ? hit.excerpt : `${words}…`;
+                    // The line of the excerpt that holds the words searched, whole, so a quote of it is WIRE's text exactly, marked "…"
+                    // where WIRE's excerpt cut it: after a start inside the text, or before an end WIRE's excerpt context (96 characters
+                    // past the match, then on to a whole word) reached rather than the text's own end.
+                    const lines = String(excerpt ?? "").split("\n"), line = lines.findIndex(text => text.toLowerCase().includes(String(query).toLowerCase()));
+                    let quote = line < 0 ? null : lines[line].trim();
+                    if (quote && line === 0 && start > 0 && !quote.startsWith("…")) quote = `…${quote}`;
+                    if (quote && line === lines.length - 1 && words === null && !quote.endsWith("…") && Number.isInteger(hit.textMatch?.end)
+                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT) quote = `${quote}…`;
+                    merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: cut ? cut.text.replace(/\s+/gu, " ") : hit.title, excerpt, ...(quote && { quote }), field: hit.textMatch?.field ?? null,
                         ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
                         ...(card?.evidenceUrl ? { evidenceUrl: card.evidenceUrl } : view && { wireView: view, wireUrl: `${session.origin}${view}` }) } });
                 }

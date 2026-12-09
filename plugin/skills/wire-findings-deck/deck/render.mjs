@@ -201,7 +201,8 @@ function glance(f, k) {
     b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.${f.totals.failed ? "" : " None failed."}`), "lede", { color: c.muted, max: R }));
     const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
         lines: [`(${f.totals.succeeded} of ${f.totals.calls} Work IQ tool calls)`],
-        note: f.baseline && change != null ? `${change === 0 ? "Same as" : change < 0 ? "Down from" : "Up from"} ${f.baseline.successPercent}% (${f.baseline.succeeded} of ${f.baseline.calls}) in ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")}` : null }];
+        // The baseline drops its year only when it shares one with the period; across a new year both keep theirs.
+        note: f.baseline && change != null ? `${change === 0 ? "Same as" : change < 0 ? "Down from" : "Up from"} ${f.baseline.successPercent}% (${f.baseline.succeeded} of ${f.baseline.calls}) in ${new Set([f.baseline.from, f.baseline.to, f.period.from, f.period.to].map(day => day.slice(0, 4))).size === 1 ? rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "") : rangeLabel(f.baseline.from, f.baseline.to)}` : null }];
     if (f.problems) cards.push({ glyph: "triangle-alert", label: "Interactions with a problem", stat: f.problems.phrase.split(" ")[0],
         lines: [f.problems.phrase.slice(f.problems.phrase.indexOf("("))] });
     const follow = f.after?.followUp, later = f.after?.completedLater;
@@ -342,10 +343,13 @@ export function burstsOf(f) {
     const named = (clustered ? peaks : byCalls.slice(0, most)).sort((a, z) => a.from - z.from);
     return { unit, buckets, clustered, days: named, calls: sumOf(named), of: failed, spread: busy.length };
 }
-// The day indexes a failure group's "when" covers ("Nov 9" or "Nov 9–Nov 23").
+// The day indexes a failure group's "when" covers ("Nov 9", "Nov 9–Nov 23", "Nov 9–Nov 23, 2026" or "Dec 9, 2025–Dec 9, 2026").
 const spanOf = (f, group) => {
     const [first, last = first] = String(group.when ?? "").split("–");
-    return [f.days.findIndex(day => dayLabel(day.date) === first), f.days.findIndex(day => dayLabel(day.date) === last)];
+    // A first day without its year shares the last day's.
+    const year = /, (\d{4})$/.exec(last)?.[1], start = year && !/, \d{4}$/.test(first) ? `${first}, ${year}` : first;
+    const named = (day, text) => text === dayLabel(day.date) || text === `${dayLabel(day.date)}, ${day.date.slice(0, 4)}`;
+    return [f.days.findIndex(day => named(day, start)), f.days.findIndex(day => named(day, last))];
 };
 
 function when(f, kitFor) {

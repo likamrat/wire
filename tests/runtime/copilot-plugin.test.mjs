@@ -782,6 +782,19 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.deepEqual(oneDay.reading.alternatives.map(item => item.prompt), ["Which Work IQ calls had no recorded result on Dec 3?"],
             "one day reads \"on Dec 3\", and a trend over one day isn't offered");
         assert.doesNotMatch(JSON.stringify([oneDay.reading, oneDay.suggestions]), /from Dec 3 to Dec 3/);
+        // A period of a year or more repeats month-days, so it and the days named in it carry their years.
+        const year = await wire.evidence.findFailures({ from: "2025-12-03", to: "2026-12-03" });
+        const yearly = guide("wire_find_failures", { from: "2025-12-03", to: "2026-12-03" }, year);
+        assert.match(yearly.reading.interpretation, /^Failed Work IQ tool calls, Dec 3, 2025 to Dec 3, 2026, UTC\./);
+        assert.deepEqual(yearly.suggestions, ["Why did workiq-fetch fail on Dec 3, 2026?", "Compare my Work IQ reliability from Dec 2, 2024 to Dec 2, 2025 with Dec 3, 2025 to Dec 3, 2026."]);
+        assert.match(year.groups[0].when, /, 2026$/);
+        assert.doesNotMatch(JSON.stringify(yearly), /Dec 3 to Dec 3|Dec 2 to Dec 2/);
+        // Sides in different years each carry their year, and so does an empty range across a new year.
+        const years = guide("wire_compare_periods", {}, { baseline: { from: "2025-01-01", to: "2025-12-31", totals: { calls: 0, succeeded: 0, failed: 0 } },
+            later: { from: "2026-01-01", to: "2026-12-09", totals: { calls: 4, succeeded: 3, failed: 1 } }, timeZone: "UTC" });
+        assert.match(years.reading.interpretation, /^Jan 1 to Dec 31, 2025 against Jan 1 to Dec 9, 2026, UTC\./);
+        const empty = guide("wire_query", { from: "2025-12-15", to: "2026-01-15" }, { period: { from: "2025-12-15", to: "2026-01-15", timeZone: "UTC" }, totals: { calls: 0 }, groups: [] });
+        assert.match(empty.answerBlock, /no Work IQ activity between Dec 15, 2025 and Jan 15, 2026,/);
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
         assert.match(dated.reading.rule, /never again a question WIRE can't \(a cost becomes token totals\)/, "the other reading's prompt never asks again for what WIRE can't give");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
@@ -1357,7 +1370,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const quoted = guide("wire_search", { query: "took too long" }, { total: 1, matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM",
         quote: "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond", evidenceUrl: "http://127.0.0.1:4000/request?record=a" }] });
     assert.match(quoted.listBlock, / · "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond" · \[Open in WIRE\]/, "the matched text, whole, in quote marks");
-    assert.match(quoted.present, /its `quote` in quote marks exactly as given \(whole: anything in quote marks is WIRE's text, so a shortened text goes without them\)/);
+    assert.match(quoted.present, /its `quote` in quote marks exactly as given \(whole, never shortened further: it is WIRE's text, ending on a whole word, with "…" where WIRE's text was cut\)/);
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
     guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.");
@@ -1799,6 +1812,7 @@ test("in WSL the plugin reaches the Windows WIRE through Windows curl when loopb
 test("WIRE agent Search runs WIRE's own literal search and says what it couldn't read", async () => {
     const seen = [];
     let streamResponse;
+    const longTitle = `Plan the atlas review, ${"meetings ".repeat(12)}`.slice(0, 120);
     const server = await listen(async (req, res) => {
         let body = "";
         for await (const chunk of req) body += chunk;
@@ -1817,6 +1831,15 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
                 // Collection changed the activity mid-search the first time; the second answer is current.
                 if (requestId === 1) return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "stale" }) + "\n");
                 streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 0, hits: [] } }) + "\n");
+                return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "complete" }) + "\n");
+            }
+            if (query === "atlas") {
+                // WIRE titles a retained reply by its first 120 characters, here stopping inside "meetings".
+                streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 2, hits: [{ type: "reply", category: "Retained replies", title: longTitle,
+                    excerpt: longTitle, textMatch: { field: "title", start: 9, end: 14, excerptStart: 0 }, target: { kind: "route", href: "#request?request=history-a-b" } },
+                    // A body excerpt WIRE cut on both sides: it starts inside the text and runs its full context past the match.
+                    { type: "interaction", category: "Interactions", title: "Invented prompt", excerpt: `the atlas ${"review ".repeat(14)}notes`,
+                        textMatch: { field: "content", start: 504, end: 509, excerptStart: 500 }, target: { kind: "route", href: "#request?request=history-c-d" } }] } }) + "\n");
                 return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "complete" }) + "\n");
             }
             streamResponse.write(JSON.stringify({ event: "results", requestId: 1, matches: { total: 3, hits: [
@@ -1851,6 +1874,15 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         const moving = await evidence.search({ query: "moving" });
         assert.deepEqual([moving.state, moving.total, moving.unsearched], ["complete", 0, undefined], "a stale search is asked again");
         assert.match(moving.note, /no match.*don't look for it outside WIRE/i);
+        const atlas = await evidence.search({ query: "atlas" }), titled = atlas.matches[0];
+        const whole = longTitle.slice(0, longTitle.lastIndexOf(" "));
+        assert.ok(longTitle.endsWith(" meeting") && whole.endsWith("meetings"), "WIRE's title stops inside a word");
+        assert.deepEqual([titled.title, titled.excerpt, titled.quote], [`${whole}…`, `${whole}…`, `${whole}…`],
+            "a reply title cut inside a word ends on its last whole word, marked where WIRE's text was cut");
+        assert.equal(atlas.matches[1].quote, `…the atlas ${"review ".repeat(14)}notes…`, "a body excerpt WIRE cut is quoted whole and marked on both sides");
+        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const sent = JSON.parse((await toolResult("wire_search", { query: "atlas" }, () => evidence.search({ query: "atlas" }))).textResultForLlm);
+        assert.equal(sent.found, "WIRE Search found 2 matches for \"atlas\".", "the found line the answer opens with reaches the agent");
         await assert.rejects(evidence.search({ query: " " }), { code: "invalid_query" });
     } finally {
         streamResponse?.end();

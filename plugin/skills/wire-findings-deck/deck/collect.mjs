@@ -26,11 +26,13 @@ function recordedOf(group) {
     return group.summary ?? null;
 }
 
-// The days a group's "when" names ("Oct 27", "Nov 10 to Dec 1"), as dates inside the period, or null.
+// The days a group's "when" names ("Oct 27", "Nov 10 to Dec 1", "Nov 9–Nov 23, 2026", "Dec 9, 2025 to Dec 9, 2026"), as dates
+// inside the period, or null. A day without its year takes the year of the next day named with one, else the one inside the period.
 const MONTH_NUMBERS = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
 export function spanIn(when, period) {
-    const days = [...String(when ?? "").matchAll(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b/g)];
-    const iso = ([, month, day]) => [period.to.slice(0, 4), period.from.slice(0, 4)]
+    const days = [...String(when ?? "").matchAll(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b(?:, (\d{4})\b)?/g)];
+    for (let index = days.length - 2; index >= 0; index--) days[index][3] ??= days[index + 1][3];
+    const iso = ([, month, day, named]) => (named ? [named] : [period.to.slice(0, 4), period.from.slice(0, 4)])
         .map(year => `${year}-${String(MONTH_NUMBERS[month]).padStart(2, "0")}-${day.padStart(2, "0")}`).find(date => date >= period.from && date <= period.to) ?? null;
     const from = days.length ? iso(days[0]) : null, to = days.length ? iso(days.at(-1)) : null;
     return from && to && from <= to ? { from, to } : null;

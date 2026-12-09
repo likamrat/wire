@@ -5,7 +5,7 @@
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { safeView, views } from "./wire-views.mjs";
-import { missingText } from "./wire-guidance.mjs";
+import { dayLabel, missingText, periodLabel, spanEnds } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -86,11 +86,13 @@ function problemOf(call, raw, fact) {
  * Every pattern of problem calls in one WIRE snapshot for a period, ranked, with ids that stay the same for that
  * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall).
  */
-export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null }) {
+export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false }) {
     const format = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const dayFormat = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+    const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
     const local = value => Number.isNaN(ms(value)) ? null : format.format(new Date(value));
     const day = value => dayFormat.format(new Date(value));
+    // The days a pattern's calls fall on, with their years in a period of a year or more (`years`) or across a new year.
+    const days = (first, last) => first === last ? dayLabel(first, years) : spanEnds(first, last, years).join(" to ");
     const scenarios = (snapshot.scenarios ?? []).filter(scenario => !hidden.has(scenario.scenarioId));
     const byId = new Map(scenarios.map(scenario => [scenario.scenarioId, scenario]));
     const rawCall = new Map(), factOf = new Map();
@@ -201,7 +203,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             service: serviceOf(services[0][0]), services: services.map(([name]) => name),
             calls: own.length, interactions: new Set(own.map(call => call.interactionId)).size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
             share: { calls: own.length, of, unit: `${tool} calls`, phrase: phraseOf(own.length, of, `${tool} call`) },
-            when: starts.length ? (day(starts[0]) === day(starts.at(-1)) ? day(starts[0]) : `${day(starts[0])} to ${day(starts.at(-1))}`) : null,
+            when: starts.length ? days(day(starts[0]), day(starts.at(-1))) : null,
             first: starts[0] ? local(starts[0]) : null, last: starts.length ? local(starts.at(-1)) : null, lastAt: starts.at(-1) ?? null,
             ...(durations.length && { typical: duration(median(durations)), longest: duration(Math.max(...durations)) }),
             promptAuthors: tally(group.map(item => item.author)),
@@ -580,8 +582,8 @@ export function verbatimCases(document, runs) {
 // The saved file's visuals: SVG bar charts written next to it. SVG shows wherever the Markdown is opened (VS Code's preview,
 // GitHub, browsers and most Markdown apps), unlike Mermaid, which VS Code's preview draws only with an extension. Each chart is
 // followed by a table of the same numbers, so they stay readable in any viewer.
-// A date as WIRE shows it: "Nov 7".
-const dayLabel = day => /^\d{4}-\d{2}-\d{2}$/.test(day ?? "") ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`)) : day;
+// A period as WIRE's answers name it: "Nov 7 to Dec 6", with years when it crosses a year or lasts one.
+const periodText = ({ from, to }) => /^\d{4}-\d{2}-\d{2}$/.test(from ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(to ?? "") ? periodLabel(from, to) : `${from} to ${to}`;
 const SEVERITY_COLORS = { high: "#cf222e", medium: "#9a6700", low: "#57606a" };
 const xml = value => String(value).replace(/[<>&"']/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;", "'": "&apos;" })[ch]);
 // A title in lines of at most 64 characters, so it never runs off the chart.
@@ -613,7 +615,7 @@ export function svgBars({ title, subtitle, rows, color = "#0969da" }) {
  * pattern the cases rely on as a share of its tool's calls. Returns each chart's name, title and rows for the SVG and table.
  */
 export function evalCharts(document, summary, { timeZoneName }) {
-    const when = `${dayLabel(document.source.period.from)} to ${dayLabel(document.source.period.to)}, ${timeZoneName}`;
+    const when = `${periodText(document.source.period)}, ${timeZoneName}`;
     const charts = [];
     const tied = summary.byKind?.[1] && summary.byKind[1].calls === summary.byKind[0].calls;
     if (summary.byKind?.length) charts.push({ name: "kinds", title: tied ? "Work IQ tool calls with a problem, by kind" : `${summary.byKind[0].label}: ${summary.byKind[0].phrase}`,
@@ -666,7 +668,7 @@ export function renderEvalCases(document, { origin, savedAt, timeZoneName, chart
     ].filter(part => part !== "").join("\n\n"));
     return [
         "# Suggested Work IQ eval cases",
-        `From WIRE's recorded Work IQ activity, ${dayLabel(source.period.from)} to ${dayLabel(source.period.to)} (${timeZoneName})${source.basis ? `, ${source.basis}` : ""}. `
+        `From WIRE's recorded Work IQ activity, ${periodText(source.period)} (${timeZoneName})${source.basis ? `, ${source.basis}` : ""}. `
             + `Saved ${savedAt}. Every case is a suggestion, generalized from patterns of failed interactions; no user prompt appears in it. Nothing was saved in WIRE.`,
         ...(charts.length ? ["## At a glance", ...charts.flatMap(chart => chart.line ? [chart.line] : [`![${chart.title}](${chart.file})`,
             `| ${chart.head.join(" | ")} |\n|---|---|\n${chart.rows.map(row => `| ${cell(row.label)} | ${cell(row.text)} |`).join("\n")}`])] : []),

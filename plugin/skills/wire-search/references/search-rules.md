@@ -15,12 +15,13 @@ What `wire_search` matches, and how to read its result.
 | `query` | The exact text searched. |
 | `state` | `complete`, `partial`, or a transient state such as `stale`. The tool retries a stale search before returning. |
 | `total` | Matches WIRE found. `matches` holds the first ones; `omitted` counts the rest. |
-| `matches[]` | `type`, `category`, `title`, `excerpt`, `field`, and an `interactionId` or `wireView` to follow. |
-| `coverage.unreadableSources[]` | Kinds of source Search couldn't read, by reason, for example replies it isn't authorized to read. |
+| `found` | The opening line, as written: how many matches (not calls or requests) and in how many interactions. |
+| `matches[]` | `type`, `category`, `title`, `excerpt`, `quote`, `field`, `recorded`, and an `evidenceUrl` or `wireUrl` to follow. A title or quote ending in "…" is where WIRE's own text was cut; both end on whole words. |
+| `unsearched` | One line on what Search couldn't read, for example replies it isn't allowed to read. |
 | `hidden` | Present while some activity is hidden in WIRE: hidden activity, saved reports and comparisons were left out. |
 | `note` | What to say when nothing visible matched. |
 
 ## Reading rules
 
 - Report `total` as WIRE gave it; don't count matches yourself.
-- An excerpt can quote the user's own words. Quote only what shows where the text appears.
+- An excerpt can quote the user's own words. Quote each match's `quote` as given, whole, in quote marks; never cut it shorter or end it mid-word.
