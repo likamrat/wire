@@ -115,7 +115,7 @@ session = await joinSession({
     // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs); in a WIRE conversation the
     // user's turn says where the answer goes.
     hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input), onPostToolUse: input => completion.postToolUse(input),
-        onUserPromptSubmitted: input => completion.userPrompt(input) } },
+        onUserPromptSubmitted: input => completion.userPrompt(input), onAgentStop: input => completion.agentStop(input) } },
     canvases: {
         definitions: [createCanvas({
             ...declaration,

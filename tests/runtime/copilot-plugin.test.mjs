@@ -1226,6 +1226,24 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.equal(after("wire_reference", { text: "Reference" }), undefined);
     }
     assert.deepEqual(after("wire_compare", { reply: "Write the answer." }), { additionalContext: POST_FIRST });
+    // An answer written only into the closing summary: when the agent stops, it is continued once to post it as a reply, with
+    // nothing refused; a posted reply, or the continued stop itself, ends the turn as usual.
+    const { UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
+    summaryOnly.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ reply: "Write the answer.", parts: [{ line: "a" }, { line: "b" }] }) } });
+    assert.equal(summaryOnly.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 30% (6 of 20) failed." } })?.permissionDecision, undefined, "never a refusal");
+    assert.deepEqual(summaryOnly.agentStop({ stopReason: "end_turn", stop_hook_active: false }), { decision: "block", reason: UNPOSTED });
+    summaryOnly.userMessage({ content: UNPOSTED });
+    assert.equal(summaryOnly.words(), "Did any of my Work IQ calls fail this month?", "the follow-up continues the same question");
+    summaryOnly.assistantMessage("Yes: 30% (6 of 20) failed.");
+    assert.equal(summaryOnly.agentStop({ stopReason: "end_turn", stop_hook_active: true }), undefined);
+    assert.equal(summaryOnly.agentStop({ stopReason: "end_turn" }), undefined, "once posted, the turn ends");
+    const replied = createCompletionGuard(); replied.userMessage({ content: "What failed this week?" });
+    replied.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ reply: "Write the answer.", parts: [{ line: "a" }, { line: "b" }] }) } });
+    replied.assistantMessage("The answer.");
+    replied.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One finding." } });
+    assert.equal(replied.agentStop({ stopReason: "end_turn" }), undefined, "an answer already in the chat is never asked for again");
+    assert.equal(createCompletionGuard().agentStop({ stopReason: "end_turn" }), undefined, "a chat WIRE didn't answer stops as usual");
     // A result with nothing ready yet (an empty period, before the next lookup) gets no progress line to the user.
     const { NO_PROGRESS } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const quiet = createCompletionGuard(); quiet.userMessage({ content: "What failed this week?" });

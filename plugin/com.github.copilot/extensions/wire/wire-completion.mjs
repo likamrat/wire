@@ -49,6 +49,9 @@ export const NO_PROGRESS = "Send the user nothing until you have the whole answe
 const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
     + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
     + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding and send no other message: no correction, repeat or addition to the answer.";
+// The turn ended with WIRE's answer only in the closing summary, which the chat doesn't show as a reply. Sent once as the agent
+// stops (agentStop), so the agent continues and posts it; nothing is refused.
+export const UNPOSTED = "The answer isn't in the chat yet: a closing summary isn't shown as a reply. Post the whole answer now as your reply message, as written, with its links and any chart block, and no tool call in that response. Then finish with one sentence, the main finding.";
 // Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). The
 // extension starts on its first tool request (extension.json), so this reaches later turns only; the first question relies on the
 // same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
@@ -155,6 +158,7 @@ export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
+    let unposted = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -181,8 +185,10 @@ export function createCompletionGuard() {
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
+            // The follow-up agentStop sends continues the same question.
+            if (String(data?.content ?? "").trim() === UNPOSTED) return;
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = false; handedText = ""; rates = new Map();
+            evals = saved = null; counted = askedUser = unposted = false; handedText = ""; rates = new Map();
         },
         // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
         // post it again, and the closing summary adds nothing it already said.
@@ -253,6 +259,8 @@ export function createCompletionGuard() {
         preToolUse({ toolName, toolArgs }) {
             if (toolName === "ask_user") askedUser = true;
             if (toolName !== "task_complete") return undefined;
+            // WIRE handed over an answer and no reply has been posted: the agent is continued once when it stops (agentStop).
+            unposted = Boolean(pending) && !replies.trim();
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : "";
             const pointer = POINTER.test(summary);
             const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
@@ -312,6 +320,15 @@ export function createCompletionGuard() {
             const takeaway = voice(!pointer ? (narrated ? told : summary.trim()) : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" "));
             if (!extra.length && takeaway === summary.trim()) return undefined;
             return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra.filter(part => !takeaway.includes(part))].filter(Boolean).join("\n\n") } };
+        },
+        // The turn is ending with WIRE's answer never posted as a reply (only in the closing summary, or nowhere): the agent is
+        // continued once to post it. A continue, not a refusal: no step shows as denied or failed.
+        agentStop(input = {}) {
+            const again = input.stopHookActive ?? input.stop_hook_active;
+            const missing = unposted || (Boolean(pending) && !replies.trim());
+            unposted = false;
+            if (again || !missing || replies.trim()) return undefined;
+            return { decision: "block", reason: UNPOSTED };
         },
     };
 }
