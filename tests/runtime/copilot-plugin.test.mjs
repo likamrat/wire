@@ -2015,8 +2015,9 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.ok(result.patterns.every(item => item.link.startsWith(`${wire.origin}/request?record=`)), "full links, not bare paths");
         assert.deepEqual([result.byAuthor, result.agentWritten], [undefined, undefined], "no author comparison unless the question is about authors");
         const byAuthors = await wire.evidence.evalPatterns({ days: 7, authors: true });
-        assert.equal(byAuthors.byAuthor, "- Your prompts: 42.9% (3 of 7 calls) succeeded\n- Agent-written prompts: 0% (0 of 1 call) succeeded, 42.9 points lower",
-            "both success rates over all their calls, and the gap");
+        assert.equal(byAuthors.byAuthor, "**Too little data to judge.** WIRE recorded only 1 Work IQ tool call from prompts an agent wrote, so these figures can't show whether the two differ.\n"
+            + "- Your prompts: 42.9% (3 of 7 calls) succeeded\n- Agent-written prompts: 0% (0 of 1 call) succeeded",
+            "both success rates over all their calls; one agent-written call is too few to judge, so no gap");
         assert.deepEqual(byAuthors.agentWritten, [result.patterns.find(item => item.label.startsWith("workiq-ask · No result")).id], "the one pattern from an agent-written prompt");
         assert.match(result.ranking, /^These cases come from the strongest of the \d+ problem patterns WIRE found\.$/, "one ready line on how the cases were chosen");
         assert.doesNotMatch(JSON.stringify(result), /quarterly planning|try again|shorter question/, "no prompt text");

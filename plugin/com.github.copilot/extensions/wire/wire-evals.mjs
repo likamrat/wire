@@ -405,13 +405,20 @@ function authorShares(analysis, inScope) {
     const sides = ["user", "agent"].map(author => {
         const own = inScope.filter(call => analysis.authorOf(call) === author);
         const ok = own.filter(call => call.outcome === "success").length;
-        return own.length && { phrase: phraseOf(ok, own.length, "call"), share: Number(percent(ok, own.length)) };
+        return { phrase: own.length ? phraseOf(ok, own.length, "call") : null, share: own.length ? Number(percent(ok, own.length)) : null, calls: own.length };
     });
-    if (!sides.every(Boolean)) return null;
+    if (!sides.some(side => side.calls)) return null;
     const [yours, agents] = sides, gap = Math.round(Math.abs(yours.share - agents.share) * 10) / 10;
+    // A side with only a handful of calls can't settle whether the two differ: said first, with no gap and no verdict.
+    const thin = [[yours, "your own prompts"], [agents, "prompts an agent wrote"]].filter(([side]) => side.calls < TOO_FEW_CALLS);
+    const line = (name, side) => `- ${name}: ${side.calls ? `${side.phrase} succeeded` : "no Work IQ tool calls"}`;
+    if (thin.length) return `**Too little data to judge.** WIRE recorded ${thin.map(([side, name]) => side.calls ? `only ${side.calls} Work IQ tool call${side.calls === 1 ? "" : "s"} from ${name}` : `no Work IQ tool calls from ${name}`).join(" and ")}, `
+        + "so these figures can't show whether the two differ.\n"
+        + `${line("Your prompts", yours)}\n${line("Agent-written prompts", agents)}`;
     return `- Your prompts: ${yours.phrase} succeeded\n- Agent-written prompts: ${agents.phrase} succeeded`
         + (gap ? `, ${gap} points ${agents.share < yours.share ? "lower" : "higher"}` : ", the same rate");
 }
+const TOO_FEW_CALLS = 5;
 
 const words = text => String(text ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
