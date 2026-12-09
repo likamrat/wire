@@ -470,9 +470,10 @@ const guides = {
                 // The reading describes the chart drawn: for calls by result, that's the success rate per bucket, one line.
                 reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1
                     ? `Success rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}, as one line; ${result.bucket}s without calls are left out.`
-                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}: one series per ${result.splitBy}, ${seriesCount(result)}.`)
+                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.series?.length ? `: one series per ${result.splitBy}, ${seriesCount(result)}` : ""}.`)
                     + instead(result),
-                    alternatives: [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
+                    // An empty period has no other reading worth asking for: per day or per week, it's still empty.
+                    alternatives: !result.series?.length ? [] : [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
                         ...(period.from === period.to ? [] : [result.bucket === "day" ? "week" : "day"]).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` }))].filter(Boolean) },
                 suggestions: take([
                     failed > 0 && result.splitBy === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,

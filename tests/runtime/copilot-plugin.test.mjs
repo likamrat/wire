@@ -374,6 +374,10 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const namedTrend = await wire.evidence.trends({ from: "2026-11-30", to: "2026-11-30", splitBy: "tool" });
         assert.deepEqual([namedTrend.period.from, namedTrend.series.length, namedTrend.asked], ["2026-11-30", 0, undefined]);
         const { guide: said0 } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        // An empty split trend reads as the period asked, never as "one series per tool, 0 named", and offers no other empty reading.
+        const emptyTrend = said0("wire_trends", { from: "2026-11-30", to: "2026-11-30", splitBy: "tool" }, namedTrend);
+        assert.doesNotMatch(emptyTrend.answerBlock + emptyTrend.reading.interpretation, /series per|named/);
+        assert.deepEqual(emptyTrend.reading.alternatives, []);
         const empty = said0("wire_query", { from: "2026-11-29", to: "2026-11-30" }, namedQuery);
         assert.match(empty.answerBlock, /WIRE recorded no Work IQ activity between Nov 29 and Nov 30, so there's nothing to count for it\./);
         assert.equal(empty.chartBlock, undefined);

@@ -18,7 +18,7 @@ function records() {
     });
 }
 
-async function setup(t, { conflicts }) {
+async function setup(t, { conflicts = 0, now = "2026-12-09T18:00:00Z", opens = "Dec 3–9, 2026" } = {}) {
     let cleanup;
     const { context } = await privateFixture({ after: value => { cleanup = value; } }, records());
     const server = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
@@ -40,11 +40,11 @@ async function setup(t, { conflicts }) {
         }
         return route.continue();
     });
-    await page.clock.setFixedTime(new Date("2026-12-09T18:00:00Z"));
+    await page.clock.setFixedTime(new Date(now));
     await page.goto(new URL("/trends?section=charts", server.url).href);
     const view = page.locator("#trendsView");
     await expect(view).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator("#trendsPeriod")).toContainText("Dec 3–9, 2026");
+    await expect(page.locator("#trendsPeriod")).toContainText(opens);
     return { page, view, reads };
 }
 
@@ -74,4 +74,9 @@ test("a date choice that keeps conflicting says what failed, which call and what
         + "(the Trends read, /api/trends, returned HTTP 409). The chart still shows Dec 3–9, 2026. Choose Read stored activity to try again.");
     await expect(view.getByRole("button", { name: "Read stored activity", exact: true })).toBeVisible();
     await expect(page.locator("#trendsPeriod")).toContainText("Dec 3–9, 2026");
+});
+
+test("Trends says which empty dates it skipped when it opens on the latest week with activity", { timeout: 60_000 }, async t => {
+    const { page, view } = await setup(t, { now: "2026-12-20T18:00:00Z", opens: "Latest activity · Dec 6–12, 2026" });
+    await expect(view.locator(".trends-qualification")).toHaveText("Dec 14–20, 2026 had no Work IQ calls, so Trends shows the latest 7 days with activity, Dec 6–12, 2026.");
 });

@@ -111,7 +111,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     let evidenceReturn = null, pendingTimer = 0;
     let activeMeasure = "rhythm", allCharts = false, extraCharts = new Set(), entryKey = null, acceptedEntry = null, readingRevision = null, readingZone = null, failedRead = null;
     // The view the person asked for until Trends accepts it; a refresh after new stored activity reads this, not the older view.
-    let wanted = null, conflicts = 0, held = false;
+    let wanted = null, conflicts = 0, held = false, switchedFrom = null;
     let routeScopeKey, section = "overview";
     function rememberScope(kind) {
         onScopeChange?.({ family: family ?? activeMeasure, period, range, filters }, kind);
@@ -645,7 +645,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             validate(value, request);
             if (next.initial && !value.totals.calls && value.coverage.latestMatchingDate && value.coverage.latestMatchingDate < request.from) {
                 const to = value.coverage.latestMatchingDate;
-                return await read({ ...next, initial: false, range: { from: time.addDays(to, -6), to }, period: "latest" });
+                return await read({ ...next, initial: false, range: { from: time.addDays(to, -6), to }, period: "latest", emptyRange: { from: request.from, to: request.to } });
             }
             // A long period opens on its latest 90-day page. When that page has no activity, open the page with the latest activity instead.
             if (next.offset === undefined && value.totals.calls && !value.days.some(day => day.calls || day.interactions)) {
@@ -659,7 +659,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             const changedRange = !range || range.from !== next.range.from || range.to !== next.range.to || offset !== request.offset;
             const changedPopulation = changedRange || JSON.stringify(filters) !== JSON.stringify(next.filters) || lastRevision !== context.revision;
             data = screenModelNames(value); bound = token; range = next.range; period = next.period; filters = { ...next.filters }; offset = request.offset;
-            wanted = null; conflicts = 0; held = false;
+            wanted = null; conflicts = 0; held = false; switchedFrom = next.emptyRange ?? null;
             // These are two encodings of server-qualified samples, not browser-side aggregation.
             const durationValues = values => ({ ...values, timing: [
                 { ...values.timing[0], label: "Median" }, { ...values.timing[0], id: "p95", label: "95th percentile" },
@@ -1278,6 +1278,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         filtersButton.title = restrictionText.textContent || "Filter activity";
         clearFilters.hidden = restrictions.hidden;
         const limits = [];
+        // Opening on other dates is said plainly: which dates were empty and which dates are shown instead.
+        if (period === "latest" && switchedFrom) limits.push(`${time.formatCivilRange(switchedFrom.from, switchedFrom.to, data.timeContext)} had no Work IQ calls, so Trends shows the latest 7 days with activity, ${time.formatCivilRange(range.from, range.to, data.timeContext)}.`);
         if (allCharts && data.coverage.undatedCalls) limits.push(`${number(data.coverage.undatedCalls)} calls have no start date and are left out.`);
         qualification.textContent = limits.join(" ");
         // Chats WIRE couldn't read in full, only those behind these numbers, with where to see which and why.
@@ -1337,7 +1339,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         localChoices.close(false); datePicker.close(false); scrub(local);
         clearPending(); evidenceReturn = null;
         pending++; enabled = false; bound = null; data = timingData = null; requestedKey = acceptedKey = catalogKey = ""; lastRevision = null;
-        wanted = null; conflicts = 0; held = false;
+        wanted = null; conflicts = 0; held = false; switchedFrom = null;
         workspace.before(feedback);
         landingChart.withdrawAccess(); landingSource = null; landing.hidden = true; guide.hidden = true;
         landingDownload.hidden = true;
