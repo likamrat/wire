@@ -81,10 +81,22 @@ Answers open with how the agent read your question, give WIRE's numbers
 percentage first, and include a chart when they count across many
 interactions. For the same dates, its counts match WIRE's pages, including
 activity from chats WIRE no longer collects; ask for chats WIRE still collects
-to narrow them. For a failure, you get what was asked (who wrote it, the model and
-the chat), the recorded error word for word (or why WIRE has no text for it),
-Work IQ's request ID when WIRE kept one, and a next step. Ask "What can
-you do?" for a short list. Try:
+to narrow them.
+
+- **Dates.** Dates you name are answered as asked, even with no activity. For
+  "last week" or "last month", the answer names the reading it used and the
+  other one, such as the calendar month or the last 30 days. When "this week"
+  or "this month" has almost no calls yet, the answer uses the last 7 days and
+  says so.
+- **Failures.** For each kind of failure you get what was asked (who wrote it,
+  the model and the chat), the recorded error word for word with its code and
+  status (or why WIRE has no text for it), the Work IQ request IDs WIRE kept,
+  a next step and a link to it in WIRE.
+- **Comparisons.** A side with fewer than 5 calls is too little data to judge,
+  so the answer gives no verdict.
+- **Next questions** keep your question's filter, period and breakdown.
+
+Ask "What can you do?" for a short list. Try:
 
 > What failed in Work IQ from Dec 1 to Dec 3?
 
@@ -99,7 +111,9 @@ you do?" for a short list. Try:
 The deck is one HTML file in Documents\WIRE decks, for any period, light or dark:
 what held up, every kind of failure with its recorded error, when failures
 clustered and the weakest services. WIRE counts every figure, the same period
-always gives the same slides, and the file has no prompt text.
+always gives the same slides, and the file has no prompt text. Asking for
+slides, a presentation or a PowerPoint gives the same HTML deck, which opens in
+a browser.
 
 ## Skills
 

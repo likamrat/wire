@@ -333,7 +333,8 @@ Read targets and outcomes on the call itself.
 **Token usage** labels each day in the range. A column is a token count, a dot
 on the baseline is a measured zero, and the reading on an empty day says
 whether there was activity without a count. WIRE doesn't estimate missing
-usage.
+usage. The chart opens on the latest day with a count; a 90-day page with no
+counts says so and names the page that has them.
 
 - Hover, tap or use the arrow keys to read a day. Select its date to open the
   evidence in Trends; **View by day** shows the whole period.
@@ -610,7 +611,8 @@ Open **Dates** for **Last 7 days**, **Last 14 days**, **Last 30 days** or
 **Latest activity** shows the week ending on the latest matching call.
 
 - Long periods page through 90 days at a time with **Earlier days** and
-  **Later days**; totals cover the whole period.
+  **Later days**, opening on the latest page, or on the page with the latest
+  activity if the latest page has none; totals cover the whole period.
 - **Filters** chooses authors, tools, services, a response model and, with
   several sources, **Source**. A source or model chosen in Analyze carries
   over. A model counts Work IQ tool calls the same way as in Analyze.
