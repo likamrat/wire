@@ -17,7 +17,7 @@ Every WIRE answer has these parts, in this order (wording in the `answer-pattern
 
 ## Always include a chart
 
-Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number or a single category (a chart would be one bar), the result is empty, or it's about one interaction or a search result.
+Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number or a single category (a chart would be one bar), the result is empty, or it's about one interaction or a search result; then the answer says nothing about a chart, never why one isn't drawn. Each caveat (that WIRE didn't record why, that counts may be low) is said once.
 
 - **A result with `chartBlock` (or `shareBlock` for a share of the whole):** paste it as written; it already follows every rule below. Otherwise, **a result with `chart`:** draw that chart exactly as it says.
 - **No `chart`:** pick one from the shape of the data with the `chart-recipes` reference (`wire_reference`).

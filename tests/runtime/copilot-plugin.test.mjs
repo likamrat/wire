@@ -1386,7 +1386,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         calls: [{ toolCallId: "c-1", started: "Nov 9, 7:13:05 AM", failure: {} }, { toolCallId: "c-2", started: "Nov 9, 7:13:05 AM", failure: {} }] });
     assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, Nov 9, 7:13:05 AM (2 calls)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
     assert.match(noId.parts[0].line, /\(no HTTP status or Work IQ request ID recorded\)/, "N3: that no request ID was recorded is said once, in the line");
-    assert.match(noId.parts[0].nextStep, /For support, give the card's link and the call's time\.$/);
+    assert.match(noId.parts[0].nextStep, /For support, give the card's link and the time the call failed\.$/);
     assert.doesNotMatch(noId.parts[0].nextStep, /recorded/, "and not again in the step");
     // WIRE's card sentence on how often this tool failed this way stays with a single failure (3b).
     const history = "Of the workiq-ask calls WIRE kept since Oct 2, 2.5% (3 of 122) failed this way, in 2 requests from Nov 9 to Dec 3.";
@@ -1396,6 +1396,12 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
     assert.ok(once.parts[0].line.includes(`WIRE's history: ${history}`), once.parts[0].line);
     assert.ok(once.parts[0].line.includes(" · The other workiq-ask call in this request completed. · "), "whether the request's other calls worked stays with the failure");
+    // The time the calls failed is said, and is the time support needs; the request's own time is when it was asked.
+    const timed = guide("wire_find_failures", { from: "2026-11-09", to: "2026-11-09" }, { period: { from: "2026-11-09", to: "2026-11-09", timeZone: "UTC" }, totals: { calls: 2, succeeded: 0, failed: 2 },
+        groups: [{ tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", failedAt: "Nov 9, 7:13:05 AM",
+            request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat · asked Nov 9, 7:08 AM", evidenceUrl: "http://127.0.0.1:4000/request?record=t" }] });
+    assert.match(timed.parts[0].line, /^- \*\*workiq-ask, Nov 9 \(2 calls\)\*\* · Failed at Nov 9, 7:13:05 AM · /);
+    assert.match(timed.parts[0].line, /For support, give the card's link and the time the call failed \(Nov 9, 7:13:05 AM\)\./);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", summary: "HTTP 500. Work IQ request ID for support: req-123.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });

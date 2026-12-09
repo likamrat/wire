@@ -252,7 +252,7 @@ export function forAgent(tool, full) {
     // they're another period's, as with partsReading); a later group with the same text keeps it, or it would arrive with no error.
     const own = index => (guided.partsReading ? null : guided.parts?.[index]) ?? null;
     // A group whose part is a whole line (its kind, link and step too) keeps only what identifies it and its counts.
-    const LINED = new Set(["kindTitle", "evidenceUrl", "latest", "httpStatus", "codes"]);
+    const LINED = new Set(["kindTitle", "evidenceUrl", "latest", "httpStatus", "codes", "failedAt", "inRequest", "history"]);
     const groups = Array.isArray(sent.groups) ? sent.groups.map((group, index) => Object.fromEntries(Object.entries(group)
         .filter(([key]) => !(own(index)?.line && LINED.has(key)))
         .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && (own(index).line || [own(index).request, own(index).recorded].includes(value)) ? IN_PARTS : value]))) : sent.groups;
@@ -1175,7 +1175,7 @@ const CHART_OPTIONAL = new Set(["wire_collection_status", "wire_find_failures"])
 const VARIANTS = {
     wire_trends: result => result.splitBy === "outcome" ? " It shows each period's success rate. For the number of calls per result instead, draw a Stacked Bar Chart: x = each bucket's label in order, y = calls from zero, color = result, with the series labels as given."
         : result.series?.length ? ` It shows failed calls. For a question about how many calls (not failures), draw instead a Stacked Bar Chart: x = buckets[].label in the given order, every bucket kept; y = calls from zero; color = series label, Other last; a title that states the finding; the same subtitle with "Work IQ tool calls" for "Failed Work IQ tool calls".` : "",
-    wire_find_failures: result => " This applies when the answer covers failures across a period; an answer about one request goes without a chart."
+    wire_find_failures: result => " This applies when the answer covers failures across a period; an answer about one request goes without a chart, and without a word about one (never why a chart isn't drawn)."
         + (result.modelBlock ? " For a question about which model was behind the failures (a report or list \"by model\"), paste modelBlock instead and write `modelLines` as written: the chart and lines follow the question's dimension." : ""),
     wire_query: result => (result.shareBlock ? " For a question about each one's share of the whole, paste shareBlock instead, then write one line per group with its share, from say.phrases (\"<group> share\"), percentage first, largest first, and its success rate after it: the chart doesn't say these in words." : (result.groupBy ?? "tool") !== "tool" ? " These groups can overlap, so never a donut." : "")
         + " For how long calls take, draw instead a Grouped Bar Chart of each group's typical and slowest-5% time in seconds, slowest first, in chart-format's shape, and write times as `typical`/`slowest5Percent`.",
@@ -1208,7 +1208,7 @@ function supportIds(item) {
     const text = String(item.recorded ?? "");
     const ids = [...new Set([...(item.requestIds ?? []), ...(item.requestId ? [item.requestId] : [])])];
     const unsaid = ids.filter(id => !text.includes(id));
-    if (!ids.length) return /request id/i.test(text) ? " For support, give the card's link and the call's time." : "";
+    if (!ids.length) return /request id/i.test(text) ? ` For support, give the card's link and the time the call failed${item.failedAt ? ` (${item.failedAt})` : ""}.` : "";
     if (!unsaid.length) return "";
     const shown = unsaid.slice(0, 5), more = unsaid.length - shown.length;
     return ids.length === 1 ? ` Work IQ request ID for support: ${shown[0]}.`
@@ -1239,7 +1239,7 @@ function failureAnswer(result, reading, suggestions) {
     // Every failure group in full, each with what was asked when WIRE gave it: the largest first, then the rest in order.
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
-        count: group.count ?? 1, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
+        count: group.count ?? 1, failedAt: group.failedAt ?? null, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
             const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
@@ -1260,11 +1260,11 @@ function failureAnswer(result, reading, suggestions) {
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null,
-        kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, modelSplit: group.modelSplit ?? null,
+        kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, failedAt: group.failedAt ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
-    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
+    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
         + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
         + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",

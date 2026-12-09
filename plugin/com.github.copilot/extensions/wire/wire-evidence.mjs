@@ -232,7 +232,8 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const named = model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
-    return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", chat, when].filter(Boolean).join(" · ");
+    // The request's time is when it was asked, said so, never read as when a call failed (that is each failure's own time).
+    return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", chat, when && `asked ${when}`].filter(Boolean).join(" · ");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -497,8 +498,8 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, count, when, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request, evidenceUrl: link }) => ({
-        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), count, ...(when && { when }), ...(!request && models?.length && { models }),
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, count, when, failedAt, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request, evidenceUrl: link }) => ({
+        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), count, ...(when && { when }), ...(failedAt && { failedAt }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }), ...(requestId && { requestId }), ...(requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(link && { evidenceUrl: link }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
@@ -536,7 +537,9 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
             ...(byModel?.size > 1 && { modelSplit: each.sort((p, q) => p.at.localeCompare(q.at)).slice(0, 8)
                 .map(call => `${call.started ?? "time not recorded"}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
-                + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: days(day(earliest), day(group.latest)) }) }));
+                + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: days(day(earliest), day(group.latest)) }),
+            // When the calls themselves failed, for a few calls behind one model: never the request's time, which is when it was asked.
+            ...(!(byModel?.size > 1) && each.length <= 4 && each.some(call => call.started) && { failedAt: [...new Set(each.sort((p, q) => p.at.localeCompare(q.at)).map(call => call.started).filter(Boolean))].join(", ") }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -907,8 +910,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Groups in full reach the agent as a ready line and their counts, so they cost about twice their data; fewer when they'd crowd out the rest.
             for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - 9 * 1024; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
-            // 8.5 KB), and around a later part (about 2.5 KB).
-            const firstRoom = RESULT_BUDGET - 8.5 * 1024 - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
+            // 9 KB), and around a later part (about 2.5 KB).
+            const firstRoom = RESULT_BUDGET - 9 * 1024 - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
             const pages = [[]];
             let left = firstRoom;
             for (const group of grouped.otherGroups ?? []) {
