@@ -1209,6 +1209,8 @@ function supportIds(item) {
 // since Oct 2, 2.5% (3 of 122) failed this way…"), for one failure's line; absent while cards are hidden (WIRE withholds it).
 const historyOf = (facts, ids) => (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)))
     ?.sentences?.filter(sentence => /WIRE kept/.test(sentence)).join(" ") || null;
+const inRequestOf = (facts, ids) => (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)))
+    ?.sentences?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
 // What WIRE didn't record for a failure, said once in its line (never as null, and never again in its step): an HTTP status or a
 // Work IQ request ID that none of its calls recorded, and that its message doesn't carry either.
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
@@ -1228,7 +1230,7 @@ function failureAnswer(result, reading, suggestions) {
     // Every failure group in full, each with what was asked when WIRE gave it: the largest first, then the rest in order.
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
-        count: group.count ?? 1, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
+        count: group.count ?? 1, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
             const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
@@ -1239,7 +1241,7 @@ function failureAnswer(result, reading, suggestions) {
             return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]}` : ""}${count > 1 ? ` (${count} calls)` : ""}`,
                 recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit),
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
-                count, history: historyOf(result.failureFacts, entry.toolCallIds) };
+                count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };
         }));
     const rest = result.otherGroups ?? [];
     if (!failures.length && !rest.length) return null;
@@ -1254,7 +1256,7 @@ function failureAnswer(result, reading, suggestions) {
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
     const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
-        + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
+        + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
         + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.map(lineOf), "",
@@ -1361,7 +1363,7 @@ export function guide(tool, input, result) {
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(whereLine && { whereLine }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: said above the lines, never instead of them, " + (whereLine ? "as `whereLine` written whole, " : "") + "never a summary of your own by day or chat): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                : "Required when explaining failures: write the reply yourself, opening with `reading.interpretation` as written, whole: it says in words how the period was read. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: said above the lines, never instead of them, " + (whereLine ? "as `whereLine` written whole, " : "") + "never a summary of your own by day, chat or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
                 + (result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
                 + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why." }),
@@ -1442,6 +1444,6 @@ function rates(result) {
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));
         lines.push(["change", points === 0 ? `no change in success rate (${x}% in both)` : `${second}: ${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} than ${first} (${y}% against ${x}%)`]);
     }
-    return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
+    return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. A phrase that ends in its own verb (\"… had a problem\") is a whole clause: it starts its sentence or bullet, never wrapped in a verb of your own. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };
 }

@@ -470,13 +470,17 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // since Oct 2, 2.5% (3 of 122) failed this way…"), for an answer about one or a few failures; withheld while cards are hidden.
     const historyOf = id => hiding || groups.length > 3 ? null : (cards.get(id)?.failureFacts?.shown?.failures ?? [])
         .find(item => item.toolCallIds?.includes(id))?.sentences?.filter(sentence => /WIRE kept/.test(sentence)).join(" ") || null;
+    // WIRE's card sentences about the rest of that request ("Both other workiq-retrieve calls in this request completed."), so an
+    // answer about one failure says whether the request's other calls worked.
+    const inRequestOf = id => groups.length > 3 ? null : (cards.get(id)?.failureFacts?.shown?.failures ?? [])
+        .find(item => item.toolCallIds?.includes(id))?.sentences?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
     const meanings = {};
     const named = groups.map(({ callIds, ...group }) => {
         const id = callIds.find(item => facts.has(item));
         const entry = id ? facts.get(id) : null;
         if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
-        const history = id ? historyOf(id) : null;
-        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(history && { history }), ...(id && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
+        const history = id ? historyOf(id) : null, inRequest = id ? inRequestOf(id) : null;
+        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(id && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one

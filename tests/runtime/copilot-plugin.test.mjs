@@ -835,7 +835,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         // A failures answer's summary of where they came from is WIRE's, by tool over every group; none of the model's own.
         const where = guide("wire_find_failures", {}, { ...await wire.evidence.findFailures({}), failedByTool: [{ tool: "workiq-fetch", count: 7 }, { tool: "workiq-ask", count: 5 }] });
         assert.equal(where.whereLine, "By tool: workiq-fetch 58.3% (7 of 12 failed Work IQ tool calls); workiq-ask 41.7% (5 of 12 failed Work IQ tool calls).");
-        assert.match(where.answer, /as `whereLine` written whole, never a summary of your own by day or chat/);
+        assert.match(where.answer, /opening with `reading.interpretation` as written, whole.*as `whereLine` written whole, never a summary of your own by day, chat or which groups are largest/);
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
         assert.match(dated.reading.rule, /never again a question WIRE can't \(a cost becomes token totals\)/, "the other reading's prompt never asks again for what WIRE can't give");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
@@ -1389,6 +1389,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
             shown: { failures: [{ toolCallIds: ["c-1"], sentences: ["The other workiq-ask call in this request completed.", history] }] } },
         calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
     assert.ok(once.parts[0].line.includes(`WIRE's history: ${history}`), once.parts[0].line);
+    assert.ok(once.parts[0].line.includes(" · The other workiq-ask call in this request completed. · "), "whether the request's other calls worked stays with the failure");
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", summary: "HTTP 500. Work IQ request ID for support: req-123.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
