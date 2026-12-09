@@ -663,7 +663,7 @@ and the one before it, keeping the source. **Back to Trends** returns.
 | Services | Each service's share of calls. Shares can overlap. |
 | Errors & failures | Share of interactions with a failed call or a recorded API error. Unknown outcomes are separate. |
 | Response models | Each model counts once per interaction. Percentages include interactions without a verified model. |
-| Call duration | Median and 95th percentile, in milliseconds. A dash means calls had no recorded duration. |
+| Call duration | Median and 95th percentile. The chart reads in seconds once any value reaches a second, otherwise in milliseconds; selecting a day shows the exact milliseconds. A dash means calls had no recorded duration. |
 | Token usage | Each interaction's tokens, once, on its first matching date. The coverage count shows how many have a count. |
 
 On **Prompt size**, select a day and choose its count, such as **View 2

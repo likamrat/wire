@@ -931,7 +931,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             if (active.length === 1) scopeNotes.push(`All calls on ${axisDate(active[0].date)}`);
         }
         if (seriesSubset) captions.push(seriesSubset);
-        if (id === "timing") captions.push("milliseconds");
+        if (id === "timing") captions.push(card.chart.durationUnit(source, id, mode));
         if (id === "services" && totals.missingServices) captions.push(`Service names incomplete for ${quantity(totals.missingServices,"call")}`);
         if (source.coverage.undatedCalls && id === activeMeasure) captions.push(`${number(source.coverage.undatedCalls)} undated excluded`);
         if (Object.keys(filters).length) captions.push(restrictionText.textContent);

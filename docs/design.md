@@ -761,6 +761,11 @@ The same chart owner serves overview and maximized reading.
   of thinning dates, shrinking text or scaling an old SVG.
 - Isolated observations may use a small dot. Never connect across an unknown
   day.
+- A value label reads over the gridlines: an outline in the plot's own surface
+  color knocks the line out behind its digits, so the line never cuts a number.
+- Duration charts use one unit for the axis and labels, as the call reader does:
+  milliseconds while every value is below a second, seconds otherwise. Exact
+  readings keep the recorded milliseconds.
 - Author rows stay aligned. Keep "Search and retrieval" whole, moving its value
   and bar below when needed.
 - Avoid explanatory subheaders: titles, named measure controls and units carry

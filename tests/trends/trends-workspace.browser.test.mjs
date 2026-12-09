@@ -760,6 +760,49 @@ test("five-digit daily durations clear neighboring columns and reconcile across 
     await expect(table.getByRole("row",{name:/Nov 22, 2026/}).getByRole("cell")).toHaveText(["No matching calls","No matching calls","0","0","0"]);
 });
 
+// Value labels whose ink a gridline passes through, and whether the plot's own surface knocks that line out behind the whole label.
+function gridlineLabels(plot) {
+    const surface=getComputedStyle(plot).backgroundColor;
+    return [...plot.querySelectorAll("[data-trend-mark] text")].filter(n=>getComputedStyle(n).visibility==="visible").flatMap(label=>{
+        const box=label.getBoundingClientRect(), top=box.top+box.height*.25, bottom=box.bottom-box.height*.22;
+        const grid=[...plot.querySelectorAll(".trends-grid:not(.trends-baseline)")];
+        const crossing=grid.filter(line=>{ const y=line.getBoundingClientRect().top; return y>top && y<bottom; });
+        if (!crossing.length) return [];
+        // A backing painted after the gridline and before the label, in the plot's own surface color.
+        const backings=line=>[...plot.querySelectorAll("svg rect")].filter(node=>line.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+            && node.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING && getComputedStyle(node).fill===surface
+            && getComputedStyle(node).visibility==="visible").map(node=>node.getBoundingClientRect());
+        return [{ text: label.textContent, knockedOut: crossing.every(line=>{ const y=line.getBoundingClientRect().top;
+            return backings(line).some(r=>r.left<=box.left+1 && r.right>=box.right-1 && r.top<y-.5 && r.bottom>y+.5); }) }];
+    });
+}
+
+test("a duration label on a gridline is knocked out of it and the chart reads in seconds", async t => {
+    // The reported Call duration chart: Dec 2 median 9,335 and p95 40,641 ms; Dec 3 16,421 and 42,353 ms; Dec 5 one 1,270 ms call.
+    const days={2:[1000,9335,40641],3:[1000,16421,42353],5:[1270]};
+    const records=Object.entries(days).flatMap(([day,list])=>list.map((ms,i)=>{
+        const r=fixture(`gridline-${day}-${i}`),stamp=`2026-12-0${day}T18:00:0${i}Z`;
+        Object.assign(r.toolCalls[0],{startedAt:stamp,durationMs:ms,completedAt:new Date(Date.parse(stamp)+ms).toISOString(),completionEventId:`gridline-end-${day}-${i}`});
+        return r;
+    }));
+    const {page,index}=await setup(t,false,{records,now:"2026-12-05T23:00:00Z"});
+    await page.setViewportSize({width:1100,height:900});
+    await index.getByRole("button",{name:"Call duration"}).click();
+    const card=panelOf(page,"timing"),plot=card.locator(".trends-plot");
+    await expect(plot.getByRole("button",{name:/Dec 3, 2026: Median, 16,421 ms/})).toBeVisible();
+    for (const theme of ["light","dark"]) {
+        await chooseTheme(page,theme);
+        const crossings=await plot.evaluate(gridlineLabels);
+        assert.ok(crossings.some(label=>/^16[.,]4/.test(label.text)),`The fixture puts Dec 3's median label on the 20 s gridline: ${JSON.stringify(crossings)}`);
+        assert.deepEqual(crossings.filter(label=>!label.knockedOut),[],theme);
+        assert.deepEqual(await plot.evaluate(obscuredValues),[]);
+        await screenshot(page,`duration-gridline-${theme}`);
+    }
+    await expect(plot.locator("[data-trend-mark] text")).toContainText(["9.3","40.6","16.4","42.4","1.3","1.3"]);
+    await expect(plot.locator(".trends-y-axis text")).toHaveText(["0","20","40","60"]);
+    await expect(card).toContainText("seconds");
+});
+
 test("service columns share their card surface and group sparse readings over their date", async t => {
     const { page, index } = await setup(t,true);
     await index.getByRole("button",{name:"Services",exact:true}).click();

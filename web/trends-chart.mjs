@@ -24,6 +24,15 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
     const reading = (amount, family, mode) => amount === null ? "Unavailable" : family === "timing" || family === "pair-ms" ? `${milliseconds(amount)} ms`
         : family === "prompt-size" ? mode === "characters" ? quantity(amount, "characters") : amount < 1000 ? quantity(amount, "bytes") : `${(amount / 1000).toFixed(1)} kB`
         : mode === "count" || unitFor(family, mode) === "tokens" ? quantity(amount, unitFor(family, mode)) : rate(amount);
+    const plotted = (data, family, mode, options = {}) => Math.max(1, options.sharedMaximum ?? 0,
+        ...data.days.map(day => Math.max(0, ...day.values[family].map(value => metric(value, family, mode) ?? 0))));
+    // Durations use one unit per chart, as in the call reader: milliseconds below a second, seconds otherwise.
+    // Exact readings keep the recorded milliseconds.
+    const durationDivisor = (family, maximum) => (family === "timing" || family === "pair-ms") && maximum >= 1000 ? 1000 : 1;
+    const seconds = [1, 3].map(digits => new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format);
+    function durationUnit(data, family, mode, options) {
+        return durationDivisor(family, plotted(data, family, mode, options)) === 1000 ? "seconds" : "milliseconds";
+    }
     function erase(node) {
         const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
         for (let text = walker.nextNode(); text; text = walker.nextNode()) text.data = "";
@@ -216,9 +225,11 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         context.font = `${14 * scale}px ${getComputedStyle(root).fontFamily}`;
         const definitions = data.definitions[family], series = definitions.filter(row => !hidden.has(row.id));
         const pair = family.startsWith("pair-"), bars = chartType !== "lines", shares = !["timing", "prompt-size", "pair-ms","usage","pair-tokens"].includes(family) && mode !== "count";
-        const maximum = Math.max(1, options.sharedMaximum ?? 0, ...data.days.map(day => Math.max(0, ...day.values[family].map(value => metric(value, family, mode) ?? 0))));
+        const maximum = plotted(data, family, mode, options);
+        const divisor = durationDivisor(family, maximum);
+        const valueText = amount => shares ? rate(amount) : divisor === 1 ? number(amount) : seconds[amount < divisor ? 1 : 0](amount / divisor);
         const occupiesColumn = amount => amount > 0 || (family === "timing" || family === "prompt-size") && amount === 0;
-        const valueWidth = amount => context.measureText(shares ? rate(amount) : number(amount)).width;
+        const valueWidth = amount => context.measureText(valueText(amount)).width;
         // Size the date window for actual columns, not empty legend slots.
         // Use the unfiltered series here so toggling a checkbox keeps dates in place.
         let columnsPerDay = 1, groupSpacing = (definitions.length === 1 ? 48 : 32) * scale;
@@ -237,13 +248,14 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         const tickWidth = Math.max(...labels.map(label => context.measureText(label).width));
         // A token total can have many digits. Its value label may be omitted,
         // but it must not force the only measured day outside the initial view.
-        const labelWidth = family === "usage" && compact ? 0 : context.measureText(shares ? "100%" : number(maximum)).width + 8 * scale;
+        const labelWidth = family === "usage" && compact ? 0 : context.measureText(shares ? "100%" : valueText(maximum)).width + 8 * scale;
         const dayWidth = pair ? Math.max(40 * scale, tickWidth + 12 * scale) : compact ? Math.max(24 * scale, labelWidth) : Math.max(tickWidth,
             columnsPerDay * 20 * scale) + 16 * scale;
         const magnitude = 10 ** Math.floor(Math.log10(maximum / 4));
         const step = Math.max(1, [1, 2, 5, 10].find(value => value * magnitude >= maximum / 4) * magnitude);
         const max = shares ? 100 : Math.ceil(maximum / step) * step;
-        const axisText = value => family === "prompt-size" && mode === "bytes" ? `${milliseconds(value / 1000)} kB` : `${number(value)}${shares ? "%" : ""}`;
+        const axisText = value => family === "prompt-size" && mode === "bytes" ? `${milliseconds(value / 1000)} kB`
+            : family === "pair-ms" ? `${milliseconds(value / divisor)} ${divisor === 1 ? "ms" : "s"}` : `${milliseconds(value / divisor)}${shares ? "%" : ""}`;
         const ticks = shares ? 4 : Math.round(max / step);
         const axisWidth = Math.max(...Array.from({length:ticks+1}, (_, i) => context.measureText(axisText(max*i/ticks)).width)) + 20*scale;
         const left = Math.max((pair || family === "timing" ? 78 : 56) * scale, axisWidth);
@@ -274,7 +286,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         }
         const x = index => left + pitch * (index + .5), y = value => bottom - value * (bottom - top) / max;
         const tickStride = () => compact ? Math.ceil((tickWidth + 8 * scale) / pitch) : 1;
-        const svg = place(svgNode("svg", { role: "group", "aria-label": `Daily ${bars ? "columns" : "lines"} · ${family === "prompt-size" ? "median prompt size in " + (mode === "bytes" ? "kilobytes" : "characters") : shares ? "percent" : ["timing", "pair-ms"].includes(family) ? "milliseconds" : unitFor(family, mode)}`,
+        const svg = place(svgNode("svg", { role: "group", "aria-label": `Daily ${bars ? "columns" : "lines"} · ${family === "prompt-size" ? "median prompt size in " + (mode === "bytes" ? "kilobytes" : "characters") : shares ? "percent" : ["timing", "pair-ms"].includes(family) ? divisor === 1 ? "milliseconds" : "seconds" : unitFor(family, mode)}`,
             "data-time-axis": family, "data-chart-type": bars ? "columns" : "lines" }),
             () => ({ viewBox: `0 0 ${width} ${height}`, width, height }));
         svg.style.width = `${width}px`; svg.style.height = `${height}px`;
@@ -325,7 +337,9 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
             }
         }
         const paths = svgNode("g", { "aria-hidden": "true", "pointer-events": "none" });
-        svg.append(paths);
+        // Gridlines never cut a number: backings in the plot's own surface sit above the gridlines and below every mark.
+        const knockouts = svgNode("g", { "aria-hidden": "true", "pointer-events": "none", "data-trend-knockouts": "" });
+        svg.append(knockouts, paths);
         const last = new Map();
         for (const [index, day] of data.days.entries()) {
             const values = new Map(day.values[family].map(value => [value.id, value]));
@@ -378,9 +392,9 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
                 // drifts sideways to fit, and coincident gaps get just one dash.
                 if (amount === null ? !labeledMissing && (!timingGap || day.calls) && (!usageGap || day.calls && (value.eligible || id === "usage" || value.tokenActivity))
                     : bars && (column >= 0 || !labeledZero && (!columns || allZero) && !compact)) {
-                    const text = amount === null ? "—" : family === "prompt-size" && mode === "bytes" ? reading(amount, family, mode) : shares ? rate(amount) : number(amount);
-                    const labelWidth = context.measureText(text).width;
-                    paint.append(place(svgNode("text", { "text-anchor": "middle" }, text), () => {
+                    const text = amount === null ? "—" : family === "prompt-size" && mode === "bytes" ? reading(amount, family, mode) : valueText(amount);
+                    const ink = context.measureText(text), labelWidth = ink.width;
+                    const anchor = () => {
                         const stride = slotWidth(), half = labelWidth / 2 + 2 * scale;
                         // Never push a label sideways onto another series. When
                         // numbers would collide, the pinned reading stays exact.
@@ -392,7 +406,13 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
                         }));
                         return { x: point.x, y: amount === null ? point.y + 4 * scale : y(amount) - 5 * scale,
                             visibility: fits && (usageGap || !compact || !markedDayLabel || index % tickStride() === 0) ? "visible" : "hidden" };
+                    };
+                    if (amount !== null) knockouts.append(place(svgNode("rect", { fill: "var(--paper)" }), () => {
+                        const at = anchor(), pad = 2 * scale;
+                        return { x: at.x - labelWidth / 2 - pad, y: at.y - ink.actualBoundingBoxAscent - pad / 2, width: labelWidth + 2 * pad,
+                            height: ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent + pad, visibility: at.visibility };
                     }));
+                    paint.append(place(svgNode("text", { "text-anchor": "middle" }, text), anchor));
                     if (amount === null) labeledMissing = true;
                     if (amount === 0) labeledZero = true;
                 }
@@ -565,5 +585,5 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         if (scale !== scene.scale) render(scene.data, scene.family, scene.mode, scene.hidden, scene.selection, scene.chartType, scene.indexed, scene.options);
         else scene.resize(size);
     }
-    return { render, resize, select, metric, barPercent, emphasize, hide, reveal, withdrawAccess() { hide(); scene = null; userScrolling = false; erase(root); } };
+    return { render, resize, select, metric, barPercent, emphasize, hide, reveal, durationUnit, withdrawAccess() { hide(); scene = null; userScrolling = false; erase(root); } };
 }

@@ -198,7 +198,7 @@ export function mountTrendPair({ root, el, button, directionButton, scrub, mount
                 const plotClosed = aligned ? folded[n] : collapsed;
                 scene.empty.hidden = hasValues || plotClosed; scene.plot.hidden = !hasValues || plotClosed; scene.toggle.hidden = !aligned;
                 scene.toggle.textContent = folded[n] ? "Expand" : "Collapse"; scene.toggle.setAttribute("aria-expanded",String(!folded[n]));
-                scene.name.textContent = list[0] ? (overlay ? list[0].basis : list[0].label) : "";
+                scene.name.textContent = list[0] ? (overlay ? list[0].basis === "ms" ? "Call duration" : list[0].basis : list[0].label) : "";
                 scene.plot.setAttribute("aria-label",list.filter(Boolean).map(c=>c.label).join(" and "));
                 if (scene.host.hidden || scene.plot.hidden) { scene.chart.withdrawAccess(); continue; }
                 const basis = list[0].basis, family = `pair-${["ms","tokens"].includes(basis) ? basis : basis.includes("interaction") ? "interactions" : "calls"}`;
