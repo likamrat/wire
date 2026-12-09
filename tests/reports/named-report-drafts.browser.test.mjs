@@ -422,17 +422,22 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await expect(lastDecision.getByRole("button", { name: "Delete draft" })).toBeInViewport();
     await capture("delete-confirm-narrow");
     // The writer commits, but the response never reaches the panel.
+    // The route stays installed until the recovery read is seen: a one-time route removes itself while that read
+    // starts, and a request issued during Playwright's route change can stall in the browser without reaching WIRE.
     let committedCatalog;
-    await page.route("**/api/report-drafts/edit", async route => {
+    const loseResponse = async route => {
+        if (committedCatalog) return route.continue();
         const response = await route.fetch();
         if (!response.ok()) return route.fulfill({ response });
         committedCatalog = (await response.json()).catalog;
         await route.abort("connectionreset");
-    }, { times: 1 });
+    };
+    await page.route("**/api/report-drafts/edit", loseResponse);
     const [recovery] = await Promise.all([
         page.waitForResponse(r => committedCatalog && r.url().endsWith("/api/report-drafts/list")),
         lastDecision.getByRole("button", { name: "Delete draft" }).click(),
     ]);
+    await page.unroute("**/api/report-drafts/edit", loseResponse);
     assert.ok(recovery.ok());
     assert.deepEqual(committedCatalog.drafts, []);
     assert.deepEqual(await recovery.json(), committedCatalog);
