@@ -610,7 +610,8 @@ Analyze** returns. From **Tool call results**, WIRE asks first, because
 
 Open **Dates** for **Last 7 days**, **Last 14 days**, **Last 30 days** or
 **Custom dates**. Trends starts with the last seven days; if they're empty,
-**Latest activity** shows the week ending on the latest matching call.
+**Latest activity** shows the week ending on the latest matching call, and a
+line under the chart names the empty dates and the dates shown instead.
 
 - Long periods page through 90 days at a time with **Earlier days** and
   **Later days**, opening on the latest page, or on the page with the latest
