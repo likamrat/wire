@@ -795,6 +795,17 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.match(years.reading.interpretation, /^Jan 1 to Dec 31, 2025 against Jan 1 to Dec 9, 2026, UTC\./);
         const empty = guide("wire_query", { from: "2025-12-15", to: "2026-01-15" }, { period: { from: "2025-12-15", to: "2026-01-15", timeZone: "UTC" }, totals: { calls: 0 }, groups: [] });
         assert.match(empty.answerBlock, /no Work IQ activity between Dec 15, 2025 and Jan 15, 2026,/);
+        // How failures changed over time comes as each period's rate, percentage first, never a bare count of failed calls.
+        const month = (from, to, calls, failed) => ({ from, to, label: `${from}…${to}`, calls, succeeded: calls - failed, failed });
+        const monthly = guide("wire_query", { from: "2025-12-01", to: "2026-12-09", bucket: "month" }, { period: { from: "2025-12-01", to: "2026-12-09", timeZone: "UTC" },
+            totals: { calls: 179, succeeded: 155, failed: 24 }, groups: [{ label: "workiq-fetch", calls: 179, succeeded: 155, failed: 24 }],
+            timeSeries: { bucket: "month", points: [month("2025-12-01", "2025-12-31", 0, 0), month("2026-01-01", "2026-01-31", 0, 0), month("2026-09-01", "2026-09-30", 159, 18), month("2026-12-01", "2026-12-09", 20, 6)] } });
+        assert.match(monthly.answerBlock, /- Dec 1, 2025 to Jan 31, 2026: no Work IQ tool calls\n- 2026-09-01…2026-09-30: 11\.3% \(18 of 159 Work IQ tool calls\) failed\n- 2026-12-01…2026-12-09: 30% \(6 of 20 Work IQ tool calls\) failed/);
+        assert.match(monthly.present, /never a bare count such as "18 calls failed"/);
+        // A failures answer's summary of where they came from is WIRE's, by tool over every group; none of the model's own.
+        const where = guide("wire_find_failures", {}, { ...await wire.evidence.findFailures({}), failedByTool: [{ tool: "workiq-fetch", count: 7 }, { tool: "workiq-ask", count: 5 }] });
+        assert.equal(where.whereLine, "By tool: workiq-fetch 58.3% (7 of 12 failed Work IQ tool calls); workiq-ask 41.7% (5 of 12 failed Work IQ tool calls).");
+        assert.match(where.answer, /as `whereLine` written whole, never a summary of your own by day or chat/);
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
         assert.match(dated.reading.rule, /never again a question WIRE can't \(a cost becomes token totals\)/, "the other reading's prompt never asks again for what WIRE can't give");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
@@ -850,16 +861,22 @@ test("WIRE compares any two scopes, each counted by WIRE with its own filters", 
 
 test("WIRE trends split into one series per tool, service or outcome, per day or week", async () => {
     const wire = await fakeWire();
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     try {
         const byOutcome = await wire.evidence.trends({ from: "2026-11-30", to: "2026-12-03", splitBy: "outcome", bucket: "week" });
         assert.deepEqual(byOutcome.series.map(series => [series.outcome, series.points.map(point => [point.bucket, point.calls, point.failed])]), [
             ["failure", [["2026-11-30", 2, 2]]], ["success", [["2026-11-30", 1, 0]]],
         ], "weeks start on Monday");
+        // A period starting mid-week: that week's calls sit under its first day in the period, where its bucket is listed.
+        const midWeek = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "tool", bucket: "week" });
+        assert.deepEqual(midWeek.buckets.map(item => item.from), ["2026-12-01"]);
+        assert.ok(midWeek.series.every(series => series.points.every(point => point.bucket === "2026-12-01" && point.label === "Dec 1–3 (so far)")));
+        assert.match(guide("wire_trends", { splitBy: "tool", bucket: "week" }, midWeek).seriesLines, /- Dec 1–3 \(so far\): \d+(\.\d)?% \(\d+ of \d+ Work IQ tool calls?\) failed/,
+            "the cut-off first week counts its calls");
         const byDay = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "tool" });
         assert.deepEqual(byDay.series[0].points.map(point => point.bucket), ["2026-12-01", "2026-12-02", "2026-12-03"]);
         await assert.rejects(wire.evidence.trends({ splitBy: "models" }), { code: "invalid_split" });
         // Weeks a chart can label honestly: every week in the period, cut-off weeks and the current one marked.
-        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const weekly = await wire.evidence.trends({ days: 30, splitBy: "tool", bucket: "week" });
         assert.deepEqual(weekly.buckets.map(item => item.label), ["Nov 4–8 (partial)", "Nov 9–15", "Nov 16–22", "Nov 23–29", "Nov 30–Dec 3 (so far)"]);
         assert.deepEqual(weekly.series[0].points.map(point => [point.label, point.partial]), [["Nov 30–Dec 3 (so far)", true]]);
@@ -1159,7 +1176,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
     // A result that hands over an answer gets hidden guidance to post it as a message first; others get none.
-    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, NO_PROGRESS: SILENT, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, SEARCH_ROUTE, WORKIQ_ROUTE, NO_PROGRESS: SILENT, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     // The user's own turn says where a WIRE answer goes, in WIRE conversations only. Replayed in the app's recorded shapes: the
     // chat's agent picked before the plugin joined is only in the history; a sub-agent's selection carries its agentId; a
     // question Copilot hands to WIRE is a sub-agent turn whose hook input names agentType.
@@ -1174,11 +1191,17 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked before the question");
     assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: send no message before the answer \(no working note, plan, step of paging or reading such as "Need page 2" or "Reading more", or a scoping line on how you read a date such as "Last month = <month>\.": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently/, "dates are resolved silently and parts fetched silently, with no working note before the answer");
     emit({ type: "subagent.deselected", id: "e9", data: {} });
-    assert.equal(chat.userPrompt(turn), undefined, "back to the default agent in a chat that never used WIRE");
+    const other = { ...turn, prompt: "Summarize this repository's README." };
+    assert.equal(chat.userPrompt(other), undefined, "back to the default agent in a chat that never used WIRE");
     ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
-    assert.equal(chat.userPrompt(turn), undefined, "no agent picked: Copilot's own turn gets nothing");
+    assert.equal(chat.userPrompt(other), undefined, "no agent picked: Copilot's own turn gets nothing");
+    // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes before the answer.
+    assert.deepEqual(chat.userPrompt(turn), { additionalContext: `${SEARCH_ROUTE} ${ANSWER_IN_REPLY}` }, "where the user saw some text goes to WIRE's Search first");
+    assert.match(SEARCH_ROUTE, /wire_search with their exact words first, before any chat or session history/);
+    assert.deepEqual(chat.userPrompt({ ...turn, prompt: "Based on my Work IQ interactions, where do you see most failures come from?" }), { additionalContext: `${WORKIQ_ROUTE} ${ANSWER_IN_REPLY}` });
+    assert.equal(chat.userPrompt({ ...turn, prompt: "Use Work IQ to find my emails from Kelly." }), undefined, "asking Work IQ itself for something stays Copilot's");
     emit({ ...picked, agentId: "s-child" });
-    assert.equal(chat.userPrompt(turn), undefined, "a sub-agent's selection isn't the chat's agent");
+    assert.equal(chat.userPrompt(other), undefined, "a sub-agent's selection isn't the chat's agent");
     assert.deepEqual(chat.userPrompt({ sessionId: "s-child", prompt: "User question (verbatim): …", agentId: "s-child", agentType: "wire:wire", parentAgentId: "s-root" }),
         { additionalContext: ANSWER_IN_REPLY + HANDED_OVER }, "WIRE handed the question by Copilot answers the user, not Copilot's note");
     assert.equal(chat.userPrompt({ sessionId: "s-other", agentType: "explore" }), undefined, "another sub-agent gets nothing");

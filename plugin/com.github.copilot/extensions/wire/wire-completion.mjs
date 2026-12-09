@@ -57,9 +57,20 @@ export const SAVED_TRUSTED = "A file a WIRE tool reports as saved (its full path
 export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: send no message before the answer (no working note, plan, step of paging or reading such as \"Need page 2\" or \"Reading more\", or a scoping line on how you read a date such as \"Last month = <month>.\": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently; the answer's reading line says it). when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
     + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
     + "however short the question. Send it with no tool call in the same response. A yes-or-no question's reply starts with the block's Yes or No, and every link the block has stays a link in the reply. "
-    + "Any share or rate you write yourself is percentage first with the count in parentheses, as the result's `say` phrases give it (\"65% (13 of 20)\"), never the count first. "
+    + "Any share or rate you write yourself is percentage first with the count in parentheses, as the result's `say` phrases give it (\"65% (13 of 20)\"), never the count first, and never a count of failures without its rate (\"18 calls failed\"). "
+    + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, and no line about what wasn't applied, filtered or checked; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
     + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
     + SAVED_TRUSTED;
+// A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
+// their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
+export const SEARCH_ROUTE = "This question asks where the user has seen some text: WIRE's Search answers it. Load the wire-search skill and call wire_search with their exact words first, before any chat or session history, file or Microsoft 365 search, and send no message before the answer.";
+export const WORKIQ_ROUTE = "This question is about the user's recorded Work IQ activity: WIRE's tools answer it. Load the matching wire- skill and call its WIRE tool first, before any chat or session history search, and send no message before the answer.";
+const SEEN = /\bwhere (have|had|did) (i|we) (ever )?(seen|see|got|get|had|come across|read|run into)\b|\bwhere (was|is|did) ["“][^"”]+["”]\b/i;
+export const routeOf = prompt => {
+    const text = String(prompt ?? "");
+    if (SEEN.test(text)) return SEARCH_ROUTE;
+    return /\bmy work ?iq (tool )?(calls?|requests?|usage|failures?|errors?|activity|interactions?|reliability|findings|problems)\b/i.test(text) ? WORKIQ_ROUTE : null;
+};
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
@@ -161,7 +172,10 @@ export function createCompletionGuard() {
         // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
         userPrompt(input = {}) {
             if (input.agentType) return isWireAgent({ name: input.agentType }) ? { additionalContext: ANSWER_IN_REPLY + HANDED_OVER } : undefined;
-            return selected || used ? { additionalContext: ANSWER_IN_REPLY } : undefined;
+            if (selected || used) return { additionalContext: ANSWER_IN_REPLY };
+            // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
+            const route = routeOf(input.prompt);
+            return route ? { additionalContext: `${route} ${ANSWER_IN_REPLY}` } : undefined;
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.

@@ -641,6 +641,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
                 return shiftDay(day, -((weekday + 6) % 7));
             };
+            // A point's bucket is the first day it covers inside the period, the same day its bucket is listed under: a week cut off by
+            // the period's start begins on that start, not its Monday.
+            const pointOf = iso => { const start = bucketOf(iso); return start < period.from ? period.from : start; };
             const key = row => SPLITS[splitBy](row) ?? "Unknown";
             const totalsByKey = rows.reduce((all, row) => all.set(key(row), (all.get(key(row)) ?? 0) + 1), new Map());
             const ranked = [...totalsByKey].sort((x, y) => y[1] - x[1]);
@@ -649,7 +652,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const kept = new Set([...ranked.slice(0, ranked.length === 9 ? 9 : 8).map(([value]) => value), ...failing]);
             const series = new Map();
             for (const row of rows) {
-                const name = kept.has(key(row)) ? key(row) : "Other", at = bucketOf(row.startedAt);
+                const name = kept.has(key(row)) ? key(row) : "Other", at = pointOf(row.startedAt);
                 const points = series.get(name) ?? new Map();
                 const point = points.get(at) ?? { bucket: at, calls: 0, succeeded: 0, failed: 0, interactions: new Set() };
                 point.calls++; if (row.outcome === "success") point.succeeded++; if (row.outcome === "failure") point.failed++; point.interactions.add(row.scenarioId);
@@ -661,7 +664,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const buckets = new Map();
             for (let start = bucketOf(`${period.from}T12:00:00Z`); start <= period.to; start = shiftDay(start, bucket === "day" ? 1 : 7)) {
                 const end = bucket === "day" ? start : shiftDay(start, 6);
-                buckets.set(start, bucketLabel({ from: start < period.from ? period.from : start, to: end > period.to ? period.to : end,
+                buckets.set(start < period.from ? period.from : start, bucketLabel({ from: start < period.from ? period.from : start, to: end > period.to ? period.to : end,
                     full: start >= period.from && end <= period.to, today, years: yearLong(period.from, period.to) }));
             }
             return {
@@ -885,8 +888,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 3 : 7, { hiding });
             // Groups in full reach the agent as a ready line and their counts, so they cost about twice their data; fewer when they'd crowd out the rest.
             for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - 9 * 1024; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
-            // What the guidance around a first part takes (reading, layout, phrases, chart, prompts: about 8 KB), and around a later part (about 2.5 KB).
-            const firstRoom = RESULT_BUDGET - 8 * 1024 - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
+            // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
+            // 8.5 KB), and around a later part (about 2.5 KB).
+            const firstRoom = RESULT_BUDGET - 8.5 * 1024 - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
             const pages = [[]];
             let left = firstRoom;
             for (const group of grouped.otherGroups ?? []) {
@@ -915,6 +919,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 period: { ...period, timeZone: context.timeZone },
                 filters: { tool: tool ?? null, service: service ?? null },
                 ...(details && at === 1 && byModel.length > 1 && { byModel }),
+                // Where the failed calls came from, by tool, over every group (not only this part's), for the summary above the lines.
+                ...(at === 1 && failed.length && { failedByTool: Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))
+                    .map(([tool, count]) => ({ tool, count })).sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool)) }),
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",

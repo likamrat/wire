@@ -203,10 +203,14 @@ function trendOf(result) {
         return { from, to, count, eligible, percent: eligible ? Math.round(count / eligible * 1000) / 10 : null }; };
     const [a, b] = [half(period.from, shift(cut, -1)), half(cut, period.to)];
     const phrase = side => `${sideRange(a, b)(side)} ${side.percent}% (${side.count} of ${side.eligible} interactions) had a problem`;
-    if (a.eligible < 10 || b.eligible < 10) return `Required: don't call the trend better or worse; each half of the period had too few interactions to tell (${a.eligible} and ${b.eligible}). Describe the days as the counts show them.`;
+    // The days that had a problem, each as its share of that day's interactions, percentage first, so no day is given as a bare count.
+    const yearly = yearLong(period.from, period.to);
+    const problemDays = days.filter(day => day.count > 0).map(day => `${dayLabel(day.date, yearly)}: ${day.eligible ? `${Math.round(day.count / day.eligible * 1000) / 10}% (${day.count} of ${day.eligible} interaction${day.eligible === 1 ? "" : "s"})` : `${day.count} interaction${day.count === 1 ? "" : "s"}`} had a problem`);
+    const dayLine = problemDays.length && problemDays.length <= 12 ? ` Any day you name is given as written here, percentage first, never as a bare count: ${problemDays.join("; ")}; every other day had none.` : "";
+    if (a.eligible < 10 || b.eligible < 10) return `Required: don't call the trend better or worse; each half of the period had too few interactions to tell (${a.eligible} and ${b.eligible}). Describe the days as the counts show them.${dayLine}`;
     const points = Math.round((b.percent - a.percent) * 10) / 10;
     return `Required: say whether it got better or worse only from this comparison of the period's two halves, never from your impression of the daily counts: ${phrase(a)}; ${phrase(b)}; `
-        + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + " Say it's a difference between the halves, not why.";
+        + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + ` Say it's a difference between the halves, not why.${dayLine}`;
 }
 
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
@@ -237,6 +241,8 @@ const nextOnce = guided => {
     return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
 };
 export function forAgent(tool, full) {
+    // Where failed calls came from reaches the agent once, as its ready line.
+    if (full?.whereLine) { const { failedByTool: _byTool, ...rest } = full; full = rest; }
     // Failed-call groups reach the agent once, as their ready lines.
     const { failures: _failures, ...lined } = full ?? {};
     const guided = nextOnce(full?.failureLines ? lined : full);
@@ -396,14 +402,26 @@ const guides = {
         // Every group's call times in words, slowest first, for a question about how long calls take: the chart isn't the only place they are.
         const timed = groups.filter(group => group.typical).sort((p, q) => (q.medianMs ?? 0) - (p.medianMs ?? 0));
         const timeLines = timed.length ? timed.map(group => `- ${group.label}: typical ${group.typical}, slowest 5% ${group.slowest5Percent} (${group.calls} call${group.calls === 1 ? "" : "s"})`).join("\n") : null;
+        // How failures changed over time: each bucket's failure rate in words, percentage first, so no month or week is given as a bare
+        // count of failed calls. A run of buckets with no calls is one line.
+        const points = result.timeSeries?.points ?? [], yearly = yearLong(period?.from, period?.to);
+        const runs = [];
+        for (const point of points) {
+            const last = runs.at(-1);
+            if (!point.calls && last && !last.calls && DAY.test(last.from ?? "") && DAY.test(point.to ?? "")) { last.to = point.to; last.merged = true; } else runs.push({ ...point });
+        }
+        const bucketLines = !timing && !failuresOnly && allFailed && points.length > 1 ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + runs.map(run => run.calls
+            ? `- ${run.label ?? run.from}: ${pct(run.failed ?? 0, run.calls)}% (${run.failed ?? 0} of ${run.calls} Work IQ tool call${run.calls === 1 ? "" : "s"}) failed`
+            : `- ${run.merged ? periodLabel(run.from, run.to, yearly) : run.label ?? run.from}: no Work IQ tool calls`).join("\n") : null;
         const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: the reading line already says which model a call counts under and that this shows where failures fell, not why: say it once there." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
             groupLines && !timing && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
                 : "Required: the text answers the breakdown itself, every group the chart shows: write the ready answer's lines as written, each group's share and its success rate in the same line; the chart only supports it."),
             why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
+        const lines = [groupLines, bucketLines].filter(Boolean).join("\n\n") || null;
         return {
-            ...(presented.length && { present: presented.join(" ") }),
+            ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
-            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(groupLines && { groupLines }), ...(standout && { standout }) }),
+            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || (outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer.")}`
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
@@ -439,7 +457,8 @@ const guides = {
             const bucketLines = result.splitBy === "outcome" ? null : (result.buckets ?? []).map(bucket => {
                 const points = result.series.map(series => ({ label: series.label, point: series.points.find(point => point.bucket === bucket.from) })).filter(item => item.point);
                 const all = points.reduce((s, item) => s + item.point.calls, 0), bad = points.reduce((s, item) => s + item.point.failed, 0);
-                const which = points.filter(item => item.point.failed).sort((p, q) => q.point.failed - p.point.failed).map(item => `${item.label} ${item.point.failed}`);
+                // Which series failed that week, each with its own failure rate that week, percentage first: never a bare count.
+                const which = points.filter(item => item.point.failed).sort((p, q) => q.point.failed - p.point.failed).map(item => `${item.label} ${pct(item.point.failed, item.point.calls)}% (${item.point.failed} of ${item.point.calls})`);
                 return `- ${bucket.label}: ${all ? `${pct(bad, all)}% (${bad} of ${all} Work IQ tool call${all === 1 ? "" : "s"}) failed${which.length ? `: ${which.join(", ")}` : ""}` : "no Work IQ tool calls"}`;
             }).join("\n");
             return {
@@ -1288,16 +1307,19 @@ export function guide(tool, input, result) {
         block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
+    // Where failed calls came from, by tool, from every group: the one summary above the failure lines, so none is written that the lines don't bear out.
+    const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
+    const whereLine = failed && byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
     return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer, ...(extra.splitBlock && { splitBlock: extra.splitBlock }) }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
-        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
+        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(whereLine && { whereLine }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: a summary of where they come from goes above the lines, never instead of them): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: said above the lines, never instead of them, " + (whereLine ? "as `whereLine` written whole, " : "") + "never a summary of your own by day or chat): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
                 + (result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
                 + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why." }),
