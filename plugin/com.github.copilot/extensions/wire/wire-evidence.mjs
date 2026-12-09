@@ -61,7 +61,10 @@ const WEEK_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends"]);
 // Only a period relative to now ("this week", "this month", "today", "so far") may be answered with the last 7 days when it's
 // nearly empty, and the answer says so; a day or range the user named is always answered as named, even when it's empty.
 const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
+// A question about how long calls take: its answer gives times only, never a failure list it didn't ask for.
+const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 export function calendarWeek(name, input, words, evidence) {
+    if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     if (!WEEK_TOOLS.has(name)) return input;
     const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
     if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
@@ -444,10 +447,10 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, count, when, models, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request, evidenceUrl: link }) => ({
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, count, when, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request, evidenceUrl: link }) => ({
         tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), count, ...(when && { when }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(codes?.length && { codes }),
-        ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }), ...(requestId && { requestId }), ...(requestIds?.length > 1 && { requestIds }), ...(request && { request }), ...(link && { evidenceUrl: link }) }));
+        ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }), ...(requestId && { requestId }), ...(requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(link && { evidenceUrl: link }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
@@ -467,6 +470,8 @@ function groupFailures(calls, timeZone = "UTC") {
         if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
         if (call.model && !group.models.includes(call.model)) group.models.push(call.model);
+        // Each model's own calls in the group, so a group behind several models says which model was behind which failure.
+        if (call.model) { const own = (group.byModel ??= new Map()).get(call.model) ?? { count: 0, starts: [] }; own.count++; if (call.startedAt) own.starts.push(call.startedAt); group.byModel.set(call.model, own); }
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
         groups.set(key, group);
@@ -474,7 +479,9 @@ function groupFailures(calls, timeZone = "UTC") {
     // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
     const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, models, requestIds, ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
+        .map(({ earliest, models, requestIds, byModel, ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
+            ...(byModel?.size > 1 && { modelSplit: [...byModel].map(([model, own]) => { const days = [...new Set(own.starts.sort().map(day))];
+                return `${model}: ${own.count} call${own.count === 1 ? "" : "s"}${days.length ? ` (${days.length > 1 ? `${days[0]}–${days.at(-1)}` : days[0]})` : ""}`; }).join("; ") }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -1081,7 +1088,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
         async trends(input = {}) { return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)); },
 
-        async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit } = {}) {
+        async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about } = {}) {
             // A question about one service, with no breakdown asked for, splits by tool (WIRE's default, by service, would be one row).
             const groupBy = asked ?? ([].concat(filters.workloads ?? []).length === 1 && !filters.tools?.length ? "tool" : undefined);
             if (groupBy === "model") return byModel({ days, from, to, filters });
@@ -1104,7 +1111,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // WIRE's aggregate can include hidden activity; while any card is hidden, only a visible-only summary is shared.
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
-                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }), ...whyFailed(snapshot, session, hidden, merged),
+                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }), ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged)),
                         ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true) };
                 }
                 return {
@@ -1130,7 +1137,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                     ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
-                    ...whyFailed(snapshot, session, hidden, merged),
+                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged)),
                 };
             });
         },

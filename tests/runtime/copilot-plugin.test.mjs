@@ -328,6 +328,12 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.match(two.parts[0].line, new RegExp(`Work IQ request IDs for support \\(one per call\\): ${ids(2).join(", ")}\\.`));
     const seven = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], count: 7, requestId: ids(7)[0], requestIds: ids(7) }] });
     assert.match(seven.parts[0].line, new RegExp(`${ids(7).slice(0, 5).join(", ")}, and 2 more on the cards in WIRE\\.`));
+    // WIRE's summary names the first call's ID; with several, every ID is said once, in the step, and the list agrees with the text.
+    const inSummary2 = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], message: undefined, summary: `Recorded error code InternalServerError. Work IQ request ID for support: ${ids(2)[0]}.`, count: 2, requestId: ids(2)[0], requestIds: ids(2) }] });
+    for (const id of ids(2)) assert.equal(inSummary2.parts[0].line.split(id).length - 1, 1, `${id} once`);
+    // A group behind several models says which model was behind which failure.
+    const split = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], count: 3, modelSplit: "GPT-6.2 Sol: 1 call (Nov 23); GPT-6.1 Sol: 2 calls (Nov 9)" }] });
+    assert.match(split.parts[0].line, / · By model: GPT-6\.2 Sol: 1 call \(Nov 23\); GPT-6\.1 Sol: 2 calls \(Nov 9\)/);
     // A report's failures by model come ready, chart and lines, for a question about which model was behind them.
     const byModel = guide("wire_find_failures", { days: 30, details: true }, { ...four, totals: { calls: 99, succeeded: 80, failed: 19 }, byModel: [{ label: "GPT-6.1 Sol", count: 11 }, { label: "GPT-6.2 Astra", count: 8 }] });
     assert.equal(byModel.modelLines, "- GPT-6.1 Sol: 57.9% (11 of 19) of the failed calls\n- GPT-6.2 Astra: 42.1% (8 of 19) of the failed calls");
@@ -850,6 +856,15 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(timed.present, /write `timeLines` as written.*said once: no table repeats them unless the user asked for one.*A timing answer gives times only, no success or failure rates unless the user asked/,
         "each time once, and no rates nobody asked for");
     assert.equal(timed.timeLines, "- workiq-ask: typical 18.6 s, slowest 5% 1 min 30 s (13 calls)\n- workiq-fetch: typical 1.3 s, slowest 5% 8.6 s (7 calls)", "every tool's times in words, not only in the chart");
+    // A timing question gets times only: no failure list or success rates it didn't ask for.
+    const timingOnly = guide("wire_query", { about: "timing" }, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 20, succeeded: 19, failed: 1 },
+        groups: [{ ...group("workiq-ask", 13), failed: 1, succeeded: 12, typical: "18.6 s", slowest5Percent: "1 min 30 s", medianMs: 18600 }, { ...group("workiq-fetch", 7), typical: "1.3 s", slowest5Percent: "8.6 s", medianMs: 1300 }],
+        failures: { groups: [{ tool: "workiq-ask", count: 1, message: "Timed out.", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] } });
+    assert.equal(timingOnly.failureLines, undefined);
+    assert.doesNotMatch(timingOnly.answerBlock, /Why calls failed|succeeded/);
+    assert.match(timingOnly.answerBlock, /- workiq-ask: typical 18\.6 s, slowest 5% 1 min 30 s \(13 calls\)/);
+    const { calendarWeek: weekOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.equal(weekOf("wire_query", { groupBy: "tool" }, "How long do my Work IQ calls take, tool by tool?", {}).about, "timing");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
     const served = spec(byService);
@@ -1690,6 +1705,7 @@ test("WIRE agent token answers give the period's input and output, grouped total
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
+        assert.match(plain.reading.rule, /^Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once/, "the other reading is said once, in the answer's own first line");
         // An input-and-output question gets a ready chart of where the tokens went, not only the daily line.
         const split = JSON.parse(/```chart\n(.*)\n```/s.exec(plain.splitBlock)[1]);
         assert.deepEqual(split.data.values.map(row => [row.k, row.n]), [["Read from cache", 8900], ["Written to cache", 900], ["Fresh input", 150], ["Output", 1050]]);
