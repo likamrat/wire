@@ -401,6 +401,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
         assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
+        assert.match(said.answer, /never merged, shortened, put in your own words or re-tabulated into a table of your own/, "failure groups are given as their lines, never a table of the model's own");
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
         const week = await wire.evidence.findFailures({ days: 7 });
         assert.equal(week.lastSevenDays, undefined, "a rolling period is already the last 7 days");
