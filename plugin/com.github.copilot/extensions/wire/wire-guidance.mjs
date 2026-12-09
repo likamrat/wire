@@ -260,6 +260,8 @@ export function forAgent(tool, full) {
     const parts = Array.isArray(sent.parts) && sent.parts.every(part => part?.line) ? sent.parts.map(part => ({ line: part.line })) : sent.parts;
     // The smaller groups reach the agent once, as their ready lines.
     const { otherGroups: _otherGroups, ...withoutOther } = sent;
+    // Search matches reach the agent once, as their ready lines under each heading.
+    if (sent.sections) { const { matches: _matches, ...lines } = sent; return { ...lines, reply: COMPOSE_FIRST }; }
     return { ...(sent.otherParts ? withoutOther : sent), reply: COMPOSE_FIRST, ...(groups && { groups }), ...(parts && { parts }) };
 }
 export function answerText(guided) {
@@ -665,7 +667,6 @@ const guides = {
         const byCategory = new Map();
         for (const match of result.matches ?? []) byCategory.set(match.category ?? "Other matches", [...(byCategory.get(match.category ?? "Other matches") ?? []), match]);
         if (!byCategory.size) return {};
-        const groups = [...byCategory].map(([category, list]) => `${category} (${tally(list)})`);
         const shown = result.matches ?? [], listed = sum(shown), own = inInteractions(shown);
         // WIRE's own total leads; the listed matches say how many are in interactions and how many elsewhere.
         const total = Number.isSafeInteger(result.total) && result.total >= listed ? result.total : listed;
@@ -680,8 +681,11 @@ const guides = {
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [found, ...[...byCategory].map(([category, list]) => `**${category} (${tally(list)})**\n${list.map(line).join("\n")}`)].join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");
-        return { listBlock, listMark: [...byCategory.keys()][0], found, present: `Required: write the reply yourself from \`matches\`: open with \`found\` as written (matches, not calls or requests: one interaction can match more than once), then the matches, before you complete, under these category headings, with their counts as written, in this order, even when there's only one: ${groups.join("; ")}. `
-            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, how many times it matched in that interaction when `count` is over 1, its `quote` in quote marks exactly as given (whole, never shortened further: it is WIRE's text, ending on a whole word, with \"…\" where WIRE's text was cut), and its evidence link." };
+        // Each match reaches the agent as its one ready line, under its heading: separate fields (a time, a quote) only invite retyping.
+        const sections = [...byCategory].map(([category, list]) => ({ heading: `**${category} (${tally(list)})**`, lines: list.map(line) }));
+        return { listBlock, listMark: [...byCategory.keys()][0], found, sections, present: "Required: write the reply yourself: open with `found` as written (matches, not calls or requests: one interaction can match more than once), then every entry in `sections`, in order, before you complete: "
+            + "its `heading` as written, then each of its `lines` written whole, exactly as given, one per match: its time, where the text appears, its quote (in quote marks, WIRE's text ending on a whole word, with \"…\" where WIRE's text was cut) and its link are WIRE's own, never retyped, reworded, shortened or left out. "
+            + (result.unsearched ? "Then `unsearched` as written." : "") };
     },
 
     wire_eval_patterns(input, result) {
@@ -1396,7 +1400,7 @@ export function guide(tool, input, result) {
     // Where failed calls came from, by tool, from every group: the one summary above the failure lines, so none is written that the lines don't bear out.
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
     const whereLine = failed && byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }) }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),

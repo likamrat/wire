@@ -299,6 +299,12 @@ test("results whose ready text would be the whole answer send the agent parts to
         assert.ok(result.guided.answerBlock || result.guided.listBlock, `${tool}: the completion check still has the finished text`);
     }
     const sent = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => failure)).textResultForLlm);
+    // Each Search match reaches the agent as one ready line under its heading (its date, quote and link as WIRE gave them), never as
+    // separate fields to retype.
+    const searched = resultData((await toolResult("wire_search", { query: "took too long" }, async () => ({ ...search, matches: [{ ...search.matches[0], recorded: "Sep 8, 9:48 AM", quote: "…Work IQ took too long to respond" }] }))).textResultForLlm);
+    assert.equal(searched.matches, undefined);
+    assert.deepEqual(searched.sections, [{ heading: "**Recorded actions (1 match)**",
+        lines: ["- workiq-ask · Sep 8, 9:48 AM · in the content · \"…Work IQ took too long to respond\" · [Open in WIRE](http://127.0.0.1:4000/request?record=y)"] }]);
     // Each failure reaches the agent as one ready line holding its error, what was asked and by whom, its step and link.
     assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" (no HTTP status or Work IQ request ID recorded) · Request: \"Find the notes\" · written by you · "
         + "What you can do: Retry the request; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
@@ -559,6 +565,12 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const overTime = JSON.parse(/```chart\n(.*)\n```/s.exec(monthly.chartBlock)[1]);
         assert.deepEqual([...new Set(overTime.data.values.map(row => row.k))], ["Oct 2026", "Nov 2026"], "the chart is the change over time, not the services");
         assert.equal(overTime.chart_spec.title, "26.7% (8 of 30) of Work IQ tool calls failed; highest Nov 2026: 60% (6 of 10)");
+        // Failed calls only, split by tool: the chart is still the months, not the tools.
+        const failedMonthly = guide("wire_query", { from: "2026-10-01", to: "2026-11-30", bucket: "month", groupBy: "tool", filters: { outcomes: ["failure"] } }, { period: { from: "2026-10-01", to: "2026-11-30", timeZone: "UTC" }, groupBy: "tool",
+            filters: { outcomes: ["failure"] }, totals: { calls: 8, succeeded: 0, failed: 8 }, groups: [{ label: "workiq-fetch", calls: 5, failed: 5, allCalls: 20 }, { label: "workiq-ask", calls: 3, failed: 3, allCalls: 10 }],
+            timeSeries: { bucket: "month", points: [{ from: "2026-10-01", to: "2026-10-31", label: "Oct 2026", calls: 2, allCalls: 20 }, { from: "2026-11-01", to: "2026-11-30", label: "Nov 2026", calls: 6, allCalls: 10 }] } });
+        assert.deepEqual(JSON.parse(/```chart\n(.*)\n```/s.exec(failedMonthly.chartBlock)[1]).data.values.map(row => row.k), ["Oct 2026", "Nov 2026"]);
+        assert.ok(failedMonthly.groupLines.startsWith("**By month:**\n- Oct 2026: 10% (2 of 20 Work IQ tool calls) failed"));
         // "Errors" read as failed calls names the other reading in the answer itself.
         assert.equal(flags("wire_find_failures", { days: 7 }, "What errors did I have last week?", monday).errorsAsked, true);
         if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
@@ -1064,7 +1076,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.doesNotMatch(JSON.stringify([oneFailure.reading, oneFailure.chart, oneFailure.chartBlock]), /America\/Los_Angeles/, "readings name the zone as WIRE's screens do");
     assert.match(oneFailure.reading.interpretation, /Los Angeles time/);
     const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
-    assert.match(search.present, /^Required: .*open with `found` as written \(matches, not calls or requests.*even when there's only one: Recorded actions \(3 matches\)\./, "Search matches sit under their category name and count, counted as matches");
+    assert.match(search.present, /^Required: .*open with `found` as written \(matches, not calls or requests.*every entry in `sections`, in order.*its `heading` as written/);
+    assert.equal(search.sections[0].heading, "**Recorded actions (3 matches)**", "Search matches sit under their category name and count, counted as matches");
     const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: { label: "Your prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
         totals: { calls: 19, succeeded: 13, failed: 6, successPercent: 68.4 } }, b: { label: "Agent prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
         totals: { calls: 1, succeeded: 1, failed: 0, successPercent: 100 } } });
@@ -1491,7 +1504,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const quoted = guide("wire_search", { query: "took too long" }, { total: 1, matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM",
         quote: "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond", evidenceUrl: "http://127.0.0.1:4000/request?record=a" }] });
     assert.match(quoted.listBlock, / · "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond" · \[Open in WIRE\]/, "the matched text, whole, in quote marks");
-    assert.match(quoted.present, /its `quote` in quote marks exactly as given \(whole, never shortened further: it is WIRE's text, ending on a whole word, with "…" where WIRE's text was cut\)/);
+    assert.match(quoted.present, /each of its `lines` written whole, exactly as given.*its time, where the text appears, its quote .* and its link are WIRE's own, never retyped/);
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
     guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.");
