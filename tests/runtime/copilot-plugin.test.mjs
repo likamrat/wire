@@ -246,9 +246,9 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {}, byPeriod = false } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {}, byPeriod = false, firstFailure = "2026-12-02T10:00:00Z" } = {}) {
     const seen = [];
-    const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
+    const a = failedCall("s-1", "c-1", firstFailure, "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
     // One call carries WIRE's service reading; the others are as an older WIRE sends them.
     const ok = { scenarioId: "s-3", sourceSessionId: "chat-s-3", toolCallId: "c-3", startedAt: "2026-12-01T10:00:00Z", tool: "workiq-fetch",
@@ -584,6 +584,17 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
 });
 
 test("WIRE agent tools report WIRE's counts and recorded reasons, with only a short excerpt of the prompt", async () => {
+    // Call and card times name the year only when the listed calls cross a year.
+    for (const [firstFailure, started, recorded] of [["2026-12-02T10:00:00Z", "Dec 2, 10:00:00 AM", /^Dec 2, 10:00 AM$/],
+        ["2025-12-30T10:00:00Z", "Dec 30, 2025, 10:00:00 AM", /^Dec 30, 2025, 10:00 AM$/]]) {
+        const span = await fakeWire({ firstFailure });
+        try {
+            const listed = await span.evidence.findFailures({ from: "2025-12-01", to: "2026-12-03", details: true });
+            const first = listed.failures.find(call => call.toolCallId === "c-1");
+            assert.equal(first.started, started);
+            assert.match(JSON.stringify(listed), new RegExp(recorded.source.slice(1, -1)));
+        } finally { await span.close(); }
+    }
     const wire = await fakeWire();
     try {
         const result = await wire.evidence.findFailures({ days: 7, details: true });

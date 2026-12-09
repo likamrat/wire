@@ -87,7 +87,10 @@ function problemOf(call, raw, fact) {
  * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall).
  */
 export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false }) {
-    const format = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const yearOf = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
+    const callYears = new Set(calls.map(call => call.startedAt).filter(value => !Number.isNaN(ms(value))).map(value => yearOf.format(new Date(value))));
+    // Call times name their year in a year-long period (`years`) or when the calls listed fall in more than one year.
+    const format = new Intl.DateTimeFormat(locale, { timeZone, ...((years || callYears.size > 1) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
     const local = value => Number.isNaN(ms(value)) ? null : format.format(new Date(value));
     const day = value => dayFormat.format(new Date(value));

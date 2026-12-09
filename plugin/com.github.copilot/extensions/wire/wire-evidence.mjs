@@ -210,13 +210,28 @@ function totals(value) {
 function newestFirst(a, b) { return String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")); }
 
 
+// Whether the times an answer lists fall in more than one year, on WIRE's clock: then each time names its year.
+const yearSpans = new WeakMap();
+function spansYears(snapshot) {
+    const data = snapshot?.data;
+    if (!data || typeof data !== "object") return false;
+    if (!yearSpans.has(data)) {
+        const { timeZone } = snapshot.context ?? {};
+        const year = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
+        const years = new Set([...(data.analytics?.calls ?? []).map(call => call.startedAt), ...(data.scenarios ?? []).map(item => item.userPrompt?.sourceTimestamp)]
+            .filter(value => value && !Number.isNaN(Date.parse(value))).map(value => year.format(new Date(value))));
+        yearSpans.set(data, years.size > 1);
+    }
+    return yearSpans.get(data);
+}
+
 // The time a WIRE card shows ("Recorded Dec 3, 2:54 PM"): the message's own time, else its first
 // timed call, so the agent names a card the way the user sees it.
 function cardTime(snapshot, scenario, own) {
     const starts = own.map(call => call.startedAt).filter(Boolean).sort();
     const when = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt].find(value => value && !Number.isNaN(Date.parse(value))) ?? null;
     const { timeZone, locale } = snapshot.context;
-    return { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
+    return { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
 }
 
 // What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
@@ -852,7 +867,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     function calls(snapshot) {
         const evidence = index(snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
-        const format = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+        const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
         return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local, snapshot.data.modelNames));
     }
