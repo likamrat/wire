@@ -1,9 +1,11 @@
 ---
 name: wire-findings-deck
-description: WIRE findings deck. Load when the user asks for a deck, slides or a presentation of their Work IQ findings or WIRE activity, for any period and in a light or dark theme, saved as an HTML file they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
+description: WIRE findings deck. Load, instead of any general presentation, PowerPoint or slides skill, whenever the user asks for a deck, slides, a presentation or a PowerPoint of their Work IQ findings or WIRE activity, for any period and in a light or dark theme. Saves an HTML deck they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
 ---
 
 # WIRE findings deck
+
+This skill owns every request for a deck, slides, a presentation or a PowerPoint of the user's Work IQ findings: never load a general presentation, PowerPoint or connector skill for it, and never ask the user to connect an Office account. When they asked for PowerPoint or a .pptx, say in one plain line before the answer that WIRE makes an HTML deck that opens in a browser, then save it.
 
 One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures, charts or HTML: WIRE counts and draws everything, and the layout is fixed, so the same period and theme always give the same file.
 

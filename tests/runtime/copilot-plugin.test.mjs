@@ -2352,6 +2352,18 @@ test("setup finds the Git that the Copilot app installs", async () => {
     }
 });
 
+test("deck requests that say PowerPoint, slides or presentation route to WIRE's findings deck, never a general presentation skill", async () => {
+    const skill = readFileSync(new URL("../../plugin/skills/wire-findings-deck/SKILL.md", import.meta.url), "utf8");
+    const description = /^description: (.*)$/m.exec(skill)[1];
+    for (const word of ["deck", "slides", "presentation", "PowerPoint", "Work IQ findings"]) assert.ok(description.includes(word), word);
+    assert.match(description, /instead of any general presentation, PowerPoint or slides skill/);
+    assert.match(skill, /never load a general presentation, PowerPoint or connector skill/);
+    assert.match(skill, /HTML deck that opens in a browser/);
+    const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    assert.match(agent, /a PowerPoint of their Work IQ findings \| `wire-findings-deck`, never a general presentation, PowerPoint or connector skill/);
+    assert.match(/^description: (.*)$/m.exec(agent)[1], /also when they say slides, presentation or PowerPoint/);
+});
+
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
     const manifest = JSON.parse(readFileSync(new URL("../../plugin/plugin.json", import.meta.url), "utf8"));
