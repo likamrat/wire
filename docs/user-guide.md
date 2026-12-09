@@ -620,6 +620,9 @@ Open **Dates** for **Last 7 days**, **Last 14 days**, **Last 30 days** or
   over. A model counts Work IQ tool calls the same way as in Analyze.
 - Series checkboxes show or hide series without changing percentages.
 - A reload keeps the measure and dates, but not private chat or tool filters.
+- If new activity arrives while Trends loads your dates, it loads them again.
+  If it still can't, it names the dates and the failed call, says what the
+  chart still shows, and offers **Read stored activity**.
 
 ### Read the measures
 
@@ -944,8 +947,10 @@ Open **Account** at the bottom of the sidebar. **Sign out of this instance**
 stops collection and hides saved activity in every tab of this WIRE, without
 deleting it. It doesn't sign you out of GitHub or the Copilot app.
 
-The name and avatar come from the Copilot app source's GitHub account. A
-neutral icon means the profile isn't available; it doesn't affect collection.
+The name and avatar come from the Copilot app source's GitHub account. They
+stay when you move between workspaces in the Copilot app and change only when
+the account does. A neutral icon means the profile isn't available; it doesn't
+affect collection.
 
 ## Help, Feedback and the sidebar
 
