@@ -156,6 +156,18 @@ describe("civil date/time contract", () => {
         assert.deepEqual(records, before);
     });
 
+    test("a dated period's daily and weekly series run from its first to its last day, not only between days with calls", () => {
+        const records = recordsAt(["2026-11-03T18:00:00Z", "2026-11-12T18:00:00Z"]);
+        const options = bucket => ({ bucket, timeContext: context("America/Los_Angeles"), filters: { from: "2026-11-01", to: "2026-11-30" } });
+        const daily = buildActivityAnalytics(records, options("day")).timeSeries.points;
+        assert.deepEqual([daily.length, daily[0].date, daily.at(-1).date, daily.at(-1).total], [30, "2026-11-01", "2026-11-30", 0]);
+        const weekly = buildActivityAnalytics(records, options("week")).timeSeries.points;
+        assert.deepEqual(weekly.map(point => [point.from, point.to, point.total]), [["2026-11-01", "2026-11-01", 0], ["2026-11-02", "2026-11-08", 1],
+            ["2026-11-09", "2026-11-15", 1], ["2026-11-16", "2026-11-22", 0], ["2026-11-23", "2026-11-29", 0], ["2026-11-30", "2026-11-30", 0]]);
+        assert.deepEqual(buildActivityAnalytics(records, { bucket: "day", timeContext: context("America/Los_Angeles") }).timeSeries.points.map(p => p.date).slice(0, 1), ["2026-11-03"],
+            "All dates still starts at the first day with calls");
+    });
+
     test("daily timelines span more than 400 days without losing honest gaps or undated counts", () => {
         const from = "2025-01-01", to = time.addDays(from, 401);
         const records = recordsAt([from + "T12:00:00Z", to + "T12:00:00Z", null]);
