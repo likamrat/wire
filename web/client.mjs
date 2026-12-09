@@ -12135,7 +12135,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     api.startAccess();
     const formatChecked = (value, exact = false) => (exact ? time.formatTime : time.formatMoment)(new Date(value).toISOString(), viewerTime);
-    appUpdate = assessmentFactories.mountAppUpdate?.({ capability, formatChecked, problemMessage: ux.problemMessage,
+    appUpdate = assessmentFactories.mountAppUpdate?.({ capability, currentCapability: () => api.capability?.(), formatChecked, problemMessage: ux.problemMessage,
         // Areas whose unsaved edits this tab keeps through a reload or restart.
         unsavedAreas: () => [
             (collectionSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) && $("settingsView"),

@@ -1608,7 +1608,7 @@ test("WIRE agent tools say when WIRE isn't running", async () => {
 
 test("WIRE agent tools say plainly when WIRE is too busy to answer, with WIRE's own reason", async () => {
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const reason = "Too many active local panels. Close unused panels or wait for inactive panel connections to expire.";
+    const reason = "WIRE already has 128 tabs and panels in use, so this one wasn't opened. Close WIRE tabs you aren't using, then reload this page.";
     const server = await listen((req, res) => { res.statusCode = 429; json({ error: reason })(req, res); });
     try {
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }) });

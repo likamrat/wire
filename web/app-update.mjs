@@ -134,7 +134,7 @@ function progress(value) {
  * Page-owned controls never renew a capability or replay an update command. A page
  * whose grant lapsed reloads to get a new one (see renewPage).
  */
-export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], loadedEntry, runtimeId, formatChecked, openNotes, problemMessage }) {
+export function mountAppUpdate({ capability, currentCapability, blocked, unsavedAreas = () => [], loadedEntry, runtimeId, formatChecked, openNotes, problemMessage }) {
     const $ = id => document.getElementById(id);
     const dialog = $("appUpdateFence"), notice = $("appUpdateNotice"), manual = $("appUpdateCheck"), automatic = $("appUpdateAuto");
     const entry = new URL(loadedEntry);
@@ -839,9 +839,11 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         // and keeps it while an operation it started still needs checking.
         const opening = !panelVerified && openingStatusOnly;
         if (event.persisted || expected || changingPreferences || !uuid(runtimeId) || !storageAvailable || !opening && !state || reason()) return;
-        void fetch(opening || state.supported ? "/api/app-update/release-panel" : "/api/session/release", {
-            ...fixed, method: "POST", keepalive: true, body: JSON.stringify(opening ? { startingRuntime: runtimeId } : {}),
-            headers: { "Content-Type": "application/json", "X-Board-Capability": capability },
+        // A connection the page renewed is not a page grant; it is released like any panel's.
+        const current = currentCapability?.() ?? capability, renewed = current !== capability;
+        void fetch(!renewed && (opening || state.supported) ? "/api/app-update/release-panel" : "/api/session/release", {
+            ...fixed, method: "POST", keepalive: true, body: JSON.stringify(!renewed && opening ? { startingRuntime: runtimeId } : {}),
+            headers: { "Content-Type": "application/json", "X-Board-Capability": current },
         }).catch(() => {});
     }, true);
     window.addEventListener("pageshow", event => {

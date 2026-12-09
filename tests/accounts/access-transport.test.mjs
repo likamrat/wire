@@ -579,6 +579,20 @@ test("a visibility wake during renewal cannot attach a watch to the retired capa
     assert.equal(app.watches.at(-1).input.after, null);
 });
 
+test("a closing or reloading page doesn't open a replacement connection when the browser cancels its watch", async t => {
+    const pagehide = [];
+    globalThis.addEventListener = (type, listener) => { if (type === "pagehide") pagehide.push(listener); };
+    t.after(() => { delete globalThis.addEventListener; });
+    const app = watched(t, path => path === "/api/session"
+        ? Promise.resolve(Response.json({ capability: "b".repeat(64), runtimeId, accessBootstrap: bootstrap }))
+        : Promise.resolve(Response.json({})));
+    await app.respond(seed({ retained: true, wire: "signed-in" }));
+    for (const listener of pagehide) listener({ persisted: false });
+    app.watches.at(-1).reject(new TypeError("Failed to fetch"));
+    await tick(); await tick();
+    assert.deepEqual(app.requests.filter(request => request.path === "/api/session"), []);
+});
+
 test("failed renewal initiated by a private read recovers the watch without replaying that read", async t => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     let renewals = 0;

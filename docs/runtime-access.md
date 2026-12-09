@@ -59,7 +59,10 @@ random capabilities, TTL and the 128-panel limit still apply.
 
 - Each page GET allocates a capability, including on reload. A page releases
   its own capability when it leaves, unless the browser keeps it for Back or
-  it still has an operation whose result it needs to check.
+  it still has an operation whose result it needs to check. A leaving page
+  never renews its connection. At the 128-panel limit, the panel silent longest
+  (no request for 15 seconds and none in progress) is retired so a new tab can
+  open; an open page's access watch keeps it in use.
 - **Update and restart** installs once for this instance, whichever view asks.
   No other view is asked for permission or counted, so a closed, sleeping,
   offline or second-profile view can't stop it. A second click in any view

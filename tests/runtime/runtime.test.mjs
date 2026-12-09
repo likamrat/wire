@@ -143,6 +143,26 @@ test("unsupported session handshakes require an update before consuming any of t
     assert.equal((await post(origin, "/api/snapshot", {}, owners[1])).status, 200);
 });
 
+test("at the panel cap, the panel silent longest gives way to a new tab; busy and recently used panels stay", async t => {
+    const { origin } = await fixture(t, { silentPanelMs: 200 });
+    const owners = [];
+    for (let index = 0; index < 128; index++) owners.push(await session(origin));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal((await post(origin, "/api/snapshot", {}, owners[1])).status, 200);
+    // A request still arriving keeps owners[0] in use, however long ago it was issued.
+    const url = new URL(origin + "/api/snapshot");
+    const busy = request({ host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: {
+        Origin: origin, "Content-Type": "application/json", "Content-Length": 2, "X-Board-Capability": owners[0] } });
+    const answered = new Promise(resolve => busy.on("response", response => { response.resume(); response.on("end", () => resolve(response.statusCode)); }));
+    busy.flushHeaders();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    try { assert.equal((await nativeFetch(origin + "/")).status, 200); }
+    finally { busy.end("{}"); }
+    assert.equal(await answered, 200);
+    assert.equal((await post(origin, "/api/snapshot", {}, owners[2])).status, 403, "The panel silent longest was retired.");
+    for (const kept of [owners[0], owners[1], owners[3]]) assert.equal((await post(origin, "/api/snapshot", {}, kept)).status, 200);
+});
+
 test("current canvas reuses one compatible authority for 130 opens and reads, then releases only itself", async t => {
     const { runtime, origin } = await fixture(t), requests = [];
     runtime.server.on("request", request => requests.push({
