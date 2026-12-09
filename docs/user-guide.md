@@ -321,7 +321,10 @@ Read targets and outcomes on the call itself.
 
 ### Activity over time
 
-**Work IQ tool calls over time** shows calendar days, even for long ranges.
+**Work IQ tool calls over time** shows calendar days, even for long ranges. A
+chosen period runs from its first day to its last, such as Nov 1 through
+Nov 30, even when its first or last days had no calls. **All dates** starts on
+the first day with calls.
 
 - When the days don't fit, scroll the chart. Long timelines show 90 days at a
   time; **Earlier dates**, **Later dates**, **First dates** and **Latest
