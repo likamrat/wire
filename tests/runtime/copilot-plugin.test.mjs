@@ -349,6 +349,17 @@ test("results whose ready text would be the whole answer send the agent parts to
     const errors = guide("wire_find_failures", { days: 7, errorsAsked: true }, four);
     assert.match(errors.reading.interpretation, /\. This counts failed calls; the other reading is interactions with any problem\.$/);
     assert.doesNotMatch(guide("wire_find_failures", { days: 7 }, four).reading.interpretation, /other reading is interactions/);
+    // A recorded value asked for (a request ID) opens the answer, from the failure whose message asks for one, never only inside a line.
+    const supportIds = ["500e97db-b7ab-4e78-bac6-a51a040a1adf", "e3a0715c-16ce-4afc-9bdd-49cc7563a395"];
+    const withIds = { ...four, groups: [{ ...four.groups[0], kindTitle: "Service error", failedAt: "Nov 9, 7:13:05 AM", message: "Policy could not be loaded. Contact support with the request ID.", requestId: supportIds[0], requestIds: supportIds },
+        { ...four.groups[1], requestId: "e3e4b9be-0f68-4865-aeb7-fad757b7e6e7" }] };
+    const askedId = guide("wire_find_failures", { days: 7, valueAsked: ["requestId"] }, withIds);
+    assert.equal(askedId.askedLines, `**Work IQ request IDs WIRE recorded:** ${supportIds.join(", ")} (workiq-fetch, Service error, failed at Nov 9, 7:13:05 AM).`);
+    assert.match(askedId.answer, /^Required: write the reply yourself, opening with `askedLines` as written/);
+    assert.ok(askedId.answerBlock.startsWith(askedId.askedLines), "the ready text leads with it too");
+    assert.equal(guide("wire_find_failures", { days: 7 }, withIds).askedLines, undefined);
+    const { calendarWeek: wordsOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.deepEqual(wordsOf("wire_find_failures", { days: 7 }, "Work IQ said to contact support with the request ID when my ask call failed on Nov 9. What was the request ID?", {}).valueAsked, ["requestId"]);
     // A recorded code a message doesn't name is printed with it, never dropped (Copilot's generic "failure" marker isn't a code).
     const coded = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], codes: ["InternalError", "failure"], message: "The retrieval request could not be completed." }] });
     assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." \(no HTTP status or Work IQ request ID recorded\) · /,

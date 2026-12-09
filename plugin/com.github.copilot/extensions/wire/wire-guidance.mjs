@@ -1436,7 +1436,8 @@ export function guide(tool, input, result) {
         `So this answer uses the other reading, the last 7 days (${range(week)}): ${week.failedPhrase}.`].join("\n");
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
-        ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
+        ? failureAnswer({ ...result, ...(groups && { groups }) }, [askedOf(input, result), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
+    const askedLines = failed && !week && !laterPage ? askedOf(input, result) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock }) ?? "") : chart;
     // A named day or range with no activity is answered as that range, plainly: never replaced by another period.
     const callsIn = result.totals?.calls ?? result.visibleOnly?.totals?.calls ?? (Array.isArray(result.series) ? result.series.reduce((sum, s) => sum + (s.calls ?? 0), 0) : null)
@@ -1460,15 +1461,41 @@ export function guide(tool, input, result) {
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
-        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(whereLine && { whereLine }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
+        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with `reading.interpretation` as written, whole: it says in words how the period was read. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: said above the lines, never instead of them, " + (whereLine ? "as `whereLine` written whole, " : "") + "never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                : (askedLines ? "Required: write the reply yourself, opening with `askedLines` as written: it is the value the user asked for, so it comes first, never only inside a failure line. Then `reading.interpretation` as written, whole: it says in words how the period was read. "
+                : "Required when explaining failures: write the reply yourself, opening with `reading.interpretation` as written, whole: it says in words how the period was read. ")) + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: said above the lines, never instead of them, " + (whereLine ? "as `whereLine` written whole, " : "") + "never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
                 + (result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
                 + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
+}
+
+// The recorded value the user asked for (a request ID, a code or status, the time a call failed), from every failure group, as
+// the lines the answer opens with. For a request ID, the failures whose own message asks for one come first, when there are any.
+function askedOf(input, result) {
+    const asked = Array.isArray(input?.valueAsked) ? input.valueAsked : [];
+    if (!asked.length) return null;
+    const all = [...(result.groups ?? []), ...(result.otherGroups ?? [])];
+    const ids = group => [...new Set([...(group.requestIds ?? []), ...(group.requestId ? [group.requestId] : [])])];
+    const what = group => [group.tool, group.kindTitle, group.failedAt ? `failed at ${group.failedAt}` : group.when].filter(Boolean).join(", ");
+    const said = group => String(group.message ?? group.recorded ?? group.summary ?? "");
+    const lines = [];
+    if (asked.includes("requestId")) {
+        const withIds = all.filter(group => ids(group).length), named = withIds.filter(group => /request id/i.test(said(group)));
+        const chosen = named.length ? named : withIds, count = chosen.reduce((sum, group) => sum + ids(group).length, 0);
+        lines.push(!chosen.length ? "WIRE recorded no Work IQ request ID for these failed calls; for support, give the card's link and the time the call failed."
+            : chosen.length === 1 ? `**Work IQ request ID${count === 1 ? "" : "s"} WIRE recorded:** ${ids(chosen[0]).join(", ")} (${what(chosen[0])}).`
+            : `**Work IQ request IDs WIRE recorded:**\n${chosen.map(group => `- ${what(group)}: ${ids(group).join(", ")}`).join("\n")}`);
+    }
+    if (asked.includes("code")) {
+        const coded = all.map(group => [group, [...(group.codes ?? []).filter(code => code !== "failure").map(code => `code ${code}`), group.httpStatus && `HTTP ${group.httpStatus}`].filter(Boolean)]).filter(([, codes]) => codes.length);
+        lines.push(coded.length ? `**Recorded codes:**\n${coded.map(([group, codes]) => `- ${what(group)}: ${codes.join(", ")}`).join("\n")}` : "WIRE recorded no error code or HTTP status for these failed calls.");
+    }
+    if (asked.includes("time")) lines.push(`**When the calls failed:**\n${all.map(group => `- ${[group.tool, group.kindTitle].filter(Boolean).join(", ")}: ${group.failedAt ?? group.when ?? "time not recorded"}`).join("\n")}`);
+    return lines.join("\n\n") || null;
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
