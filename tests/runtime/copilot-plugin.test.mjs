@@ -701,6 +701,18 @@ test("daily problem counts keep days with interactions but no problems, so halve
     } finally {
         await wire.close();
     }
+    // Call activity is calls and interactions per day: WIRE's share of each day in its Trends week isn't passed on as a share of anything.
+    const calls = (date, count) => ({ date, complete: true, values: { rhythm: [{ id: "rhythm", label: "Call activity", count, eligible: 59, percent: Math.round(count / 59 * 1000) / 10, calls: count, interactions: 2 }] } });
+    const busy = await fakeWire({ trends: { revision: 7, totals: { calls: 59, interactions: 4, values: { rhythm: [{ id: "rhythm", label: "Call activity", count: 59, eligible: 59, percent: 100, calls: 59, interactions: 4 }] } },
+        days: [calls("2026-11-27", 41), calls("2026-11-28", 18)], members: [] } });
+    try {
+        const rhythm = (await busy.evidence.trends({ days: 14, measures: ["rhythm"] })).measures.rhythm;
+        assert.deepEqual(rhythm.daily.map(entry => entry.values), [[{ calls: 41, interactions: 2 }], [{ calls: 18, interactions: 2 }]]);
+        assert.deepEqual(rhythm.overall.map(({ calls, interactions, count, eligible, percent }) => ({ calls, interactions, count, eligible, percent })),
+            [{ calls: 59, interactions: 4, count: undefined, eligible: undefined, percent: undefined }]);
+    } finally {
+        await busy.close();
+    }
 });
 
 test("WIRE agent call times read on WIRE's clock, as the card shows them", async () => {
@@ -1768,7 +1780,7 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.deepEqual([result.tokens.total, result.tokens.withTokens, result.tokens.input, result.tokens.output, result.tokens.inputParts],
             [11000, 2, 9950, 1050, { fresh: 150, cacheRead: 8900, cacheWrite: 900 }], "input and output add up to WIRE's own total");
         assert.deepEqual(result.tokens.largest.map(item => item.tokens), [10000, 1000]);
-        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { guide, toolResult: posting, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_trends", { days: 14, measures: ["usage"], usageBy: "model" }, result);
         assert.equal(said.say.phrases.output, "9.5% (1,050 of 11,000 tokens) were output");
         assert.equal(said.say.phrases["GPT X"], "81.8% (9,000 of 11,000 tokens)");
@@ -1779,10 +1791,18 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
         assert.match(plain.reading.rule, /^Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once/, "the other reading is said once, in the answer's own first line");
-        // An input-and-output question gets a ready chart of where the tokens went, not only the daily line.
-        const split = JSON.parse(/```chart\n(.*)\n```/s.exec(plain.splitBlock)[1]);
+        // An input-and-output question gets a ready chart of where the tokens went as its chart; any other token question, tokens per day.
+        const asked = guide("wire_trends", { days: 14, measures: ["usage"], tokenSplit: true }, { ...result, usageBy: undefined });
+        const split = JSON.parse(/```chart\n(.*)\n```/s.exec(asked.chartBlock)[1]);
         assert.deepEqual(split.data.values.map(row => [row.k, row.n]), [["Read from cache", 8900], ["Written to cache", 900], ["Fresh input", 150], ["Output", 1050]]);
         assert.equal(split.chart_spec.title, "Input: 90.5% (9,950 of 11,000 tokens); output: 9.5% (1,050)");
+        const days = { ...result, usageBy: undefined, period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" },
+            measures: { usage: { overall: [], daily: [{ date: "2026-12-01", values: [{ total: 10000 }] }, { date: "2026-12-03", complete: false, values: [{ total: 1000 }] }] } } };
+        const perDay = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_trends", { days: 3, measures: ["usage"] }, days).chartBlock)[1]);
+        assert.deepEqual(perDay.data.values.map(row => [row.k, row.n]), [["Dec 1", 10000], ["Dec 2", 0], ["Dec 3 (so far)", 1000]], "every day, a quiet one at 0, today marked");
+        assert.equal(perDay.chart_spec.title, "11,000 tokens; most on Dec 1 (10,000)");
+        const posted = (await posting("wire_trends", { days: 3, measures: ["usage"] }, async () => days)).textResultForLlm;
+        assert.ok(posted.includes(perDay.chart_spec.title) && !/input and output tokens|instead of/i.test(posted.split(DATA_MARK)[0]), "the answer to post holds one chart and no words meant for the agent");
         assert.equal(plain.reply.startsWith("Required, in autopilot too: your next message is the whole answer"), true, "results that hand over an answer say first that the reply carries it");
         const { toolResult, ANSWER_LEAD, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const text = (await toolResult("wire_trends", { days: 14, measures: ["usage"] }, async () => ({ ...result, usageBy: undefined }))).textResultForLlm;

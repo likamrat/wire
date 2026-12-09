@@ -265,15 +265,14 @@ export function forAgent(tool, full) {
 export function answerText(guided) {
     if (!guided?.reply) return null;
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
-    const split = guided.splitBlock ? ["For a question about input and output tokens, use this chart instead of a daily one:", guided.splitBlock] : [];
-    const parts = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : []), ...split].filter(Boolean);
+    const parts = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
     if (!parts.length) return null;
     // What a group already says in the answer (its request, its recorded error) isn't sent twice.
     const SAID = ["request", "message", "summary", "recorded"];
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) || key === "splitBlock" ? SHOWN : key === "groups" ? once(value) : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
@@ -996,6 +995,27 @@ function splitFailuresBlock(input, result) {
 }
 // What happened after a problem, each measure as its share of the interactions with one (percentage first, never bare counts), with
 // "called again" in its own words: the chart for requests the user had to ask again.
+// Tokens per day for a token question (the usage measure alone): every day of the period, a day without interactions as 0, the
+// unfinished day marked, its title the period total and the busiest day.
+function tokensPerDayBlock(input, result) {
+    const measures = Object.keys(result.measures ?? {});
+    const daily = result.measures?.usage?.daily, period = result.period;
+    if (measures.length !== 1 || measures[0] !== "usage" || !Array.isArray(daily) || !DAY.test(period?.from ?? "") || !DAY.test(period?.to ?? "")) return null;
+    const byDay = new Map(daily.map(day => [day.date, day])), yearly = yearLong(period.from, period.to), n = value => value.toLocaleString("en-US");
+    const rows = [];
+    for (let day = period.from; day <= period.to && rows.length <= 400; day = shift(day, 1)) {
+        const entry = byDay.get(day);
+        rows.push({ k: `${dayLabel(day, yearly)}${entry?.complete === false ? " (so far)" : ""}`, n: (entry?.values ?? []).reduce((sum, value) => sum + (Number.isSafeInteger(value.total) ? value.total : 0), 0) });
+    }
+    const total = rows.reduce((sum, row) => sum + row.n, 0);
+    if (rows.length < 2 || !total) return null;
+    const top = [...rows].sort((a, b) => b.n - a.n)[0];
+    const spec = { data: { values: rows }, semantic_types: { k: "Category", n: "Count" }, field_display_names: { k: "Day", n: "Tokens" },
+        chart_spec: { chartType: "Line Chart", title: `${n(total)} tokens; most on ${top.k.replace(/ \(so far\)$/, "")} (${n(top.n)})`,
+            subtitle: `Tokens per day of interactions that called Work IQ${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rows.at(-1).k.endsWith("(so far)") ? "; the last day isn't complete" : ""}`,
+            encodings: { x: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, y: { field: "n" } } } };
+    return "```chart\n" + JSON.stringify(spec) + "\n```";
+}
 function afterBlock(input, result) {
     const after = result.afterProblems ?? {}, minutes = /within (\d+) min/.exec(result.definitions?.afterProblems ?? "")?.[1];
     const parsed = Object.fromEntries(Object.entries(after).map(([key, phrase]) => [key, /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String(phrase ?? ""))]).filter(([, match]) => match));
@@ -1017,6 +1037,7 @@ const chartBlocks = {
     // no rate, so it's left out rather than drawn as 0; a bucket still running keeps its "(so far)" label.
     wire_trends(input, result) {
         if (result.splitBy && result.splitBy !== "outcome" && result.series?.length && result.buckets?.length) return splitFailuresBlock(input, result);
+        if (!result.splitBy && !result.usageBy) return tokensPerDayBlock(input, result);
         if (result.splitBy !== "outcome" || !result.series?.length || !result.buckets?.length) return null;
         const days = bucketRates(result);
         if (days.length < 2) return null;
@@ -1269,6 +1290,8 @@ export function guide(tool, input, result) {
     const groups = responseType === "value" && tool === "wire_find_failures" && Array.isArray(result.groups) ? result.groups.map(recordedOf) : null;
     let chartBlock = null, shareBlock = null;
     try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
+    // A token question about input and output gets that split as its chart; any other token question, tokens per day.
+    if (tool === "wire_trends" && input?.tokenSplit && extra.splitBlock) chartBlock = extra.splitBlock;
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
     // Failed calls by model, ready, for a question about which model was behind them.
     const models = responseType === "value" && tool === "wire_find_failures" && result.byModel?.length > 1 && result.totals?.failed ? result.byModel : null;
@@ -1314,7 +1337,7 @@ export function guide(tool, input, result) {
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
-        ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer, ...(extra.splitBlock && { splitBlock: extra.splitBlock }) }),
+        ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(whereLine && { whereLine }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `

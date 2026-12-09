@@ -67,6 +67,8 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
+    // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
+    if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
     if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
     if (!WEEK_TOOLS.has(name)) return input;
@@ -1248,12 +1250,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         // Days list only the entries that occurred, so a long period stays readable in one result.
                         // Only days with something to count (and an incomplete day, so its state is known); a missing day was 0.
                         const several = overall.length > 1;
+                        // Call activity is counted in calls and interactions; WIRE's own count/eligible/percent for it is each day's share of
+                        // its Trends week, which reads as a share of something else once a period cuts a week, so it isn't passed on.
+                        const plain = measure === "rhythm" ? ({ count: _count, eligible: _eligible, percent: _percent, ...entry }) => entry : entry => entry;
                         const daily = (value.days ?? []).map(day => ({ date: day.date, ...(day.complete === false && { complete: false }),
                             values: (day.values?.[measure] ?? []).map(compactValue).map(entry => named(measure, entry)).filter(entry => entry.count !== 0 || entry.calls || (!several && entry.eligible))
-                                .map(({ id, label, context, ...entry }) => several ? { label, ...entry } : entry) }))
+                                .map(({ id, label, context, ...entry }) => several ? { label, ...entry } : entry).map(plain) }))
                             .filter(day => day.values.length || day.complete === false);
                         // Tokens grouped by model, author or tool answer with the period's totals; their day-by-day split is left out.
                         if (usageBy && measure === "usage") return [measure, { overall, daily: null, dailyOmitted: "Grouped token usage gives period totals; ask without the grouping for a day-by-day series." }];
+                        if (measure === "rhythm") return [measure, JSON.stringify(daily).length > 12000 ? { overall: overall.map(plain), daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
+                            : { overall: overall.map(plain), daily }];
                         return [measure, JSON.stringify(daily).length > 12000
                             ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
                             : { overall, daily }];
