@@ -437,6 +437,30 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["problems"] }, "Show me a chart of my Work IQ success rate by day over the last 30 days."), { days: 30, splitBy: "outcome", bucket: "day" });
         assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["problems"] }, "How have my Work IQ failures changed over the last month?"), { days: 30, measures: ["problems"] });
         assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["usage"] }, "success rate by day and tokens"), { days: 30, measures: ["usage"] });
+        // This week against last week: the later side is relative to now, so a nearly empty week can fall back to the last 7 days.
+        assert.equal(calendarWeek("wire_compare_periods", { baseline: {}, later: {} }, "Was Work IQ more reliable this week than last week?", monday).relative, true);
+        assert.equal(calendarWeek("wire_compare_periods", { baseline: {}, later: {} }, "Compare Nov 1 to Nov 7 with Nov 8 to Nov 14.", monday).relative, undefined);
+        const side = (from, to, calls, succeeded) => ({ from, to, totals: { calls, succeeded, failed: calls - succeeded } });
+        const fell = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side("2026-11-20", "2026-11-26", 75, 70), later: side("2026-11-27", "2026-12-03", 4, 3),
+            asked: { period: { from: "2026-11-30", to: "2026-12-03" }, calls: 0 } });
+        assert.match(fell.reading.interpretation, /^Nov 20 to Nov 26 against Nov 27 to Dec 3, UTC\. Nov 30 to Dec 3 \(this week so far\) had no Work IQ tool calls, so this compares the last 7 days with the 7 days before\./);
+        assert.deepEqual(fell.reading.alternatives, [], "the calendar weeks it fell back from aren't offered again");
+        // A side with only a handful of calls gives no verdict: the answer opens by saying there's too little data to judge.
+        assert.match(fell.answerBlock, /\*\*Too little data to judge\.\*\* WIRE recorded only 4 Work IQ tool calls for Nov 27 to Dec 3, so these figures can't show which did better\./);
+        assert.match(fell.present, /gives no verdict: never yes or no/);
+        assert.doesNotMatch(fell.chartBlock, /points (lower|higher)/, "the chart title names no winner");
+        const thin = guide("wire_compare", {}, { a: { label: "Your own prompts", period: { from: "2026-11-10", to: "2026-12-09", timeZone: "UTC" }, totals: { calls: 122, succeeded: 110, failed: 12 } },
+            b: { label: "Agent prompts", period: { from: "2026-11-10", to: "2026-12-09", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 } } });
+        assert.match(thin.standout, /WIRE recorded only 1 Work IQ tool call for Agent prompts/);
+        const enough = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side("2026-11-20", "2026-11-26", 40, 36), later: side("2026-11-27", "2026-12-03", 30, 21) });
+        assert.equal(enough.standout, undefined);
+        assert.match(enough.chartBlock, /points lower/);
+        // A result past the chat's read limit leaves out its bulkiest day-by-day series, never the ready answer.
+        const { fitted } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const days90 = Array.from({ length: 90 }, (_, index) => ({ date: `day ${index}`, values: [{ label: "Human", count: index, note: "x".repeat(200) }] }));
+        const big = fitted({ reply: "Post it.", answerBlock: "The answer.", measures: { "prompt-size": { overall: [{ label: "Human" }], daily: days90 } } });
+        assert.ok(Buffer.byteLength(big) < 18000 && big.includes("The answer.") && big.includes("\"daily\":null") && big.includes("dailyOmitted"));
+        assert.match(fitted({ reply: "Post it.", answerBlock: "Short.", measures: { m: { daily: days90.slice(0, 2) } } }), /"daily":\[/, "a result that fits keeps its series");
         // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
         const { createCompletionGuard: guardFor, questionFrom } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const history = [{ type: "user.message", data: { content: "" } }, { type: "user.message", data: { content: "What failed in Work IQ this week?" } }, { type: "user.message", agentId: "sub", data: { content: "User question: …" } }];

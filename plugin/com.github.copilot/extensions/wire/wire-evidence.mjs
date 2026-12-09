@@ -65,6 +65,8 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
+    // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
+    if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
     if (!WEEK_TOOLS.has(name)) return input;
     const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
     if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
@@ -1237,12 +1239,24 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Compare: two periods over the same scope, computed by WIRE's period comparison.
-        async comparePeriods({ baseline, later, filters = {}, layer, details = false } = {}) {
+        async comparePeriods({ baseline, later, filters = {}, layer, details = false, relative = false } = {}) {
             for (const range of [baseline, later]) {
                 if (!range?.from || !range?.to || !DAY.test(range.from) || !DAY.test(range.to) || range.from > range.to) {
                     throw new WireToolError("invalid_period", "Give each period a start and end date as YYYY-MM-DD.");
                 }
             }
+            const result = await this.comparePeriodsOnce({ baseline, later, filters, layer, details });
+            // "This week against last week" when this week so far has almost no calls: WIRE compares the last 7 days with the 7 days
+            // before instead, the other reading of the words, and `asked` keeps what this week had for the line that says so.
+            const days = range => Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1;
+            const week = periodFilters({ days: 7 }, { now: now(), timeZone: timeContext().timeZone });
+            const asked = result.later?.totals?.calls ?? 0;
+            if (relative !== true || days(baseline) !== 7 || days(later) >= 7 || later.to !== week.to || asked > 2) return result;
+            const wide = await this.comparePeriodsOnce({ baseline: { from: shiftDay(week.from, -7), to: shiftDay(week.from, -1) }, later: week, filters, layer, details });
+            if ((wide.later?.totals?.calls ?? 0) <= asked) return result;
+            return { ...wide, asked: { period: { from: later.from, to: later.to }, calls: asked, baseline: { from: baseline.from, to: baseline.to } } };
+        },
+        async comparePeriodsOnce({ baseline, later, filters = {}, layer, details = false }) {
             const { from: _from, to: _to, ...scope } = filters;
             return withSession(async session => {
                 const snapshot = await snapshotOf(session, { filters: scope });

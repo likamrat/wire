@@ -99,9 +99,10 @@ const ATTRIBUTION = "A call counts under the model that answered its interaction
 const MODEL_RESULTS = "Required: the reading line already says which model a call counts under and that this isn't why: say it once there, never again after the list. "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Add once that it isn't answer quality.";
-const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. Give the counts; don't call a sample small, unstable or unreliable unless the user asks. "
-    + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
+const SAMPLE = "Give the counts; don't call a sample small, unstable or unreliable unless the user asks. ";
+const NO_CAUSE = "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with `nextBlock` as written.";
+const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. " + SAMPLE + NO_CAUSE;
 // Each compared side in one ready line: how its calls went, percentage first both ways, and its call times when WIRE gives them.
 const sideLine = (name, side) => {
     const t = side?.totals, share = n => `${Math.round(n / t.calls * 1000) / 10}% (${n} of ${t.calls})`;
@@ -109,6 +110,16 @@ const sideLine = (name, side) => {
     return `- ${name}: ${share(t.succeeded ?? 0)} succeeded; ${share(t.failed ?? 0)} failed${side.durations ? `; typical ${side.durations.typical}, slowest 5% ${side.durations.slowest5Percent}` : ""}`;
 };
 const SIDES = "Required: write `groupLines` as written, one line per side (its success and failure rates, and its call times when given), ahead of the chart; the chart only supports them.";
+// A side with only a handful of calls can't settle which side did better: the answer says so first and gives no verdict.
+const TOO_FEW = 5;
+const tooFew = sides => {
+    const thin = sides.filter(([, side]) => (side?.totals?.calls ?? 0) < TOO_FEW);
+    if (!thin.length) return null;
+    const counted = thin.map(([name, side]) => side?.totals?.calls ? `only ${side.totals.calls} Work IQ tool call${side.totals.calls === 1 ? "" : "s"} for ${name}` : `no Work IQ tool calls for ${name}`);
+    return `**Too little data to judge.** WIRE recorded ${counted.join(" and ")}, so these figures can't show which did better.`;
+};
+const NO_VERDICT = "Required: one side has too few calls to judge, so the reply opens with `standout` as written and gives no verdict: never yes or no, never better, worse, more or less reliable, "
+    + "and the percentage-point change only as a figure after the side lines, never as a finding. The chart title gives each side's rate with its counts, no winner.";
 const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
     + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
     + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
@@ -471,7 +482,7 @@ const guides = {
         // Two rolling weeks ending today ("this week against last week") can also be read as calendar weeks: named as the other reading.
         const today = DAY.test(later?.to ?? "") ? dayOf(new Date().toISOString(), result.timeZone ?? "UTC") : null;
         const monday = today && shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
-        const weeks = lengths[0] === 7 && lengths[1] === 7 && later.to === today && later.from !== monday && monday !== today
+        const weeks = !result.asked && lengths[0] === 7 && lengths[1] === 7 && later.to === today && later.from !== monday && monday !== today
             ? { reading: `the calendar weeks ${range({ from: shift(monday, -7), to: shift(monday, -1) })} and ${range({ from: monday, to: today })} (this week so far)`,
                 prompt: `Compare my Work IQ reliability from ${label(shift(monday, -7))} to ${label(shift(monday, -1))} with ${label(monday)} to ${label(today)}.` } : null;
         // A sharp change in how many calls each side had (half or less, or twice or more) is said in words, not left to the counts:
@@ -482,11 +493,14 @@ const guides = {
         const volume = before && after && Math.abs(before - after) >= 10 && (y <= x / 2 || y >= x * 2)
             ? `Call volume ${y < x ? "dropped" : "rose"} sharply: ${after} Work IQ tool call${after === 1 ? "" : "s"} ${when(later.from, later.to)} against ${before} ${when(baseline.from, baseline.to)}`
                 + (perDay ? ` (${tenth(y)} against ${tenth(x)} a day).` : ` (${tenth(Math.abs(after - before) / before * 100)}% ${y < x ? "fewer" : "more"}).`) : null;
+        const thin = tooFew([[range(baseline), baseline], [range(later), later]]);
+        // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
+        const asked = result.asked ? ` ${range(result.asked.period)} (this week so far) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, so this compares the last 7 days with the 7 days before.` : "";
         return {
-            present: `${COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
+            present: `${thin ? `${NO_VERDICT} ${NO_CAUSE}` : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
             groupLines: [sideLine(range(baseline), baseline), sideLine(range(later), later)].join("\n"),
-            ...(volume && { standout: volume }),
-            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${timeZoneName(result.timeZone)}. Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
+            ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
+            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${timeZoneName(result.timeZone)}.${asked} Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ ${when(later.from, later.to)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,
@@ -499,9 +513,11 @@ const guides = {
         const { a, b } = result;
         const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
         const tool = worse.filters?.tools?.[0];
+        const thin = tooFew([[name(a, "side A"), a], [name(b, "side B"), b]]);
         return {
-            present: `${COMPARISON} ${SIDES}`,
+            present: `${thin ? `${NO_VERDICT} ${NO_CAUSE}` : COMPARISON} ${SIDES}`,
             groupLines: [sideLine(name(a, "side A"), a), sideLine(name(b, "side B"), b)].join("\n"),
+            ...(thin && { standout: thin }),
             reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}. Rate differences are in percentage points.`,
                 alternatives: [] },
             suggestions: take([
@@ -671,13 +687,34 @@ export function rejectionOf(error) {
         : null;
 }
 
+// The chat reads a tool result whole only up to about 20 KB; a longer one fails to read and the model splits the question.
+// So a result stays under this, by leaving out its bulkiest day-by-day series first (the ready answer and chart are already built).
+const RESULT_LIMIT = 18000;
+const SERIES = new Set(["daily", "points"]);
+const SERIES_OMITTED = "Left out so this result fits in one read; the answer above already uses it. Ask for a shorter period for the day-by-day values.";
+export function fitted(sent) {
+    const text = value => answerText(value) ?? JSON.stringify(value);
+    let out = text(sent);
+    if (Buffer.byteLength(out) <= RESULT_LIMIT || !sent || typeof sent !== "object") return out;
+    const copy = structuredClone(sent), found = [];
+    const walk = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value))
+        SERIES.has(key) && Array.isArray(item) && item.length ? found.push({ holder: value, key, size: JSON.stringify(item).length }) : walk(item); };
+    walk(copy);
+    for (const { holder, key } of found.sort((x, y) => y.size - x.size)) {
+        holder[key] = null; holder[`${key}Omitted`] = SERIES_OMITTED;
+        out = text(copy);
+        if (Buffer.byteLength(out) <= RESULT_LIMIT) break;
+    }
+    return out;
+}
+
 // One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
 // word for word and what the user can do, instead of a generic error.
 export async function toolResult(tool, input, run) {
     try {
         const guided = leading(guide(tool, input, await run()));
         const sent = forAgent(tool, guided);
-        const result = { textResultForLlm: answerText(sent) ?? JSON.stringify(sent), resultType: "success" };
+        const result = { textResultForLlm: fitted(sent), resultType: "success" };
         // The whole guided result for the completion check, which isn't sent to the app.
         Object.defineProperty(result, "guided", { value: guided, enumerable: false });
         return result;
@@ -953,7 +990,7 @@ const chartBlocks = {
         const [x, y] = [baseline, later].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
         const points = Math.round((y - x) * 10) / 10, names = [range(baseline), range(later)];
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
-            title: `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls}): ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`,
+            title: `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
     wire_compare(input, { a, b }) {
