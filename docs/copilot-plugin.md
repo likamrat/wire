@@ -91,13 +91,15 @@ to narrow them.
   says so. A period that crosses January 1 or lasts a year or more names its
   years, such as Dec 15, 2025 to Jan 15, 2026.
 - **Failures.** For each kind of failure you get what was asked (who wrote it,
-  the model and the chat), the recorded error word for word with its code and
-  status (or why WIRE has no text for it), the Work IQ request IDs WIRE kept,
-  a next step and a link to it in WIRE. Over weeks or months, failures read
-  as each period's failure rate.
+  the model and the chat), when its calls failed, the recorded error word for
+  word with its code and status (or why WIRE has no text for it), the Work IQ
+  request IDs WIRE kept, how the other calls in that request went, a next step
+  and a link to it in WIRE. Over weeks or months, failures read as each
+  period's failure rate.
+- **Search.** Answers open with WIRE's total number of matches, and quotes end
+  on whole words, with "…" where WIRE shortened the text.
 - **Comparisons.** A side with fewer than 5 calls is too little data to judge,
   so the answer gives no verdict.
-- **Search.** Quotes end on whole words, with "…" where WIRE shortened the text.
 - **Next questions** keep your question's filter, period and breakdown.
 
 Ask "What can you do?" for a short list. Try:
