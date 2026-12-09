@@ -29,8 +29,27 @@ function recordedOf(group) {
 // Today on this computer's clock, as WIRE's agent tools read it.
 const today = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 
-// Any period a person can name: the last N days, a from-to range, "since" a date (to today) or "until" a date (30 days ending on it).
-export function deckRange({ days, from, to } = {}, now = new Date()) {
+// Calendar periods by name, on this computer's calendar: weeks start on Monday, a "this" period runs to today.
+export const NAMED_PERIODS = Object.freeze(["this week", "last week", "this month", "last month", "this quarter", "last quarter", "this year", "last year"]);
+function namedRange(name, now) {
+    const day = today(now), y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7));
+    const iso = (year, month, date) => `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
+    const lastOf = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const monday = shiftDay(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+    const q = Math.floor((m - 1) / 3) * 3 + 1;
+    const [pm, py] = m === 1 ? [12, y - 1] : [m - 1, y], [pq, pqy] = q === 1 ? [10, y - 1] : [q - 3, y];
+    return {
+        "this week": { from: monday, to: day }, "last week": { from: shiftDay(monday, -7), to: shiftDay(monday, -1) },
+        "this month": { from: iso(y, m, 1), to: day }, "last month": { from: iso(py, pm, 1), to: iso(py, pm, lastOf(py, pm)) },
+        "this quarter": { from: iso(y, q, 1), to: day }, "last quarter": { from: iso(pqy, pq, 1), to: iso(pqy, pq + 2, lastOf(pqy, pq + 2)) },
+        "this year": { from: iso(y, 1, 1), to: day }, "last year": { from: iso(y - 1, 1, 1), to: iso(y - 1, 12, 31) },
+    }[name] ?? null;
+}
+
+// Any period a person can name: a calendar period by name, the last N days, a from-to range, "since" a date (to today)
+// or "until" a date (30 days ending on it).
+export function deckRange({ period, days, from, to } = {}, now = new Date()) {
+    if (period) { const named = namedRange(String(period).toLowerCase(), now); if (named) return named; }
     if (from && to) return { from, to };
     if (from) return { from, to: today(now) > from ? today(now) : from };
     if (to) return { from: shiftDay(to, -29), to };

@@ -13,18 +13,17 @@ One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence an
 
 ## The period
 
-Pass the period the user named, as they named it. Without one, the last 30 days.
+Pass the period the user named, as they named it, and let WIRE work out the dates. Without one, the last 30 days.
 
 | The user says | Pass |
 |---|---|
-| "the last N days" | `days` |
-| "this week", "this month", "this year" | `from` the period's first day (weeks start on Monday) and `to` today |
-| a named month, quarter or year, or two dates | `from` and `to` |
+| this or last week, month, quarter or year | `period`, the words as said (for example `"last month"`) |
+| "the last N days", "the past year" | `days` (365 for a year) |
+| a named month or two dates | `from` and `to` |
 | "since" a date | `from` only (runs to today) |
 | "until" or "up to" a date | `to` only (the 30 days ending on it) |
 
-Calendar words are read on the user's local calendar, as the `answer-patterns` reference (`wire_reference`) describes; a date without a year is its most recent occurrence up to today. Work the dates out silently: call the tool with no message before it, and never put your working (today's date, the year you assumed, how you counted) in any message. Only when a phrase has two readings (such as "last week") does the reply name the one you chose, in a few words. Never shorten, widen or swap the period: a period with no recorded activity saves no deck, and the result says so.
-
+A date without a year is its most recent occurrence up to today. Your first output is the tool call itself: no message before it, and no working (today's date, the year, how you counted) in any message. "Last week" has two readings (the previous calendar week, or the last 7 days); pass `period: "last week"` and say in a few words that it's the previous calendar week. Never shorten, widen or swap the period: a period with no recorded activity saves no deck, and the result says so.
 ## The theme
 
 `theme` is `light` unless the user asks for dark. For both, call the tool twice.
@@ -45,7 +44,7 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 ## Steps
 
 1. Call `wire_save_findings_deck` once per theme asked for. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
-2. Post the result's `answerBlock` as written: the full path, what the slides say and that nothing was saved in WIRE, plus its `hidden` line when present. Nothing else: no figures, caveats, tips or chart of your own.
+2. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
 3. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
 
 The slides are fixed: they hold WIRE's findings, not recommendations, and always cover every tool and service.

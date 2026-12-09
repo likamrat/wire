@@ -1487,6 +1487,20 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                    "period": {
+                        "type": "string",
+                        "enum": [
+                            "this week",
+                            "last week",
+                            "this month",
+                            "last month",
+                            "this quarter",
+                            "last quarter",
+                            "this year",
+                            "last year"
+                        ],
+                        "description": "A calendar period by name, as the user said it; WIRE works out its dates (weeks start on Monday). Takes precedence over days, from and to."
+                    },
                     "days": {
                         "type": "integer",
                         "minimum": 1,

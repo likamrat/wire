@@ -2210,6 +2210,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.ok(result.answerBlock.startsWith(`Saved your Work IQ findings deck for Nov 4 to Dec 3, 2026 to ${result.file}.`));
         assert.deepEqual(result.mustContain, [result.file, "Nothing was saved in WIRE"]);
         assert.match(result.answerBlock, /\n\nNothing was saved in WIRE\.$/, "the answer itself says nothing was saved in WIRE");
+        assert.match(result.answer, /starts with `answerBlock`'s first line/, "no lead-in of the agent's own confirms the save a second time");
         for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
         const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
@@ -2306,6 +2307,17 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     };
     const paged = await collectFindings(stub, { from: "2026-12-01", to: "2026-12-06" });
     assert.deepEqual(paged.failureGroups.map(item => item.codes[0]), ["BadRequest", "Forbidden", "InefficientFilter"], "every page's groups");
+    // Nothing is cut with dots: long recorded messages and paths wrap whole, and a record with no saved text is a note.
+    const { reasonOf } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    assert.equal(reasonOf({ codes: [], recorded: "the error text wasn't saved" }), null, "a missing text is a note, not an error");
+    const longMessage = "Tenant source policy could not be loaded or enforced. WorkIQ blocked the request before calling the service. Contact support.";
+    const wordy = renderDeck({ ...base, failureGroups: [{ tool: "workiq-fetch_blob", operation: "/users/{id}/onlineMeetings/{id}/transcripts/{id}/content", kind: "delivery", count: 5, when: "Dec 2", codes: [], recorded: longMessage },
+        { tool: "workiq-retrieve", operation: null, kind: "delivery", count: 3, when: "Dec 2", codes: [], recorded: "the error text wasn't saved" }] }, assets);
+    assert.doesNotMatch(wordy.html, /…/);
+    assert.ok(wordy.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").includes("enforced. WorkIQ blocked"), "the whole message is on the slide");
+    assert.match(wordy.html, /class="tiny note"[^>]*>[^<]*Error text wasn’t saved/, "shown as a note under where it happened");
+    const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
+    assert.deepEqual(deckRange({ period: "last month" }, new Date("2027-01-05T10:00:00")), { from: "2026-12-01", to: "2026-12-31" }, "named periods are WIRE's to work out");
     // The same findings always give the same file, byte for byte: no clock, randomness or model choices in the layout.
     assert.equal(renderDeck(spread, assets).html, bursty.html);
     // Every colour on a slide comes from the deck's palette (the WIRE mark keeps its own artwork).

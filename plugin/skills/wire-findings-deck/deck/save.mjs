@@ -8,8 +8,8 @@ import { loadAssets, rangeLabel, renderDeck } from "./render.mjs";
 
 export const deckDirectory = () => path.join(os.homedir(), "Documents", "WIRE decks");
 
-export async function saveFindingsDeck(evidence, { days, from, to, theme = "light" } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
-    const findings = await collectFindings(evidence, { days, from, to }, now());
+export async function saveFindingsDeck(evidence, { period, days, from, to, theme = "light" } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
+    const findings = await collectFindings(evidence, { period, days, from, to }, now());
     const label = rangeLabel(findings.period.from, findings.period.to);
     if (!findings.totals) {
         // A period with no activity: say so, then offer periods that can have a deck, as prompts the user can send as written.
@@ -34,6 +34,6 @@ export async function saveFindingsDeck(evidence, { days, from, to, theme = "ligh
         period: { ...findings.period, label }, theme,
         ...(findings.visibleOnly && { hidden: "Some activity is hidden in WIRE, so the deck covers visible activity only." }),
         answerBlock, mustContain: [file, "Nothing was saved in WIRE"],
-        answer: "Required: post `answerBlock` as written, as your whole reply, adding the `hidden` line when present. Nothing else: no figures, caveats or tips of your own.",
+        answer: "Required: your reply starts with `answerBlock`'s first line and is `answerBlock` as written, adding the `hidden` line when present. It already says what was saved, for which period and theme, so add no sentence of your own before or after it (no \"I saved…\", no restated period or time zone) and no figures, caveats or tips.",
     };
 }
