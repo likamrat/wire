@@ -222,7 +222,8 @@ export function createCompletionGuard() {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
                 if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
-                    pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock ? ANSWER_TURN : POST_FIRST;
+                    // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
+                    pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
                 }
             }
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.

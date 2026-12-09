@@ -2211,6 +2211,19 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.deepEqual(result.mustContain, [result.file, "Nothing was saved in WIRE"]);
         assert.match(result.answerBlock, /\n\nNothing was saved in WIRE\.$/, "the answer itself says nothing was saved in WIRE");
         assert.match(result.answer, /starts with `answerBlock`'s first line/, "no lead-in of the agent's own confirms the save a second time");
+        // The deck's answer reaches the reply like every WIRE answer: a ready block to post, its own response turn, and the
+        // closing summary carries the path when no reply posted it.
+        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+        const sent = await toolResult("wire_save_findings_deck", { days: 30 }, async () => result);
+        assert.ok(sent.textResultForLlm.startsWith("WIRE's answer for the user, ready to post now"), "a ready reply, not bare data");
+        assert.ok(sent.textResultForLlm.includes(result.answerBlock));
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "Make me a dark presentation of my Work IQ findings for my team." });
+        guard.toolResult(JSON.stringify(sent.guided), "wire_save_findings_deck");
+        assert.match(guard.postToolUse({ toolName: "wire_save_findings_deck", toolArgs: {}, toolResult: sent })?.additionalContext ?? "", /Markdown message with no tool calls/, "the answer gets its own response");
+        const closing = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Saved the deck." } })?.modifiedArgs?.summary ?? "";
+        assert.ok(closing.includes(result.file), "a turn that never posted the reply still gives the user the path");
         for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
         const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");

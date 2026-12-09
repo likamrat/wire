@@ -630,6 +630,12 @@ const guides = {
             answer: "Required: write the reply yourself: the full path (`file`), what the file opens with, that every case is a suggestion, and that nothing was saved in WIRE (its own records weren't changed); add only what the user asked beyond it. "
                 + "Wherever the reply shows the cases (a list or a json block), each case's patternIds are exactly its `casePatterns` entry, as saved: never pair a case with a pattern by its evidence link, since cases from different patterns can share an interaction." };
     },
+
+    // A findings deck, saved or not: the deck's own ready answer is the reply, posted as a message like every WIRE answer.
+    wire_save_findings_deck(input, result) {
+        if (typeof result.answerBlock !== "string") return {};
+        return { answerBlock: result.answerBlock, mustContain: result.mustContain ?? [], answer: result.answer };
+    },
 };
 
 // A recorded collection failure in plain words. Codes stay on WIRE's Collection status page.
