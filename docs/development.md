@@ -729,18 +729,21 @@ separate approval and a fresh verification.
   needs a line in `scripts/build-plugin-skills-table.mjs`; run that script to
   update the [plugin guide's skills table](copilot-plugin.md#skills).
 
-To try it from a checkout, run `copilot plugin install ./plugin`, then reload
-extensions and choose **WIRE** in the Canvas picker. In the CLI, use
+To try the checkout's plugin, load it for one CLI run without installing it:
+`$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
+Never install the plugin from a folder (this checkout's `plugin` folder or a
+test build): that local copy has no marketplace, so the Copilot app's
+**Update** can't replace it and the user stays on its version. If one was
+installed, `node scripts/install-plugin.mjs` backs it up, removes it and
+installs `wire@wire` from the marketplace; `--check` only reports.
+
+In the CLI, use
 `copilot --agent wire:wire`; the CLI doesn't need `--experimental` for the
 plugin's tools or agent (checked with Copilot CLI 1.0.120). In WSL, install
-the plugin in the WSL CLI too. Its tools use the Windows WIRE through WSL
+the plugin in the WSL CLI too (from the marketplace). Its tools use the Windows WIRE through WSL
 interop (Windows `curl.exe`), so there's still one WIRE and one store.
 Remove an older `~/.copilot/extensions/workiq-evidence`
 entry first so only one **WIRE** item appears.
-
-To check a plugin change against an installed release without touching it,
-load only the checkout's plugin for one CLI run:
-`$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
 
 For an unattended chat, check the ordinary **assistant reply** for the evidence
 links and any requested chart. A completion summary containing missing evidence

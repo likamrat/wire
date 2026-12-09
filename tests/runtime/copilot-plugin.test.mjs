@@ -2506,3 +2506,33 @@ test("the plugin's version and marketplace pin follow the WIRE release", async (
     assert.equal(marketplaceFor("v1.2.4-plugin.1", "d").plugins[0].version, "1.2.4-plugin.1");
     assert.throws(() => marketplaceFor("v1.2.4-beta.1", "d"), /release tag/);
 });
+
+test("a local copy of the plugin is found and replaced only through wire@wire", async () => {
+    const { pluginInstallState, marketplaceSteps } = await import("../../lib/plugin-install.mjs");
+    // The state a folder restore left: the marketplace install turned off, an older local copy on.
+    const stuck = pluginInstallState(
+        { installedPlugins: [
+            { name: "wire", marketplace: "wire", version: "0.2.15", enabled: false },
+            { name: "wire", marketplace: "", version: "0.2.14", enabled: true, installed_source: { source: "local", path: "C:\\builds\\plugin" } },
+            { name: "guardian", marketplace: "", version: "0.1.0" },
+        ] },
+        { extraKnownMarketplaces: { wire: { source: { source: "github", repo: "likamrat/wire" } } }, enabledPlugins: { "wire@wire": false } });
+    assert.equal(stuck.copies.length, 1, "another plugin's local install isn't WIRE's");
+    assert.equal(stuck.problems.length, 2);
+    assert.match(stuck.problems[1], /v0\.2\.14, from C:\\builds\\plugin.*Update can't reach it/);
+    assert.deepEqual(marketplaceSteps(stuck).map(step => step.join(" ")), ["plugin marketplace update wire", "plugin update wire@wire", "plugin enable wire@wire"]);
+    assert.deepEqual(marketplaceSteps(pluginInstallState({}, {})).map(step => step.join(" ")), ["plugin marketplace add likamrat/wire", "plugin install wire@wire", "plugin enable wire@wire"]);
+    assert.throws(() => marketplaceSteps(pluginInstallState({}, { extraKnownMarketplaces: { wire: { source: { source: "directory", path: "C:\\x" } } } })), /somewhere other than likamrat\/wire/);
+    const healthy = pluginInstallState({ installedPlugins: [{ name: "wire", marketplace: "wire", version: "0.2.15", enabled: true }] },
+        { extraKnownMarketplaces: { wire: { source: { source: "github", repo: "likamrat/wire" } } }, enabledPlugins: { "wire@wire": true } });
+    assert.deepEqual(healthy.problems, []);
+    // "copilot plugin uninstall wire" can remove wire@wire instead of the copy; nothing WIRE ships may install from a folder or say that.
+    const script = readFileSync(new URL("../../scripts/install-plugin.mjs", import.meta.url), "utf8");
+    assert.match(script, /"plugin", "uninstall", "wire@"\]/);
+    const documents = ["README.md", "docs/copilot-plugin.md", "docs/development.md"].map(file => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"));
+    for (const text of documents) {
+        for (const [command] of text.matchAll(/copilot plugin (?:install|uninstall) [^`\s]+/g)) {
+            assert.match(command, /^copilot plugin (?:install wire@wire|uninstall wire@)$/, command);
+        }
+    }
+});
