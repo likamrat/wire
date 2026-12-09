@@ -8,14 +8,16 @@ browser, so nothing is copied.
 
 **Contents**
 
-- [How the plugin fits](#how-the-plugin-fits)
+- [Architecture](#architecture)
 - [Install and turn on](#install-and-turn-on)
 - [Open WIRE in Copilot](#open-wire-in-copilot)
 - [Ask the WIRE agent](#ask-the-wire-agent)
 - [Skills](#skills)
 - [What it asks first](#what-it-asks-first)
 
-## How the plugin fits
+<a id="how-the-plugin-fits"></a>
+
+## Architecture
 
 The WIRE agent picks a skill for your question, and WIRE tools read your WIRE
 instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.

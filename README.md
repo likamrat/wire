@@ -11,7 +11,7 @@
 
 **Contents**
 
-- [How WIRE fits](#how-wire-fits)
+- [Architecture](#architecture)
 - [Getting started](#getting-started)
 - [Trends](#trends)
 - [Reports](#reports)
@@ -34,7 +34,9 @@ to test that a synthetic evaluation might have missed.
 Search runs on-device without AI or provider calls. Reports save locally as
 HTML, PDF, JSON or Markdown, with detected personal details hidden by default.
 
-## How WIRE fits
+<a id="how-wire-fits"></a>
+
+## Architecture
 
 Your WIRE instance reads recorded Work IQ activity from the **GitHub Copilot
 app** and the **GitHub Copilot CLI** without rerunning their calls, then keeps
@@ -43,8 +45,8 @@ a private copy on your computer for inspection and reports.
 <a href="docs/images/wire-architecture-dark.svg#gh-dark-mode-only"><img src="docs/images/wire-architecture-dark.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. Your WIRE instance reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot queries your WIRE instance, which keeps your Work IQ activity local." width="982"></a>
 <a href="docs/images/wire-architecture.svg#gh-light-mode-only"><img src="docs/images/wire-architecture.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. Your WIRE instance reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot queries your WIRE instance, which keeps your Work IQ activity local." width="982"></a>
 
-[Architecture](docs/architecture.md) shows what runs inside a WIRE instance and
-where it keeps its data.
+The [architecture guide](docs/architecture.md) shows what runs inside a WIRE
+instance and where it keeps its data.
 
 ### Supported coding agent harnesses
 

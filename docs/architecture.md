@@ -3,7 +3,7 @@
 WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
 **GitHub Copilot CLI** on Windows and in WSL. It does not rerun those calls.
 Normal startup does not connect Microsoft 365 Chat or Cowork. The
-[README overview](../README.md#how-wire-fits) shows how that history reaches
+[README overview](../README.md#architecture) shows how that history reaches
 your WIRE instance and where the WIRE plugin fits.
 
 **Contents**

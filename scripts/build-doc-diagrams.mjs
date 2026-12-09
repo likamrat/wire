@@ -253,7 +253,7 @@ function overview(theme) {
         k.text(bx + k.I + k.G + measure(lead, "name") + 6, bcy + 6, rest, "statement", { color: c.muted }),
     ];
     aligned(id, { x: cp.x, y: top, w: cp.w, h: bottom - top }, { x: wp.x, y: top, w: wp.w, h: bottom - top }, band);
-    return shell(id, W, H, "How WIRE fits", overviewDesc, k, body);
+    return shell(id, W, H, "WIRE architecture", overviewDesc, k, body);
 }
 
 function runtime(theme, narrow) {
@@ -450,7 +450,7 @@ function plugin(theme, narrow) {
         })()),
     ];
     aligned(id, cp, wp, band, narrow);
-    return shell(id, W, H, "How the WIRE plugin fits", pluginDesc, k, body);
+    return shell(id, W, H, "WIRE plugin architecture", pluginDesc, k, body);
 }
 
 const render = () => ["light", "dark"].flatMap(theme => {
