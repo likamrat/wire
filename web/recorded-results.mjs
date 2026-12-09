@@ -1,5 +1,9 @@
 // Self-contained for the nonce-authorized browser shell.
 export function createRecordedResults({ screen = false } = {}) {
+    // A recorded duration in a sentence: tenths under 10 seconds so a quick call never reads as 0 seconds.
+    const secondsValue = ms => ms < 50 ? "under 0.1"
+        : (ms / 1000).toLocaleString(undefined, { maximumFractionDigits: ms < 9950 ? 1 : 0 });
+    const secondsText = ms => { const value = secondsValue(ms); return `${value} ${value === "1" ? "second" : "seconds"}`; };
     const keys = ["success", "failure", "unknown", "partial", "other", "transport"];
     const icons = { success: screen ? "result-success" : "check", failure: "result-failure", unknown: "unobserved", partial: "result-partial", other: "result-other", transport: "result-transport" };
     function icon(key) {
@@ -514,8 +518,8 @@ export function createRecordedResults({ screen = false } = {}) {
         const result = one ? "result" : "results", it = one ? "it" : "them";
         switch (missingResultKind(call)) {
         case "stopped": {
-            const stop = call.stoppedEvidence, seconds = Math.round((Date.parse(stop.at) - Date.parse(call.startedAt)) / 1000);
-            const after = Number.isSafeInteger(seconds) && seconds >= 0 ? ` ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"} after ${one ? "the call" : "the first call"} started` : "";
+            const stop = call.stoppedEvidence, ms = Date.parse(stop.at) - Date.parse(call.startedAt);
+            const after = Number.isFinite(ms) && ms >= 0 ? ` ${secondsText(ms)} after ${one ? "the call" : "the first call"} started` : "";
             return { what: `The request was stopped before ${name} finished.`,
                 why: stop.reason === "user_initiated" ? `Copilot recorded that the request was stopped from the chat (user_initiated)${after}, so the tool didn’t return a result.`
                     : `Copilot recorded that it stopped the request${stop.reason ? ` (${stop.reason})` : ""}${after}, so the tool didn’t return a result.`,
@@ -846,8 +850,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const reported = returnedReport ?? (first && cause && !cause.includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
             : plain ? `${subject} reported “${quoted}”${refs.length ? ` (${refs.join(", ")})` : ""}`
             : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`);
-        const seconds = calls === 1 && Number.isFinite(call.durationMs) ? Math.round(call.durationMs / 1000) : null;
-        const after = seconds ? ` after ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"}` : "";
+        const after = calls === 1 && Number.isFinite(call.durationMs) && call.durationMs > 0 ? ` after ${secondsText(call.durationMs)}` : "";
         const again = "ask Copilot again in that chat";
         // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
         const reference = [diagnostic?.requestId, result?.diagnostic?.requestId, ...entries.map(entry => entry.requestId)].find(value => typeof value === "string");
@@ -1169,7 +1172,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const entry = facts.failures.find(item => toolCallIds.every(id => item.toolCallIds.includes(id)));
         if (!entry) return null;
         const lines = [], n = toolCallIds.length, tool = entry.tool ?? "this tool", count = value => value.toLocaleString();
-        const seconds = entry.durationsMs.map(ms => Math.round(ms / 1000).toLocaleString());
+        const seconds = entry.durationsMs.map(secondsValue);
         if (n > 1 && seconds.length === n) lines.push(`They ran for ${seconds.slice(0, -1).join(", ")} and ${seconds.at(-1)} seconds.`);
         const others = entry.sameToolHere.calls - n, done = entry.sameToolHere.completed;
         if (others === 1) lines.push(`The other ${tool} call in this request ${done ? "completed" : "didn’t complete"}.`);
@@ -1217,7 +1220,7 @@ export function createRecordedResults({ screen = false } = {}) {
         }
         const timing = entry.durations;
         if (timing && timing.calls > n) {
-            const longest = timing.longestCompletedMs == null ? "" : `, the longest for ${Math.round(timing.longestCompletedMs / 1000).toLocaleString()} seconds`;
+            const longest = timing.longestCompletedMs == null ? "" : `, the longest for ${secondsText(timing.longestCompletedMs)}`;
             out.push({ key: "durations", lead: "Timing", text: timing.longerCompleted
                 ? `${share(timing.longerCompleted, timing.calls)} (${count(timing.longerCompleted)} of ${count(timing.calls)}) of the ${tool} calls WIRE kept${since} ran longer than ${these} and still completed${longest}.`
                 : `None of the ${count(timing.calls - n)} other ${tool} calls WIRE kept${since} ran longer than ${these} and completed.` });
@@ -1227,7 +1230,7 @@ export function createRecordedResults({ screen = false } = {}) {
     function elapsed(ms) {
         const minutes = Math.round(ms / 60000), hours = Math.round(ms / 3600000), days = Math.round(ms / 86400000);
         const unit = (value, name) => `${value.toLocaleString()} ${name}${value === 1 ? "" : "s"}`;
-        return ms < 60000 ? unit(Math.max(1, Math.round(ms / 1000)), "second") : minutes < 60 ? unit(minutes, "minute")
+        return ms < 59500 ? secondsText(ms) : minutes < 60 ? unit(minutes, "minute")
             : hours < 48 ? unit(hours, "hour") : unit(days, "day");
     }
     function argumentLabel(name) {

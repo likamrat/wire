@@ -98,3 +98,11 @@ test("two other calls read as both or neither, never all 2 or none of the 2", ()
     assert.equal(sentence(1), "1 of the 2 other workiq-ask calls in this request completed.");
     assert.equal(sentence(0), "Neither of the other 2 workiq-ask calls in this request completed.");
 });
+
+test("calls under a second read in tenths, never as 0 seconds", () => {
+    const run = structuredClone(buildFailureFacts(records).get("run")), results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
+    run.failures[0].durationsMs = [420, 30];
+    assert.equal(results.failureFacts(run, ["r1", "r3"], { day })[0], "They ran for 0.4 and under 0.1 seconds.");
+    run.failures[0].durationsMs = [1000, 8460];
+    assert.equal(results.failureFacts(run, ["r1", "r3"], { day })[0], "They ran for 1 and 8.5 seconds.");
+});
