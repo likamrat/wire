@@ -223,6 +223,17 @@ test("one seeded watch admits reading; Pause preserves a publication token and i
     await assert.rejects(app.api("/api/snapshot", {}), { reason: "wire_access_unavailable" });
 });
 
+test("reads bypass the browser cache, so open tabs never wait on each other's identical profile or access read", async t => {
+    const app = watched(t);
+    await app.respond(seed({ retained: true, wire: "signed-in" }));
+    await app.api("/api/profile/github");
+    await app.api("/api/snapshot", {});
+    const sent = path => app.requests.find(request => request.path === path).options;
+    assert.equal(sent("/api/profile/github").cache, "no-store");
+    assert.equal(sent("/api/profile/github").method, "GET");
+    assert.equal(sent("/api/snapshot").cache, undefined);
+});
+
 test("a watch carrying a Microsoft connection projection is not admitted", async t => {
     const app = watched(t);
     await app.respond(seed({ retained: true, wire: "signed-in",
