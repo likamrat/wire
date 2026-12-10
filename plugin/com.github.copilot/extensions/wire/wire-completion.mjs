@@ -1,6 +1,6 @@
 import { isWireAgent } from "./wire-handoff.mjs";
 import { ANSWER_LEAD, resultData } from "./wire-guidance.mjs";
-import routesFile from "../../../hooks/routes.json" with { type: "json" };
+import routesFile from "../../hooks/routes.json" with { type: "json" };
 
 // Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
 // reply lacks what a WIRE result handed over to paste (a chart, times, recorded messages, links, a match list), the
@@ -73,7 +73,7 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
     + SAVED_TRUSTED;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
 // their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
-// The same routes the plugin's prompt hook adds to a chat's first question (plugin/hooks/routes.json), so both read alike.
+// The same routes the plugin's prompt hook adds to a chat's first question (plugin/com.github.copilot/hooks/routes.json), so both read alike.
 const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i") }));
 export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
 export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
