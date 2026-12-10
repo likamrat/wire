@@ -598,6 +598,9 @@ test("capture first connection and the new-source review with an invented, unapp
         "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" },
     };
     runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: "react", collector: { timers: false, cliDetection },
+        // An invented, never-added agent shows the welcome's second step; Add isn't pressed, so nothing is installed.
+        copilotAgent: { status: async () => ({ available: true, added: false, adding: false, places: [{ id: "local", label: "Windows", added: false }] }),
+            add: () => { throw new Error("The documentation capture never adds the agent."); } },
         githubProfile: { fetch: async () => new Response(profilePNG, { headers: { "content-type": "image/png" } }) },
         documentation: { sourceOptions: { fixtureRemote: null } } });
     browser = await chromium.launch();
@@ -628,6 +631,9 @@ test("capture first connection and the new-source review with an invented, unapp
     await chooseTheme(page, "light");
     const welcome = page.getByRole("dialog").filter({ has: page.locator("#welcomeReviewSource") });
     await expect(welcome).toBeVisible();
+    const agentStep = welcome.locator("#welcomeAgentStep");
+    await expect(agentStep).toBeVisible();
+    await expect(agentStep).toContainText("Add the WIRE agent to GitHub Copilot");
     await capture("first-connection", { locator: welcome });
 
     await page.locator("#welcomeReviewSource").click();

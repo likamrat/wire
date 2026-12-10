@@ -42,11 +42,18 @@ a [Documentation](#documentation) section.
 
 ## Connect local history
 
-Choose **Review and connect** to check the source before WIRE reads anything.
+A new WIRE opens with **Welcome to WIRE** and two steps:
+
+- **Connect your Copilot history**, or **Connect your Copilot app and CLI
+  history** when WIRE found a Copilot CLI: choose **Review and connect** to
+  check the sources before WIRE reads anything.
+- **Add the WIRE agent to GitHub Copilot**: choose **Add**. See
+  [Add the WIRE agent to GitHub Copilot](copilot-plugin.md#add-the-wire-agent-from-wire).
+
 **Not now** connects nothing; you can start later from Analyze or **Settings >
 Sources**.
 
-<img src="images/first-connection.png" alt="Connect your Copilot history, with Review and connect and Not now." width="561">
+<img src="images/first-connection.png" alt="Welcome to WIRE, with two steps: 1 Connect your Copilot app and CLI history, with Review and connect, and 2 Add the WIRE agent to GitHub Copilot, with Add. Not now is below." width="561">
 
 1. Under **GitHub Copilot app**, check that **Metadata database** (`data.db`)
    and **Chat history folder** (`session-state`) point to the right Copilot

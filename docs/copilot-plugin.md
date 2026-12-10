@@ -54,6 +54,20 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
 It's on straight away, in both the Copilot app and the CLI. If **WIRE** isn't in
 the app's Canvas picker, reload extensions.
 
+### Add the WIRE agent from WIRE
+
+WIRE offers to add its agent to GitHub Copilot until it's added:
+
+- Where: the notice at the lower right, the line at the top of Analyze, step 2
+  of **Welcome to WIRE**, or **Settings > General**.
+- **Add** adds it on Windows and in any running Windows Subsystem for Linux
+  (WSL) distribution that has its own Copilot CLI. WIRE doesn't start WSL to
+  check.
+- The button reads **Adding**, then **Added**. **Settings > General** shows
+  where the agent was added.
+- If Add fails, WIRE shows the command that failed, Copilot's reason and the
+  commands to run yourself.
+- Then open a new chat in GitHub Copilot and choose **WIRE**.
 ### Ask your coding agent to install it
 
 Paste this prompt into a chat in the GitHub Copilot CLI or the Copilot app. The

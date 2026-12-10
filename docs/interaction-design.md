@@ -1241,13 +1241,25 @@ welcome stays closed for that visit so it doesn't take their focus; the **Not
 connected** prompt offers the same action.
 Tabbing to an action outlines the visible button, not its larger hit area.
 
-- **Review and connect** opens **Settings > Sources** with the suggested source
-  ready to check. It doesn't approve the source.
-- **Not now**, Close and Escape dismiss the welcome and leave one **Not
-  connected** prompt in Analyze.
-- Remember dismissal as a browser-local preference, not source permission.
+The welcome is headed **Welcome to WIRE** and lists numbered steps, each with
+its action on the same row:
 
-The welcome sentence fits one line at ordinary desktop width and wraps naturally
+1. **Connect your Copilot history**, or **Connect your Copilot app and CLI
+   history** when WIRE found a Copilot CLI: **Review and connect** opens
+   **Settings > Sources** with the suggested sources ready to check. It doesn't
+   approve them.
+2. **Add the WIRE agent to GitHub Copilot**, shown only on an installed WIRE
+   whose agent isn't added yet: **Add** turns into **Adding**, then **Added**
+   with a check, in place. Adding the agent never approves or changes a source.
+
+With one step, the welcome shows no step numbers.
+
+- **Not now**, Close and Escape dismiss the welcome and leave one **Not
+  connected** prompt in Analyze. Closing the welcome is final.
+- Remember dismissal as a browser-local preference, not source permission.
+- While the welcome is open, the agent notice waits.
+
+The first step fits one line at ordinary desktop width and wraps naturally
 with narrow or enlarged text. Keep returning users, retained activity, Pause and
 explicit sign-out out of the welcome path. A missing profile doesn't block setup.
 
