@@ -1349,7 +1349,10 @@ function failureAnswer(result, reading, suggestions) {
     // One request's failures take WIRE's summary of the call and its Work IQ request ID from the call they came from.
     const callOf = entry => (result.calls ?? []).find(call => call?.failure && entry.toolCallIds?.includes(call.toolCallId))?.failure ?? null;
     // Every failure group in full, each with what was asked when WIRE gave it: the largest first, then the rest in order.
-    const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
+    // Each group's share of the period's failed calls, in its own line, so it travels with the group however the reply is written.
+    const failedAll = result.totals?.failed ?? 0, groupsAll = result.pages?.groups ?? (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0);
+    const shareOf = count => failedAll > 1 && groupsAll > 1 && count ? `${pct(count, failedAll)}% (${count} of ${failedAll}) of failures` : null;
+    const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`, share: shareOf(group.count ?? 1),
         recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
         count: group.count ?? 1, failedAt: group.failedAt ?? null, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
@@ -1373,10 +1376,10 @@ function failureAnswer(result, reading, suggestions) {
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null,
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, failedAt: group.failedAt ?? null, modelSplit: group.modelSplit ?? null,
-        request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) });
+        request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
-    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
+    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
         + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
         + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",

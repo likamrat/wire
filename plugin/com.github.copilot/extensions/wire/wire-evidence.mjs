@@ -493,7 +493,7 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
-const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
+const RESULT_BUDGET = 14 * 1024, GUIDE_FIRST = 9.5 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
 const EVAL_RESULT_BUDGET = 7400;
 const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 && Buffer.byteLength(JSON.stringify(out)) > EVAL_RESULT_BUDGET) out = summary(--rows); return out; };
 
@@ -940,14 +940,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const groups = groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }).map(group => { const request = asked(group); return request ? { ...group, request } : group; });
             const size = value => JSON.stringify(value ?? []).length;
             // A group in brief becomes one ready line: its data plus its step and labels.
-            const lineSize = group => size(group) + 160;
+            // A group's line adds its heading, share and step to its data.
+            const lineSize = group => size(group) + 190;
             // With details (a report), fewer groups in full, so per-call details fit too.
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 3 : 7, { hiding });
             // Groups in full reach the agent as a ready line and their counts, so they cost about twice their data; fewer when they'd crowd out the rest.
-            for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - 9 * 1024; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - GUIDE_FIRST; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
-            const firstRoom = RESULT_BUDGET - 9 * 1024 - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
+            const firstRoom = RESULT_BUDGET - GUIDE_FIRST - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
             const pages = [[]];
             let left = firstRoom;
             for (const group of grouped.otherGroups ?? []) {
