@@ -138,8 +138,8 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
 ### Updates and your data
 
 - On Windows and WSL, WIRE offers new releases in a notice and in
-  **Settings > General**; choose **Update and restart**. Update the plugin with
-  **Update** next to **wire** in the Copilot app's **Settings > Plugins**. For
+  **Settings > General**; choose **Update and restart**. To update the plugin,
+  ask the WIRE agent or see [Use WIRE in GitHub Copilot](docs/copilot-plugin.md). For
   other installations, see [Updating WIRE](docs/development.md#updating-wire).
 - Activity and reports stay in a [per-user data folder](docs/collection.md#store-ownership)
   outside the repository. To run more than one WIRE instance, see

@@ -192,7 +192,7 @@ export async function wslInstalled({ exec = run, wsl = isWsl(), platform = proce
 }
 
 export const portTaken = port => `Another program is using port ${port}, so WIRE can't start there. Close that program, then open WIRE again.`;
-export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (Settings > Plugins > Update), then open WIRE again.`;
+export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (run copilot plugin update wire@wire), then open WIRE again.`;
 
 export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),

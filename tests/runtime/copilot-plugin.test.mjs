@@ -3444,9 +3444,12 @@ test("a newer WIRE agent & skills, or WIRE out of step with them, is said once i
     assert.equal(noticeLine({ installed: "0.2.16", latest: "0.2.17", health: wire(1) }), "A newer WIRE agent & skills (v0.2.17) is available: ask me to update it, or run copilot plugin update wire@wire.");
     assert.equal(noticeLine({ installed: "0.2.16", latest: "0.2.16", health: wire(1) }), null);
     assert.equal(noticeLine({ installed: "0.2.16-test.5", latest: "0.2.16", health: wire(1) }), null);
-    // WIRE and its agent & skills out of step, by WIRE's /health pluginApi (none: an older WIRE that still works).
+    // WIRE and its agent & skills out of step, by WIRE's /health pluginApi.
     assert.match(noticeLine({ installed: "0.2.16", latest: "0.2.16", health: wire(2) }), /^Your WIRE is newer than its WIRE agent & skills: ask me to update them/);
-    assert.match(noticeLine({ installed: "0.2.16", latest: null, health: wire() }), /^Your WIRE is older than its WIRE agent & skills: in WIRE, choose Update and restart/);
+    assert.match(noticeLine({ installed: "0.2.16", latest: null, health: wire(0) }), /^Your WIRE is older than its WIRE agent & skills: in WIRE, choose Update and restart/);
+    // A WIRE without pluginApi predates it and still works: nothing, not an "older" line on every chat.
+    assert.equal(noticeLine({ installed: "0.2.16", latest: "0.2.16", health: wire() }), null);
+    assert.match(noticeLine({ installed: "0.2.16", latest: "0.2.17", health: wire() }), /^A newer WIRE agent & skills \(v0\.2\.17\)/);
     // Offline or a failed check: nothing.
     assert.equal(noticeLine({ installed: "0.2.16", latest: null, health: null }), null);
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-version-"));
@@ -3492,7 +3495,7 @@ test("the WIRE agent updates its agent & skills only when asked and approved, an
     assert.equal(same.answer, "The WIRE agent & skills are already the newest version (v0.2.17).");
     const failed = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("Command failed"), { said: "Error: could not reach github.com" }); } });
     assert.equal(failed.updated, false);
-    assert.equal(failed.answer, "Couldn't update the WIRE agent & skills: Error: could not reach github.com. To update yourself, run copilot plugin update wire@wire, or choose Update next to wire in the Copilot app's plugin settings.");
+    assert.equal(failed.answer, "Couldn't update the WIRE agent & skills: Error: could not reach github.com. To update yourself, run copilot plugin update wire@wire. In the Copilot app, wire is listed under Customize > Installed.");
     const missing = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("spawn copilot ENOENT"), { code: "ENOENT" }); } });
     assert.match(missing.answer, /: the Copilot CLI wasn't found on this computer\. To update yourself, run copilot plugin update wire@wire/);
     const local = await updatePlugin({ installed: "0.2.16", localCopy: { notice: "This WIRE plugin is a local copy…", fix: "copilot plugin install wire@wire" }, run: async () => assert.fail("a local copy isn't updated by Update") });

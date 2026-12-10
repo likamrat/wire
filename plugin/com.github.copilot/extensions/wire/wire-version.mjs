@@ -55,8 +55,9 @@ export function noticeLine({ installed, latest, health }) {
     // A test copy (0.2.16-test.N) is never told to move to the release.
     if (installed && !/-test\b/i.test(installed) && compareVersions(installed, latest) === -1)
         return `A newer WIRE agent & skills (v${latest}) is available: ask me to update it, or run ${UPDATE_COMMAND}.`;
-    if (!health || health.service !== "workiq-evidence") return null;
-    const api = typeof health.pluginApi === "number" ? health.pluginApi : 0;
+    // A WIRE that doesn't report pluginApi predates it and still works: nothing to say.
+    if (!health || health.service !== "workiq-evidence" || typeof health.pluginApi !== "number") return null;
+    const api = health.pluginApi;
     if (api > KNOWN_PLUGIN_API) return `Your WIRE is newer than its WIRE agent & skills: ask me to update them, or run ${UPDATE_COMMAND}.`;
     if (api < KNOWN_PLUGIN_API) return "Your WIRE is older than its WIRE agent & skills: in WIRE, choose Update and restart (in its update notice or Settings > General).";
     return null;
@@ -105,6 +106,6 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
     } catch (error) {
         const said = String(error?.said || error?.message || "").split(/\r?\n/).map(text => text.trim()).filter(Boolean).at(-1);
         const reason = error?.code === "ENOENT" ? "the Copilot CLI wasn't found on this computer" : said || "the update command failed";
-        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}. To update yourself, run ${UPDATE_COMMAND}, or choose Update next to wire in the Copilot app's plugin settings.` };
+        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}. To update yourself, run ${UPDATE_COMMAND}. In the Copilot app, wire is listed under Customize > Installed.` };
     }
 }
