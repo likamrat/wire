@@ -18,7 +18,7 @@ for (const recordedContext of [false, true]) test(`ordinary launch keeps the rev
             name !== "NODE_TEST_CONTEXT" && !name.startsWith("WIRE_")
             && !["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"].includes(name)));
         const child = fork(new URL("../../scripts/start.mjs", import.meta.url), ["--port", "0"], {
-            env: { ...environment, WORKIQ_EVIDENCE_DATA_DIR: app.context.dataDir, GH_CONFIG_DIR: path.join(app.root, "no-profile") },
+            env: { ...environment, WIRE_CLI_DETECTION: "none", WORKIQ_EVIDENCE_DATA_DIR: app.context.dataDir, GH_CONFIG_DIR: path.join(app.root, "no-profile") },
             execArgv: [], stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
         const exited = new Promise(resolve => child.once("exit", resolve));

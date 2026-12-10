@@ -94,7 +94,7 @@ for (const statusFailure of [false, true]) test(`Copilot-only explicit Refresh a
         && !/^(?:GH|GITHUB|COPILOT)(?:_[A-Z0-9]+)*_TOKEN$/i.test(name)));
     await Promise.all([mkdir(path.join(root, "no-copilot")), mkdir(path.join(root, "no-profile"))]);
     child = fork(new URL("../../scripts/start.mjs", import.meta.url), ["--port", "0"], {
-        env: { ...environment, WORKIQ_EVIDENCE_DATA_DIR: context.dataDir,
+        env: { ...environment, WIRE_CLI_DETECTION: "none", WORKIQ_EVIDENCE_DATA_DIR: context.dataDir,
             COPILOT_HOME: path.join(root, "no-copilot"), GH_CONFIG_DIR: path.join(root, "no-profile") },
         execArgv: [], stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
@@ -225,7 +225,7 @@ test("fresh Copilot-only ordinary app preserves Settings category navigation and
             name !== "NODE_TEST_CONTEXT" && name !== "NODE_OPTIONS" && !name.startsWith("WIRE_")
             && !/^(?:GH|GITHUB|COPILOT)(?:_[A-Z0-9]+)*_TOKEN$/i.test(name)));
         const child = fork(new URL("../../scripts/start.mjs", import.meta.url), ["--port", "0"], {
-            env: { ...environment, WORKIQ_EVIDENCE_DATA_DIR: dataDir, COPILOT_HOME: copilotHome, GH_CONFIG_DIR: githubHome },
+            env: { ...environment, WIRE_CLI_DETECTION: "none", WORKIQ_EVIDENCE_DATA_DIR: dataDir, COPILOT_HOME: copilotHome, GH_CONFIG_DIR: githubHome },
             execArgv: [], stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
         const exited = new Promise(resolve => child.once("exit", resolve));
@@ -439,7 +439,7 @@ for (const repliesEnabled of [false, true]) test(`Copilot-only ordinary app pres
             .filter(([name]) => name !== "NODE_TEST_CONTEXT" && !name.startsWith("WIRE_")
                 && !["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"].includes(name)));
         child = fork(new URL("../../scripts/start.mjs", import.meta.url), ["--port", "0"], {
-            env: { ...environment, WORKIQ_EVIDENCE_DATA_DIR: context.dataDir, COPILOT_HOME: path.join(root, "no-copilot"), GH_CONFIG_DIR: path.join(root, "no-profile") },
+            env: { ...environment, WIRE_CLI_DETECTION: "none", WORKIQ_EVIDENCE_DATA_DIR: context.dataDir, COPILOT_HOME: path.join(root, "no-copilot"), GH_CONFIG_DIR: path.join(root, "no-profile") },
             execArgv: [], stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
         exited = new Promise(resolve => child.once("exit", resolve));

@@ -1371,6 +1371,10 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
     await expect(page.locator("#sourcePathFields")).toBeVisible();
     await expect(page.locator("#sourceCommitTitle")).toHaveText("What approving allows");
     await expect(page.locator("#approvalScope")).toContainText("Read your Copilot chats");
+    // Without invented detection a test finds no Copilot CLI: it never reads this machine's homes or WSL.
+    await expect(page.locator("#approvalScope")).not.toContainText("Copilot CLI");
+    assert.deepEqual(Object.values((await runtime.collector.status()).sources).filter(source => source.detected).map(source => source.detected.available),
+        [false, false]);
     await expect(page.locator("#firstCollectionWait")).toBeVisible();
     assert.equal(mutations.length, 0, "Opening review does not grant source permission.");
     await capture(page, "source-review-desktop", true);

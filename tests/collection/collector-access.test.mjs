@@ -174,7 +174,7 @@ test("ordinary Copilot-only startup ignores saved Microsoft configuration and pr
                 return next(specifier, context);
             } });`;
         child = fork(fileURLToPath(new URL("../../scripts/start.mjs", import.meta.url)), ["--port", "0"], {
-            env: { ...environment, WORKIQ_EVIDENCE_DATA_DIR: app.context.dataDir },
+            env: { ...environment, WIRE_CLI_DETECTION: "none", WORKIQ_EVIDENCE_DATA_DIR: app.context.dataDir },
             execArgv: ["--import", "data:text/javascript," + encodeURIComponent(guard)],
             stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
@@ -292,7 +292,7 @@ test("a detached Windows writer keeps serving and collecting when its launcher's
         } });`;
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(SystemRoot|WINDIR|ComSpec|PATH|PATHEXT|SystemDrive)$/i.test(k)));
     Object.assign(env, { HOME: app.root, USERPROFILE: app.root, APPDATA: app.root, LOCALAPPDATA: app.root, TEMP: app.root, TMP: app.root,
-        COPILOT_HOME: app.root, NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard) });
+        COPILOT_HOME: app.root, WIRE_CLI_DETECTION: "none", NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard) });
     const script = `import { spawnOwned } from ${JSON.stringify(new URL("../../lib/update-launch-child.mjs", import.meta.url).href)};
         import { storeIdentity, privateError } from ${JSON.stringify(new URL("../../lib/update-launch-state.mjs", import.meta.url).href)};
         const [directory, location, dataDir] = process.argv.slice(1);

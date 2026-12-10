@@ -74,7 +74,7 @@ async function launch(app, args = [], { expectFailure = false, dataDir = app.con
         name !== "NODE_TEST_CONTEXT" && name !== "NODE_OPTIONS" && !name.startsWith("WIRE_")
         && !/^(?:GH|GITHUB|COPILOT)(?:_[A-Z0-9]+)*_TOKEN$/i.test(name)));
     const child = fork(entry, args, {
-        env: { ...environment, WORKIQ_EVIDENCE_DATA_DIR: contributor ? "" : dataDir, LOCALAPPDATA: app.root,
+        env: { ...environment, WIRE_CLI_DETECTION: "none", WORKIQ_EVIDENCE_DATA_DIR: contributor ? "" : dataDir, LOCALAPPDATA: app.root,
             COPILOT_HOME: path.join(app.root, "no-copilot"), GH_CONFIG_DIR: path.join(app.root, "no-profile") },
         execArgv: ["--import", "data:text/javascript," + encodeURIComponent(guard)],
         stdio: ["ignore", "pipe", "pipe", "ipc"],
