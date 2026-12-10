@@ -121,9 +121,12 @@ const panels = createPanelServer({
         if (wire) return { stage: "ready" };
         const setup = await flow.status();
         const wsl = setupUnavailable ? {} : { wsl: await wslChoice(), setupTarget: defaultTarget };
-        if (setup) return { ...setup, ...wsl };
+        if (setup?.stage === "installing") return { ...setup, ...wsl };
+        // An installed WIRE comes before a setup that stopped earlier: a failed or cancelled setup shows only when there
+        // is no WIRE on this computer to start.
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
+        if (setup && stage === "missing") return { ...setup, ...wsl };
         // No WIRE here and no setup recorded: an open panel is first use, so setup starts now and Prepare shows at once.
         if (stage === "missing" && !setupUnavailable && await flow.autoStart(defaultTarget) === "installing") {
             return { ...(await flow.status() ?? { stage: "installing", message: "Getting ready", target: defaultTarget }), ...wsl };
@@ -144,8 +147,8 @@ const panels = createPanelServer({
         flow.install(target);
     },
     cancel: setupUnavailable ? null : () => flow.cancel(),
-    // Try again repeats what failed: the setup, or one new start of WIRE joined by any already under way.
-    retry: () => flow.retry(),
+    // Try again repeats what failed: one new start of an installed WIRE (joined by any already under way), else the setup.
+    retry: async () => launcher.status().stage === "missing" ? flow.retry() : void launcher.ensure(),
     onView: (path, record, extras) => currentView.update(path, record, extras),
     // Only a deck saved in the user's WIRE decks folder, read by its own file name.
     readDeck: name => readFile(path.join(deckDirectory(), name), "utf8").catch(() => null),
