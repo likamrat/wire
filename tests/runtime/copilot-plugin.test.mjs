@@ -360,6 +360,11 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(guide("wire_find_failures", { days: 7 }, withIds).askedLines, undefined);
     const { calendarWeek: wordsOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     assert.deepEqual(wordsOf("wire_find_failures", { days: 7 }, "Work IQ said to contact support with the request ID when my ask call failed on Nov 9. What was the request ID?", {}).valueAsked, ["requestId"]);
+    // Every bar the failures chart draws has its share ready to quote, failures listed on a later part and Other too.
+    const paged = guide("wire_find_failures", { days: 7 }, { ...four, groups: four.groups.slice(0, 2), otherGroups: four.groups.slice(2) });
+    const pagedBars = JSON.parse(/```chart\n(.*)\n```/s.exec(paged.chartBlock)[1]).data.values.map(row => row.k);
+    assert.deepEqual(pagedBars.filter(label => !paged.say.phrases[label]), [], "no bar without its share");
+    assert.equal(paged.say.phrases.Other, "50% (2 of 4 failed Work IQ tool calls)");
     // A recorded code a message doesn't name is printed with it, never dropped (Copilot's generic "failure" marker isn't a code).
     const coded = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], codes: ["InternalError", "failure"], message: "The retrieval request could not be completed." }] });
     assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." \(no HTTP status or Work IQ request ID recorded\) · /,
@@ -620,8 +625,15 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             totals: { calls: 30, succeeded: 26, failed: 4 }, groups: [{ label: "Files", calls: 5, succeeded: 3, failed: 2 }, { label: "Mail", calls: 25, succeeded: 23, failed: 2 }],
             failures: { groups: [{ tool: "workiq-fetch", count: 4, message: "Not found.", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] },
             timeSeries: { bucket: "week", points: [{ from: "2026-11-01", to: "2026-11-01", label: "Nov 1 (partial)", calls: 0, succeeded: 0, failed: 0 }, { from: "2026-11-02", to: "2026-11-08", label: "Nov 2–8", calls: 30, succeeded: 26, failed: 4 }] } });
-        assert.equal(weeklyCalls.groupLines, "**By week:**\n- Nov 1 (partial): no Work IQ tool calls\n- Nov 2–8: 30 Work IQ tool calls, 86.7% (26 of 30) succeeded");
+        assert.equal(weeklyCalls.groupLines, "Busiest week: Nov 2–8, 100% (30 of 30 Work IQ tool calls).\n\nNo Work IQ tool calls: Nov 1 (partial).\n\n**Each week:**\n- Nov 1 (partial): no Work IQ tool calls\n- Nov 2–8: 30 Work IQ tool calls, 86.7% (26 of 30) succeeded");
+        // Calls per day through Analyze read like Trends: the busiest day and the stretches without calls in words, a quiet run as one line.
+        const dayPoint = (from, calls) => ({ from, to: from, label: `Nov ${Number(from.slice(8))}`, calls, succeeded: calls, failed: 0 });
+        const dailyCalls = guide("wire_query", { from: "2026-11-01", to: "2026-11-05", bucket: "day", countsAsked: true }, { period: { from: "2026-11-01", to: "2026-11-05", timeZone: "UTC" },
+            totals: { calls: 9, succeeded: 9, failed: 0 }, groups: [], timeSeries: { bucket: "day", points: [dayPoint("2026-11-01", 2), dayPoint("2026-11-02", 0), dayPoint("2026-11-03", 0), dayPoint("2026-11-04", 7), dayPoint("2026-11-05", 0)] } });
+        assert.equal(dailyCalls.groupLines, "Busiest day: Nov 4, 77.8% (7 of 9 Work IQ tool calls).\n\nNo Work IQ tool calls: Nov 2 to Nov 3.\n\n**Each day:**\n"
+            + "- Nov 1: 2 Work IQ tool calls, 100% (2 of 2) succeeded\n- Nov 2 to Nov 3: no Work IQ tool calls\n- Nov 4: 7 Work IQ tool calls, 100% (7 of 7) succeeded\n- Nov 5: no Work IQ tool calls");
         assert.equal(weeklyCalls.failureLines, undefined);
+        assert.deepEqual([weeklyCalls.failures, weeklyCalls.groups], [undefined, undefined], "the breakdown and failure list it leaves out aren't sent behind it either");
         assert.doesNotMatch(weeklyCalls.answerBlock, /worst|Files|Why calls failed/);
         assert.equal(JSON.parse(/```chart\n(.*)\n```/s.exec(weeklyCalls.chartBlock)[1]).chart_spec.title, "30 Work IQ tool calls; most in Nov 2–8: 100% (30 of 30)");
         assert.equal(flags("wire_query", { bucket: "week" }, "Show my Work IQ calls week by week in November.", monday).countsAsked, true);
@@ -1366,6 +1378,11 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes before the answer.
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: `${SEARCH_ROUTE} ${ANSWER_IN_REPLY}` }, "where the user saw some text goes to WIRE's Search first");
     assert.match(SEARCH_ROUTE, /wire_search with their exact words first, before any chat or session history/);
+    // A chat's first question reaches no hook, so the skill list and the tool's description say the same, before any history search.
+    const searchSkill = readFileSync(new URL("../../plugin/skills/wire-search/SKILL.md", import.meta.url), "utf8");
+    assert.match(/^description: (.*)$/m.exec(searchSkill)[1], /^WIRE Search answers "where have I seen <text>\?".*Load it first, as the first step, before .*chat or session history.*send no message before WIRE's answer/);
+    const searchTool = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(item => item.name === "wire_search");
+    assert.match(searchTool.description, /call it first, before searching chat or session history, files or Microsoft 365, with no message before WIRE's answer/);
     assert.deepEqual(chat.userPrompt({ ...turn, prompt: "Based on my Work IQ interactions, where do you see most failures come from?" }), { additionalContext: `${WORKIQ_ROUTE} ${ANSWER_IN_REPLY}` });
     assert.equal(chat.userPrompt({ ...turn, prompt: "Use Work IQ to find my emails from Kelly." }), undefined, "asking Work IQ itself for something stays Copilot's");
     emit({ ...picked, agentId: "s-child" });

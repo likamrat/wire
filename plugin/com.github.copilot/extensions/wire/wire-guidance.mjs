@@ -431,12 +431,13 @@ const guides = {
             : `- Other (every group not listed): ${pct(other.calls, whole)}% (${other.calls} of ${whole} Work IQ tool calls) of all calls, of which ${pct(other.succeeded ?? 0, other.calls)}% (${other.succeeded ?? 0} of ${other.calls}) succeeded`
                 + (allFailed && other.failed ? `; ${pct(other.failed, allFailed)}% (${other.failed} of ${allFailed}) of the failed calls` : "")) : null;
         const split = groupLines && [groupLines, otherLine].filter(Boolean).join("\n");
-        const countLines = counting ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + points.map(point => point.calls
-            ? `- ${point.label ?? point.from}: ${point.calls} Work IQ tool call${point.calls === 1 ? "" : "s"}, ${pct(point.succeeded ?? 0, point.calls)}% (${point.succeeded ?? 0} of ${point.calls}) succeeded`
-            : `- ${point.label ?? point.from}: no Work IQ tool calls`).join("\n") : null;
+        const countLines = counting ? periodCounts(points.map(point => ({ ...point, label: point.label ?? point.from })), result.timeSeries.bucket ?? "day", yearly,
+            point => `${point.calls} Work IQ tool call${point.calls === 1 ? "" : "s"}, ${pct(point.succeeded ?? 0, point.calls)}% (${point.succeeded ?? 0} of ${point.calls}) succeeded`) : null;
         const lines = counting ? countLines : (input.bucket ? [bucketLines, split] : [split, bucketLines]).filter(Boolean).join("\n\n") || null;
         if (counting) return {
-            present: `Required: write the ready answer's per-${result.timeSeries.bucket ?? "day"} lines as written: every ${result.timeSeries.bucket ?? "day"} the chart shows, partial and empty ones included, each with its calls; no breakdown or failure list the user didn't ask for.`,
+            // The data behind the answer keeps only what it counts: the breakdown and failure list it leaves out stay out of the result too.
+            countsOnly: true,
+            present: `Required: write the ready answer's lines as written: the busiest ${result.timeSeries.bucket ?? "day"}, the ${result.timeSeries.bucket ?? "day"}s without calls, then every ${result.timeSeries.bucket ?? "day"} the chart shows, partial and empty ones included, each with its calls; no breakdown or failure list the user didn't ask for.`,
             groupLines: countLines,
             reading: { interpretation: `Work IQ tool calls per ${result.timeSeries.bucket ?? "day"}${result.timeSeries.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.`,
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
@@ -533,18 +534,8 @@ const guides = {
         const lines = [usageLines, largestLines].filter(Boolean).join("\n\n") || null;
         // Calls per day in words: the busiest day, the stretches with none, then every day (a run of days without calls as one line).
         const rhythm = rhythmDays(result);
-        const dayLines = rhythm && (() => {
-            const { days, total, yearly } = rhythm, top = [...days].sort((a, b) => b.calls - a.calls)[0], runs = [];
-            for (const day of days) {
-                const last = runs.at(-1);
-                if (!day.calls && last && !last.calls && !last.label.endsWith("(so far)") && !day.label.endsWith("(so far)")) last.to = day.date; else runs.push({ ...day, from: day.date, to: day.date });
-            }
-            const named = run => run.from === run.to ? run.label : periodLabel(run.from, run.to, yearly);
-            const quiet = runs.filter(run => !run.calls && run.from !== run.to);
-            return [`Busiest day: ${top.label}, ${pct(top.calls, total)}% (${top.calls} of ${total} Work IQ tool calls).`,
-                quiet.length && `No Work IQ tool calls: ${quiet.map(named).join("; ")}.`,
-                `**Each day:**\n${runs.map(run => `- ${named(run)}: ${run.calls ? `${run.calls} Work IQ tool call${run.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}`).join("\n")}`].filter(Boolean).join("\n\n");
-        })();
+        const dayLines = rhythm && periodCounts(rhythm.days.map(day => ({ ...day, from: day.date, to: day.date })), "day", rhythm.yearly,
+            day => `${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}`);
         return {
             ...(tokens ?? {}), ...(tokens && named && { readingRule: "Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with `nextBlock` as written and no sentence of your own about it." }),
             ...(lines && !tokens && { groupLines: lines }),
@@ -1001,6 +992,17 @@ function outcomeRows(key, totals) {
 }
 // The period whose calls failed most often, by its own failure rate.
 const worstPoint = points => [...points].filter(point => point.calls && point.failed).sort((p, q) => q.failed / q.calls - p.failed / p.calls)[0] ?? null;
+// The failures chart's bars, by tool and reason: the busiest by name (eight from WIRE's chart bars, seven from the groups, five from a
+// brief list), the rest as Other, so the bars add up to every failed call. The answer's shares are for exactly these bars.
+function failureBars(result) {
+    const failed = result.totals?.failed ?? 0;
+    const pool = (result.groups?.length ?? 0) >= 2 ? result.groups : [...(result.groups ?? []), ...(result.otherGroups ?? [])];
+    const labelled = result.chartBars ?? failureLabels(pool).sort((p, q) => q.count - p.count);
+    const named = result.chartBars ? 8 : pool === result.groups ? 7 : 5;
+    const shown = labelled.slice(0, labelled.length > named + 1 ? named : named + 1);
+    const rest = failed - shown.reduce((sum, group) => sum + group.count, 0);
+    return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : [])];
+}
 function block({ rows, category, measure, title, subtitle, order, horizontal = false, stacked = true }) {
     const zone = { semanticType: "Status", sortOrder: Object.keys(OUTCOME_COLORS), colors: OUTCOME_COLORS };
     const spec = {
@@ -1079,6 +1081,24 @@ function tokensPerDayBlock(input, result) {
             subtitle: `Tokens per day of interactions that called Work IQ${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rows.at(-1).k.endsWith("(so far)") ? "; the last day isn't complete" : ""}`,
             encodings: { x: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, y: { field: "n" } } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
+}
+// Calls per day, week or month in words, the same from Trends or Analyze: the busiest period percentage first, the periods without
+// calls (for days, runs of two or more), then every period with `line`'s words, a run of days without calls as one line. Partial periods
+// ("so far", "partial") keep their own lines.
+function periodCounts(items, bucket, yearly, line) {
+    const total = items.reduce((sum, item) => sum + (item.calls ?? 0), 0);
+    if (items.length < 2 || !total) return null;
+    const partial = item => /\((so far|partial)\)$/.test(item.label ?? ""), runs = [];
+    for (const item of items) {
+        const last = runs.at(-1);
+        if (bucket === "day" && !item.calls && last && !last.calls && !partial(last) && !partial(item)) { last.to = item.to; last.merged = true; } else runs.push({ ...item });
+    }
+    const named = run => run.merged ? periodLabel(run.from, run.to, yearly) : run.label;
+    const top = [...items].sort((a, b) => (b.calls ?? 0) - (a.calls ?? 0))[0];
+    const quiet = runs.filter(run => !run.calls && (bucket !== "day" || run.from !== run.to));
+    return [`Busiest ${bucket}: ${top.label}, ${pct(top.calls, total)}% (${top.calls} of ${total} Work IQ tool calls).`,
+        quiet.length && `No Work IQ tool calls: ${quiet.map(named).join("; ")}.`,
+        `**Each ${bucket}:**\n${runs.map(run => `- ${named(run)}: ${run.calls ? line(run) : "no Work IQ tool calls"}`).join("\n")}`].filter(Boolean).join("\n\n");
 }
 // Calls per day for a result that asked only for the rhythm measure: every day of the period, readable, a day missing from daily as 0.
 function rhythmDays(result) {
@@ -1226,13 +1246,7 @@ const chartBlocks = {
         }
         // The groups in full; when a report's details leave fewer than two of them, those WIRE gave in brief too, so the chart is still
         // by tool and reason, never the overall result. The busiest by name (seven, or five from a brief list), the rest as Other.
-        const pool = (result.groups?.length ?? 0) >= 2 ? result.groups : [...(result.groups ?? []), ...(result.otherGroups ?? [])];
-        const labelled = result.chartBars ?? failureLabels(pool).sort((p, q) => q.count - p.count);
-        const named = result.chartBars ? 8 : pool === result.groups ? 7 : 5;
-        const shown = labelled.slice(0, labelled.length > named + 1 ? named : named + 1);
-        // Other holds every failure the named bars don't, including groups in brief or on a later part, so the bars add up to all failed calls.
-        const rest = failed - shown.reduce((sum, group) => sum + group.count, 0);
-        const groups = [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : [])];
+        const groups = failureBars(result);
         const order = groups.map(group => group.label);
         const top = groups.find(group => group.label === order[0]);
         return block({ rows: groups.map(group => ({ k: group.label, n: group.count })), category: "Tool · reason", measure: "Failed Work IQ tool calls", order, horizontal: true, stacked: false,
@@ -1404,6 +1418,8 @@ export function guide(tool, input, result) {
     // A later part of a busy period's failure groups only adds lines to an answer already being written: no reading, chart or prompts of its own.
     const laterPage = tool === "wire_find_failures" && (result.pages?.page ?? 1) > 1;
     const extra = responseType === "value" && !laterPage ? guides[tool]?.(input ?? {}, result) ?? {} : {};
+    // An answer of counts per period carries no breakdown or failure list, so neither is sent behind it.
+    if (extra.countsOnly) { const { failures: _failures, groups: _groups, otherGroup: _other, ...counted } = result; result = counted; }
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
     const next = nextBlock(extra.reading, suggestions);
     const chart = responseType === "value" && !laterPage ? charts[tool]?.(input ?? {}, result) ?? null : null;
@@ -1534,7 +1550,8 @@ function rates(result) {
     const problems = result.measures?.problems?.overall?.[0];
     if (problems?.eligible) lines.push(["problems", of(problems.count, problems.eligible, "interactions", "had a problem")]);
     if (Array.isArray(result.groups) && result.totals?.failed && result.groups[0]?.tool) {
-        for (const group of failureLabels(result.groups)) lines.push([group.label, of(group.count, result.totals.failed, "failed Work IQ tool calls", "")?.trim()]);
+        // Every bar the failures chart draws gets its share, failures from later parts and Other too, so none is left without one.
+        for (const group of failureBars(result)) lines.push([group.label, of(group.count, result.totals.failed, "failed Work IQ tool calls", "")?.trim()]);
     }
     // Tokens and prompt sizes: how much of the period has a count, and each share of the total, percentage first.
     const tokens = result.tokens, n = value => value.toLocaleString("en-US");
