@@ -6,7 +6,7 @@ import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, Wi
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
-import { createLauncher, localAppData, portListening, wslInstalled } from "./wire-launcher.mjs";
+import { createLauncher, localAppData, portListening, startFailure, withNextStep, wslInstalled } from "./wire-launcher.mjs";
 import { locateWire } from "./wire-locate.mjs";
 import { createSetupFlow, setupFromTool } from "./wire-setup-flow.mjs";
 import { createSetupState } from "./wire-setup-state.mjs";
@@ -68,7 +68,7 @@ async function wireForTools() {
     if (wire) return wire;
     const result = await launcher.ensure();
     if (result.stage === "ready") return findWire();
-    if (result.stage !== "missing") throw new WireToolError("wire_unavailable", `WIRE couldn't start. ${result.message ?? "The reason wasn't recorded."}`);
+    if (result.stage !== "missing") throw new WireToolError("wire_unavailable", startFailure(result));
     if (setupUnavailable) throw new WireToolError("wire_unavailable", `WIRE isn't running. ${setupUnavailable}`);
     const app = inApp();
     const ask = !app && !asked && session?.capabilities?.ui?.elicitation ? async () => {
@@ -85,7 +85,7 @@ async function wireForTools() {
     located = null;
     const ready = await launcher.ensure();
     if (ready.stage === "ready") return findWire();
-    throw new WireToolError("wire_unavailable", `WIRE was set up but couldn't start. ${ready.message ?? "The reason wasn't recorded."}`);
+    throw new WireToolError("wire_unavailable", startFailure({ ...ready, message: `WIRE was set up but couldn't start. ${ready.message ?? ""}`.trim() }));
 }
 
 // The Copilot app shows canvases; the CLI reports none.
@@ -121,7 +121,7 @@ const panels = createPanelServer({
         if (setup) return { ...setup, ...wsl };
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
-        const note = message ?? (stage === "missing" ? setupUnavailable : null);
+        const note = message ? withNextStep(message) : (stage === "missing" ? setupUnavailable : null);
         return { stage, ...(note && { message: note }), ...wsl };
     },
     wireUrl: async view => {
@@ -147,8 +147,14 @@ const panels = createPanelServer({
 // Tool results are JSON for the model (toolResult in wire-guidance.mjs).
 const handlers = {
     wire_status: async () => {
-        const wire = await findWire();
+        // Asking about WIRE is using it: a stopped WIRE is started first, so the answer is never "start WIRE yourself".
+        let wire = await findWire();
         const plugin = localCopy ? { plugin: localCopy } : {};
+        if (!wire) {
+            const result = await launcher.ensure();
+            if (result.stage === "ready") wire = await findWire();
+            else return { running: false, ...(result.stage === "missing" ? { setUp: false, next: notSetUp(inApp()) } : { reason: startFailure(result) }), ...plugin };
+        }
         return wire ? { running: true, url: `${wire.origin}/`, build: wire.build, ...plugin } : { running: false, start: launcher.status(), ...plugin };
     },
     wire_current_view: () => currentView.describe(),

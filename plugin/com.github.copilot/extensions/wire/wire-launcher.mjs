@@ -84,6 +84,39 @@ async function lastError(home, since) {
     }
 }
 
+// WIRE's own start refusals, in words the user can act on. The recorded text stays available as detail.
+// Next steps name only what the user can do: Try again in the WIRE panel, or Start WIRE from the Start menu.
+const PLAIN_START_FAILURES = [
+    [/previous WIRE child has not confirmed a clean close|did not confirm a clean stop/i,
+        "WIRE stopped unexpectedly last time (for example when the computer restarted), and it can't confirm its data is safe to reopen yet. {retry}"],
+    [/already has a launcher|launcher is starting or running|another launcher/i,
+        "Another copy of WIRE is already starting or running on this computer. Wait a moment, then open WIRE again."],
+    [/original process is still present|PID was reused|exit could not be verified/i,
+        "WIRE can't tell whether its last session has fully closed. Wait a minute, then {retry-lower}"],
+    [/unresolved|saved-file result/i,
+        "WIRE has an unfinished operation from its last session, so it won't reopen on its own. {retry-semi} if it happens again, open WIRE in your browser to finish it."],
+    [/data folder is in use|EBUSY|EPERM/i,
+        "WIRE's data folder is in use by another program. Close it, then {retry-lower}"],
+];
+export function plainStartFailure(recorded) {
+    const text = String(recorded ?? "").trim();
+    const plain = PLAIN_START_FAILURES.find(([pattern]) => pattern.test(text))?.[1];
+    return plain ? { message: plain, detail: text } : { message: text || "WIRE didn't start, and it didn't record why. {retry}" };
+}
+
+// The next step where the user is: Try again in the WIRE panel, or asking again in a chat.
+export function withNextStep(message, { panel = true } = {}) {
+    const [retry, lower, semi] = panel ? ["Choose Try again in the WIRE panel.", "choose Try again in the WIRE panel.", "Choose Try again in the WIRE panel;"]
+        : ["Ask again in a moment, or open WIRE from the Start menu.", "ask again.", "Ask again in a moment;"];
+    return String(message ?? "").replaceAll("{retry}", retry).replaceAll("{retry-lower}", lower).replaceAll("{retry-semi}", semi);
+}
+
+// One plain line for a tool when WIRE couldn't start, then WIRE's recorded reason when it had one.
+export function startFailure(result, { panel = false } = {}) {
+    const message = withNextStep(result?.message ?? "WIRE didn't start, and it didn't record why. {retry}", { panel });
+    return result?.detail ? `${message} (WIRE's recorded reason: ${result.detail})` : message;
+}
+
 // Starts one command line through WMI so it isn't part of Copilot's process tree. A hidden start is
 // detached from any console, so a console program like node.exe shows no window or taskbar entry.
 export async function launchDetached(commandLine, { exec = run, hidden = false } = {}) {
@@ -196,7 +229,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
             const wire = await findWire();
             if (wire) return set({ stage: "ready", url: `${wire.origin}/` });
             const error = host ? await lastError(host.home, started) : null;
-            if (error) return set({ stage: "failed", message: error });
+            if (error) return set({ stage: "failed", ...plainStartFailure(error) });
             await sleep(pollMs);
         }
         return set({ stage: "failed", message: "WIRE didn't answer within 3 minutes. It may still be starting. Choose Try again in a moment." });

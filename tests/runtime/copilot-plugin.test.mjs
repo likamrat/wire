@@ -234,7 +234,8 @@ test("the plugin never starts WIRE for another port, and reports a failed start 
             } });
         const result = await launcher.ensure();
         assert.equal(result.stage, "failed");
-        assert.equal(result.message, "The data folder is in use.");
+        assert.equal(result.message, "WIRE's data folder is in use by another program. Close it, then {retry-lower}");
+        assert.equal(result.detail, "The data folder is in use.");
         assert.equal(launcher.status().stage, "failed");
         assert.equal(launches, 1);
     } finally {
@@ -500,6 +501,46 @@ test("opening WIRE starts setup once; Cancel and switching to WSL stop it cleanl
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
+});
+
+test("after a reboot, WIRE's refusal to reopen reads as one plain line with the next step, and Try again starts it", async () => {
+    const { plainStartFailure, startFailure, withNextStep } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const refusal = "The previous WIRE child has not confirmed a clean close. Check the original launcher; no other writer was started.";
+    const host = await fakeHost(4000);
+    let refuses = true, up = false;
+    const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+        findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
+        launch: async () => {
+            if (!refuses) { await rm(path.join(host.home, "last-error.txt"), { force: true }); setTimeout(() => { up = true; }, 5); return; }
+            const file = path.join(host.home, "last-error.txt");
+            await writeFile(file, refusal);
+            const after = new Date(Date.now() + 1000);
+            await utimes(file, after, after);
+        } });
+    try {
+        const failed = await launcher.ensure();
+        assert.equal(failed.stage, "failed");
+        assert.equal(failed.detail, refusal, "WIRE's own words stay available");
+        const panel = withNextStep(failed.message);
+        assert.equal(panel, "WIRE stopped unexpectedly last time (for example when the computer restarted), and it can't confirm its data is safe to reopen yet. Choose Try again in the WIRE panel.");
+        assert.match(startFailure(failed), /^WIRE stopped unexpectedly last time .* Ask again in a moment, or open WIRE from the Start menu\. \(WIRE's recorded reason: The previous WIRE child/);
+        for (const text of [panel, startFailure(failed, { panel: true }).split(" (WIRE's recorded reason")[0]]) assert.doesNotMatch(text, /child|launcher|writer|\{retry/);
+        // Once WIRE's launcher accepts the start (its own crash recovery), Try again opens WIRE.
+        refuses = false;
+        assert.equal((await launcher.ensure()).stage, "ready");
+    } finally {
+        await host.close();
+    }
+    assert.deepEqual(plainStartFailure(""), { message: "WIRE didn't start, and it didn't record why. {retry}" });
+    assert.deepEqual(plainStartFailure("npm ERR! something new"), { message: "npm ERR! something new" }, "an unknown reason is shown as recorded");
+});
+
+test("the CLI's setup question gives up after a minute with nobody to answer, instead of hanging the chat", async () => {
+    const { setupFromTool, TOOL_SETUP } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
+    let installed = false;
+    const flow = { status: async () => null, install: () => { installed = true; } };
+    await assert.rejects(setupFromTool({ flow, inApp: false, notSetUp: "-", ask: () => new Promise(() => {}), askTimeoutMs: 20 }), { message: TOOL_SETUP.notNow });
+    assert.equal(installed, false);
 });
 
 test("asking the WIRE agent is first use: the app starts setup in the canvas, the CLI asks where and waits", async () => {

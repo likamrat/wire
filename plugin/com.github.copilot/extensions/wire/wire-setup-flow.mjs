@@ -92,11 +92,11 @@ export const TOOL_SETUP = {
         + "(it also lets them choose WSL instead), then ask again once WIRE shows there.",
     cancelled: "WIRE setup was cancelled. Open the WIRE canvas when the user wants to set it up.",
     failed: reason => `WIRE couldn't be set up. ${reason} Open the WIRE canvas and choose Try again.`,
-    notNow: "WIRE isn't set up on this computer yet; the user chose not to set it up now. Ask again whenever they want to.",
+    notNow: "WIRE isn't set up on this computer yet; the user didn't choose to set it up now. Ask again whenever they want to.",
     cliFailed: reason => `WIRE couldn't be set up. ${reason} Ask again to try once more.`,
 };
 
-export async function setupFromTool({ flow, inApp, ask = null, log = () => {}, defaultTarget = "windows", notSetUp, pollMs = 1000, waitMs = 30 * 60000,
+export async function setupFromTool({ flow, inApp, ask = null, log = () => {}, defaultTarget = "windows", notSetUp, pollMs = 1000, waitMs = 30 * 60000, askTimeoutMs = 60000,
     sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
     if (inApp) {
         const started = await flow.autoStart(defaultTarget);
@@ -106,7 +106,10 @@ export async function setupFromTool({ flow, inApp, ask = null, log = () => {}, d
     }
     if ((await flow.status())?.stage !== "installing") {
         if (!ask) throw new Error(notSetUp);
-        const target = await ask();
+        // An unattended run (copilot -p) can show the question with nobody to answer it: no answer in time is "Not now".
+        let timer;
+        const target = await Promise.race([ask(), new Promise(resolve => { timer = setTimeout(() => resolve(null), askTimeoutMs); timer.unref?.(); })])
+            .finally(() => clearTimeout(timer));
         if (!target) throw new Error(TOOL_SETUP.notNow);
         flow.install(target);
     }
