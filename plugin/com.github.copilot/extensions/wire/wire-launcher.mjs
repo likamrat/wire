@@ -103,6 +103,8 @@ const PLAIN_START_FAILURES = [
 ];
 export function plainStartFailure(recorded) {
     const text = String(recorded ?? "").trim();
+    // WIRE from v0.2.16 words its refusals for people already ("WIRE stopped unexpectedly…"), with its own next step.
+    if (/^WIRE\b/.test(text)) return { message: text };
     const plain = PLAIN_START_FAILURES.find(([pattern]) => pattern.test(text))?.[1];
     return plain ? { message: plain, detail: text } : { message: text || "WIRE didn't start, and it didn't record why. {retry}" };
 }

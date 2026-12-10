@@ -536,6 +536,9 @@ test("after a reboot, WIRE's refusal to reopen reads as one plain line with the 
     }
     assert.deepEqual(plainStartFailure(""), { message: "WIRE didn't start, and it didn't record why. {retry}" });
     assert.deepEqual(plainStartFailure("npm ERR! something new"), { message: "npm ERR! something new" }, "an unknown reason is shown as recorded");
+    // A newer WIRE's own plain refusal, with its specific reason, passes through untouched.
+    const own = "WIRE stopped unexpectedly last time (for example when the computer restarted), and it can't confirm its data is safe to reopen yet: an operation is unresolved. Open WIRE in your browser to finish it.";
+    assert.deepEqual(plainStartFailure(own), { message: own });
 });
 
 test("the CLI's setup question gives up after a minute with nobody to answer, instead of hanging the chat", async () => {
