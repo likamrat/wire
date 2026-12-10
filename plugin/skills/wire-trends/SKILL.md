@@ -5,6 +5,8 @@ description: WIRE Trends. Use when the user asks how Work IQ activity, failures,
 
 # WIRE Trends
 
+**No WIRE tools:** if no `wire_` tool is available to you, your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+
 Change over days or weeks, as WIRE's Trends page measures it. One `wire_trends` call answers most questions.
 
 Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
@@ -25,7 +27,7 @@ Use `wire_trends` for change over time. Don't rebuild a trend by splitting a per
 | me versus agents, who asked | `authors` |
 | prompt length, largest prompts, prompt size against failures | `prompt-size`, both authors (no `filters.author`) unless the user names one |
 | models | `models` |
-| tokens, input against output, cost | `usage` (add `usageBy` `model`, `author` or `tool` for tokens per model, prompt author or tool) |
+| tokens, input against output, cost | `usage` (add `usageBy` `model`, `author` or `tool` only when the user asks for tokens per model, prompt author or tool) |
 
 Request only the measures the question needs; several are fine. Without `measures`, WIRE returns `rhythm` and `problems`. A measure with too many daily entries returns its overall values and `dailyOmitted`: answer from those, or ask for a shorter period. Measures don't all share a unit. Read the `measures` reference (`wire_reference`) before you state a number from one, because `problems` counts **interactions**, not calls.
 
@@ -58,6 +60,6 @@ Every answer from this skill includes a chart; only a single number or a single 
 
 "My prompts" or "my requests" means all prompts in the user's activity, theirs and agents', each labelled; filter to one author only when the user says so ("my own prompts", "prompts I wrote", "agent prompts"). Give each author's median, and list the largest prompts with their author.
 
-A cost, price or dollar question: the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost; then the token totals. A prompt you offer next asks for token totals, never a cost for another period.
+A cost, price or dollar question: `usage` with no `usageBy`. The ready answer opens with a plain line that WIRE has no prices, then the period's tokens; post it as written, with no "No" or line of your own before it. A prompt you offer next asks for token totals, never a cost for another period.
 
 Call a trend better or worse only when the result's `present` gives that comparison (first half of the period against the second), never from the daily counts by eye.

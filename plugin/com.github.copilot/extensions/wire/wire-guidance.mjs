@@ -152,12 +152,13 @@ const MODELS = "Required: open with the limit in one line: WIRE records which mo
 // only from this, and only when each half has enough interactions to say anything.
 // The token answer to post: the period total, the input and output split with where input came from, how much of the period
 // had a token count, and the largest interaction with its link.
-function tokenAnswer(result, named = "") {
+function tokenAnswer(result, named = "", costAsked = false) {
     const tokens = result.tokens, n = value => value.toLocaleString("en-US");
     if (!tokens?.total) return null;
     const share = (part, whole) => `${tenth(part / whole * 100)}%`;
     const top = tokens.largest?.[0];
-    const lines = [`**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
+    const lines = [...(costAsked ? ["WIRE doesn't record prices, so it can't tell you what this cost in money. What it records is tokens:", ""] : []),
+        `**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
         ...(Number.isSafeInteger(tokens.output) ? [
             `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
             `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`] : []),
@@ -171,8 +172,8 @@ function tokenAnswer(result, named = "") {
             subtitle: `Tokens of interactions that called Work IQ, input by source and output, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
             encodings: { y: { field: "k", sortBy: JSON.stringify(["Read from cache", "Written to cache", "Fresh input", "Output"]) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } }) + "\n```" : null;
     return { answerBlock: lines.join("\n"), ...(splitBlock && { splitBlock }), mustContain: [n(tokens.total), ...(top?.evidenceUrl ? [top.evidenceUrl] : [])],
-        answer: "Required: your reply starts with answerBlock as written (after a one-line decline when the user asked about cost), then the chart; add only what the user asked beyond it."
-            + (named ? " Its first line is the reading line and already names the other reading: write no reading line of your own, before or after it." : "") };
+        answer: `Required: your reply starts with answerBlock as written${costAsked ? " (its first line already says WIRE has no prices: no line of your own before it, and no \"No\")" : " (after a one-line decline when the user asked about cost)"}, then the chart; add only what the user asked beyond it.`
+            + (named ? ` Its ${costAsked ? "second" : "first"} line is the reading line and already names the other reading: write no reading line of your own, before or after it.` : "") };
 }
 
 // Whether prompts grew or shrank, per author: the median size in the period's first half against its second.
@@ -529,7 +530,7 @@ const guides = {
         const direction = trendOf(result), sizeTrend = sizeTrendOf(result);
         // A period that is a calendar week or month names it, and the other reading when the user's words had one ("last month").
         const named = result.asked ? "" : rolling(input, period);
-        const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result, named) : null;
+        const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result, named, Boolean(input.costAsked)) : null;
         // Grouped token totals and the largest prompts in words, so neither is only in the chart.
         const nf = value => value.toLocaleString("en-US");
         const grouped = result.usageBy ? (result.measures?.usage?.overall ?? []).filter(value => Number.isSafeInteger(value.total)).sort((p, q) => q.total - p.total) : [];
@@ -545,7 +546,7 @@ const guides = {
         const dayLines = rhythm && periodCounts(rhythm.days.map(day => ({ ...day, from: day.date, to: day.date })), "day", rhythm.yearly,
             day => `${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}`);
         return {
-            ...(tokens ?? {}), ...(tokens && named && { readingRule: "Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with `nextBlock` as written and no sentence of your own about it." }),
+            ...(tokens ?? {}), ...(tokens && named && { readingRule: `Required: answerBlock's ${input.costAsked ? "line after its prices line" : "first line"} is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with \`nextBlock\` as written and no sentence of your own about it.` }),
             ...(lines && !tokens && { groupLines: lines }),
             ...(chosen.includes("models") && { present: MODELS }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "")
@@ -1381,9 +1382,10 @@ function failureAnswer(result, reading, suggestions) {
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, failedAt: group.failedAt ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
+    // when it was asked and then when it failed, in that order beside each other so neither time is copied as the other,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
-    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
-        + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
+    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
+        + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
         + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.map(lineOf), "",
@@ -1456,7 +1458,7 @@ export function guide(tool, input, result) {
     // Each group's share of the whole, ready to quote, when the groups are parts of it (the donut's condition).
     const total = result.totals?.calls;
     if (shareBlock && say?.phrases && total) for (const group of result.groups ?? []) if (Number.isSafeInteger(group.calls))
-        say.phrases[`${group.label} share`] = `${pct(group.calls, total)}% (${group.calls} of ${total} ${total === 1 ? (result.countUnit ?? "Work IQ tool calls").replace(/s$/, "") : result.countUnit ?? "Work IQ tool calls"})`;
+        say.phrases[`${group.label} share`] = `${pct(group.calls, total)}% (${group.calls} of ${total} ${total === 1 ? singular(result.countUnit ?? "Work IQ tool calls") : result.countUnit ?? "Work IQ tool calls"})`;
     // A short calendar period with almost no calls: the last 7 days are answered in full as the other reading, under a lead that
     // says which reading is which, so neither depends on the agent's own wording. The lead is the answer's whole reading line, in
     // complete sentences, so it reads the same above a list of failures or a report's own summary.
@@ -1537,6 +1539,8 @@ function recordedOf(group) {
 }
 
 const tenth = value => Math.round(value * 10) / 10;
+// One of a unit: its counted noun goes singular ("1 of 1 Work IQ tool call to Teams"), never the unit's last word, which can be a name.
+const singular = unit => /\b(calls|interactions|prompts)\b/.test(unit) ? unit.replace(/\b(call|interaction|prompt)s\b/, "$1") : unit.replace(/s$/, "");
 // Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".
 // A count of one tool's or one service's calls says so in its unit ("of 6 workiq-ask calls"), so it never reads as all Work IQ calls.
 const unitOf = result => {
@@ -1551,14 +1555,14 @@ function rates(result) {
     const phrase = totals => {
         if (!totals?.calls || !Number.isFinite(totals.succeeded)) return null;
         const percent = totals.successPercent ?? Math.round(totals.succeeded / totals.calls * 1000) / 10;
-        return `${percent}% (${totals.succeeded} of ${totals.calls} ${totals.calls === 1 ? unit.replace(/s$/, "") : unit}) succeeded`;
+        return `${percent}% (${totals.succeeded} of ${totals.calls} ${totals.calls === 1 ? singular(unit) : unit}) succeeded`;
     };
     const sides = [["a", result.a], ["b", result.b], ["baseline", result.baseline], ["later", result.later]]
         .filter(([, side]) => side?.totals).map(([key, side]) => [side.label ?? key, phrase(side.totals)]);
     const lines = [...(result.visibleOnly ? [["overall", phrase(result.visibleOnly.totals)]] : result.totals?.calls && !sides.length ? [["overall", phrase(result.totals)]] : []),
         ...sides, ...(result.visibleOnly ? [] : result.groups ?? []).map(group => [group.label, phrase(group)])].filter(([, text]) => text);
     // Every other count out of a total a result carries, ready to quote, so side sentences stay percentage first too.
-    const of = (part, whole, noun, verb) => whole ? `${pct(part, whole)}% (${part} of ${whole} ${whole === 1 ? noun.replace(/s$/, "") : noun}) ${verb}` : null;
+    const of = (part, whole, noun, verb) => whole ? `${pct(part, whole)}% (${part} of ${whole} ${whole === 1 ? singular(noun) : noun}) ${verb}` : null;
     for (const side of [result.a, result.b].filter(Boolean)) for (const group of side.topGroups ?? []) lines.push([`${side.label ?? "side"}: ${group.label}`, phrase(group)]);
     const problems = result.measures?.problems?.overall?.[0];
     if (problems?.eligible) lines.push(["problems", of(problems.count, problems.eligible, "interactions", "had a problem")]);
@@ -1593,7 +1597,7 @@ function rates(result) {
     // Trend splits: each series' own failure rate over the period, so per-tool sentences start with the percentage.
     for (const series of result.series ?? []) {
         const calls = series.points?.reduce((sum, point) => sum + point.calls, 0) ?? 0, failed = series.points?.reduce((sum, point) => sum + point.failed, 0) ?? 0;
-        if (calls) lines.push([series.label, `${pct(failed, calls)}% (${failed} of ${calls} ${calls === 1 ? unit.replace(/s$/, "") : unit}) failed`]);
+        if (calls) lines.push([series.label, `${pct(failed, calls)}% (${failed} of ${calls} ${calls === 1 ? singular(unit) : unit}) failed`]);
     }
     if (!lines.length) return null;
     const pair = [[result.baseline, result.later], [result.a, result.b]].find(([x, y]) => x?.totals?.calls && y?.totals?.calls && Number.isFinite(x.totals.succeeded) && Number.isFinite(y.totals.succeeded));

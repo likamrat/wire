@@ -1294,6 +1294,10 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.deepEqual(JSON.parse(JSON.parse(/```chart\n(.*)\n```/s.exec(daily.chartBlock)[1]).chart_spec.encodings.x.sortBy), ["Dec 1", "Dec 2", "Dec 3"]);
         // Next prompts stay on the service asked about.
         assert.ok(teams.suggestions.length && teams.suggestions.every(prompt => /calls to Teams/.test(prompt)), teams.suggestions.join(" | "));
+        // One call to a service: the counted noun goes singular, never the service's name.
+        const one = guide("wire_query", { days: 30, filters: { workloads: ["Teams"] } }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] },
+            totals: { calls: 1, succeeded: 1, failed: 0 }, groups: [{ label: "workiq-fetch", calls: 1, succeeded: 1, failed: 0 }] });
+        assert.equal(one.say.phrases.overall, "100% (1 of 1 Work IQ tool call to Teams) succeeded");
         // Each compared side is a ready line with both rates, percentage first, and its call times.
         const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
             b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
@@ -2293,7 +2297,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const timed = guide("wire_find_failures", { from: "2026-11-09", to: "2026-11-09" }, { period: { from: "2026-11-09", to: "2026-11-09", timeZone: "UTC" }, totals: { calls: 2, succeeded: 0, failed: 2 },
         groups: [{ tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", failedAt: "Nov 9, 7:13:05 AM",
             request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat · asked Nov 9, 7:08 AM", evidenceUrl: "http://127.0.0.1:4000/request?record=t" }] });
-    assert.match(timed.parts[0].line, /^- \*\*workiq-ask, Nov 9 \(2 calls\)\*\* · Failed at Nov 9, 7:13:05 AM · /);
+    // When it was asked, then when it failed, side by side in that order: neither time is copied as the other.
+    assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · Failed at Nov 9, 7:13:05 AM · /);
     assert.match(timed.parts[0].line, /For support, give the card's link and the time the call failed \(Nov 9, 7:13:05 AM\)\./);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
@@ -2729,6 +2734,13 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
         assert.match(plain.reading.rule, /^Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once/, "the other reading is said once, in the answer's own first line");
+        // A cost question gets the period's tokens, opened by a plain line that WIRE has no prices; a split by model only when asked for.
+        const { calendarWeek: periodOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        const byModel = { days: 14, measures: ["usage"], usageBy: "model" };
+        assert.deepEqual(periodOf("wire_trends", byModel, "How much did my Work IQ usage cost me in dollars last month?"), { days: 14, measures: ["usage"], costAsked: true });
+        assert.deepEqual(periodOf("wire_trends", byModel, "How many tokens did each model use last month?"), byModel);
+        const cost = guide("wire_trends", { days: 14, measures: ["usage"], costAsked: true }, { ...result, usageBy: undefined });
+        assert.match(cost.answerBlock, /^WIRE doesn't record prices, so it can't tell you what this cost in money\. What it records is tokens:\n\n\*\*11,000 tokens\*\*/);
         // An input-and-output question gets a ready chart of where the tokens went as its chart; any other token question, tokens per day.
         const asked = guide("wire_trends", { days: 14, measures: ["usage"], tokenSplit: true }, { ...result, usageBy: undefined });
         const split = JSON.parse(/```chart\n(.*)\n```/s.exec(asked.chartBlock)[1]);

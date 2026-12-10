@@ -5,6 +5,8 @@ description: WIRE Visualize. Load it in the same step as any other WIRE skill wh
 
 # WIRE Visualize
 
+**No WIRE tools:** if no `wire_` tool is available to you, your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+
 How every WIRE answer is presented, whichever skill found the numbers. It adds no WIRE reads of its own.
 
 Every WIRE answer has these parts, in this order (wording in the `answer-patterns` reference (`wire_reference`)):

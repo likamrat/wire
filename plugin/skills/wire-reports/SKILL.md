@@ -5,6 +5,8 @@ description: WIRE Reports. Load whenever the user asks for a report of Work IQ a
 
 # WIRE Reports
 
+**No WIRE tools:** if no `wire_` tool is available to you, your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+
 Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
 
 Two kinds of report:

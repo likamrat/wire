@@ -67,6 +67,8 @@ const PERIOD_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends",
 const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 // A question about how long calls take: its answer gives times only, never a failure list it didn't ask for.
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
+const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
+const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
@@ -81,6 +83,13 @@ export function calendarWeek(name, input, words, evidence) {
     }
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
+    // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
+    if (name === "wire_trends" && COST_WORDS.test(words ?? "")) input = { ...input, costAsked: true };
+    // Tokens per model, author or tool only when the question asks for a split; otherwise the period's total answers it.
+    if (name === "wire_trends" && input.usageBy && words && !SPLIT_WORDS.test(words)) {
+        const { usageBy: _usageBy, ...rest } = input;
+        input = rest;
+    }
     // Calls per period asked for (not how they went): charted as each period's calls.
     if (["wire_trends", "wire_query"].includes(name) && /\bcalls\b/i.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
         && !/\b(success|succeed\w*|rates?|fail\w*|errors?|problems?|went|go)\b/i.test(words ?? "")) input = { ...input, countsAsked: true };
