@@ -318,12 +318,18 @@ test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
     const { WSL_MARKER } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-"));
     try {
-        await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }) });
+        await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: null });
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4000, copilot: true });
         await rm(path.join(root, "WIRE"), { recursive: true });
-        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-2) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
-            windowsAppData: async () => ({ windows: "C:\\Local", local: root }) }), /build failed/);
+        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-3) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
+            windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: "0.2.16" }), /build failed/);
         assert.equal(existsSync(path.join(root, "WIRE", WSL_MARKER)), false, "a failed setup leaves no record");
+        // The port WSL setup chose, from its WIRE-PORT line, is what the record keeps.
+        const seen = [];
+        await setupWsl({ platform: "win32", version: "0.2.16", windowsAppData: async () => ({ windows: "C:\\Local", local: root }),
+            exec: async (file, args, options) => { seen.push(args.slice(-3)); options?.onLine?.("WIRE-PORT: 4001"); } });
+        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16"]);
+        assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4001, copilot: true });
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -358,6 +364,110 @@ test("when WIRE isn't on this computer, the tools and the first session say how 
     for (const text of [notSetUp(true), notSetUp(false), firstRun(true), firstRun(false)]) assert.doesNotMatch(text, /usual way/);
     const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
     assert.match(manifest.canvases[0].description, /Opens WIRE, and sets it up on this computer the first time\./);
+});
+
+test("the plugin finds the WIRE its setup made, then the one on WIRE's usual port, never a development host", async () => {
+    const { locateWire, chooseRecord } = await import("../../plugin/com.github.copilot/extensions/wire/wire-locate.mjs");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-locate-"));
+    const appData = async () => ({ windows: "C:\\Local", local: root });
+    const host = async (name, binding, usedAt) => {
+        const home = path.join(root, "WIRE", "WindowsHost", name);
+        await mkdir(home, { recursive: true });
+        await writeFile(path.join(home, "binding.json"), JSON.stringify(binding));
+        await utimes(path.join(home, "binding.json"), usedAt, usedAt);
+        return home;
+    };
+    const noWsl = async () => assert.fail("WSL was asked");
+    try {
+        assert.deepEqual(await locateWire({ appData, exec: async () => ({ stdout: "" }), wsl: false, env: { WIRE_PORT: "4917" } }),
+            { origin: "http://127.0.0.1:4917", port: 4917, source: "default" }, "nothing recorded: WIRE's usual port");
+        await host("dev", { port: 4300, developmentMain: true }, new Date(2026, 11, 9));
+        await host("candidate", { port: 4100 }, new Date(2026, 11, 8));
+        assert.equal((await locateWire({ appData, exec: noWsl, wsl: false, env: {} })).port, 4100, "a development host is never chosen");
+        const usual = await host("usual", { port: 4000 }, new Date(2026, 11, 1));
+        assert.deepEqual(await locateWire({ appData, exec: noWsl, wsl: false, env: {} }), { origin: "http://127.0.0.1:4000", port: 4000, source: "windows", home: usual },
+            "WIRE's usual port wins over a newer test copy");
+        await host("plugin", { port: 4001, copilot: true }, new Date(2026, 10, 1));
+        assert.equal((await locateWire({ appData, exec: noWsl, wsl: false, env: {} })).port, 4001, "the WIRE the plugin set up wins");
+        await mkdir(path.join(root, "WIRE"), { recursive: true });
+        await writeFile(path.join(root, "WIRE", "wsl-setup.json"), JSON.stringify({ port: 4002, copilot: true }));
+        assert.deepEqual(await locateWire({ appData, exec: noWsl, wsl: false, env: {} }), { origin: "http://127.0.0.1:4002", port: 4002, source: "wsl" },
+            "the newest plugin setup, here in WSL, found from its Windows record");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+    assert.equal(chooseRecord([], 4000), null);
+});
+
+test("one setup at a time across chats: progress, failure and Try again are shared, and an interrupted setup is taken over", async () => {
+    const { createSetupState } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-state.mjs");
+    const { createSetupFlow, INTERRUPTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "wire-setup-"));
+    let clock = 1_000_000;
+    const runs = [], starts = [];
+    let release;
+    const setups = { windows: async ({ report }) => { runs.push("windows"); report("Building WIRE"); await new Promise((resolve, reject) => { release = { resolve, reject }; }); },
+        wsl: async () => { runs.push("wsl"); } };
+    const chat = owner => createSetupFlow({ state: createSetupState({ dir, owner, now: () => clock, beatMs: 1e9 }), setups,
+        launcher: { ensure: async () => { starts.push(owner); return { stage: "ready" }; } } });
+    const first = chat("first"), second = chat("second");
+    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+    // File writes can lag on a busy disk; wait for the state a chat would see rather than a fixed time.
+    const eventually = async (read, expected, message) => {
+        for (let tries = 0; ; tries++) {
+            const value = await read();
+            try { assert.deepEqual(value, expected, message); return; } catch (error) { if (tries > 100) throw error; }
+            await settle();
+        }
+    };
+    try {
+        first.install("windows");
+        await eventually(() => second.status(), { stage: "installing", message: "Building WIRE" }, "another chat shows the same progress");
+        second.install("windows");
+        await settle();
+        assert.deepEqual(runs, ["windows"], "a second chat never starts a second setup");
+        release.reject(new Error("Setup couldn't reach github.com, which it downloads WIRE from."));
+        await eventually(() => second.status(), { stage: "failed", reason: "setup", message: "Setup stopped. Setup couldn't reach github.com, which it downloads WIRE from." });
+        await second.retry();
+        await eventually(async () => runs.length, 2);
+        assert.deepEqual(runs, ["windows", "windows"], "Try again repeats the setup that stopped");
+        await eventually(() => first.status(), { stage: "installing", message: "Building WIRE" });
+        // The chat doing the work is closed: its heartbeat stops, the next chat takes over and resumes.
+        clock += 120_000;
+        const third = chat("third");
+        assert.deepEqual(await third.status(), { stage: "missing", message: INTERRUPTED });
+        third.install("wsl");
+        await settle();
+        assert.deepEqual(runs, ["windows", "windows", "wsl"]);
+        assert.deepEqual(starts, ["third"], "WIRE is started once setup finishes");
+        assert.equal(await third.status(), null, "a finished setup leaves nothing for the panel to show");
+    } finally {
+        release?.resolve();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test("setup checks the connection first, never shares a hand-run WIRE's data, and adds Start menu entries", async () => {
+    const { checkConnection, setupWindows, addStartMenu } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const sites = [["github.com", "https://github.com/likamrat/wire.git/info/refs"], ["registry.npmjs.org", "https://registry.npmjs.org/"]];
+    await checkConnection(sites, { fetchImpl: async () => ({ status: 403 }) });
+    await assert.rejects(checkConnection(sites, { fetchImpl: async url => { if (url.includes("npmjs")) throw new TypeError("fetch failed"); return { status: 200 }; } }),
+        { message: /^Setup couldn't reach registry\.npmjs\.org, which it downloads WIRE from\. Check that this computer is online\. If your network uses a proxy, set HTTPS_PROXY to it for the Copilot app\. Then choose Try again\.$/ });
+    if (process.platform !== "win32") return;
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-setup-"));
+    try {
+        await mkdir(path.join(root, "WorkIQEvidence", "data"), { recursive: true });
+        await writeFile(path.join(root, "WorkIQEvidence", "data", "journal.json"), "{}");
+        await assert.rejects(setupWindows({ localAppData: root, fetchImpl: async () => assert.fail("downloaded") }),
+            /is already in use by a WIRE that was set up by hand\. Start that WIRE the way it was set up, for example npm start in its folder, then open WIRE again\. Nothing was changed\./);
+        const folder = path.join(root, "Start Menu", "WIRE");
+        assert.equal(await addStartMenu({ host: "C:\\Local\\WIRE\\WindowsHost\\abc\\binding.json", port: 4001, folder }), false, "no WIRE.exe, no shortcuts to it");
+        assert.equal(await addStartMenu({ host: "C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe", port: 4001, folder }), true);
+        assert.deepEqual((await readdir(folder)).sort(), ["Open WIRE.url", "Start WIRE.lnk", "Stop WIRE.lnk"]);
+        assert.match(readFileSync(path.join(folder, "Open WIRE.url"), "utf8"), /URL=http:\/\/127\.0\.0\.1:4001\//);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 });
 const BOOKMARK = "interaction-bookmark-v2-0123456789abcdef0123456789abcdef";
 const CAPABILITY = "a".repeat(64);

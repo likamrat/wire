@@ -1,7 +1,7 @@
 # WIRE setup and start inside WSL, run by the WIRE Copilot plugin.
-# Usage: bash wire-wsl.sh setup <repository> <port> | bash wire-wsl.sh start
+# Usage: bash wire-wsl.sh setup <repository> <port|auto> [release] | bash wire-wsl.sh start
 set -euo pipefail
-mode="${1:-}"; repository="${2:-}"; port="${3:-}"
+mode="${1:-}"; repository="${2:-}"; port="${3:-}"; release="${4:-}"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 base="$share/WorkIQEvidence"; installation="$base/installation-main"; store="$base/data"
 tools="$share/WIRE"; binding="$tools/copilot-wsl.json"; log="$tools/wire.log"
@@ -34,6 +34,11 @@ fi
 
 [ "$mode" = "setup" ] || fail "Unknown mode."
 command -v git >/dev/null || fail "Git isn't installed in WSL. Install it (for example: sudo apt install git), then try again."
+command -v curl >/dev/null || fail "curl isn't installed in WSL. Install it (for example: sudo apt install curl), then try again."
+for site in https://github.com https://nodejs.org https://registry.npmjs.org; do
+  curl -fsSI --max-time 10 -o /dev/null "$site" 2>/dev/null || curl -sSI --max-time 10 -o /dev/null "$site" 2>/dev/null \
+    || fail "Setup couldn't reach ${site#https://} from WSL, which it downloads WIRE from. Check that WSL is online. If your network uses a proxy, set HTTPS_PROXY in WSL. Then choose Try again."
+done
 mkdir -p "$tools/node" "$base"
 say "Checking WSL"
 if ! node="$(find_node)"; then
@@ -49,11 +54,21 @@ if ! node="$(find_node)"; then
   tar -xJf "$tools/node/$file" -C "$tools/node" && rm -f "$tools/node/$file"
   node="$(find_node)" || fail "The downloaded Node.js didn't start."
 fi
+if [ -d "$installation/.git" ] && [ ! -f "$installation/package.json" ]; then
+  # A clone an older setup started but didn't finish: kept aside, never deleted, and downloaded again.
+  mv "$installation" "$installation.interrupted-$(date +%s)"
+fi
 if [ -e "$installation" ]; then
   [ -d "$installation/.git" ] && [ -f "$installation/scripts/launch.mjs" ] || fail "$installation already exists and isn't a WIRE installation. Nothing was changed."
 else
   say "Downloading WIRE"
-  git clone --quiet "$repository" "$installation"
+  # Only this setup writes the staging folder, so what an interrupted download left there is started again.
+  rm -rf "$installation.partial"
+  git clone --quiet -c core.autocrlf=false "$repository" "$installation.partial"
+  if [ -n "$release" ] && commit="$(git -C "$installation.partial" rev-parse --verify --quiet "refs/tags/v$release^{commit}")"; then
+    git -C "$installation.partial" reset --hard --quiet "$commit"
+  fi
+  mv "$installation.partial" "$installation"
 fi
 say "Building WIRE"
 npm_cli="$(dirname "$node")/../lib/node_modules/npm/bin/npm-cli.js"
@@ -61,6 +76,14 @@ cd "$installation"
 PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" ci --no-audit --no-fund
 PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" run build
 mkdir -p "$store"
-printf '{"installation":"%s","store":"%s","port":%s}\n' "$installation" "$store" "$port" >"$binding"
+if [ "$port" = auto ]; then
+  if [ -f scripts/choose-port.mjs ]; then
+    port="$("$node" scripts/choose-port.mjs --record "$binding")" || fail "No free port for WIRE."
+  else
+    port=4000
+  fi
+  echo "WIRE-PORT: $port"
+fi
+printf '{"installation":"%s","store":"%s","port":%s,"copilot":true}\n' "$installation" "$store" "$port" >"$binding"
 say "Starting WIRE"
 start_wire

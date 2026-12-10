@@ -6,7 +6,11 @@ import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, Wi
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
-import { createLauncher, findWindowsHost, localAppData, portListening, WSL_MARKER } from "./wire-launcher.mjs";
+import { createLauncher, localAppData, portListening } from "./wire-launcher.mjs";
+import { locateWire } from "./wire-locate.mjs";
+import { createSetupFlow } from "./wire-setup-flow.mjs";
+import { createSetupState } from "./wire-setup-state.mjs";
+import os from "node:os";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
@@ -22,25 +26,34 @@ import path from "node:path";
 
 const [declaration] = manifest.canvases;
 const fetchImpl = createWireFetch();
+// Where the user's WIRE was set up (wire-locate.mjs), read again at most every few seconds and right after a setup.
+let located = null, locatedAt = 0;
+async function where({ fresh = false } = {}) {
+    if (fresh || !located || Date.now() - locatedAt > 5000) {
+        located = await locateWire().catch(() => ({ origin: wireOrigin(), port: DEFAULT_WIRE_PORT, source: "default" }));
+        locatedAt = Date.now();
+    }
+    return located;
+}
 // A WIRE busy with another request can miss the quick check while it still holds its port; that one gets longer to answer
 // before anything calls it missing or starts another.
-const findWire = async () => await probeWire(wireOrigin(), { fetchImpl })
-    ?? (await portListening(DEFAULT_WIRE_PORT) ? probeWire(wireOrigin(), { fetchImpl, timeoutMs: 20000 }) : null);
-const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire, identify: () => probePort(wireOrigin(), { fetchImpl, timeoutMs: 3000 }) });
+const findWire = async () => {
+    const { origin, port } = await where();
+    return await probeWire(origin, { fetchImpl }) ?? (await portListening(port) ? probeWire(origin, { fetchImpl, timeoutMs: 20000 }) : null);
+};
+const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire, locate: () => where({ fresh: true }),
+    identify: port => probePort(wireOrigin(port), { fetchImpl, timeoutMs: 3000 }) });
 let session;
-let setup = null;
 // Why this panel can't set up WIRE on this system (macOS), or null where setup is offered.
 const setupUnavailable = panelSetupUnavailable();
-
-// First-time setup, started only by the user's click on the panel's setup button.
-function install(target) {
-    if (setup?.stage === "installing" || setup?.stage === "starting") return;
-    setup = { stage: "installing", message: "Getting ready" };
-    const report = message => { setup = { stage: "installing", message }; };
-    const work = target === "wsl" ? setupWsl({ port: DEFAULT_WIRE_PORT, report }) : setupWindows({ port: DEFAULT_WIRE_PORT, report });
-    work.then(() => { setup = null; return launcher.ensure(); })
-        .catch(error => { setup = { stage: "missing", message: `Setup stopped: ${error.message}` }; });
-}
+// Setup runs once per computer, whichever chat starts it; every chat's panel shows its progress.
+const flow = createSetupFlow({
+    state: createSetupState({ dir: process.platform === "win32" ? path.join(process.env.LOCALAPPDATA || os.tmpdir(), "WIRE", "setup")
+        : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "WIRE", "setup") }),
+    setups: { windows: ({ report }) => setupWindows({ report }), wsl: ({ report }) => setupWsl({ report }) },
+    launcher,
+    onDone: () => { located = null; },
+});
 
 // Agent tools start WIRE the same way as the canvas, then read it.
 async function wireForTools() {
@@ -62,8 +75,7 @@ async function firstRunNote() {
     if (!data) return;
     const marker = path.join(data.local, "WIRE", FIRST_RUN_MARKER);
     if (existsSync(marker)) return;
-    const present = Boolean(await findWire()) || Boolean(await findWindowsHost({ port: DEFAULT_WIRE_PORT, appData: data }))
-        || existsSync(path.join(data.local, "WIRE", WSL_MARKER));
+    const present = Boolean(await findWire()) || (await where({ fresh: true })).source !== "default";
     await mkdir(path.dirname(marker), { recursive: true });
     await writeFile(marker, JSON.stringify({ shownAt: new Date().toISOString(), present }) + "\n");
     if (!present) await session.log(setupUnavailable ? `WIRE plugin is ready. ${setupUnavailable}` : firstRun(inApp()));
@@ -82,6 +94,7 @@ const panels = createPanelServer({
     status: async () => {
         const wire = await findWire();
         if (wire) return { stage: "ready" };
+        const setup = await flow.status();
         if (setup) return setup;
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
@@ -93,9 +106,9 @@ const panels = createPanelServer({
         return wire ? `${wire.origin}${safeView(view) ?? "/"}` : null;
     },
     ask: request => handoff.ask(request),
-    install: setupUnavailable ? null : install,
-    // Try again after a failed start: one new attempt, joined by any already under way.
-    retry: () => { if (!setup) void launcher.ensure(); },
+    install: setupUnavailable ? null : target => flow.install(target),
+    // Try again repeats what failed: the setup, or one new start of WIRE joined by any already under way.
+    retry: () => flow.retry(),
     onView: (path, record, extras) => currentView.update(path, record, extras),
     // Only a deck saved in the user's WIRE decks folder, read by its own file name.
     readDeck: name => readFile(path.join(deckDirectory(), name), "utf8").catch(() => null),

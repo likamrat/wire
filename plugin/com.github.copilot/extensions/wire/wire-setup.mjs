@@ -5,7 +5,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { localAppData, WSL_MARKER } from "./wire-launcher.mjs";
@@ -148,20 +148,73 @@ function npmCli(node) {
     throw new SetupError("npm wasn't found next to Node.js.");
 }
 
+// Can setup reach what it downloads from? Any HTTP answer counts; only a network failure doesn't. Checked before anything
+// is downloaded, so an offline computer or a blocking network gets one plain reason instead of a failed clone or build.
+export async function checkConnection(sites, { fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+    const unreachable = [];
+    await Promise.all(sites.map(async ([name, url]) => {
+        try { await fetchImpl(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(timeoutMs) }); }
+        catch { unreachable.push(name); }
+    }));
+    if (!unreachable.length) return;
+    unreachable.sort();
+    throw new SetupError(`Setup couldn't reach ${unreachable.join(" or ")}, which it downloads WIRE from. Check that this computer is online. `
+        + "If your network uses a proxy, set HTTPS_PROXY to it for the Copilot app. Then choose Try again.");
+}
+
+// The plugin's own version (plugin.json), so setup installs the WIRE release made with it.
+export async function pluginVersion(file = new URL("../../../plugin.json", import.meta.url)) {
+    try { return JSON.parse(await readFile(file, "utf8")).version ?? null; } catch { return null; }
+}
+
+// Start, Stop and Open entries in the Start menu, for using WIRE outside Copilot. Never stops setup if they can't be made.
+export async function addStartMenu({ host, port, folder, exec = run }) {
+    if (!host.endsWith("WIRE.exe") || !folder) return false;
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "Open WIRE.url"), `[InternetShortcut]\r\nURL=http://127.0.0.1:${port}/\r\n`);
+    const quote = text => `'${String(text).replaceAll("'", "''")}'`;
+    const link = (name, args, description) => `$s = $shell.CreateShortcut(${quote(path.join(folder, `${name}.lnk`))}); $s.TargetPath = ${quote(host)}; `
+        + `$s.Arguments = ${quote(args)}; $s.Description = ${quote(description)}; $s.Save();`;
+    await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+        `$shell = New-Object -ComObject WScript.Shell; ${link("Start WIRE", "", "Starts WIRE in the background.")} ${link("Stop WIRE", "stop", "Stops WIRE.")}`],
+        { windowsHide: true, timeout: 30000 });
+    return true;
+}
+
+const startMenuFolder = () => process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "WIRE") : null;
+const nonEmpty = async folder => (await readdir(folder).catch(() => [])).length > 0;
+
 /**
  * Sets up WIRE on Windows. Paths are WIRE's standards unless a test supplies its own.
- * Returns { installation, store, host, notice } once WIRE's Windows host is registered; notice says when
+ * A download interrupted part-way (Copilot closed or reloaded) is started again from a staging folder,
+ * and a build interrupted part-way runs again in the installation, so Try again always continues.
+ * Returns { installation, store, host, port, notice, release } once WIRE's Windows host is registered; notice says when
  * app control refused WIRE.exe and WIRE uses its Node.js launcher instead.
  */
 export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, port = 4000, repository = WIRE_REPOSITORY,
-    report = () => {}, fetchImpl = fetch } = {}) {
+    report = () => {}, fetchImpl = fetch, version = pluginVersion(), startMenu = startMenuFolder(), shortcuts = addStartMenu } = {}) {
     if (process.platform !== "win32") throw new SetupError("Windows setup runs on Windows.");
     const base = path.join(localAppData, "WorkIQEvidence");
-    const installation = path.join(base, "installation-main"), store = path.join(base, "data");
+    const installation = path.join(base, "installation-main"), store = path.join(base, "data"), staging = `${installation}.partial`;
     report("Checking this computer");
+    // A data folder with no installation beside it belongs to a WIRE set up by hand; a second installation mustn't share it.
+    if (!existsSync(installation) && await nonEmpty(store)) {
+        throw new SetupError(`WIRE's data folder (${store}) is already in use by a WIRE that was set up by hand. Start that WIRE the way it was set up, `
+            + "for example npm start in its folder, then open WIRE again. Nothing was changed.");
+    }
     const node = await ensureNode({ toolsDir: path.join(localAppData, "WIRE", "node"), fetchImpl, report });
     const git = await findGit({ localAppData });
     if (!git) throw new SetupError("Git wasn't found. Install Git for Windows, then try again.");
+    const env = { PATH: `${path.dirname(node)};${path.dirname(git)};${process.env.PATH ?? ""}`, NODE_OPTIONS: "" };
+    report("Checking the connection");
+    let registry = "https://registry.npmjs.org/";
+    try { registry = (await run(node, [npmCli(node), "config", "get", "registry"], { windowsHide: true, timeout: 30000, env: { ...process.env, ...env } })).stdout.trim() || registry; } catch {}
+    await checkConnection([["github.com", `${repository.replace(/\.git$/, "")}.git/info/refs?service=git-upload-pack`], [new URL(registry).host, registry]], { fetchImpl });
+    let release = null;
+    if (existsSync(installation) && !existsSync(path.join(installation, "package.json")) && existsSync(path.join(installation, ".git"))) {
+        // A clone an older setup started but didn't finish: kept aside, never deleted, and downloaded again.
+        await rename(installation, `${installation}.interrupted-${Date.now()}`);
+    }
     if (existsSync(installation)) {
         if (!existsSync(path.join(installation, ".git")) || !existsSync(path.join(installation, "scripts", "windows-host", "install.mjs"))) {
             throw new SetupError(`${installation} already exists and isn't a WIRE installation. Nothing was changed.`);
@@ -169,42 +222,68 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
     } else {
         report("Downloading WIRE");
         await mkdir(base, { recursive: true });
-        await commandLine(git, ["clone", "--quiet", repository, installation]);
+        // Only this setup writes the staging folder, so what an interrupted download left there is started again.
+        await rm(staging, { recursive: true, force: true });
+        // Line endings exactly as committed: WIRE checks its prebuilt screen files against the source byte for byte.
+        await commandLine(git, ["clone", "--quiet", "-c", "core.autocrlf=false", repository, staging]);
+        // The release made with this plugin, on main so WIRE's own updates continue from it.
+        const tag = await version;
+        if (tag) {
+            try {
+                const { stdout } = await run(git, ["-C", staging, "rev-parse", "--verify", "--quiet", `refs/tags/v${tag}^{commit}`], { windowsHide: true });
+                release = stdout.trim();
+                await commandLine(git, ["-C", staging, "reset", "--hard", "--quiet", release]);
+            } catch { release = null; }
+        }
+        await rename(staging, installation);
     }
     report("Building WIRE");
-    const env = { PATH: `${path.dirname(node)};${path.dirname(git)};${process.env.PATH ?? ""}`, NODE_OPTIONS: "" };
     await commandLine(node, [npmCli(node), "ci", "--no-audit", "--no-fund"], { cwd: installation, env });
     await commandLine(node, [npmCli(node), "run", "build"], { cwd: installation, env });
     await mkdir(store, { recursive: true });
     report("Registering WIRE's launcher");
-    const { stdout } = await run(node, [path.join(installation, "scripts", "windows-host", "install.mjs"),
-        "--installation", installation, "--data-dir", store, "--port", String(port), "--git", git], { cwd: installation, windowsHide: true, env: { ...process.env, ...env } });
+    const installer = path.join(installation, "scripts", "windows-host", "install.mjs");
+    // A WIRE that can choose its own port takes the first free one and marks this host as the plugin's (wire-locate.mjs).
+    const chooses = (await readFile(installer, "utf8")).includes("copilot: { type: \"boolean\" }");
+    const { stdout } = await run(node, [installer, "--installation", installation, "--data-dir", store,
+        "--port", chooses ? "auto" : String(port), ...(chooses ? ["--copilot"] : []), "--git", git], { cwd: installation, windowsHide: true, env: { ...process.env, ...env } });
     const lines = stdout.trim().split(/\r?\n/);
     const host = lines.at(-1);
     if (!host?.endsWith("WIRE.exe") && !host?.endsWith("binding.json")) throw new SetupError("WIRE's launcher wasn't registered.");
+    const chosen = Number(lines.find(line => line.startsWith("WIRE-PORT: "))?.slice(11));
+    const finalPort = Number.isInteger(chosen) && chosen > 0 ? chosen : port;
+    if (finalPort !== port) report(`Port ${port} is used by another program, so WIRE will use port ${finalPort}.`);
     // App control refused WIRE.exe; the notice says what was blocked and that WIRE uses Node.js instead.
     const notice = lines.find(line => line.startsWith("WIRE-HOST-NOTICE: "))?.slice(18) ?? null;
     if (notice) report(notice);
-    return { installation, store, host, notice };
+    await shortcuts({ host, port: finalPort, folder: startMenu }).catch(() => false);
+    return { installation, store, host, port: finalPort, notice, release };
 }
 
 // Sets up and starts WIRE inside the default WSL distribution with WIRE's standard Linux folders.
 // The script mirrors setupWindows (verified Node.js download, clone, build) and stays in WSL so
 // WIRE's launcher can start that same WIRE again later.
 export const WSL_SCRIPT = "$HOME/.local/share/WIRE/wire-wsl.sh";
-export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine, platform = process.platform,
-    windowsAppData = () => localAppData() } = {}) {
+export async function setupWsl({ port = "auto", repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine, platform = process.platform,
+    windowsAppData = () => localAppData(), version = pluginVersion() } = {}) {
     if (!["win32", "linux"].includes(platform)) throw new SetupError("WSL setup runs on Windows or Linux.");
     report("Setting up WIRE in WSL");
     const script = await readFile(new URL("./wsl-setup.sh", import.meta.url), "utf8");
     const bash = (command, ...args) => platform === "win32" ? ["wsl.exe", ["-e", "bash", "-lc", command, "wire", ...args]] : ["bash", ["-lc", command, "wire", ...args]];
     await exec(...bash(`mkdir -p "$HOME/.local/share/WIRE" && printf '%s' "$1" > "${WSL_SCRIPT}"`, script.replaceAll("\r\n", "\n")));
-    await exec(...bash(`bash "${WSL_SCRIPT}" setup "$1" "$2"`, repository, String(port)),
-        { onLine: line => { if (line.startsWith("WIRE-SETUP: ")) report(line.slice(12)); } });
-    // Lets the plugin find this WIRE later without starting WSL to look (wire-launcher.mjs wslSetUp).
+    let chosen = Number(port);
+    await exec(...bash(`bash "${WSL_SCRIPT}" setup "$1" "$2" "$3"`, repository, String(port), (await version) ?? ""), {
+        onLine: line => {
+            if (line.startsWith("WIRE-SETUP: ")) report(line.slice(12));
+            if (line.startsWith("WIRE-PORT: ")) chosen = Number(line.slice(11));
+        },
+    });
+    if (!Number.isInteger(chosen) || chosen < 1) chosen = 4000;
+    // Lets the plugin find this WIRE later without starting WSL to look (wire-locate.mjs).
     const data = await windowsAppData().catch(() => null);
     if (data) {
         await mkdir(path.join(data.local, "WIRE"), { recursive: true });
-        await writeFile(path.join(data.local, "WIRE", WSL_MARKER), JSON.stringify({ port, copilot: true }) + "\n");
+        await writeFile(path.join(data.local, "WIRE", WSL_MARKER), JSON.stringify({ port: chosen, copilot: true }) + "\n");
     }
+    return { port: chosen };
 }

@@ -144,22 +144,25 @@ export async function wslSetUp({ exec = run, appData = () => localAppData(), exi
 export const portTaken = port => `Another program is using port ${port}, so WIRE can't start there. Close that program, then open WIRE again.`;
 export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (Settings > Plugins > Update), then open WIRE again.`;
 
-export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp, listening = () => portListening(port),
+export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
+    locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
     identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null;
     let status = { stage: "idle" };
     const set = next => { status = { ...next, at: now() }; return status; };
 
     async function attempt() {
+        // The port the user's WIRE was set up on (wire-locate.mjs), WIRE's usual port when nothing is recorded.
+        const { port, source } = await locate();
         // A WIRE already on the port, however it was started, is waited for and never started again.
-        const running = await listening();
+        const running = await listening(port);
         if (running) {
             // Something that answers but isn't WIRE won't become WIRE: say so now instead of waiting 3 minutes.
-            const { kind } = await identify();
+            const { kind } = await identify(port);
             if (kind === "other") return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
             if (kind === "incompatible") return set({ stage: "failed", reason: "incompatible", message: portIncompatible(port) });
         }
-        const host = running ? null : await findWindowsHost({ port, appData: await appData() });
+        const host = running || source === "wsl" ? null : await findWindowsHost({ port, appData: await appData() });
         const inWsl = !running && !host && await wsl();
         if (!running && !host && !inWsl) return set({ stage: "missing" });
         const started = now();
@@ -184,7 +187,7 @@ export function createLauncher({ port, findWire, appData = () => localAppData(),
             if (error) return set({ stage: "failed", message: error });
             await sleep(pollMs);
         }
-        return set({ stage: "failed", message: "WIRE didn't answer within 3 minutes. It may still be starting; open WIRE again in a moment." });
+        return set({ stage: "failed", message: "WIRE didn't answer within 3 minutes. It may still be starting. Choose Try again in a moment." });
     }
 
     return {
