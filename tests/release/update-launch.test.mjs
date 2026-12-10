@@ -106,6 +106,7 @@ async function fixture(t, host, releaseFeed = false, development = false) {
         "lib/branding.mjs": "export const PRODUCT_NAME='WIRE';",
         "lib/server.mjs": fixtureServer,
         "lib/runtime-access.mjs": "export function createCopilotRuntimeAccess(){ throw Error('fixture must not query sources'); }",
+        "lib/copilot-agent.mjs": "export const createCopilotAgent=()=>undefined;",
         "lib/export.mjs": "export const createExportController=()=>({});",
     })) await writeFile(path.join(origin, file), text);
     git(origin, "init", "-qb", "main"); git(origin, "add", "."); git(origin, "commit", "-qm", "Invented base");
