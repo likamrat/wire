@@ -101,12 +101,13 @@ Step 3. Run:
 Step 4. Run copilot plugin list again. Check that wire@wire is listed and note its version.
 
 Step 5. End with a reply in this chat, not only a closing summary. Give the version
-from Step 4, then these three next steps, word for word:
+from Step 4. Then copy this block into your reply exactly as written:
 
-1. In the Copilot app, choose WIRE in the Canvas picker to open WIRE beside your chat,
-   or WIRE in the agent picker to ask about your Work IQ activity.
-2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few minutes.
-3. If WIRE isn't in the Canvas picker, reload extensions in the Copilot app.
+> Next steps:
+> 1. In the Copilot app, choose WIRE in the Canvas picker to open WIRE beside your chat,
+>    or WIRE in the agent picker to ask about your Work IQ activity.
+> 2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few minutes.
+> 3. If WIRE isn't in the Canvas picker, reload extensions in the Copilot app.
 ```
 
 In WSL, run the prompt in the WSL CLI too.
