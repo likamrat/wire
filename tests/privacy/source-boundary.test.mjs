@@ -2,9 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { dataDirFor } from "../../lib/paths.mjs";
+import { dataDirFor, defaultDataDir } from "../../lib/paths.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
+
+test("the default store follows each system's per-user data folder", () => {
+    const home = path.resolve("/Users/ana");
+    assert.equal(defaultDataDir({ platform: "darwin", env: {}, home }), path.join(home, "Library", "Application Support", "WorkIQEvidence", "data"));
+    assert.equal(defaultDataDir({ platform: "linux", env: {}, home }), path.join(home, ".local", "share", "WorkIQEvidence", "data"));
+    const local = path.resolve("/Local");
+    assert.equal(defaultDataDir({ platform: "win32", env: { LOCALAPPDATA: local }, home }), path.join(local, "WorkIQEvidence", "data"));
+});
 
 test("runtime refuses private storage inside maintained source", () => {
     assert.throws(() => dataDirFor({ dataDir: root }), /outside/);
