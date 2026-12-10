@@ -6,10 +6,11 @@ import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, Wi
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
-import { createLauncher, localAppData, portListening } from "./wire-launcher.mjs";
+import { createLauncher, localAppData, portListening, wslInstalled } from "./wire-launcher.mjs";
 import { locateWire } from "./wire-locate.mjs";
-import { createSetupFlow } from "./wire-setup-flow.mjs";
+import { createSetupFlow, setupFromTool } from "./wire-setup-flow.mjs";
 import { createSetupState } from "./wire-setup-state.mjs";
+import { choiceTarget, cliChoices, WHERE } from "./wire-where.mjs";
 import os from "node:os";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
@@ -50,20 +51,41 @@ const setupUnavailable = panelSetupUnavailable();
 const flow = createSetupFlow({
     state: createSetupState({ dir: process.platform === "win32" ? path.join(process.env.LOCALAPPDATA || os.tmpdir(), "WIRE", "setup")
         : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "WIRE", "setup") }),
-    setups: { windows: ({ report }) => setupWindows({ report }), wsl: ({ report }) => setupWsl({ report }) },
+    setups: { windows: options => setupWindows(options), wsl: options => setupWsl(options) },
     launcher,
     onDone: () => { located = null; },
 });
+// Where setup starts unless the user picks: Windows wherever there is Windows, else this Linux or WSL.
+const defaultTarget = process.platform === "win32" ? "windows" : "wsl";
+let wslAvailable = null;
+const wslChoice = async () => (wslAvailable ??= wslInstalled());
 
-// Agent tools start WIRE the same way as the canvas, then read it.
+// Agent tools start WIRE the same way as the canvas, then read it. Asking the WIRE agent is first use: setup starts
+// (app: shown in the WIRE canvas) or the user picks where it runs (CLI).
+let asked = false;
 async function wireForTools() {
     const wire = await findWire();
     if (wire) return wire;
     const result = await launcher.ensure();
     if (result.stage === "ready") return findWire();
-    throw new WireToolError("wire_unavailable", result.stage === "missing"
-        ? setupUnavailable ? `WIRE isn't running. ${setupUnavailable}` : notSetUp(inApp())
-        : `WIRE couldn't start. ${result.message ?? "The reason wasn't recorded."}`);
+    if (result.stage !== "missing") throw new WireToolError("wire_unavailable", `WIRE couldn't start. ${result.message ?? "The reason wasn't recorded."}`);
+    if (setupUnavailable) throw new WireToolError("wire_unavailable", `WIRE isn't running. ${setupUnavailable}`);
+    const app = inApp();
+    const ask = !app && !asked && session?.capabilities?.ui?.elicitation ? async () => {
+        asked = true;
+        const answer = await session.ui.select(`${WHERE.question} WIRE runs on this computer and setup takes a few minutes the first time.`,
+            cliChoices({ wslAvailable: await wslChoice() }));
+        return choiceTarget(answer);
+    } : null;
+    try {
+        await setupFromTool({ flow, inApp: app, ask, defaultTarget, notSetUp: notSetUp(false), log: message => void session.log(`WIRE setup: ${message}`).catch(() => {}) });
+    } catch (error) {
+        throw new WireToolError("wire_unavailable", error.message);
+    }
+    located = null;
+    const ready = await launcher.ensure();
+    if (ready.stage === "ready") return findWire();
+    throw new WireToolError("wire_unavailable", `WIRE was set up but couldn't start. ${ready.message ?? "The reason wasn't recorded."}`);
 }
 
 // The Copilot app shows canvases; the CLI reports none.
@@ -95,18 +117,26 @@ const panels = createPanelServer({
         const wire = await findWire();
         if (wire) return { stage: "ready" };
         const setup = await flow.status();
-        if (setup) return setup;
+        const wsl = setupUnavailable ? {} : { wsl: await wslChoice() };
+        if (setup) return { ...setup, ...wsl };
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
         const note = message ?? (stage === "missing" ? setupUnavailable : null);
-        return { stage, ...(note && { message: note }) };
+        return { stage, ...(note && { message: note }), ...wsl };
     },
     wireUrl: async view => {
         const wire = await findWire();
         return wire ? `${wire.origin}${safeView(view) ?? "/"}` : null;
     },
     ask: request => handoff.ask(request),
-    install: setupUnavailable ? null : target => flow.install(target),
+    // Set up there, or, while setting up somewhere else, stop that cleanly and set up there instead.
+    install: setupUnavailable ? null : async target => {
+        if (target === "wsl" && !(await wslChoice())) return;
+        const now = await flow.status();
+        if (now?.stage === "installing") { if (now.target !== target) await flow.switchTo(target); return; }
+        flow.install(target);
+    },
+    cancel: setupUnavailable ? null : () => flow.cancel(),
     // Try again repeats what failed: the setup, or one new start of WIRE joined by any already under way.
     retry: () => flow.retry(),
     onView: (path, record, extras) => currentView.update(path, record, extras),
@@ -170,7 +200,10 @@ session = await joinSession({
                 if (deck) return { title: "WIRE findings deck", url: deck };
                 const view = safeView(ctx.input?.view);
                 const ready = Boolean(await findWire());
-                if (!ready) void launcher.ensure();
+                // Opening WIRE is first use: when it isn't on this computer, setup starts here, where the panel shows it.
+                if (!ready) void launcher.ensure().then(result => {
+                    if (result.stage === "missing" && !setupUnavailable) return flow.autoStart(defaultTarget);
+                }).catch(() => {});
                 return { title: "WIRE", url: await panels.panelUrl(view, { ready }) };
             },
         })],

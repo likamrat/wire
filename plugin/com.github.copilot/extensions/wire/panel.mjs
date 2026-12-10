@@ -169,7 +169,7 @@ async function readJson(req, limit = 65536) {
  * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, listed, focused }): the page WIRE shows now.
  * - notice: { notice, fix } shown above WIRE, or null.
  */
-export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, retry = null, notice = null, readDeck = null }) {
+export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, retry = null, cancel = null, notice = null, readDeck = null }) {
     let started;
     const token = randomBytes(24).toString("hex");
     function start() {
@@ -182,7 +182,7 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                 const json = (code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
                 try {
                     if (req.method === "GET" && url.pathname === "/status") {
-                        return json(200, { ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install), canRetry: Boolean(retry) });
+                        return json(200, { ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install), canRetry: Boolean(retry), canCancel: Boolean(cancel) });
                     }
                     if (req.method === "GET" && url.pathname === "/panel") {
                         const target = await wireUrl(url.searchParams.get("view"));
@@ -206,12 +206,17 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                     }
                     if (req.method === "POST" && url.pathname === "/install" && install
                         && ["windows", "wsl"].includes(url.searchParams.get("target"))) {
-                        install(url.searchParams.get("target"));
+                        void Promise.resolve(install(url.searchParams.get("target"))).catch(() => {});
                         res.statusCode = 202;
                         return res.end();
                     }
                     if (req.method === "POST" && url.pathname === "/retry" && retry) {
                         retry();
+                        res.statusCode = 202;
+                        return res.end();
+                    }
+                    if (req.method === "POST" && url.pathname === "/cancel" && cancel) {
+                        await cancel();
                         res.statusCode = 202;
                         return res.end();
                     }

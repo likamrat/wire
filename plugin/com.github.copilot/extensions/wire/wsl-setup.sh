@@ -1,7 +1,7 @@
 # WIRE setup and start inside WSL, run by the WIRE Copilot plugin.
-# Usage: bash wire-wsl.sh setup <repository> <port|auto> [release] | bash wire-wsl.sh start
+# Usage: bash wire-wsl.sh setup <repository> <port|auto> [release] [Windows Node.js folder] | bash wire-wsl.sh start
 set -euo pipefail
-mode="${1:-}"; repository="${2:-}"; port="${3:-}"; release="${4:-}"
+mode="${1:-}"; repository="${2:-}"; port="${3:-}"; release="${4:-}"; windows_node="${5:-}"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 base="$share/WorkIQEvidence"; installation="$base/installation-main"; store="$base/data"
 tools="$share/WIRE"; binding="$tools/copilot-wsl.json"; log="$tools/wire.log"
@@ -22,7 +22,10 @@ start_wire() {
   node="$(find_node)" || fail "Node.js 24 wasn't found. Set WIRE up again."
   mkdir -p "$tools"
   cd "$installation"
-  WORKIQ_EVIDENCE_DATA_DIR="$store" setsid -f "$node" scripts/launch.mjs --port "$port" >>"$log" 2>&1 </dev/null
+  # The Windows Node.js setup added, first on PATH, so WIRE can read the Copilot app history on Windows.
+  wn="$(sed -n 's/.*"windowsNode":"\([^"]*\)".*/\1/p' "$binding" 2>/dev/null || true)"
+  [ -n "$wn" ] && [ -d "$wn" ] && PATH="$wn:$PATH"
+  WORKIQ_EVIDENCE_DATA_DIR="$store" PATH="$PATH" setsid -f "$node" scripts/launch.mjs --port "$port" >>"$log" 2>&1 </dev/null
 }
 
 if [ "$mode" = "start" ]; then
@@ -70,11 +73,30 @@ else
   fi
   mv "$installation.partial" "$installation"
 fi
-say "Building WIRE"
-npm_cli="$(dirname "$node")/../lib/node_modules/npm/bin/npm-cli.js"
+# WIRE's prebuilt files for this release, used only when they match SHA256SUMS and name the commit checked out here.
+prebuilt() {
+  [ -n "$release" ] && [ "$(uname -m)" = x86_64 ] || return 1
+  head="$(git -C "$installation" rev-parse HEAD)" || return 1
+  tagged="$(git -C "$installation" rev-parse --verify --quiet "refs/tags/v$release^{commit}")" || return 1
+  [ "$head" = "$tagged" ] || return 1
+  file="wire-v$release-linux-x64.tar.gz"; url="https://github.com/likamrat/wire/releases/download/v$release"
+  expected="$(curl -fsSL "$url/SHA256SUMS" 2>/dev/null | awk -v f="$file" '$2 == f { print $1 }')"
+  [ -n "$expected" ] || return 1
+  curl -fsSL -o "$tools/$file" "$url/$file" 2>/dev/null || { rm -f "$tools/$file"; return 1; }
+  echo "$expected  $tools/$file" | sha256sum -c --status || { rm -f "$tools/$file"; return 1; }
+  rm -rf "$installation/dist" "$installation/node_modules"
+  tar -xzf "$tools/$file" -C "$installation" || { rm -f "$tools/$file"; rm -rf "$installation/dist" "$installation/node_modules"; return 1; }
+  rm -f "$tools/$file"
+  "$node" -e 'const b = require(process.argv[1]); process.exit(b.commit === process.argv[2] && b.platform === "linux" && b.arch === "x64" ? 0 : 1)' \
+    "$installation/dist/wire-bundle.json" "$head" 2>/dev/null || { rm -rf "$installation/dist" "$installation/node_modules"; return 1; }
+}
 cd "$installation"
-PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" ci --no-audit --no-fund
-PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" run build
+if ! prebuilt; then
+  say "Building WIRE"
+  npm_cli="$(dirname "$node")/../lib/node_modules/npm/bin/npm-cli.js"
+  PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" ci --no-audit --no-fund
+  PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" run build
+fi
 mkdir -p "$store"
 if [ "$port" = auto ]; then
   if [ -f scripts/choose-port.mjs ]; then
@@ -84,6 +106,8 @@ if [ "$port" = auto ]; then
   fi
   echo "WIRE-PORT: $port"
 fi
-printf '{"installation":"%s","store":"%s","port":%s,"copilot":true}\n' "$installation" "$store" "$port" >"$binding"
+wn=""
+[ -n "$windows_node" ] && command -v wslpath >/dev/null && wn="$(wslpath -u "$windows_node" 2>/dev/null || true)"
+printf '{"installation":"%s","store":"%s","port":%s,"copilot":true,"windowsNode":"%s"}\n' "$installation" "$store" "$port" "$wn" >"$binding"
 say "Starting WIRE"
 start_wire

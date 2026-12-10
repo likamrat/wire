@@ -1,29 +1,68 @@
 // The setup a WIRE panel or tool can start, shared by every Copilot chat on this computer (wire-setup-state.mjs).
+// Opening WIRE or asking the WIRE agent starts it (autoStart); a cancelled or failed setup waits for the user instead.
 // status() is what a panel shows while setup is involved, or null when only starting WIRE is (the launcher's status).
-export const INTERRUPTED = "Setup was interrupted before it finished. Choose Set up and start WIRE to continue where it stopped.";
+import { SetupCancelled } from "./wire-setup.mjs";
 
-export function createSetupFlow({ state, setups, launcher, onDone = () => {} }) {
+export const INTERRUPTED = "Setup was interrupted.";
+export const CANCELLED = "Setup was cancelled.";
+
+export function createSetupFlow({ state, setups, launcher, onDone = () => {}, pollMs = 1000 }) {
     let local = null;
 
     async function install(target) {
         if (local) return;
-        if (!(await state.claim(target))) return;
-        local = { stage: "installing", message: "Getting ready", target };
-        const report = message => { local = { ...local, message }; void state.report(message).catch(() => {}); };
+        // Marked at once, so a status read straight after starting already shows the setup.
+        const controller = new AbortController();
+        local = { stage: "installing", message: "Getting ready", target, controller, next: null };
+        const run = local;
+        if (!(await state.claim(target))) { local = null; return; }
+        // Another chat's Cancel or switch reaches the chat doing the work through the shared state.
+        const watch = setInterval(async () => {
+            const shared = await state.read().catch(() => null);
+            if (shared?.cancel && !controller.signal.aborted) { run.next = shared.cancel.to ?? null; controller.abort(); }
+        }, pollMs);
+        watch.unref?.();
+        const report = message => { run.message = message; void state.report(message).catch(() => {}); };
         try {
-            await (setups[target] ?? setups.windows)({ report });
+            await (setups[target] ?? setups.windows)({ report, signal: controller.signal });
+            clearInterval(watch);
             local = null;
             await state.finish();
             onDone();
             await launcher.ensure();
         } catch (error) {
+            clearInterval(watch);
             local = null;
+            if (controller.signal.aborted || error instanceof SetupCancelled) {
+                await state.stop().catch(() => {});
+                if (run.next) await install(run.next);
+                return;
+            }
             await state.fail(error.message).catch(() => {});
         }
     }
 
+    async function cancel(to = null) {
+        if (local) { local.next = to; local.controller.abort(); return; }
+        const shared = await state.read();
+        if (shared?.stage === "installing") await state.requestCancel(to);
+        else if (to) { await state.clear(); void install(to); }
+    }
+
     return {
         install(target) { void install(target); },
+        // First use: start where WIRE usually runs, or continue an interrupted setup where it was.
+        async autoStart(target) {
+            if (local) return "installing";
+            const shared = await state.read();
+            if (shared?.stage === "installing") return "installing";
+            if (shared?.stage === "failed" || shared?.stage === "cancelled") return shared.stage;
+            void install(shared?.stage === "interrupted" ? shared.target ?? target : target);
+            return "installing";
+        },
+        cancel: () => cancel(null),
+        // Set up somewhere else instead: the current setup stops cleanly first.
+        switchTo: target => cancel(target),
         // Try again repeats what failed: the setup if setup stopped, otherwise one new start of WIRE.
         async retry() {
             if (local) return;
@@ -32,14 +71,52 @@ export function createSetupFlow({ state, setups, launcher, onDone = () => {} }) 
             void launcher.ensure();
         },
         async status() {
-            if (local) return { stage: "installing", message: local.message };
+            if (local) return { stage: "installing", message: local.message, target: local.target };
             const shared = await state.read();
             if (!shared) return null;
-            if (shared.stage === "installing") return { stage: "installing", message: shared.message };
-            if (shared.stage === "failed") return { stage: "failed", reason: "setup", message: `Setup stopped. ${shared.message}` };
-            if (shared.stage === "interrupted") return { stage: "missing", message: INTERRUPTED };
+            if (shared.stage === "installing") return { stage: "installing", message: shared.message, target: shared.target };
+            if (shared.stage === "failed") return { stage: "failed", reason: "setup", message: shared.message, target: shared.target };
+            if (shared.stage === "interrupted") return { stage: "missing", reason: "interrupted", message: INTERRUPTED, target: shared.target };
+            if (shared.stage === "cancelled") return { stage: "missing", reason: "cancelled", message: CANCELLED };
             return null;
         },
         busy: () => Boolean(local),
     };
+}
+
+// What a WIRE tool says or does when WIRE isn't on this computer. Asking the WIRE agent is first use, like opening WIRE:
+// in the app, setup starts and the WIRE canvas shows it (with the WSL choice); in the CLI, which has no canvas, the user
+// picks where WIRE runs from cliChoices and the tool waits for setup, then answers. Returns once WIRE is set up and started.
+export const TOOL_SETUP = {
+    started: "WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it "
+        + "(it also lets them choose WSL instead), then ask again once WIRE shows there.",
+    cancelled: "WIRE setup was cancelled. Open the WIRE canvas when the user wants to set it up.",
+    failed: reason => `WIRE couldn't be set up. ${reason} Open the WIRE canvas and choose Try again.`,
+    notNow: "WIRE isn't set up on this computer yet; the user chose not to set it up now. Ask again whenever they want to.",
+    cliFailed: reason => `WIRE couldn't be set up. ${reason} Ask again to try once more.`,
+};
+
+export async function setupFromTool({ flow, inApp, ask = null, log = () => {}, defaultTarget = "windows", notSetUp, pollMs = 1000, waitMs = 30 * 60000,
+    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
+    if (inApp) {
+        const started = await flow.autoStart(defaultTarget);
+        if (started === "cancelled") throw new Error(TOOL_SETUP.cancelled);
+        if (started === "failed") throw new Error(TOOL_SETUP.failed((await flow.status())?.message ?? ""));
+        throw new Error(TOOL_SETUP.started);
+    }
+    if ((await flow.status())?.stage !== "installing") {
+        if (!ask) throw new Error(notSetUp);
+        const target = await ask();
+        if (!target) throw new Error(TOOL_SETUP.notNow);
+        flow.install(target);
+    }
+    let said = null;
+    for (const started = now(); now() - started < waitMs; await sleep(pollMs)) {
+        const status = await flow.status();
+        if (!status) return;
+        if (status.stage === "failed") throw new Error(TOOL_SETUP.cliFailed(status.message));
+        if (status.stage === "missing") throw new Error(TOOL_SETUP.notNow);
+        if (status.message && status.message !== said) { said = status.message; log(status.message); }
+    }
+    throw new Error(TOOL_SETUP.cliFailed("Setup is still running."));
 }

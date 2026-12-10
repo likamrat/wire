@@ -141,6 +141,18 @@ export async function wslSetUp({ exec = run, appData = () => localAppData(), exi
     }
 }
 
+// True when this Windows computer has WSL with at least one distribution, read without starting one. Inside WSL, always.
+export async function wslInstalled({ exec = run, wsl = isWsl(), platform = process.platform } = {}) {
+    if (wsl) return true;
+    if (platform !== "win32") return false;
+    try {
+        const { stdout } = await exec("wsl.exe", ["--list", "--quiet"], { windowsHide: true, timeout: 15000, env: { ...process.env, WSL_UTF8: "1" } });
+        return String(stdout).replaceAll("\0", "").trim().length > 0;
+    } catch {
+        return false;
+    }
+}
+
 export const portTaken = port => `Another program is using port ${port}, so WIRE can't start there. Close that program, then open WIRE again.`;
 export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (Settings > Plugins > Update), then open WIRE again.`;
 

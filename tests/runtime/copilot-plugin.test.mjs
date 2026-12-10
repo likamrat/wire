@@ -47,7 +47,7 @@ test("the start screen follows WIRE's start and hands over to the requested page
         const page = await (await fetch(url)).text();
         assert.match(page, /Starting WIRE/);
         assert.match(page, /update-mark-light/, "the same mark motion as WIRE's update screen");
-        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "starting", canInstall: false, canRetry: false });
+        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "starting", canInstall: false, canRetry: false, canCancel: false });
         const early = await fetch(url.replace("/?", "/panel?"), { redirect: "manual" });
         assert.equal(early.status, 303, "the frame waits for WIRE");
         wire = "http://127.0.0.1:4999";
@@ -317,22 +317,39 @@ test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
     const { setupWsl } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
     const { WSL_MARKER } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-"));
+    const offline = { windowsNode: async () => "C:\\Local\\WIRE\\node\\node-v24\\node.exe", reachable: async () => {} };
     try {
-        await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: null });
+        await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: null, ...offline });
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4000, copilot: true });
         await rm(path.join(root, "WIRE"), { recursive: true });
-        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-3) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
-            windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: "0.2.16" }), /build failed/);
+        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-4) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
+            windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: "0.2.16", ...offline }), /build failed/);
         assert.equal(existsSync(path.join(root, "WIRE", WSL_MARKER)), false, "a failed setup leaves no record");
-        // The port WSL setup chose, from its WIRE-PORT line, is what the record keeps.
+        // The port WSL setup chose, from its WIRE-PORT line, is what the record keeps; Windows Node.js goes with it for the app's history.
         const seen = [];
-        await setupWsl({ platform: "win32", version: "0.2.16", windowsAppData: async () => ({ windows: "C:\\Local", local: root }),
-            exec: async (file, args, options) => { seen.push(args.slice(-3)); options?.onLine?.("WIRE-PORT: 4001"); } });
-        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16"]);
+        await setupWsl({ platform: "win32", version: "0.2.16", windowsAppData: async () => ({ windows: "C:\\Local", local: root }), ...offline,
+            exec: async (file, args, options) => { seen.push(args.slice(-4)); options?.onLine?.("WIRE-PORT: 4001"); } });
+        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16", "C:\\Local\\WIRE\\node\\node-v24"]);
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4001, copilot: true });
+        // Windows that can't reach the WIRE in WSL is named, not waited on for 3 minutes.
+        await rm(path.join(root, "WIRE", WSL_MARKER));
+        await assert.rejects(setupWsl({ platform: "win32", version: null, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), windowsNode: offline.windowsNode,
+            exec: async () => {}, reachable: async () => { throw new Error("WIRE is running in WSL, but Windows can't reach it on port 4000."); } }), /can't reach it/);
+        assert.equal(existsSync(path.join(root, "WIRE", WSL_MARKER)), false, "an unreachable WIRE isn't recorded as set up");
     } finally {
         await rm(root, { recursive: true, force: true });
     }
+});
+
+test("Windows that can't reach WIRE in WSL says why: localhost forwarding, or WIRE didn't start", async () => {
+    const { reachableFromWindows } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const unreachable = async () => { throw new TypeError("fetch failed"); };
+    const quick = { fetchImpl: unreachable, waitMs: 5, sleep: async () => {} };
+    await assert.rejects(reachableFromWindows({ port: 4001, exec: async () => {}, ...quick }),
+        { message: "WIRE is running in WSL, but Windows can't reach it on port 4001. Turn on localhost forwarding in WSL settings (it's on by default), or set WIRE up on Windows instead." });
+    await assert.rejects(reachableFromWindows({ port: 4001, exec: async () => { throw new Error("curl: (7)"); }, ...quick }),
+        { message: "WIRE was set up in WSL but didn't start. Choose Try again." });
+    await reachableFromWindows({ port: 4001, exec: async () => assert.fail("asked WSL"), fetchImpl: async () => ({ ok: true }), waitMs: 5, sleep: async () => {} });
 });
 
 test("a failed start offers Try again, which asks for one new start", async () => {
@@ -343,7 +360,7 @@ test("a failed start offers Try again, which asks for one new start", async () =
         const url = await panels.panelUrl(null, { ready: false });
         const page = await (await fetch(url)).text();
         assert.match(page, /<div id="again" hidden><button id="retry" type="button">Try again<\/button><\/div>/);
-        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "failed", message: "Another program is using port 4000.", canInstall: false, canRetry: true });
+        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "failed", message: "Another program is using port 4000.", canInstall: false, canRetry: true, canCancel: false });
         assert.equal((await fetch(new URL("/retry", url), { method: "POST" })).status, 202);
         assert.equal(retries, 1);
     } finally {
@@ -422,20 +439,20 @@ test("one setup at a time across chats: progress, failure and Try again are shar
     };
     try {
         first.install("windows");
-        await eventually(() => second.status(), { stage: "installing", message: "Building WIRE" }, "another chat shows the same progress");
+        await eventually(() => second.status(), { stage: "installing", message: "Building WIRE", target: "windows" }, "another chat shows the same progress");
         second.install("windows");
         await settle();
         assert.deepEqual(runs, ["windows"], "a second chat never starts a second setup");
         release.reject(new Error("Setup couldn't reach github.com, which it downloads WIRE from."));
-        await eventually(() => second.status(), { stage: "failed", reason: "setup", message: "Setup stopped. Setup couldn't reach github.com, which it downloads WIRE from." });
+        await eventually(() => second.status(), { stage: "failed", reason: "setup", message: "Setup couldn't reach github.com, which it downloads WIRE from.", target: "windows" });
         await second.retry();
         await eventually(async () => runs.length, 2);
         assert.deepEqual(runs, ["windows", "windows"], "Try again repeats the setup that stopped");
-        await eventually(() => first.status(), { stage: "installing", message: "Building WIRE" });
+        await eventually(() => first.status(), { stage: "installing", message: "Building WIRE", target: "windows" });
         // The chat doing the work is closed: its heartbeat stops, the next chat takes over and resumes.
         clock += 120_000;
         const third = chat("third");
-        assert.deepEqual(await third.status(), { stage: "missing", message: INTERRUPTED });
+        assert.deepEqual(await third.status(), { stage: "missing", reason: "interrupted", message: INTERRUPTED, target: "windows" });
         third.install("wsl");
         await settle();
         assert.deepEqual(runs, ["windows", "windows", "wsl"]);
@@ -444,6 +461,137 @@ test("one setup at a time across chats: progress, failure and Try again are shar
     } finally {
         release?.resolve();
         await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test("opening WIRE starts setup once; Cancel and switching to WSL stop it cleanly, even from another chat", async () => {
+    const { createSetupState } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-state.mjs");
+    const { createSetupFlow, CANCELLED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
+    const { SetupCancelled } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "wire-setup-"));
+    const runs = [];
+    // Each setup runs until it's cancelled; WSL finishes at once.
+    const setups = {
+        windows: ({ report, signal }) => { runs.push("windows"); report("Downloading WIRE");
+            return new Promise((resolve, reject) => signal.addEventListener("abort", () => reject(new SetupCancelled("Setup was cancelled.")))); },
+        wsl: async () => { runs.push("wsl"); },
+    };
+    const chat = owner => createSetupFlow({ state: createSetupState({ dir, owner, beatMs: 1e9 }), setups, pollMs: 5, launcher: { ensure: async () => ({ stage: "ready" }) } });
+    const until = async check => { for (let tries = 0; !(await check()); tries++) { if (tries > 200) assert.fail("timed out"); await new Promise(resolve => setTimeout(resolve, 10)); } };
+    try {
+        const panel = chat("panel"), other = chat("other");
+        assert.equal(await panel.autoStart("windows"), "installing");
+        assert.equal(await other.autoStart("windows"), "installing", "opening WIRE in another chat joins the same setup");
+        await until(async () => (await other.status())?.message === "Downloading WIRE");
+        assert.deepEqual(runs, ["windows"]);
+        await other.switchTo("wsl");
+        await until(async () => runs.length === 2 && (await panel.status()) === null);
+        assert.deepEqual(runs, ["windows", "wsl"], "the switch stops Windows setup, then sets up in WSL");
+        // A cancelled setup stays cancelled: opening WIRE again doesn't restart it unasked.
+        await rm(dir, { recursive: true, force: true });
+        const again = chat("again");
+        await again.autoStart("windows");
+        await until(async () => (await again.status())?.message === "Downloading WIRE");
+        await again.cancel();
+        await until(async () => (await again.status())?.reason === "cancelled");
+        assert.deepEqual(await again.status(), { stage: "missing", reason: "cancelled", message: CANCELLED });
+        assert.equal(await chat("later").autoStart("windows"), "cancelled");
+        assert.equal(runs.length, 3);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test("asking the WIRE agent is first use: the app starts setup in the canvas, the CLI asks where and waits", async () => {
+    const { setupFromTool, TOOL_SETUP } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
+    const { cliChoices, choiceTarget, WHERE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-where.mjs");
+    // A flow stand-in whose setup goes through two steps, then finishes.
+    const fake = (initial = null) => {
+        let steps = [], installed = [];
+        return { installed, autoStart: async target => { installed.push(target); return "installing"; },
+            install: target => { installed.push(target); steps = [{ stage: "installing", message: "Downloading WIRE" }, { stage: "installing", message: "Building WIRE" }, null]; },
+            status: async () => steps.length ? steps.shift() : initial };
+    };
+    const app = fake();
+    await assert.rejects(setupFromTool({ flow: app, inApp: true, notSetUp: "-" }), { message: TOOL_SETUP.started });
+    assert.deepEqual(app.installed, ["windows"]);
+    assert.match(TOOL_SETUP.started, /Open the WIRE canvas so the user can follow it \(it also lets them choose WSL instead\)/);
+    const cli = fake(), said = [];
+    await setupFromTool({ flow: cli, inApp: false, ask: async () => "wsl", log: message => said.push(message), notSetUp: "-", sleep: async () => {} });
+    assert.deepEqual(cli.installed, ["wsl"]);
+    assert.deepEqual(said, ["Downloading WIRE", "Building WIRE"], "each step once, in the chat");
+    await assert.rejects(setupFromTool({ flow: fake(), inApp: false, ask: async () => null, notSetUp: "-" }), { message: TOOL_SETUP.notNow });
+    await assert.rejects(setupFromTool({ flow: fake(), inApp: false, notSetUp: "how to set it up" }), { message: "how to set it up" }, "a CLI that can't ask gives the guide");
+    const failed = fake({ stage: "failed", message: "Setup couldn't reach github.com, so check that this computer is online." });
+    failed.install = () => {};
+    await assert.rejects(setupFromTool({ flow: failed, inApp: false, ask: async () => "windows", notSetUp: "-", sleep: async () => {} }),
+        { message: "WIRE couldn't be set up. Setup couldn't reach github.com, so check that this computer is online. Ask again to try once more." });
+    // The CLI's choices are the panel's own words, and map back to where setup runs.
+    const choices = cliChoices({ wslAvailable: true });
+    assert.deepEqual(choices, [`Windows (recommended): ${WHERE.windows.detail}`, `WSL: ${WHERE.wsl.detail}`, "Not now"]);
+    assert.deepEqual(choices.map(choiceTarget), ["windows", "wsl", null]);
+    assert.deepEqual(cliChoices({ wslAvailable: false }), [`Windows (recommended): ${WHERE.windows.detail}`, "Not now"]);
+});
+
+test("setup uses WIRE's prebuilt files only when they match the release's checksum and the commit checked out", { skip: process.platform !== "win32" && "needs tar and git" }, async () => {
+    const { usePrebuilt, RELEASES } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const { execFileSync } = await import("node:child_process");
+    const { createHash } = await import("node:crypto");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-bundle-"));
+    try {
+        const installation = path.join(root, "installation-main");
+        await mkdir(installation, { recursive: true });
+        const git = (...args) => execFileSync("git", ["-C", installation, ...args], { encoding: "utf8" }).trim();
+        git("init", "--quiet"); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "release");
+        const head = git("rev-parse", "HEAD");
+        const bundle = async commit => {
+            const source = path.join(root, `src-${commit.slice(0, 6)}`);
+            await mkdir(path.join(source, "dist"), { recursive: true }); await mkdir(path.join(source, "node_modules", "marked"), { recursive: true });
+            await writeFile(path.join(source, "dist", "wire-bundle.json"), JSON.stringify({ schemaVersion: 1, tag: "v0.2.16", commit, platform: "win32", arch: "x64" }));
+            await writeFile(path.join(source, "node_modules", "marked", "index.js"), "");
+            const archive = path.join(root, `${commit.slice(0, 6)}.tar.gz`);
+            execFileSync("tar", ["-czf", archive, "-C", source, "dist", "node_modules"]);
+            return readFileSync(archive);
+        };
+        const file = "wire-v0.2.16-win32-x64.tar.gz";
+        const serve = (bytes, sum = createHash("sha256").update(bytes).digest("hex")) => async url => {
+            if (url === `${RELEASES}/v0.2.16/SHA256SUMS`) return { ok: true, text: async () => `${"0".repeat(64)}  wire-v0.2.16-linux-x64.tar.gz\n${sum}  ${file}\n` };
+            if (url === `${RELEASES}/v0.2.16/${file}`) return { ok: true, arrayBuffer: async () => bytes };
+            return { ok: false };
+        };
+        const good = await bundle(head);
+        const options = { installation, tag: "0.2.16", git: "git", platform: "win32", tar: "tar" };
+        assert.equal(await usePrebuilt({ ...options, fetchImpl: serve(good) }), true);
+        assert.equal(existsSync(path.join(installation, "node_modules", "marked", "index.js")), true);
+        assert.equal(await usePrebuilt({ ...options, fetchImpl: serve(good, "f".repeat(64)) }), false, "a checksum mismatch builds instead");
+        assert.equal(existsSync(path.join(installation, "dist")), true, "a download that's never unpacked leaves the installation as it was");
+        assert.equal(await usePrebuilt({ ...options, fetchImpl: serve(await bundle("a".repeat(40))) }), false, "another commit's files are never used");
+        assert.equal(existsSync(path.join(installation, "dist")) || existsSync(path.join(installation, "node_modules")), false, "and are removed before building");
+        assert.equal(await usePrebuilt({ ...options, fetchImpl: async () => { throw new TypeError("fetch failed"); } }), false, "offline: build instead");
+        assert.equal(await usePrebuilt({ ...options, tag: null, fetchImpl: () => assert.fail("downloaded") }), false, "not a release: build");
+        assert.equal(await usePrebuilt({ ...options, platform: "linux", arch: "arm64", fetchImpl: () => assert.fail("downloaded") }), false, "no Linux Arm bundle");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("cancelling Windows setup removes the installation it made and nothing else", { skip: process.platform !== "win32" }, async () => {
+    const { setupWindows, SetupCancelled } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const { execFileSync } = await import("node:child_process");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-cancel-"));
+    try {
+        const repository = path.join(root, "source");
+        await mkdir(path.join(repository, "scripts", "windows-host"), { recursive: true });
+        await writeFile(path.join(repository, "package.json"), "{}");
+        await writeFile(path.join(repository, "scripts", "windows-host", "install.mjs"), "");
+        const git = (...args) => execFileSync("git", ["-C", repository, ...args], { encoding: "utf8" });
+        git("init", "--quiet"); git("add", "."); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "wire");
+        const local = path.join(root, "Local"), controller = new AbortController();
+        await assert.rejects(setupWindows({ localAppData: local, repository, version: Promise.resolve(null), fetchImpl: async () => ({ status: 200 }), signal: controller.signal,
+            prebuilt: async () => { controller.abort(); throw new SetupCancelled("Setup was cancelled."); } }), SetupCancelled);
+        assert.deepEqual(await readdir(path.join(local, "WorkIQEvidence")), [], "no installation, staging folder or data folder is left");
+    } finally {
+        await rm(root, { recursive: true, force: true });
     }
 });
 

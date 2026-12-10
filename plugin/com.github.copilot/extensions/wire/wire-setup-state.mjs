@@ -2,11 +2,11 @@
 // so progress lives in %LOCALAPPDATA%\WIRE\setup\state.json and a setup.lock file names the process doing the work.
 // A setup whose heartbeat stops (Copilot closed or reloaded mid-setup) reads as interrupted, and the next start takes over.
 import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-${randomBytes(6).toString("hex")}`, staleMs = 60000, beatMs = 10000 }) {
-    const stateFile = path.join(dir, "state.json"), lockFile = path.join(dir, "setup.lock");
+    const stateFile = path.join(dir, "state.json"), lockFile = path.join(dir, "setup.lock"), cancelFile = path.join(dir, "cancel.json");
     let beat = null, current = null;
 
     const readJson = async file => { try { return JSON.parse(await readFile(file, "utf8")); } catch { return null; } };
@@ -17,15 +17,17 @@ export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-
         await rename(temporary, stateFile);
     }
     const fresh = state => state && now() - (state.heartbeat ?? 0) <= staleMs;
+    const release = async () => { clearInterval(beat); current = null; await rm(cancelFile, { force: true }); await rm(lockFile, { force: true }); };
 
     return {
         owner,
-        // { stage: "installing" | "failed" | "interrupted", target, message } from any chat, or null when no setup is recorded.
+        // { stage: "installing" | "failed" | "cancelled" | "interrupted", target, message, cancel? } from any chat, or null.
         async read() {
             const state = await readJson(stateFile);
             if (!state) return null;
             if (state.stage === "installing" && !fresh(state)) return { ...state, stage: "interrupted" };
-            return state;
+            const cancel = state.stage === "installing" ? await readJson(cancelFile) : null;
+            return cancel ? { ...state, cancel } : state;
         },
         // True when this process now owns the setup; false while another live chat is setting up.
         async claim(target) {
@@ -35,6 +37,7 @@ export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-
                     const handle = await open(lockFile, "wx");
                     await handle.writeFile(owner);
                     await handle.close();
+                    await rm(cancelFile, { force: true });
                     current = { owner, target, stage: "installing", message: "Getting ready", startedAt: now(), heartbeat: now() };
                     await write(current);
                     beat = setInterval(() => { current.heartbeat = now(); void write(current).catch(() => {}); }, beatMs);
@@ -42,7 +45,11 @@ export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-
                     return true;
                 } catch (error) {
                     if (error.code !== "EEXIST") throw error;
-                    if (fresh(await readJson(stateFile))) return false;
+                    const shared = await readJson(stateFile);
+                    if (fresh(shared)) return false;
+                    // A lock taken a moment ago, before its owner recorded any progress, is live too.
+                    const taken = await stat(lockFile).then(info => info.mtimeMs).catch(() => 0);
+                    if (!shared && Date.now() - taken <= staleMs) return false;
                     // The setup that held the lock stopped answering; its folders are resumed, not overwritten.
                     await rm(lockFile, { force: true });
                 }
@@ -55,19 +62,26 @@ export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-
             await write(current);
         },
         async finish() {
-            clearInterval(beat);
-            current = null;
+            await release();
             await rm(stateFile, { force: true });
-            await rm(lockFile, { force: true });
         },
         async fail(message) {
-            clearInterval(beat);
             const failed = { owner, target: current?.target ?? null, stage: "failed", message, heartbeat: now() };
-            current = null;
+            await release();
             await write(failed);
-            await rm(lockFile, { force: true });
+        },
+        // The user cancelled (or switched where WIRE runs): remembered, so opening WIRE again doesn't restart it unasked.
+        async stop() {
+            const stopped = { owner, target: current?.target ?? null, stage: "cancelled", heartbeat: now() };
+            await release();
+            await write(stopped);
+        },
+        // A Cancel from a chat that isn't doing the setup; the chat doing it stops at its next check.
+        async requestCancel(to = null) {
+            await mkdir(dir, { recursive: true });
+            await writeFile(cancelFile, JSON.stringify({ to, at: now() }) + "\n");
         },
         // Cleared when the user starts again, so an old failure isn't shown over a new start.
-        async clear() { await rm(stateFile, { force: true }); },
+        async clear() { await rm(stateFile, { force: true }); await rm(cancelFile, { force: true }); },
     };
 }
