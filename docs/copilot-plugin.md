@@ -68,6 +68,7 @@ WIRE offers to add its agent to GitHub Copilot until it's added:
 - If Add fails, WIRE shows the command that failed, Copilot's reason and the
   commands to run yourself.
 - Then open a new chat in GitHub Copilot and choose **WIRE**.
+
 ### Ask your coding agent to install it
 
 Paste this prompt into a chat in the GitHub Copilot CLI or the Copilot app. The
@@ -134,7 +135,13 @@ only that copy), then the install commands, and turn **wire** on.
 ## Open WIRE in Copilot
 
 Choose **WIRE** in the app's Canvas picker. Analyze opens in the panel; if WIRE
-is stopped, the panel starts it first.
+is stopped, the panel starts it first. The WIRE agent does the same when you
+ask it something.
+
+- After the computer restarts or WIRE stops unexpectedly, the next start brings
+  WIRE back once its checks show your data is safe to reopen.
+- If WIRE won't start, the panel or the answer says why in one line, with the
+  next step: **Try again** in the panel, or ask again in the chat.
 
 <img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze: 16 interactions and 20 Work IQ tool calls, with why calls failed and tokens below." width="480">
 
