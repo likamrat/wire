@@ -14,6 +14,7 @@ browser, so nothing is copied.
 - [Ask the WIRE agent](#ask-the-wire-agent)
 - [Skills](#skills)
 - [What it asks first](#what-it-asks-first)
+- [Remove WIRE](#remove-wire)
 
 <a id="how-the-plugin-fits"></a>
 
@@ -272,3 +273,97 @@ sources, retry calls or start collection.
 
 Interactions you've hidden in the WIRE panel stay out of every answer. While
 any are hidden, the agent says its numbers cover only what you can see.
+
+## Remove WIRE
+
+Remove WIRE first, then the plugin. Your saved activity and reports stay
+unless you delete them in the last step. For a WIRE you started with
+`npm start`, stop it with Ctrl+C and delete its folder.
+
+### On Windows
+
+Run these in PowerShell.
+
+1. Stop WIRE: in the Start menu, choose **WIRE** > **Stop WIRE**, or run:
+
+   ```powershell
+   Get-ChildItem "$env:LOCALAPPDATA\WIRE\WindowsHost\*\WIRE.exe" | ForEach-Object { Start-Process $_.FullName -ArgumentList stop-quiet -Wait -WindowStyle Hidden }
+   ```
+
+2. Delete WIRE's program:
+
+   ```powershell
+   cmd /c rmdir /s /q "%LOCALAPPDATA%\WorkIQEvidence\installation-main"
+   ```
+
+3. Delete its launcher and downloaded tools. If WIRE is also set up in WSL,
+   delete only `%LOCALAPPDATA%\WIRE\WindowsHost`.
+
+   ```powershell
+   cmd /c rmdir /s /q "%LOCALAPPDATA%\WIRE"
+   ```
+
+4. Delete its Start menu entries:
+
+   ```powershell
+   cmd /c rmdir /s /q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\WIRE"
+   ```
+
+5. Optional, and permanent: delete your saved activity and reports.
+
+   ```powershell
+   cmd /c rmdir /s /q "%LOCALAPPDATA%\WorkIQEvidence"
+   ```
+
+### In WSL
+
+Run these in one WSL terminal.
+
+1. Find WIRE's folder and port:
+
+   ```sh
+   share="${XDG_DATA_HOME:-$HOME/.local/share}"
+   ```
+
+   ```sh
+   port=$(sed -n 's/.*"port":\([0-9]*\).*/\1/p' "$share/WIRE/copilot-wsl.json")
+   ```
+
+2. Stop WIRE:
+
+   ```sh
+   pkill -TERM -f "scripts/(launch|start).mjs --port $port"
+   ```
+
+3. Delete WIRE's program and downloaded tools:
+
+   ```sh
+   rm -rf "$share/WorkIQEvidence/installation-main" "$share/WIRE"
+   ```
+
+4. In PowerShell on Windows, delete WIRE's WSL record. If no WIRE is left on
+   Windows, delete `%LOCALAPPDATA%\WIRE` instead.
+
+   ```powershell
+   cmd /c del "%LOCALAPPDATA%\WIRE\wsl-setup.json"
+   ```
+
+5. Optional, and permanent: delete your saved activity and reports.
+
+   ```sh
+   rm -rf "$share/WorkIQEvidence"
+   ```
+
+### Remove the plugin
+
+Run this, and in the WSL CLI too if the plugin is installed there:
+
+```sh
+copilot plugin uninstall wire@wire
+```
+
+Then remove the WIRE marketplace:
+
+```sh
+copilot plugin marketplace remove wire
+```

@@ -146,6 +146,13 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
   [platform setup](docs/development.md#windows-wsl-and-linux).
 - Saving Copilot replies needs separate approval. Review report copies before
   sharing; local masking can miss confidential information.
+
+### Remove WIRE
+
+Stop WIRE, delete its folders, then remove the plugin. Your saved activity and
+reports stay unless you delete them too. See the
+[steps for Windows and WSL](docs/copilot-plugin.md#remove-wire).
+
 ## Trends
 
 Follow changes in daily tool use, errors or timing. Select a day to inspect
