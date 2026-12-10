@@ -100,6 +100,8 @@ const READING = "Required: the answer's first line states this reading. If you c
     + "\"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
     + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
+const READY_READING = "Required: answerBlock's first line is this answer's reading line, already naming any other reading: write it once, as written, as the reply's first line, and no line of your own before or after it about how you read the question. "
+    + "If you chose a reading of words it doesn't name (\"lately\" as the last 7 days), add that choice to the end of that same line, never as a line of its own.";
 const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
     + "The period asked had almost no calls, so the answer is the last 7 days WIRE gives here, in this same reply: never stop at the near-empty period, and never look up collection status for it. "
     + "End with `nextBlock` as written and no sentence of your own about it.";
@@ -820,6 +822,8 @@ export function fitted(sent) {
 export async function toolResult(tool, input, run, { note = null } = {}) {
     try {
         let guided = leading(guide(tool, input, await run()));
+        // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
+        if (typeof note === "function") note = await note();
         if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
         const sent = forAgent(tool, guided);
         const result = { textResultForLlm: fitted(sent), resultType: "success" };
@@ -1480,13 +1484,15 @@ export function guide(tool, input, result) {
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
-        block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+        block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     // Where failed calls came from, by tool, from every group: the one summary above the failure lines, so none is written that the lines don't bear out.
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
     const whereLine = failed && byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
+    // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
+    const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
@@ -1548,6 +1554,9 @@ const unitOf = result => {
     const tool = one(filters.tool) ?? one(filters.tools), service = one(filters.service) ?? one(filters.workloads);
     return typeof tool === "string" ? `${tool} calls` : typeof service === "string" ? `Work IQ tool calls to ${service}` : result.countUnit ?? "Work IQ tool calls";
 };
+// A question about how many calls failed gets that share first, in its own words, before the success rate.
+const failedFirst = (input, result) => input?.failedAsked && result.totals?.calls && Number.isFinite(result.totals.failed)
+    ? `${pct(result.totals.failed, result.totals.calls)}% (${result.totals.failed} of ${result.totals.calls} ${result.totals.calls === 1 ? singular(unitOf(result)) : unitOf(result)}) failed` : null;
 function rates(result) {
     // A count limited to outcomes other than success has no success rate to give: "0% succeeded" would say nothing.
     if (outcomesExcludeSuccess(result)) return null;
@@ -1590,7 +1599,7 @@ function rates(result) {
         .map(([author, side]) => ({ label: author === "you" ? "Human" : "Agent", median: Math.round(side.medianCharacters), count: side.interactions }));
     for (const value of authored.length ? authored : (result.measures?.["prompt-size"]?.overall ?? []).filter(value => Number.isFinite(value.characters?.median))
         .map(value => ({ label: value.label, median: value.characters.median, count: value.measured ?? value.count })))
-        lines.push([`${value.label} prompts`, `median ${n(value.median)} characters (${value.count} ${value.count === 1 ? "interaction" : "interactions"})`]);
+        lines.push([`${value.label} prompts`, `median ${n(value.median)} characters, across ${value.count} ${value.count === 1 ? "interaction" : "interactions"}`]);
     for (const [key, side] of Object.entries(sizes?.bySize ?? {})) if (side?.interactions) lines.push([`${key} prompts`, of(side.withFailedCall, side.interactions, `${key} prompts`, "had a failed call")]);
     const request = result.failureFacts?.calls;
     if (request?.total) lines.push(["this request", of(request.completed, request.total, request.total === 1 ? "Work IQ tool call" : "Work IQ tool calls", "completed")]);

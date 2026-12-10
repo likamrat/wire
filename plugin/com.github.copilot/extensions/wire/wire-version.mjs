@@ -71,6 +71,8 @@ export function createVersionNotice({ installed = installedVersion(), latest, he
     return {
         ready,
         pending: () => shown ? null : line,
+        // The line once the check is done, or what there is after `ms`: an offline check never holds an answer up for longer.
+        async settled(ms) { await Promise.race([ready, new Promise(resolve => setTimeout(resolve, ms).unref?.())]); return shown ? null : line; },
         shown() { if (line) shown = true; },
     };
 }
@@ -89,12 +91,13 @@ export function copilotCli({ env = process.env, platform = process.platform } = 
 }
 
 const runCli = (cli, args) => new Promise((resolve, reject) => execFile(cli, args, { windowsHide: true, timeout: 120000 },
-    (error, stdout, stderr) => error ? reject(Object.assign(error, { said: `${stderr ?? ""}${stdout ?? ""}`.trim() })) : resolve(`${stdout ?? ""}${stderr ?? ""}`)));
+    (error, stdout, stderr) => error ? reject(Object.assign(error, { said: `${stderr ?? ""}\n${stdout ?? ""}`.trim() })) : resolve(`${stdout ?? ""}${stderr ?? ""}`)));
 
 // Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
 // does for an existing install, and says the result in one line. Copilot asks the user before this tool runs.
 export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null } = {}) {
-    if (localCopy) return { updated: false, answer: `${localCopy.notice} ${localCopy.fix}` };
+    // One command per line; the last one ends in "wire@" on purpose, which reads as cut off unless it's said.
+    if (localCopy) return { updated: false, answer: `${localCopy.notice}\n\n\`\`\`\n${localCopy.fix.split(/;\s*/).join("\n")}\n\`\`\`\n\nThe last command ends in "wire@" on purpose: it removes only the local copy and keeps wire@wire.` };
     const versionIn = listing => /wire@wire \(v([^)\s]+)\)/.exec(String(listing ?? ""))?.[1] ?? null;
     try {
         await run(["plugin", "marketplace", "update", "wire"]);
@@ -104,8 +107,10 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
             return { updated: true, from: installed, to: now, answer: `Updated the WIRE agent & skills from v${installed} to v${now}. To use it, reload extensions in the Copilot app or start a new chat (in the CLI, a new session).` };
         return { updated: false, to: now, answer: `The WIRE agent & skills are already the newest version${now ? ` (v${now})` : ""}.` };
     } catch (error) {
-        const said = String(error?.said || error?.message || "").split(/\r?\n/).map(text => text.trim()).filter(Boolean).at(-1);
+        // The CLI's own error, never a progress line ("Updating marketplace "wire"...") or a warning printed before it.
+        const lines = String(error?.said || error?.message || "").split(/\r?\n/).map(text => text.trim()).filter(text => text && !/(\.\.\.|…)$/.test(text) && !/^warning\b/i.test(text));
+        const said = lines.filter(text => /\b(fail\w*|error|could ?n[o']t|cannot|can't|unable|denied|not found|does not exist)\b/i.test(text)).at(-1) ?? lines.at(-1);
         const reason = error?.code === "ENOENT" ? "the Copilot CLI wasn't found on this computer" : said || "the update command failed";
-        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}. To update yourself, run ${UPDATE_COMMAND}. In the Copilot app, wire is listed under Customize > Installed.` };
+        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}.\n\nTo update them yourself, run this in a terminal, then reload extensions in the Copilot app or start a new chat:\n\n\`\`\`\n${UPDATE_COMMAND}\n\`\`\`` };
     }
 }

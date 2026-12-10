@@ -95,6 +95,8 @@ export function calendarWeek(name, input, words, evidence) {
         && !/\b(success|succeed\w*|rates?|fail\w*|errors?|problems?|went|go)\b/i.test(words ?? "")) input = { ...input, countsAsked: true };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
+    // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.
+    if (name === "wire_query" && /\bfail(s|ed|ing|ures?)?\b/i.test(words ?? "") && /\b(share|percent(age)?|rate|proportion|fraction|how (many|much|often))\b/i.test(words ?? "")) input = { ...input, failedAsked: true };
     // A specific recorded value asked for (a request ID, a code or status, the time a call failed): the answer opens with it.
     const values = name === "wire_find_failures" ? [/\brequest[ -]ids?\b|\bcorrelation ids?\b/i.test(words ?? "") && "requestId",
         /\b(error|status|http|response) codes?\b|\bhttp status\b|\b(what|which) (error )?codes?\b/i.test(words ?? "") && "code",

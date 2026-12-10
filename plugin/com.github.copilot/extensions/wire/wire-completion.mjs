@@ -66,7 +66,7 @@ export const UNPOSTED = "The answer isn't in the chat yet: a closing summary isn
 export const SAVED_TRUSTED = "A file a WIRE tool reports as saved (its full path in the result or the WIRE agent's answer) is saved: give that path as written and never check, open or list it with a shell, file or other tool.";
 export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: send no message before the answer (no working note, plan, step of paging or reading such as \"Need page 2\" or \"Reading more\", or a scoping line on how you read a date such as \"Last month = <month>.\": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently; the answer's reading line says it). when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
     + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
-    + "however short the question. Send it with no tool call in the same response. A yes-or-no question's reply starts with the block's Yes or No, and every link the block has stays a link in the reply. "
+    + "however short the question. Send it with no tool call in the same response. Only a question asked as yes or no starts with the block's Yes or No; any other question (what, how much, which, show, write) never opens with Yes, No or \"No:\", but with what was asked for. Every link the block has stays a link in the reply. "
     + "State only shares and rates WIRE gave (its `say` phrases and ready text), labelled as WIRE labels them; never work out a share of your own. Each is percentage first with the count in parentheses (\"65% (13 of 20)\"), never the count first, and never a count of failures without its rate (\"18 calls failed\"). "
     + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, no line about what wasn't applied, filtered, checked or compared (never \"WIRE didn't compare this with…\"), nothing about a chart you don't draw, and each caveat said once; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
     + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
@@ -78,6 +78,8 @@ const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(rout
 export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
 export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
 export const routeOf = prompt => ROUTES.find(route => route.test.test(String(prompt ?? "")))?.note ?? null;
+// A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
+const NOT_TYPED = new RegExp(routesFile.notTyped);
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
@@ -162,6 +164,8 @@ export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
+    // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
+    let prompted = false;
     let unposted = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
@@ -180,9 +184,12 @@ export function createCompletionGuard() {
         // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
         userPrompt(input = {}) {
             if (input.agentType) return isWireAgent({ name: input.agentType }) ? { additionalContext: ANSWER_IN_REPLY + HANDED_OVER } : undefined;
+            if (NOT_TYPED.test(String(input.prompt ?? ""))) return undefined;
+            const first = !prompted;
+            prompted = true;
             if (selected || used) return { additionalContext: ANSWER_IN_REPLY };
             // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
-            const route = routeOf(input.prompt);
+            const route = first ? routeOf(input.prompt) : null;
             return route ? { additionalContext: `${route} ${ANSWER_IN_REPLY}` } : undefined;
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a

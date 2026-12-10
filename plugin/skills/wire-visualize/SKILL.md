@@ -16,7 +16,7 @@ Every WIRE answer has these parts, in this order (wording in the `answer-pattern
 3. **A chart** (below). Always.
 4. **Explanation and evidence links:** a limit only when it changes how the answer reads or what to do. A result's instructions to you (`present`, `chart`, `answer`, how groups may overlap) and its group descriptions aren't part of the answer: describe a group only when it's a fallback such as Unknown or the user asks what it means.
 5. **Next:** the result's `nextBlock` as written, with no lead-in of your own.
-6. **Update note:** the result's `updateNote`, when it has one, as written, as the last line, once in the conversation. When the user then asks to update, call `wire_update` (Copilot asks them to approve it) and give its `answer` line as written.
+6. **Update note:** the result's `updateNote`, when it has one, as written, as the last line, once in the conversation. When the user then asks to update, call `wire_update` (Copilot asks them to approve it) and reply with its `answer`, whole and as written, with its command block: add no reason, step or command of your own.
 
 ## Always include a chart
 

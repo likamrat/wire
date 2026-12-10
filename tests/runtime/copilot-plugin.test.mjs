@@ -1298,6 +1298,12 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const one = guide("wire_query", { days: 30, filters: { workloads: ["Teams"] } }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] },
             totals: { calls: 1, succeeded: 1, failed: 0 }, groups: [{ label: "workiq-fetch", calls: 1, succeeded: 1, failed: 0 }] });
         assert.equal(one.say.phrases.overall, "100% (1 of 1 Work IQ tool call to Teams) succeeded");
+        // A question about the share that failed gets that share first.
+        const { calendarWeek: wordsOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        assert.equal(wordsOf("wire_query", { days: 10 }, "What share of my Work IQ calls failed this month?").failedAsked, true);
+        const share = guide("wire_query", { days: 10, failedAsked: true }, { period: { from: "2026-12-01", to: "2026-12-10", timeZone: "UTC" }, groupBy: "tool",
+            totals: { calls: 24, succeeded: 18, failed: 6 }, groups: [{ label: "workiq-fetch", calls: 20, succeeded: 16, failed: 4 }, { label: "workiq-ask", calls: 4, succeeded: 2, failed: 2 }] });
+        assert.match(share.answerBlock, /\n\nOverall, 25% \(6 of 24 Work IQ tool calls\) failed, and 75% \(18 of 24 Work IQ tool calls\) succeeded/);
         // Each compared side is a ready line with both rates, percentage first, and its call times.
         const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
             b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
@@ -2123,8 +2129,12 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(chat.userPrompt(other), undefined, "back to the default agent in a chat that never used WIRE");
     ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
     assert.equal(chat.userPrompt(other), undefined, "no agent picked: Copilot's own turn gets nothing");
-    // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes before the answer.
+    // With no agent picked, a chat's first question WIRE answers goes to WIRE first, with no working notes before the answer.
+    ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: `${SEARCH_ROUTE} ${ANSWER_IN_REPLY}` }, "where the user saw some text goes to WIRE's Search first");
+    assert.equal(chat.userPrompt(turn), undefined, "only the chat's first question gets the routing note");
+    ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
+    assert.equal(chat.userPrompt({ ...turn, prompt: `<cross_session_message>\n${turn.prompt}\n</cross_session_message>` }), undefined, "another session's message isn't the user's question");
     assert.match(SEARCH_ROUTE, /wire_search with their exact words first, before any chat or session history/);
     // A chat's first question reaches no hook, so the skill list and the tool's description say the same, before any history search.
     const searchSkill = readFileSync(new URL("../../plugin/skills/wire-search/SKILL.md", import.meta.url), "utf8");
@@ -2132,6 +2142,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const searchTool = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(item => item.name === "wire_search");
     assert.match(searchTool.description, /call it first, before searching chat or session history, files or Microsoft 365, with no message before WIRE's answer/);
     assert.deepEqual(chat.userPrompt({ ...turn, prompt: "Based on my Work IQ interactions, where do you see most failures come from?" }), { additionalContext: `${WORKIQ_ROUTE} ${ANSWER_IN_REPLY}` });
+    ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
     assert.equal(chat.userPrompt({ ...turn, prompt: "Use Work IQ to find my emails from Kelly." }), undefined, "asking Work IQ itself for something stays Copilot's");
     emit({ ...picked, agentId: "s-child" });
     assert.equal(chat.userPrompt(other), undefined, "a sub-agent's selection isn't the chat's agent");
@@ -2235,12 +2246,12 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(problems.say.phrases["failed calls"], "9.1% (16 of 176 Work IQ tool calls) failed", "the failed calls behind them come as a rate, never a bare count");
     const sizesByAuthor = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
         measures: { "prompt-size": { overall: [{ label: "Human", measured: 44, characters: { median: 111 } }, { label: "Agent", measured: 3, characters: { median: 6582 } }], daily: [] } } });
-    assert.deepEqual([sizesByAuthor.say.phrases["Human prompts"], sizesByAuthor.say.phrases["Agent prompts"]], ["median 111 characters (44 interactions)", "median 6,582 characters (3 interactions)"]);
+    assert.deepEqual([sizesByAuthor.say.phrases["Human prompts"], sizesByAuthor.say.phrases["Agent prompts"]], ["median 111 characters, across 44 interactions", "median 6,582 characters, across 3 interactions"]);
     assert.deepEqual(sizesByAuthor.suggestions, ["How many tokens did my Work IQ requests use from Nov 7 to Dec 6?"], "a next prompt never asks again what this result just answered (its largest prompts)");
     const counted = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
         measures: { "prompt-size": { overall: [{ label: "Agent", measured: 2, characters: { median: 767 } }], daily: [] } },
         promptSizes: { measured: 2, of: 2, byAuthor: { agents: { interactions: 2, medianCharacters: 3674.5 } } } });
-    assert.equal(counted.say.phrases["Agent prompts"], "median 3,675 characters (2 interactions)", "each author's median agrees with the halves: the two middle sizes averaged");
+    assert.equal(counted.say.phrases["Agent prompts"], "median 3,675 characters, across 2 interactions", "each author's median agrees with the halves: the two middle sizes averaged");
     const timeout = guide("wire_find_failures", { days: 30 }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 20, succeeded: 17, failed: 3 },
         groups: [{ tool: "workiq-ask", codes: [], message: "MCP server 'cc-bEMk-Wo2Cycw97J-': McpError: MCP error 1004: Work IQ took too long to respond", count: 3 }] });
     assert.ok("workiq-ask · MCP error 1004" in timeout.say.phrases, "a failure's label is the tool and a short reason");
@@ -3599,24 +3610,36 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     const { routedPrompt } = await import("../../plugin/com.github.copilot/hooks/route-to-wire.mjs");
     const { routeOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const prompts = ["Where have I seen \"transcript\"?", "Did any of my Work IQ calls fail this month?", "How did my WorkIQ requests go last week?",
-        "Fix the failing test in my repo.", "Use Work IQ to find my emails from Kelly.", "Où ont échoué my Work IQ calls cette semaine? — 😀"];
-    const env = { ...process.env, PLUGIN_ROOT: fileURLToPath(root).replace(/[\\/]$/, "") };
+        "Fix the failing test in my repo.", "Use Work IQ to find my emails from Kelly.", "Où ont échoué my Work IQ calls cette semaine? — 😀",
+        "Where did I see the setting to change display scaling in Windows?", "Where was \"quarterly plan\" mentioned?"];
+    const marks = await mkdtemp(path.join(os.tmpdir(), "wire-hook-marks-"));
+    const env = { ...process.env, PLUGIN_ROOT: fileURLToPath(root).replace(/[\\/]$/, ""), COPILOT_PLUGIN_DATA: marks };
+    const hook = (shell, input) => JSON.parse((shell === "node" ? spawnSync(process.execPath, [fileURLToPath(new URL("com.github.copilot/hooks/route-to-wire.mjs", root))], { input: Buffer.from(JSON.stringify(input), "utf8"), env })
+        : spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", entry.powershell], { input: Buffer.from(JSON.stringify(input), "utf8"), env })).stdout.toString("utf8"));
     const shells = process.platform === "win32" ? ["pwsh", "powershell"].filter(shell => !spawnSync(shell, ["-NoProfile", "-Command", "exit 0"]).error) : [];
+    let chat = 0;
     for (const prompt of prompts) {
-        const input = { sessionId: "s", timestamp: 1, cwd: ".", prompt, transformedPrompt: `<user>${prompt}</user>` };
+        const input = { sessionId: `chat-${++chat}`, timestamp: 1, cwd: ".", prompt, transformedPrompt: `<user>${prompt}</user>` };
         const note = routeOf(prompt);
         const expected = note ? { modifiedTransformedPrompt: `<user>${prompt}</user>\n\n${note}` } : {};
         assert.deepEqual(routedPrompt(input), expected, `the extension and the hook read the same routes: ${prompt}`);
         // The commands the app runs, with the input as it arrives (UTF-8): the prompt comes back exactly, or the hook changes nothing.
-        const node = spawnSync(process.execPath, [fileURLToPath(new URL("com.github.copilot/hooks/route-to-wire.mjs", root))], { input: Buffer.from(JSON.stringify(input), "utf8"), env });
-        assert.deepEqual(JSON.parse(node.stdout.toString("utf8")), expected, `node: ${prompt}`);
-        for (const shell of shells) {
-            const run = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", entry.powershell], { input: Buffer.from(JSON.stringify(input), "utf8"), env });
-            assert.deepEqual(JSON.parse(run.stdout.toString("utf8")), expected, `${shell}: ${prompt}`);
-        }
+        for (const shell of ["node", ...shells]) assert.deepEqual(hook(shell, { ...input, sessionId: `${input.sessionId}-${shell}` }), expected, `${shell}: ${prompt}`);
     }
     assert.ok(routeOf(prompts[0]) && routeOf(prompts[1]) && !routeOf(prompts[3]) && !routeOf(prompts[4]), "Work IQ activity and where-have-I-seen questions only");
+    assert.ok(!routeOf(prompts[6]) && routeOf(prompts[7]), "a how-to about something else isn't sent to WIRE; a quoted phrase to find is");
     assert.deepEqual(routedPrompt({ prompt: "Where have I seen \"x\"?" }), {}, "nothing to add to when the model's copy is missing");
+    // Only the user's own first question in a chat: never a later one, a sub-agent's prompt, or another session's or a system message.
+    const asked = { sessionId: "later", timestamp: 1, cwd: ".", prompt: prompts[1], transformedPrompt: prompts[1] };
+    for (const shell of ["node", ...shells]) {
+        const first = hook(shell, { ...asked, sessionId: `later-${shell}` });
+        assert.ok(first.modifiedTransformedPrompt, `${shell}: the first question is routed`);
+        assert.deepEqual(hook(shell, { ...asked, sessionId: `later-${shell}` }), {}, `${shell}: a later question in the same chat isn't`);
+        assert.deepEqual(hook(shell, { ...asked, sessionId: `agent-${shell}`, agentId: "a1", agentType: "wire:wire" }), {}, `${shell}: a sub-agent's prompt isn't`);
+        const relayed = `<cross_session_message>\n${prompts[1]}\n</cross_session_message>`;
+        assert.deepEqual(hook(shell, { ...asked, sessionId: `relay-${shell}`, prompt: relayed, transformedPrompt: relayed }), {}, `${shell}: another session's message isn't`);
+    }
+    await rm(marks, { recursive: true, force: true });
 });
 
 test("a newer WIRE agent & skills, or WIRE out of step with them, is said once in one line; a failed or offline check says nothing", async () => {
@@ -3660,6 +3683,11 @@ test("a newer WIRE agent & skills, or WIRE out of step with them, is said once i
     assert.ok(first.textResultForLlm.split("WIRE's data behind")[0].trimEnd().endsWith("A newer WIRE agent & skills (v0.2.17) is available: ask me to update it, or run copilot plugin update wire@wire."));
     notice.shown();
     assert.equal(notice.pending(), null, "said once per session");
+    // A check that finishes after the lookup still reaches that first answer.
+    const slow = createVersionNotice({ installed: "0.2.16", latest: () => new Promise(resolve => setTimeout(() => resolve("0.2.17"), 50)), health: async () => wire(1) });
+    assert.equal(slow.pending(), null);
+    const late = await toolResult("wire_query", { days: 7 }, async () => answer, { note: () => slow.settled(2000) });
+    assert.match(late.textResultForLlm, /A newer WIRE agent & skills \(v0\.2\.17\) is available/);
     const later = await toolResult("wire_query", { days: 7 }, async () => answer, { note: notice.pending() });
     assert.equal(resultData(later.textResultForLlm).updateNote, undefined);
     const quiet = createVersionNotice({ installed: "0.2.16", latest: async () => { throw new Error("offline"); }, health: async () => { throw new Error("down"); } });
@@ -3679,17 +3707,20 @@ test("the WIRE agent updates its agent & skills only when asked and approved, an
     assert.equal(same.answer, "The WIRE agent & skills are already the newest version (v0.2.17).");
     const failed = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("Command failed"), { said: "Error: could not reach github.com" }); } });
     assert.equal(failed.updated, false);
-    assert.equal(failed.answer, "Couldn't update the WIRE agent & skills: Error: could not reach github.com. To update yourself, run copilot plugin update wire@wire. In the Copilot app, wire is listed under Customize > Installed.");
+    assert.equal(failed.answer, "Couldn't update the WIRE agent & skills: Error: could not reach github.com.\n\nTo update them yourself, run this in a terminal, then reload extensions in the Copilot app or start a new chat:\n\n```\ncopilot plugin update wire@wire\n```");
+    // The CLI's error, not the progress line it printed on its other stream.
+    const progress = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("Command failed"), { said: "Failed to update marketplace \"wire\": Local marketplace path does not exist: C:\\\\m\nUpdating marketplace \"wire\"..." }); } });
+    assert.match(progress.answer, /^Couldn't update the WIRE agent & skills: Failed to update marketplace "wire": Local marketplace path does not exist: C:\\\\m\.\n/);
     const missing = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("spawn copilot ENOENT"), { code: "ENOENT" }); } });
-    assert.match(missing.answer, /: the Copilot CLI wasn't found on this computer\. To update yourself, run copilot plugin update wire@wire/);
+    assert.match(missing.answer, /: the Copilot CLI wasn't found on this computer\.\n\nTo update them yourself, run this in a terminal[\s\S]*copilot plugin update wire@wire\n```$/);
     const local = await updatePlugin({ installed: "0.2.16", localCopy: { notice: "This WIRE plugin is a local copy…", fix: "copilot plugin install wire@wire" }, run: async () => assert.fail("a local copy isn't updated by Update") });
-    assert.equal(local.answer, "This WIRE plugin is a local copy… copilot plugin install wire@wire");
+    assert.equal(local.answer, "This WIRE plugin is a local copy…\n\n```\ncopilot plugin install wire@wire\n```\n\nThe last command ends in \"wire@\" on purpose: it removes only the local copy and keeps wire@wire.");
     // Declined: Copilot asks before the tool runs (no skipPermission), and the agent calls it only when the user asked.
     const tool = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(item => item.name === "wire_update");
     assert.ok(tool && !tool.skipPermission, "the user approves each update");
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /^tools: .*"wire_update"/m);
-    assert.match(agent, /call `wire_update`: Copilot asks them to approve it, and if they decline, nothing changes and you say so in one line\. Give its `answer` line as written\. Never call it unless they asked\./);
+    assert.match(agent, /call `wire_update`: Copilot asks them to approve it, and if they decline, nothing changes and you say so in one line\. Your reply is its `answer`, whole and as written, with its command block: add no reason, step or command of your own, and don't quote it\. Never call it unless they asked\./);
 });
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
