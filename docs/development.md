@@ -680,13 +680,12 @@ WIRE doesn't fully support macOS yet, and this prompt is the way to run it on
 a Mac for now. It has been tested on Windows and on Linux in WSL, not yet on a
 Mac.
 
-- Start WIRE only with the start command from the agent's final report. It
-  points WIRE at its data folder; a plain `npm start` opens a different,
-  empty one.
+- Start WIRE with the start command from the agent's final report. It always
+  names WIRE's data folder.
 - WIRE doesn't start again after you restart the Mac. Run the same start
   command.
-- The WIRE panel's **Set up and start WIRE** doesn't work. Start WIRE first,
-  then open the panel.
+- The WIRE panel can't set up or start WIRE. It says so and points to the
+  start command. Start WIRE first, then open the panel.
 - In-app updates are off. To update, stop WIRE, run
   `git pull --ff-only origin main`, `npm ci` and `npm run build` in its
   install folder, then run the start command again.

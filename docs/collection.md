@@ -41,16 +41,23 @@ disclosure do not grant collection or reply-saving permission.
 
 The default data folder follows the environment running Node.js:
 
+<!-- macos-support:start -->
+
 | Environment | Default data folder |
 | --- | --- |
 | Windows with `LOCALAPPDATA` set | `%LOCALAPPDATA%\WorkIQEvidence\data` |
 | Linux or Linux Node in WSL, with `LOCALAPPDATA` unset | `~/.local/share/WorkIQEvidence/data` |
+| macOS, with `LOCALAPPDATA` unset | `~/Library/Application Support/WorkIQEvidence/data` |
 
-WIRE uses `LOCALAPPDATA` when set; otherwise it uses `.local/share` under the
-current user's home directory. In WSL, that's the Linux user's home, not the
-Windows profile. These are storage defaults, not a guarantee that Copilot
-history is available in that environment; source paths still need review and
-approval.
+WIRE uses `LOCALAPPDATA` when set; otherwise `~/Library/Application Support`
+on macOS and `.local/share` under the home directory on Linux and WSL. In WSL,
+that's the Linux user's home, not the Windows profile.
+WIRE doesn't fully support macOS yet.
+
+<!-- macos-support:end -->
+
+These are storage defaults, not a guarantee that Copilot history is available
+in that environment; source paths still need review and approval.
 
 To choose another folder, set `WORKIQ_EVIDENCE_DATA_DIR` to an absolute path
 outside the source directory.
