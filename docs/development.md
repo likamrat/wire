@@ -299,7 +299,14 @@ complete:
    new tag.
 2. Prepare one draft release from that exact commit, as described below.
    While a stable draft is waiting for review, the script won't prepare another.
-3. The maintainer reviews and publishes the draft. Installations then offer
+3. Build the prebuilt setup bundles from the same commit and attach them to
+   the draft: `node scripts/build-release-bundle.mjs --tag vX.Y.Z --commit FULL_SHA --out <folder>`,
+   then `gh release upload vX.Y.Z <folder>/* --repo likamrat/wire`. This adds
+   `wire-vX.Y.Z-win32-x64.tar.gz`, `wire-vX.Y.Z-linux-x64.tar.gz` and
+   `SHA256SUMS`. Plugin setup unpacks the bundle for its platform instead of
+   running `npm ci` and `npm run build`, and builds as before when a release
+   has none. WIRE's own update doesn't use them.
+4. The maintainer reviews and publishes the draft. Installations then offer
    **Update and restart**, and Copilot's plugin **Update** installs the
    matching plugin.
 

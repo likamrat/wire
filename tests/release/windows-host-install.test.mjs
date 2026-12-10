@@ -4,6 +4,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -104,4 +105,21 @@ test("--port auto --copilot records the chosen port and the plugin's mark, and s
     assert.equal(binding.copilot, true);
     await assert.rejects(install([...auto, "--development-main"]), /isn't the Copilot plugin's WIRE/);
     await assert.rejects(install(args.map(value => value === "4799" ? "40000x" : value)), /or auto/);
+});
+
+test("release bundles keep the names and SHA256SUMS format plugin setup downloads and checks", async t => {
+    const { bundleName, writeSums, buildBundles } = await import("../../scripts/build-release-bundle.mjs");
+    assert.equal(bundleName("v0.2.16", "win32"), "wire-v0.2.16-win32-x64.tar.gz");
+    assert.equal(bundleName("v0.2.16", "linux"), "wire-v0.2.16-linux-x64.tar.gz");
+    const out = await mkdtemp(path.join(os.tmpdir(), "wire-bundles-"));
+    t.after(() => rm(out, { recursive: true, force: true }));
+    await writeFile(path.join(out, "wire-v0.2.16-win32-x64.tar.gz"), "windows");
+    await writeFile(path.join(out, "wire-v0.2.16-linux-x64.tar.gz"), "linux");
+    await writeFile(path.join(out, "notes.txt"), "not a bundle");
+    await writeSums(out);
+    const sha = text => createHash("sha256").update(text).digest("hex");
+    assert.equal(await readFile(path.join(out, "SHA256SUMS"), "utf8"),
+        `${sha("linux")}  wire-v0.2.16-linux-x64.tar.gz\n${sha("windows")}  wire-v0.2.16-win32-x64.tar.gz\n`);
+    await assert.rejects(buildBundles({ tag: "main", out }), /release tag/);
+    await assert.rejects(buildBundles({ tag: "v0.2.16", out, platforms: ["darwin"] }), /Unknown platform/);
 });
