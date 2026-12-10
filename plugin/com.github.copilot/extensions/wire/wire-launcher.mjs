@@ -43,6 +43,8 @@ export async function findWindowsHost({ port, appData, wsl = isWsl() }) {
     try { names = await readdir(base); } catch { return null; }
     const hosts = [];
     for (const name of names) {
+        // install-* is a launcher folder the installer is still making; reading it can make Windows refuse its move.
+        if (name.startsWith("install-")) continue;
         const home = path.join(base, name);
         try {
             const binding = JSON.parse(await readFile(path.join(home, "binding.json"), "utf8"));

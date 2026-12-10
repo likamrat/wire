@@ -26,6 +26,8 @@ async function windowsRecords(appData) {
     const base = path.join(appData.local, "WIRE", "WindowsHost");
     const records = [];
     for (const name of await readdir(base).catch(() => [])) {
+        // install-* is a launcher folder the installer is still making; reading it can make Windows refuse its move.
+        if (name.startsWith("install-")) continue;
         const home = path.join(base, name);
         const binding = await readJson(path.join(home, "binding.json"));
         if (!binding || binding.developmentMain || !validPort(binding.port)) continue;

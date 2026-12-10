@@ -600,6 +600,13 @@ test("the plugin finds the WIRE its setup made, then the one on WIRE's usual por
             "WIRE's usual port wins over a newer test copy");
         await host("plugin", { port: 4001, copilot: true }, new Date(2026, 10, 1));
         assert.equal((await locateWire({ appData, exec: noWsl, wsl: false, env: {} })).port, 4001, "the WIRE the plugin set up wins");
+        // A launcher folder the installer is still making (install-*) is never read or started: while setup moves it
+        // into place, an open file inside makes Windows refuse the move.
+        const making = await host("install-a1b2c3", { port: 4005, copilot: true, quietStart: true, node: process.execPath, root }, new Date(2026, 11, 10));
+        await writeFile(path.join(making, "WIRE.exe"), "");
+        assert.equal((await locateWire({ appData, exec: noWsl, wsl: false, env: {} })).port, 4001, "a launcher still being installed isn't a WIRE");
+        const { findWindowsHost } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+        assert.equal(await findWindowsHost({ port: 4005, appData: await appData(), wsl: false }), null, "nor started");
         await mkdir(path.join(root, "WIRE"), { recursive: true });
         await writeFile(path.join(root, "WIRE", "wsl-setup.json"), JSON.stringify({ port: 4002, copilot: true }));
         assert.deepEqual(await locateWire({ appData, exec: noWsl, wsl: false, env: {} }), { origin: "http://127.0.0.1:4002", port: 4002, source: "wsl" },
