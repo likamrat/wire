@@ -3660,12 +3660,16 @@ test("a local copy of the plugin is found and replaced only through wire@wire", 
     assert.deepEqual(marketplaceSteps(healthy, "plugin-test-channel").map(step => step.join(" ")).slice(0, 2), ["plugin marketplace remove wire --force", "plugin marketplace add likamrat/wire#plugin-test-channel"]);
     assert.throws(() => channelOf("--force"), /branch or tag/);
     // "copilot plugin uninstall wire" can remove wire@wire instead of the copy; nothing WIRE ships may install from a folder or say that.
+    // Only the Remove WIRE section may uninstall wire@wire itself.
     const script = readFileSync(new URL("../../scripts/install-plugin.mjs", import.meta.url), "utf8");
     assert.match(script, /"plugin", "uninstall", "wire@"\]/);
     const documents = ["README.md", "docs/copilot-plugin.md", "docs/development.md"].map(file => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"));
     for (const text of documents) {
-        for (const [command] of text.matchAll(/copilot plugin (?:install|uninstall) [^`\s]+/g)) {
-            assert.match(command, /^copilot plugin (?:install wire@wire|uninstall wire@)$/, command);
+        const removal = /\r?\n## Remove WIRE\r?\n[\s\S]*?(?=\r?\n## |$)/.exec(text)?.[0] ?? "";
+        for (const [section, allowed] of [[text.replace(removal, ""), /^copilot plugin (?:install wire@wire|uninstall wire@)$/],
+            [removal, /^copilot plugin uninstall wire@wire$/]]) {
+            for (const [command] of section.matchAll(/copilot plugin (?:install|uninstall) [^`\s]+/g)) assert.match(command, allowed, command);
         }
     }
+    assert.match(documents[1], /\r?\n## Remove WIRE\r?\n[\s\S]*copilot plugin uninstall wire@wire\r?\n/);
 });
