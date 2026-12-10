@@ -10,16 +10,22 @@ const marketplace = { extraKnownMarketplaces: { wire: { source: { source: "githu
 const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64");
 
 // An invented Windows computer: its Copilot files, the WSL distributions that are running and what each one holds.
+// Like an npm CLI under nvm, a distribution's CLI runs only from the login shell, whose PATH has node.
 function computer({ windows = {}, wsl = {}, fail = {} } = {}) {
     const files = { config: windows.config ?? {}, settings: windows.settings ?? {} };
     const calls = [];
-    const run = async (file, args) => {
-        calls.push([file, ...args]);
+    const run = async (file, args, { input } = {}) => {
         const distro = file === "wsl.exe" ? wsl[args[1]] : null;
-        if (file === "wsl.exe" && args[3] === "bash") {
+        if (distro && args[3] !== "bash") throw Object.assign(new Error("Command failed"), { code: 127, stderr: "/usr/bin/env: 'node': No such file or directory\n" });
+        if (distro && !input?.startsWith("exec ")) {
+            calls.push([file, ...args]);
             return { stdout: `${distro.cli}\n${b64(distro.config ?? {})}\n${b64(distro.settings ?? {})}\n`, stderr: "" };
         }
-        const command = args.slice(file === "wsl.exe" ? 4 : 0).join(" ");
+        // What the login shell runs: the script's single-quoted words.
+        const words = distro ? [...input.matchAll(/'((?:[^']|'\\'')*)'/g)].map(match => match[1].replaceAll("'\\''", "'")) : null;
+        if (distro) assert.equal(input, `exec ${words.map(word => `'${word.replaceAll("'", "'\\''")}'`).join(" ")}\n`, "only quoted words reach the shell");
+        calls.push(distro ? [file, ...args.slice(0, 3), ...words] : [file, ...args]);
+        const command = (distro ? words.slice(1) : args).join(" ");
         if (fail[command]) throw fail[command];
         if (command === "plugin install wire@wire") (distro ?? files).config = added;
         return { stdout: "", stderr: "" };
@@ -79,6 +85,16 @@ test("Add keeps a marketplace channel the user chose and skips places that alrea
     agent.add(); await agent.settled();
     assert.deepEqual(plugin(calls), ["copilot plugin marketplace update wire", "copilot plugin install wire@wire", "copilot plugin enable wire@wire"],
         "the pinned marketplace isn't removed, and WSL, which already has it, isn't touched");
+});
+
+test("in WSL, Add runs the CLI from the login shell that found it, so an nvm CLI finds node; its path stays one quoted word", async () => {
+    const cli = "/home/o'neil/.nvm/versions/node/v24.0.0/bin/copilot";
+    const { agent, calls } = computer({ windows: { config: added }, wsl: { Ubuntu: { cli } } });
+    agent.add(); await agent.settled();
+    const status = await agent.status();
+    assert.equal(status.result.failed, undefined);
+    assert.deepEqual(status.places.map(place => place.added), [true, true]);
+    assert.deepEqual(plugin(calls), AGENT_COMMANDS.map(command => `wsl.exe -d Ubuntu -- ${cli} ${command.slice("copilot ".length)}`));
 });
 
 test("a failed Add says which command failed and why, and offers the commands to run instead", async () => {
