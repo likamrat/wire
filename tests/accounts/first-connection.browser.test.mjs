@@ -110,6 +110,13 @@ async function capture(page, name, fullPage = false) {
 }
 
 // An Analyze row opens its interaction reader; the reader's Tokens jump reaches the token usage section.
+// A found CLI joins the first approval unless its switch on the first-connection review leaves it out.
+async function leaveOut(page, name) {
+    const include = page.getByRole("switch", { name: `Include ${name}` });
+    await include.click();
+    await expect(include).not.toBeChecked();
+}
+
 async function openTokens(page, needle) {
     const rows = page.locator("#activityList .request-row");
     await (needle === undefined ? rows : rows.filter({ hasText: needle })).locator(".card-glance-open").press("Enter");
@@ -2502,7 +2509,8 @@ test("a found CLI is offered in Analyze with Dismiss beside Review and connect a
     const cliDetection = { "cli-windows": { sessionRoot: "C:\\invented\\.copilot\\session-state", available: true }, "cli-wsl": { available: false } };
     const { page, runtime } = await setup(t, { frontend: "react", cliDetection });
     await page.goto(runtime.url); await ready(page);
-    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    // Left out of the first approval, the found CLI is offered later in Analyze.
+    await page.locator("#welcomeReviewSource").click(); await leaveOut(page, "GitHub Copilot CLI (Windows)"); await page.locator("#connectCollection").click();
     await page.locator("#firstCollectionActivity").click(); await ready(page);
     const notice = page.locator("#sourceFoundNotice");
     await expect(notice).toHaveAttribute("data-state", "shown");
@@ -2526,6 +2534,42 @@ test("a found CLI is offered in Analyze with Dismiss beside Review and connect a
     await expect(page.locator("#pageTitle")).toBeFocused();
     await page.reload(); await ready(page);
     await expect(notice).toBeHidden();
+});
+
+for (const frontend of ["react", "bundled"]) test(`first connection lists the Copilot CLIs WIRE found and connects them with the app in one approval (${frontend})`, { timeout: 60000 }, async t => {
+    const cliRoot = path.join(await import("node:os").then(os => os.tmpdir()), `wire-cli-${randomUUID()}`, ".copilot", "session-state");
+    await mkdir(cliRoot, { recursive: true }); t.after(() => fs.rm(path.dirname(path.dirname(cliRoot)), { recursive: true, force: true }));
+    const cliDetection = { "cli-windows": { sessionRoot: cliRoot, available: true }, "cli-wsl": { available: false } };
+    const { page, runtime, mutations } = await setup(t, { frontend, cliDetection });
+    await page.goto(runtime.url); await ready(page);
+    await expect(page.locator("#firstConnectionWelcomeDescription")).toHaveText(
+        "WIRE needs local Copilot history to show Work IQ activity. It also found the Copilot CLI on Windows, so you can connect it with the app in one approval.");
+    await page.locator("#welcomeReviewSource").click();
+    const windows = page.locator("[data-cli-source]").filter({ hasText: "GitHub Copilot CLI (Windows)" });
+    const include = windows.getByRole("switch", { name: "Include GitHub Copilot CLI (Windows)" });
+    const scope = page.locator("#approvalScope"), approve = page.locator("#connectCollection");
+    await expect(include).toBeChecked();
+    await expect(windows.locator(".source-run-state")).toHaveText("Connects when you approve");
+    await expect(windows.locator(".source-block-summary")).toBeHidden();
+    await expect(scope).toContainText("Read GitHub Copilot CLI (Windows) chats");
+    await expect(scope).toContainText(cliRoot);
+    await expect(approve).toHaveText("Approve sources and start collection");
+    await expect(page.locator("[data-cli-source=cli-wsl]").getByRole("switch")).toHaveCount(0);
+    for (const theme of ["light", "dark"]) { await chooseTheme(page, theme); await capture(page, `first-connection-with-cli-${frontend}-${theme}`, true); }
+    await include.click();
+    await expect(windows.locator(".source-run-state")).toHaveText("Left out");
+    await expect(scope).not.toContainText("GitHub Copilot CLI");
+    await expect(approve).toHaveText("Approve source and start collection");
+    await include.click();
+    assert.equal(mutations.length, 0, "choosing what to include writes nothing");
+    await approve.click();
+    await expect(page.locator("#firstCollectionActivity")).toBeVisible();
+    const configure = mutations.filter(item => item.path === "/api/collection/configure");
+    assert.equal(configure.length, 1, "the app and the CLI are approved together");
+    assert.deepEqual(configure[0].body.cliSources, { "cli-windows": { sessionRoot: cliRoot, paused: false } });
+    assert.equal((await runtime.collector.status()).config.cliSources["cli-windows"].sessionRoot, cliRoot);
+    await expect(include).toHaveCount(0);
+    await expect(page.locator("#settingsMessage")).toHaveText("Sources connected. Token records are off because WIRE couldn't identify the Copilot account.");
 });
 
 test("each approved source shows Running or Paused with its own switch; a found CLI offers Connect; global pause shows the effective state", { timeout: 90000 }, async t => {
@@ -2556,9 +2600,9 @@ test("each approved source shows Running or Paused with its own switch; a found 
     const { page, runtime, mutations, restart } = await setup(t, { frontend: "react", cliDetection });
     const proofs = async name => { for (const theme of ["light", "dark"]) { await chooseTheme(page, theme); await capture(page, `sources-${name}-${theme}`); } };
     await page.goto(runtime.url); await ready(page);
-    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    await page.locator("#welcomeReviewSource").click(); await leaveOut(page, "GitHub Copilot CLI (Windows)"); await page.locator("#connectCollection").click();
     await expect(page.locator("#firstCollectionActivity")).toBeVisible();
-    // Default after an ordinary first approval: collection on, app not paused, nothing else approved.
+    // After a first approval that left the CLI out: collection on, app not paused, nothing else approved.
     let config = (await runtime.collector.status()).config;
     assert.equal(config.enabled, true); assert.equal(config.appPaused, undefined); assert.equal(config.cliSources, undefined);
     await page.reload(); await ready(page);

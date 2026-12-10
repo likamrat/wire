@@ -42,6 +42,13 @@ export const firstConnectionStyles = `
 
 // Presentation only: source review, approval and collection keep their existing owners.
 export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }) {
+    // The welcome names the Copilot CLIs WIRE found, which the same review connects with the app.
+    const FOUND_CLI = { "cli-windows": "the Copilot CLI on Windows", "cli-wsl": "the Copilot CLI in WSL" };
+    function welcomeText(status) {
+        const found = Object.keys(FOUND_CLI).filter(origin => status?.sources?.[origin]?.detected?.available === true).map(origin => FOUND_CLI[origin]);
+        if (!found.length) return "WIRE needs local Copilot history to show Work IQ activity.";
+        return `WIRE needs local Copilot history to show Work IQ activity. It also found ${found.join(" and ")}, so you can connect ${found.length > 1 ? "them" : "it"} with the app in one approval.`;
+    }
     const $ = id => document.getElementById(id);
     const dialog = $("firstConnectionWelcome"), panel = $("firstConnection");
     const preferenceKey = "workiq-evidence.connection-welcome.v1";
@@ -186,6 +193,7 @@ export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }
             else if (!dismissed && !presented && !userStarted && !document.querySelector("dialog[open]")) {
                 presented = true;
                 ux.hideTooltip();
+                $("firstConnectionWelcomeDescription").textContent = welcomeText(status);
                 if (current()) dialog.showModal();
             }
         },

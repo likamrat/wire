@@ -347,6 +347,9 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const $ = id => document.getElementById(id);
         const expanded = new Map(CLI.map(source => [source.origin, false]));
         const drafts = new Map();
+        // Before the first approval, a found CLI joins the app's approval unless the user leaves it out here.
+        const included = new Map(CLI.map(source => [source.origin, true]));
+        const firstConnection = origin => latest()?.config?.approved !== true && state(origin)?.detected?.available === true;
         let pending = null, changing = null, unsettled = null;
         // A confirmed change marks its own source until WIRE answers; a lost answer stays marked as unconfirmed.
         function change(origin, label, run) {
@@ -548,6 +551,30 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             input.setAttribute("aria-label", name);
             input.disabled = !available();
         }
+        // On a first connection, a found CLI's heading says whether the one approval includes it, with a switch to leave it out.
+        function includeControl(host, source, show) {
+            let control = host.querySelector(":scope > .source-include");
+            if (!show) { control?.remove(); return; }
+            if (!control) {
+                control = document.createElement("label");
+                control.className = "settings-switch source-run source-include";
+                const text = document.createElement("span"), input = document.createElement("input"), track = document.createElement("span"), thumb = document.createElement("span");
+                text.className = "source-run-state"; text.id = `${source.key}IncludeState`;
+                input.type = "checkbox"; input.setAttribute("role", "switch"); input.setAttribute("aria-describedby", text.id);
+                input.setAttribute("aria-label", `Include ${source.name}`);
+                track.className = "switch-track"; track.setAttribute("aria-hidden", "true"); thumb.className = "switch-thumb"; track.append(thumb);
+                control.append(text, input, track);
+                control.addEventListener("click", event => event.stopPropagation());
+                input.addEventListener("change", () => { included.set(source.origin, input.checked); onExpand(); });
+                host.append(control);
+            }
+            const on = included.get(source.origin) !== false;
+            control.dataset.state = on ? "running" : "paused";
+            stateText(control.querySelector(".source-run-state"), on ? "Connects when you approve" : "Left out", false);
+            const input = control.querySelector("input");
+            input.checked = on;
+            input.disabled = configuring();
+        }
         // A found source that isn't approved offers one next step: open its box at the approval.
         function connectControl(host, source, show) {
             let control = host.querySelector(":scope > .source-connect");
@@ -579,7 +606,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${key}SourceToggle`).setAttribute("aria-expanded", String(open));
             $(`${key}SourceBody`).hidden = !open;
             const pendingLabel = pendingFor(source.origin);
-            const summaryText = saved ? "" : pendingLabel || (unsettledFor(source.origin) ? "Change unconfirmed" : summary(source, status, saved));
+            const joining = firstConnection(source.origin);
+            const summaryText = saved || joining ? "" : pendingLabel || (unsettledFor(source.origin) ? "Change unconfirmed" : summary(source, status, saved));
             stateText($(`${key}SourceSummary`), summaryText, Boolean(pendingLabel) && !saved);
             $(`${key}SourceSummary`).dataset.state = pendingLabel && !saved ? "pending" : "";
             $(`${key}SourceSummary`).hidden = !summaryText;
@@ -588,7 +616,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${key}Sessions`).disabled = !canAct;
             $(`${key}SessionsBrowse`).disabled = !canAct || typeof pickPath !== "function";
             const changed = Boolean(saved) && next.sessionRoot !== saved.sessionRoot;
-            $(`${key}Approve`).hidden = Boolean(saved) && !changed;
+            // Before the app is approved, a CLI connects through that one approval, not its own button.
+            $(`${key}Approve`).hidden = Boolean(saved) && !changed || latest()?.config?.approved !== true;
             $(`${key}Approve`).textContent = saved ? "Save changes" : "Approve source";
             $(`${key}Approve`).disabled = !canAct || !next.sessionRoot;
             const reason = latest()?.config?.approved !== true ? "Approve the GitHub Copilot app first." : !next.sessionRoot ? "Enter the chat history folder." : "";
@@ -604,7 +633,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${key}DeletedChats`).disabled = !canAct;
             const heading = $(`${key}Source`).querySelector(".source-block-heading");
             runControl(heading, source.origin, source.name, Boolean(saved), saved?.paused === true, problem(status));
-            connectControl(heading, source, !saved && status?.detected?.available === true && !open && !pendingLabel);
+            connectControl(heading, source, !saved && !joining && status?.detected?.available === true && !open && !pendingLabel);
+            includeControl(heading, source, joining && !pendingLabel);
         }
         // A collapsed box is one target: a click anywhere on it expands it.
         for (const box of document.querySelectorAll("#connectionSource, [data-cli-source]")) box.addEventListener("click", event => {
@@ -627,6 +657,9 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             setExpanded(value) { for (const source of CLI) expanded.set(source.origin, value); },
             expand(origin) { if (expanded.get(origin) === false) { expanded.set(origin, true); onExpand(); } },
             hasDraft: () => drafts.size > 0,
+            // The found CLIs the first approval includes, with the folders WIRE found for them.
+            firstApproval: () => CLI.filter(source => firstConnection(source.origin) && included.get(source.origin) !== false)
+                .map(source => ({ origin: source.origin, name: source.name, sessionRoot: draft(source).sessionRoot })).filter(source => source.sessionRoot),
             reveal(origin) {
                 if (!expanded.has(origin)) return;
                 expanded.set(origin, true); onExpand();
@@ -784,7 +817,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const widens = items.some(item => item.risk === "widen");
         $("sourceCommit").dataset.risk = widens ? "widen" : "";
         setText("connectCollection", approved ? sourceChanged ? recordsOnly ? next.usageRecords ? "Approve token records" : "Stop reading token records"
-            : "Approve and switch source" : "Save preferences" : "Approve source and start collection");
+            : "Approve and switch source" : "Save preferences" : cliSources?.firstApproval().length ? "Approve sources and start collection" : "Approve source and start collection");
         $("connectCollection").dataset.intent = approved && !sourceChanged ? "save-preferences" : "approve-source";
         $("connectCollection").dataset.risk = widens ? "widen" : "";
         $("connectCollection").classList.toggle("primary", !widens);
@@ -848,9 +881,11 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const records = () => ({ risk: "widen", title: "Read token records", tag: "Reads more",
             text: `${usageRecordsFile(next.appDbPath)}. WIRE won't save prompts from this file. It won't recount unchanged chats unless you choose to count them.` });
         if (!approved) {
-            items.push({ risk: "widen", title: "Read your Copilot chats", tag: "Reads more", text: "Prompts are saved on this device. Replies stay off." });
+            const joining = cliSources?.firstApproval() ?? [];
+            items.push({ risk: "widen", title: joining.length ? "Read your Copilot app chats" : "Read your Copilot chats", tag: "Reads more", text: "Prompts are saved on this device. Replies stay off." });
             if (next.usageRecords) items.push(records());
             if (next.archivedChats) items.push({ risk: "widen", title: "Include archived chats", tag: "Reads more", text: "Archived chats are read too and show as Archived chat." });
+            for (const source of joining) items.push({ risk: "widen", title: `Read ${source.name} chats`, tag: "Reads more", text: source.sessionRoot });
             items.push({ risk: "schedule", title: "Start collecting", text: `Last ${next.windowDays} days, then every ${next.pollSeconds} seconds.` });
             return items;
         }
@@ -1000,12 +1035,16 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const { usageRecords, ...paths } = next;
         const confirmRecords = firstApproval || recordsDiffer || (pathsDiffer && usageRecords);
         const records = confirmRecords ? { usageRecords } : {};
-        act("/api/collection/configure", { ...paths, ...records, approved: true, enabled: baseline.config?.enabled ?? true, ...guard() }, saved => {
+        // The first approval also connects the Copilot CLIs WIRE found and the user kept in.
+        const joining = firstApproval ? cliSources?.firstApproval() ?? [] : [];
+        const cli = joining.length ? { cliSources: Object.fromEntries(joining.map(source => [source.origin, { sessionRoot: source.sessionRoot, paused: false }])) } : {};
+        act("/api/collection/configure", { ...paths, ...records, ...cli, approved: true, enabled: baseline.config?.enabled ?? true, ...guard() }, saved => {
             firstApprovalConfirmed = firstApproval;
             reviewReturn = null;
+            const approvedText = joining.length ? "Sources approved." : "Source approved.";
             // First connection keeps the source when WIRE can't identify the Copilot account; the saved state says so.
-            if (firstApproval && usageRecords && !grantedRecords(saved)) return "Source connected. Token records are off because WIRE couldn't identify the Copilot account.";
-            return !sourceApproval ? "Preferences saved." : !recordsOnly ? "Source approved."
+            if (firstApproval && usageRecords && !grantedRecords(saved)) return `${joining.length ? "Sources" : "Source"} connected. Token records are off because WIRE couldn't identify the Copilot account.`;
+            return !sourceApproval ? "Preferences saved." : !recordsOnly ? approvedText
                 : usageRecords ? "Token records approved." : oneTimeChoice ? "Token records will stay off." : "Token records turned off.";
         });
     }

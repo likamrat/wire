@@ -53,13 +53,17 @@ Sources**.
    app. To change one, choose **Browse** or type its full path.
 2. Leave **Token records** on to get token counts for older chats. WIRE reads
    the counts Copilot already recorded, which uses no tokens and costs nothing.
-3. Under **Schedule**, set **History to include** (7, 30, 90 or 120 days) and
+3. If WIRE found a Copilot CLI, it's listed below the app with **Connects when
+   you approve** on, so one approval connects both. Turn it off to leave that
+   CLI out; you can connect it later.
+4. Under **Schedule**, set **History to include** (7, 30, 90 or 120 days) and
    **Check frequency**.
-4. Read **What approving allows**, then choose **Approve source and start
-   collection**.
-5. Choose **View activity**. The first read can take a few minutes.
+5. Read **What approving allows**, then choose **Approve sources and start
+   collection** (or **Approve source and start collection** when only the app
+   is included).
+6. Choose **View activity**. The first read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. All five sources share one list. Below it, Schedule sets History to include and Check frequency on one row, then What approving allows." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Connects when you approve, switched on. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. All five sources share one list. Below it, Schedule sets History to include and Check frequency on one row, then What approving allows lists the app, its token records and the Windows CLI's folder." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun
 prompts, make Work IQ requests or connect to Microsoft 365 Chat or Cowork.
@@ -84,7 +88,9 @@ reopening WIRE doesn't resume paused collection.
 ### Connect a Copilot CLI
 
 WIRE reads the GitHub Copilot CLI on Windows and in WSL as separate sources,
-each with its own approval. Their chats are never merged with the app's.
+each with its own approval. Their chats are never merged with the app's. A CLI
+WIRE found at first connection connects with the app unless you turned it off;
+to connect one later:
 
 1. In **Settings > Sources**, choose **Connect** beside a CLI marked **Not
    connected**.
