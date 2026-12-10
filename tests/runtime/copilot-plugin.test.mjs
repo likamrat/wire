@@ -185,7 +185,7 @@ test("setup shows WIRE's update screen: steps in order, ready, failed with Try a
 
 test("the setup panel draws with WIRE's own screen styles, update mark and wording, and the WSL button switches setup", async () => {
     const { buildSetupStyles } = await import("../../lib/plugin-setup-styles.mjs");
-    const copy = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/setup-styles.css", import.meta.url), "utf8");
+    const copy = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/setup-styles.css", import.meta.url), "utf8").replaceAll("\r\n", "\n");
     assert.equal(copy, buildSetupStyles(), "regenerate with node scripts/build-plugin-setup-styles.mjs");
     for (const rule of ["#appUpdateFence[open]:has(#appUpdateActivity:not([hidden]))", ".update-steps li[data-state=current]", "#appUpdateActivity[data-step=\"5\"] .update-mark-done", ".primary {"]) {
         assert.ok(copy.includes(rule), rule);
