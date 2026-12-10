@@ -84,6 +84,9 @@ also opens in your browser.
 2. In the Copilot app, open **Settings > Plugins**, turn on **wire**, then
    reload extensions.
 
+Or paste the [plugin install prompt](docs/copilot-plugin.md#ask-your-coding-agent-to-install-it)
+into the Copilot CLI or app.
+
 See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
 
 <a id="install-and-run"></a>

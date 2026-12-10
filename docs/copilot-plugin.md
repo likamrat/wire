@@ -49,6 +49,44 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
 3. Find **wire** and turn it on.
 4. Reload extensions in the Copilot app.
 
+### Ask your coding agent to install it
+
+Paste this prompt into a chat in the GitHub Copilot CLI or the Copilot app. The
+agent installs the plugin from the WIRE marketplace, or updates it if it's
+already there, and checks the result. It installs nothing else.
+
+```text
+Install the WIRE plugin for GitHub Copilot on this computer, then check it.
+
+Rules:
+- Work one step at a time and check each result.
+- If a check fails or anything is unclear, stop. Tell me what failed and what I can do.
+- Don't install any other software. Don't use sudo or administrator rights.
+- Don't uninstall, delete or change anything these steps don't name.
+
+Step 1. Run copilot --version. If the GitHub Copilot CLI is missing, stop and point me to
+https://docs.github.com/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli
+
+Step 2. Run copilot plugin list.
+- If wire@wire is listed, run copilot plugin update wire@wire and go to Step 4.
+- If wire is listed in any other form, stop and tell me exactly what you see.
+
+Step 3. Run:
+  copilot plugin marketplace add likamrat/wire
+  copilot plugin install wire@wire
+
+Step 4. Run copilot plugin list again. Check that wire@wire is listed and report its version.
+
+Step 5. Tell me what to do next:
+  1. In the Copilot app, open Settings > Plugins, turn on wire, then reload extensions.
+  2. Choose WIRE in the Canvas picker to open WIRE beside my chat,
+     or WIRE in the agent picker to ask about my Work IQ activity.
+  3. If WIRE itself isn't installed yet, choose Set up and start WIRE in the WIRE panel.
+```
+
+You still turn the plugin on yourself in **Settings > Plugins**. In WSL, run
+the prompt in the WSL CLI too.
+
 To update, choose **Update** next to **wire** in **Settings > Plugins**, or run
 `copilot plugin update wire@wire`. Plugin updates can also come between WIRE
 releases; they change only the plugin.
