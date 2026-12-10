@@ -911,6 +911,25 @@ test("with no Git on the computer, setup gets the official portable Git, verifie
 });
 
 test("setup checks the connection first, never shares a hand-run WIRE's data, and adds Start menu entries", async () => {
+    const { launcherFailure } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    // The panel shows the step and a plain reason, never the installer's command line; the whole output goes to the log.
+    const command = "Command failed: C:\\Local\\WIRE\\node\\node.exe C:\\Local\\WorkIQEvidence\\installation-main\\scripts\\windows-host\\install.mjs --installation C:\\Local --port auto";
+    const logged = [];
+    const cases = [
+        ["WIRE's Windows launcher wasn't registered: Windows kept its new folder in use (EPERM), often while antivirus checks it. Nothing was changed. Try again in a minute.",
+            /didn't finish: Windows kept its new folder in use \(EPERM\), often while antivirus checks it\. Nothing was changed\. Try again in a minute\./],
+        ["This binding was not replaced. Check the existing Windows host at C:\\Local\\WIRE\\WindowsHost\\44ad082258b46b1c8027.",
+            /didn't finish: Windows didn't let setup put the launcher in place, often while antivirus checks it\. Try again in a minute\./],
+        ["", /didn't finish: the launcher's installer stopped without saying why\. Choose Try again\./],
+    ];
+    for (const [stderr, expected] of cases) {
+        const { message } = launcherFailure(Object.assign(new Error(`${command}\n${stderr}`), { stderr }), { log: text => logged.push(text) });
+        assert.match(message, /^WIRE is installed, but its last setup step, registering WIRE's Windows launcher, didn't finish: /);
+        assert.match(message, expected);
+        assert.match(message, /The full error is in setup-error\.log in WIRE's setup folder\.$/);
+        assert.doesNotMatch(message, /Command failed|install\.mjs|--installation|WindowsHost/);
+    }
+    assert.ok(logged.every(text => text.startsWith("Command failed: ")), "the log keeps the command");
     const { checkConnection, setupWindows, addStartMenu } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
     const sites = [["github.com", "https://github.com/likamrat/wire.git/info/refs"], ["registry.npmjs.org", "https://registry.npmjs.org/"]];
     await checkConnection(sites, { fetchImpl: async () => ({ status: 403 }) });

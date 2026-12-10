@@ -122,8 +122,11 @@ test("a launcher folder Windows holds for a moment, or the same launcher already
     const first = await install(args, { compiler, move: busy, pause: async () => {} });
     assert.equal(refused, 3);
     await nodeHost(first);
-    // Setup run again (Try again, or a second chat) finds the same launcher already in place.
-    assert.deepEqual(await install(args, { compiler }), first);
+    assert.equal(first[1], "WIRE-HOST-MOVE: Windows refused the launcher folder's move 2 time(s) (EPERM, EPERM); it moved on try 3.");
+    // Setup run again (Try again, or a second chat) finds the same launcher already in place, and says when it was made.
+    const again = await install(args, { compiler });
+    assert.equal(again.at(-1), first.at(-1));
+    assert.match(again[1], /^WIRE-HOST-MOVE: Windows refused the launcher folder's move \(E[A-Z]+\): the same launcher was already in place, created \d{4}-\d\d-\d\dT/);
     await nodeHost(first);
     // A different launcher in that folder is never replaced, and the message says what to do without a command line.
     await writeFile(first.at(-1), JSON.stringify({ port: 1 }));
@@ -136,7 +139,7 @@ test("a launcher folder Windows holds for a moment, or the same launcher already
     const always = async () => { throw Object.assign(new Error("operation not permitted"), { code: "EPERM" }); };
     await rm(path.dirname(first.at(-1)), { recursive: true, force: true });
     await assert.rejects(install(args, { compiler, move: always, pause: async () => {} }),
-        /^Error: WIRE's Windows launcher wasn't registered: Windows kept its new folder in use \(EPERM\), often while antivirus checks it\. Nothing was changed\. Try again in a minute\.$/);
+        /^Error: WIRE's Windows launcher wasn't registered: Windows kept its new folder in use \(EPERM, 13 tries\), often while antivirus checks it\. Nothing was changed\. Try again in a minute\.$/);
     assert.deepEqual((await readdir(path.join(appData, "WIRE", "WindowsHost"))).filter(name => name.startsWith("install-")), [], "no install stage is left");
 });
 

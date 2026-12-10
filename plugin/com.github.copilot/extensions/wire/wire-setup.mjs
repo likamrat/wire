@@ -59,6 +59,20 @@ function failureReason(output) {
 export class SetupCancelled extends Error {}
 const stopIfCancelled = signal => { if (signal?.aborted) throw new SetupCancelled("Setup was cancelled."); };
 
+// What the panel says when WIRE's Windows launcher couldn't be registered (setup's last step): the step, the installer's
+// own reason in plain words and what to do, never its command line. The installer's whole output goes to log().
+export function launcherFailure(error, { log = () => {} } = {}) {
+    const said = `${error?.stderr ?? ""}`.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    log([error?.message, ...said].filter(Boolean).join("\n"));
+    const last = said.at(-1) ?? "";
+    const reason = /^WIRE's Windows launcher wasn't registered: /.test(last) ? last.replace(/^WIRE's Windows launcher wasn't registered: /, "")
+        // Installers before v0.2.16 refused a launcher folder Windows held for a moment in these words.
+        : /binding was not replaced/i.test(last) ? "Windows didn't let setup put the launcher in place, often while antivirus checks it. Try again in a minute."
+        : last && !/^Command failed/i.test(last) ? `${last.slice(0, 200)} Choose Try again.`
+        : "the launcher's installer stopped without saying why. Choose Try again.";
+    return new SetupError(`WIRE is installed, but its last setup step, registering WIRE's Windows launcher, didn't finish: ${reason} The full error is in setup-error.log in WIRE's setup folder.`);
+}
+
 export function commandLine(file, args, { cwd, env, onLine = () => {}, timeoutMs = 20 * 60000, signal } = {}) {
     return new Promise((resolve, reject) => {
         if (signal?.aborted) return reject(new SetupCancelled("Setup was cancelled."));
@@ -401,9 +415,19 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
         // A WIRE that can choose its own port takes the first free one and marks this host as the plugin's (wire-locate.mjs).
         const chooses = (await readFile(installer, "utf8")).includes("copilot: { type: \"boolean\" }");
         registered = true;
-        const { stdout } = await run(node, [installer, "--installation", installation, "--data-dir", store,
-            "--port", chooses ? "auto" : String(port), ...(chooses ? ["--copilot"] : []), "--git", git], { cwd: installation, windowsHide: true, env: { ...process.env, ...env } });
+        let stdout;
+        try {
+            ({ stdout } = await run(node, [installer, "--installation", installation, "--data-dir", store,
+                "--port", chooses ? "auto" : String(port), ...(chooses ? ["--copilot"] : []), "--git", git], { cwd: installation, windowsHide: true, env: { ...process.env, ...env } }));
+        } catch (error) {
+            throw launcherFailure(error, { log: text => mkdir(path.join(localAppData, "WIRE", "setup"), { recursive: true })
+                .then(() => writeFile(path.join(localAppData, "WIRE", "setup", "setup-error.log"), `${new Date().toISOString()}\n${text}\n`)).catch(() => {}) });
+        }
         const lines = stdout.trim().split(/\r?\n/);
+        // A move Windows refused before it worked: kept in setup's log with its error code, never shown as a problem.
+        const movedNote = lines.find(line => line.startsWith("WIRE-HOST-MOVE: "));
+        if (movedNote) await mkdir(path.join(localAppData, "WIRE", "setup"), { recursive: true })
+            .then(() => writeFile(path.join(localAppData, "WIRE", "setup", "setup.log"), `${new Date().toISOString()} ${movedNote}\n`, { flag: "a" })).catch(() => {});
         const host = lines.at(-1);
         if (!host?.endsWith("WIRE.exe") && !host?.endsWith("binding.json")) throw new SetupError("WIRE's launcher wasn't registered.");
         const chosen = Number(lines.find(line => line.startsWith("WIRE-PORT: "))?.slice(11));

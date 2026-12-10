@@ -48,7 +48,7 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
     }
     if (auto) binding.port = await choose(await recordedPorts(base, store));
     const stage = await mkdtemp(path.join(base, "install-"));
-    let destination;
+    let destination, moved = null;
     try {
         const framework = process.arch === "ia32" ? "Framework" : "Framework64";
         const compiler = chosenCompiler ?? path.join(process.env.SystemRoot, "Microsoft.NET", framework, "v4.0.30319", "csc.exe");
@@ -80,28 +80,38 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
         // The folder's name is a hash of its contents, so one already there with the same binding is this launcher, put
         // there by an earlier or concurrent setup. Windows can refuse the move for a moment while antivirus checks the
         // new WIRE.exe, so a refused move is tried again before setup gives up.
+        const refused = [];
         const same = async () => {
             try { return await readFile(path.join(destination, "binding.json"), "utf8") === JSON.stringify(binding, null, 2)
                 && (blocked || (await stat(path.join(destination, "WIRE.exe"))).isFile()); } catch { return false; }
         };
         for (let attempt = 0; ; attempt++) {
-            try { await move(stage, destination); break; }
+            try {
+                await move(stage, destination);
+                if (refused.length) moved = `Windows refused the launcher folder's move ${refused.length} time(s) (${refused.join(", ")}); it moved on try ${refused.length + 1}.`;
+                break;
+            }
             catch (error) {
                 if (!["EEXIST", "EPERM", "ENOTEMPTY", "EBUSY", "EACCES"].includes(error.code)) throw error;
-                if (await same()) break;
+                refused.push(error.code);
+                if (await same()) {
+                    const made = await stat(destination).then(info => info.birthtime.toISOString(), () => "at an unknown time");
+                    moved = `Windows refused the launcher folder's move (${refused.join(", ")}): the same launcher was already in place, created ${made}.`;
+                    break;
+                }
                 if (["EEXIST", "ENOTEMPTY"].includes(error.code) || await stat(path.join(destination, "binding.json")).then(() => true, () => false)) {
                     throw Error(`WIRE's Windows launcher wasn't registered: a different launcher is already in its folder, so nothing was replaced. `
                         + `Remove the folder ${destination} if you no longer use it, then try again.`);
                 }
-                if (attempt >= 8) {
-                    throw Error(`WIRE's Windows launcher wasn't registered: Windows kept its new folder in use (${error.code}), often while antivirus checks it. `
+                if (attempt >= 12) {
+                    throw Error(`WIRE's Windows launcher wasn't registered: Windows kept its new folder in use (${[...new Set(refused)].join(", ")}, ${refused.length} tries), often while antivirus checks it. `
                         + "Nothing was changed. Try again in a minute.");
                 }
-                await pause(500 * (attempt + 1));
+                await pause(Math.min(3000, 500 * (attempt + 1)));
             }
         }
     } finally { await rm(stage, { recursive: true, force: true }); }
-    return [...(binding.fallback ? [`WIRE-HOST-NOTICE: ${binding.fallback}`] : []), ...(auto ? [`WIRE-PORT: ${binding.port}`] : []),
+    return [...(binding.fallback ? [`WIRE-HOST-NOTICE: ${binding.fallback}`] : []), ...(moved ? [`WIRE-HOST-MOVE: ${moved}`] : []), ...(auto ? [`WIRE-PORT: ${binding.port}`] : []),
         path.join(destination, binding.fallback ? "binding.json" : "WIRE.exe")];
 }
 const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";

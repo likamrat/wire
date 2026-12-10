@@ -36,6 +36,7 @@ button.setup-pill {min-height:36px;padding:6px var(--pill-inset);font-size:var(-
  opacity:0;pointer-events:none;transition:opacity var(--control-reveal-duration) ease-out}
 .setup-tip:is(:hover,:focus-within) [role=tooltip] {opacity:1}
 #appUpdateFence:not([data-keyboard]):focus-visible,#appUpdateFence:not([data-keyboard]):focus-visible #appUpdateActivity {outline:none}
+#appUpdateHint {overflow-wrap:anywhere}
 </style>
 </head>
 <body>
