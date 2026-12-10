@@ -14,7 +14,7 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 - `wire_collection_status` (one call) answers almost every question here: whether collection runs, when it last checked, when it last found new activity, the window it checked, coverage and each source's state. See the `collection-status` reference (`wire_reference`).
 - `wire_status` only when the question is whether WIRE is running, which build it is, or whether the WIRE plugin is up to date or Copilot's plugin Update did nothing.
 - If `wire_status` returns `plugin.localCopy`, give its `plugin.notice` and its `plugin.fix` command exactly as written, whatever the user asked.
-- If a tool reports `wire_unavailable`, give its message's next step as written (it says whether to open WIRE to finish setup or how to start it). In the Copilot app, open the WIRE canvas; opening it sets WIRE up or starts it. Don't answer from memory.
+- If a tool reports `wire_unavailable`, or `wire_status` returns `running: false`, give its message (or its `reason` or `next`) as written, once, with the next step it names (finish setup in the WIRE panel, try again, or start WIRE). Add no step of your own, such as "start WIRE yourself"; open the WIRE canvas only when that line says to use the WIRE panel. Don't answer from memory.
 
 ## 2. Match the question to the answer
 
