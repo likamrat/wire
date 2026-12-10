@@ -943,8 +943,15 @@ push. Never merge that commit (the release-pin test fails on it). Run
 the branch instead of the release.
 
 In the CLI, use
-`copilot --agent wire:wire`; the CLI doesn't need `--experimental` for the
-plugin's tools or agent (checked with Copilot CLI 1.0.120). In WSL, install
+`copilot --agent wire:wire`. With Copilot CLI 1.0.124, the plugin's tools load
+only when the CLI's experimental features are on; the Copilot app turns
+extensions on itself. Turn them on once:
+
+```sh
+copilot config experimental on
+```
+
+In WSL, install
 the plugin in the WSL CLI too (from the marketplace). Its tools use the Windows WIRE through WSL
 interop (Windows `curl.exe`), so there's still one WIRE and one store.
 Remove an older `~/.copilot/extensions/workiq-evidence`

@@ -52,8 +52,16 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
    copilot plugin install wire@wire
    ```
 
-It's on straight away, in both the Copilot app and the CLI. If **WIRE** isn't in
-the app's Canvas picker, reload extensions.
+3. If you use only the Copilot CLI, turn on its experimental features, which
+   WIRE's tools need:
+
+   ```sh
+   copilot config experimental on
+   ```
+
+It's on straight away in the Copilot app. If **WIRE** isn't in the app's Canvas
+picker, reload extensions. In the CLI, start a new session and allow
+**Launch extension "plugin:wire:wire"** when Copilot asks.
 
 ### Add the WIRE agent from WIRE
 
@@ -78,7 +86,8 @@ WIRE offers to add its agent to GitHub Copilot until it's added:
 
 Paste this prompt into a chat in the GitHub Copilot CLI or the Copilot app. The
 agent installs the plugin from the WIRE marketplace, or updates it if it's
-already there, and checks the result. It installs nothing else.
+already there, turns on the CLI's experimental features and checks the result.
+It installs nothing else.
 
 ```text
 Install the WIRE plugin for GitHub Copilot on this computer, then check it.
@@ -103,9 +112,11 @@ Step 3. Run:
   copilot plugin marketplace add likamrat/wire
   copilot plugin install wire@wire
 
-Step 4. Run copilot plugin list again. Check that wire@wire is listed and note its version.
+Step 4. Run copilot config experimental on. WIRE's tools need it in the Copilot CLI.
 
-Step 5. Reply with the wire@wire version from Step 4, or what failed.
+Step 5. Run copilot plugin list again. Check that wire@wire is listed and note its version.
+
+Step 6. Reply with the wire@wire version from Step 5, or what failed.
 ```
 
 In WSL, run the prompt in the WSL CLI too.
@@ -117,6 +128,8 @@ In WSL, run the prompt in the WSL CLI too.
 2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few
    minutes.
 3. If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
+4. In the CLI, start a new session and allow **Launch extension
+   "plugin:wire:wire"** when Copilot asks.
 
 ### Update the plugin
 

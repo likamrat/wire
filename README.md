@@ -91,10 +91,19 @@ CLI.
    copilot plugin install wire@wire
    ```
 
-3. Open **WIRE** from the Canvas picker in the Copilot app, or ask the **WIRE**
+3. If you use only the Copilot CLI, turn on its experimental features, which
+   WIRE's tools need:
+
+   ```sh
+   copilot config experimental on
+   ```
+
+4. Open **WIRE** from the Canvas picker in the Copilot app, or ask the **WIRE**
    agent a question. The first time, WIRE sets itself up on this computer.
 
 If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
+In the CLI, start a new session and allow **Launch extension "plugin:wire:wire"**
+when Copilot asks.
 
 Or paste the [install prompt](docs/copilot-plugin.md#ask-your-coding-agent-to-install-it)
 into the Copilot CLI or app.
