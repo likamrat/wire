@@ -24,7 +24,7 @@ import { prepareLandingReport, clickReportOption } from "../reports/report-journ
 const proofs = process.env.WIRE_FIRST_CONNECTION_PROOFS;
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 
-async function setup(t, { activity = true, records = [], storageBlocked = false, frontend, activityEvents, profile = false, legacySource = false, beforeStart, id = randomUUID(), cliDetection } = {}) {
+async function setup(t, { activity = true, records = [], storageBlocked = false, frontend, activityEvents, profile = false, legacySource = false, beforeStart, id = randomUUID(), cliDetection, copilotAgent } = {}) {
     const cleanup = [], { root, context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
     const home = path.join(root, "invented-copilot"), sessionRoot = path.join(home, "session-state");
     const at = new Date().toISOString();
@@ -68,7 +68,7 @@ async function setup(t, { activity = true, records = [], storageBlocked = false,
     const start = async port => {
         access = await createCopilotRuntimeAccess(context);
         runtime = await startServer(context, createExportController(context), {
-            port, access, frontend, collector: { timers: false, ...(cliDetection ? { cliDetection } : {}) },
+            port, access, frontend, copilotAgent, collector: { timers: false, ...(cliDetection ? { cliDetection } : {}) },
             githubProfile: { fetch: async () => { if (profile) return new Response(profilePNG, { headers: { "content-type": "image/png" } });
                 blocked.push("profile network"); throw new Error("Profile network is excluded."); } },
         });
@@ -1339,9 +1339,10 @@ test("enforced React activity caps the home preview while keeping the full reque
 test("fresh enforced entry dismisses once and reaches real retained activity through the existing source approval", { timeout: 60000 }, async t => {
     const { page, runtime, context, mutations } = await setup(t, { frontend: "react" });
     await page.goto(runtime.url); await ready(page);
-    const welcome = page.getByRole("dialog", { name: "Connect your Copilot history" });
+    const welcome = page.getByRole("dialog", { name: "Welcome to WIRE" });
     const review = welcome.getByRole("button", { name: "Review and connect" });
-    await expect(welcome.getByRole("heading", { name: "Connect your Copilot history" })).toBeFocused();
+    await expect(welcome.getByRole("heading", { name: "Welcome to WIRE" })).toBeFocused();
+    await expect(page.locator("#firstConnectionWelcomeDescription")).toHaveText("Connect your Copilot history");
     await expect(review).toHaveCSS("outline-style", "none");
     await expect(page.locator("#homeView")).toBeHidden();
     assert.equal((await runtime.collector.status()).config, null);
@@ -1350,7 +1351,7 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
     assert.equal(await page.locator("#firstConnectionWelcomeDescription").evaluate(node => {
         const range = document.createRange(); range.selectNodeContents(node);
         return [...range.getClientRects()].filter(rect => rect.width).length;
-    }), 1, "The welcome sentence fits one desktop line without clipping or smaller type.");
+    }), 1, "The welcome's first step fits one desktop line without clipping or smaller type.");
     await capture(page, "welcome-desktop");
     await page.keyboard.press("Tab");
     await expect(welcome.getByRole("button", { name: "Close welcome" })).toBeFocused();
@@ -1433,6 +1434,27 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
     await expect(page.locator("#accessShell")).toBeVisible();
     await expect(page.locator("#firstConnectionWelcome")).toBeHidden();
     await expect(page.locator("#firstConnection")).toBeHidden();
+});
+
+test("the welcome's second step adds the WIRE agent in place, and closing the welcome is final", { timeout: 60000 }, async t => {
+    let added = false, adding = false;
+    const copilotAgent = {
+        status: async () => ({ available: true, added, adding, places: [{ id: "local", label: "Windows", added }] }),
+        add() { adding = true; setTimeout(() => { adding = false; added = true; }, 400); return { adding: true }; },
+    };
+    const { page, runtime, mutations } = await setup(t, { copilotAgent });
+    await page.goto(runtime.url); await ready(page);
+    const welcome = page.getByRole("dialog", { name: "Welcome to WIRE" });
+    const step = welcome.locator("#welcomeAgentStep");
+    await expect(step).toContainText("Add the WIRE agent to GitHub Copilot");
+    await expect(page.locator(".copilot-agent-notice"), "the notice waits while the welcome is open").toHaveCount(0);
+    await step.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(step.locator(".first-connection-step-done")).toHaveText("Added");
+    await expect(welcome.getByRole("button", { name: "Review and connect" }), "connecting history is still offered").toBeVisible();
+    await welcome.getByRole("button", { name: "Not now" }).click();
+    await page.reload(); await ready(page);
+    await expect(page.locator("#firstConnectionWelcome")).toBeHidden();
+    assert.equal(mutations.length, 0, "adding the agent doesn't approve or change any source");
 });
 
 test("a welcome that becomes ready after the user has started doesn't take their focus", { timeout: 30000 }, async t => {
@@ -2546,8 +2568,8 @@ for (const frontend of ["react", "bundled"]) test(`first connection lists the Co
     const cliDetection = { "cli-windows": { sessionRoot: cliRoot, available: true }, "cli-wsl": { available: false } };
     const { page, runtime, mutations } = await setup(t, { frontend, cliDetection });
     await page.goto(runtime.url); await ready(page);
-    await expect(page.locator("#firstConnectionWelcomeDescription")).toHaveText(
-        "WIRE needs local Copilot history to show Work IQ activity. It also found the Copilot CLI on Windows, so you can connect it with the app in one approval.");
+    await expect(page.locator("#firstConnectionWelcomeDescription"), "step 1 stays one short line; the review lists the CLI").toHaveText(
+        "Connect your Copilot app and CLI history");
     await page.locator("#welcomeReviewSource").click();
     const windows = page.locator("[data-cli-source]").filter({ hasText: "GitHub Copilot CLI (Windows)" });
     const include = windows.getByRole("switch", { name: "Include GitHub Copilot CLI (Windows)" });

@@ -77,6 +77,7 @@ import { marked } from "marked";
 import { activityPage } from "./activity-page.mjs";
 import { createSavedFilePreview, createPreparedFileInspection } from "./saved-file-preview.mjs";
 import { mountFirstConnection } from "./first-connection.mjs";
+import { mountCopilotAgent } from "./copilot-agent.mjs";
 import { mountAppUpdate } from "./app-update.mjs";
 import { createPageDefaults, bindPageDefaults, pageDefaultSpecs } from "./page-defaults.mjs";
 import { createCardVisibility } from "./card-visibility.mjs";
@@ -96,7 +97,7 @@ function factories() {
     const wording = createAssessmentWording(), searchContract = createSearchWireContract(__WIRE_TEXT_POLICY__);
     return {
         createOperationIcons, timing, wording, reportIdentity: createReportIdentity(), preparedFrame: createPreparedReportFrame,
-        mountDocumentation, createPagePaths, createSearchFields, createAnalyzeScope, createAnalyzeTrendsEntry, mountAnalyzeControls, mountFirstConnection, createWorkspaceState,
+        mountDocumentation, createPagePaths, createSearchFields, createAnalyzeScope, createAnalyzeTrendsEntry, mountAnalyzeControls, mountFirstConnection, mountCopilotAgent, createWorkspaceState,
         createPageDefaults: () => createPageDefaults(pageDefaultSpecs),
         createCardVisibility, createToastTimer, undoToastMs, createChartDownload, renderDailyTokenChart, modelName: modelDisplayName, ...createUsageReading({ ...usage, modelName: modelDisplayName }),
         mountAnalyzeHomepage: options => mountAnalyzeHomepage({ ...options, standard: pageDefaultSpecs.analyzeLayout.initial, rowsFor: homepageRows, pack: mountDashboardLayout }),

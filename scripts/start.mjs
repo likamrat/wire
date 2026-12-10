@@ -4,6 +4,7 @@ import { defaultDataDir, contributorDataDir } from "../lib/paths.mjs";
 import { PRODUCT_NAME } from "../lib/branding.mjs";
 import { createCopilotRuntimeAccess } from "../lib/runtime-access.mjs";
 import { DEFAULT_RUNTIME_PORT } from "../lib/runtime-endpoint.mjs";
+import { createCopilotAgent } from "../lib/copilot-agent.mjs";
 import path from "node:path";
 
 let runtime, copilotAccess, stopping = false, closing;
@@ -104,6 +105,7 @@ try {
         frontend: options.frontend,
         exactRecords: options.exactRecords === true,
         sourcePolicy: "copilot-only",
+        copilotAgent: createCopilotAgent(),
         collector, createAccess: async () => {
             copilotAccess = await createCopilotRuntimeAccess(context);
             return copilotAccess;

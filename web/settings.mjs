@@ -51,6 +51,9 @@ export const settingsMarkup = `
       <p id="appUpdateAutoHelp">Check in the background. You can still check manually when this is off.</p></div>
       <label class="settings-switch"><input id="appUpdateAuto" type="checkbox" role="switch" aria-describedby="appUpdateAutoHelp" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label>
     </div>
+    <div class="settings-task-row" id="copilotAgentRow" hidden><div class="settings-row-copy"><h3>WIRE agent for GitHub Copilot</h3>
+      <p id="copilotAgentLine"></p></div>
+    </div>
     <section class="general-appearance" aria-labelledby="generalThemeTitle">
       <h3 id="generalThemeTitle">Current theme</h3>
       <a id="general-themes" class="settings-preference-link" href="/settings?section=themes" data-settings-link data-general-shortcut

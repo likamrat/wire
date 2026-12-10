@@ -6,10 +6,13 @@ export const firstConnectionMarkup = `
   <p id="firstConnectionStorageNotice" class="settings-help" hidden></p>
 </section>
 <p id="firstConnectionProgress" class="settings-help" role="status" hidden>More history is still being read. You can explore the activity already collected.</p>
-<dialog id="firstConnectionWelcome" class="first-connection-welcome" aria-labelledby="firstConnectionWelcomeTitle" aria-describedby="firstConnectionWelcomeDescription">
-  <div class="first-connection-heading"><h2 id="firstConnectionWelcomeTitle" tabindex="-1" autofocus>Connect your Copilot history</h2><button id="closeFirstConnection" type="button" class="quiet icon-only" aria-label="Close welcome"></button></div>
-  <p id="firstConnectionWelcomeDescription">WIRE needs local Copilot history to show Work IQ activity.</p>
-  <div class="first-connection-actions"><button id="welcomeReviewSource" type="button" class="primary">Review and connect</button><button id="dismissFirstConnection" type="button" class="quiet">Not now</button></div>
+<dialog id="firstConnectionWelcome" class="first-connection-welcome" aria-labelledby="firstConnectionWelcomeTitle">
+  <div class="first-connection-heading"><h2 id="firstConnectionWelcomeTitle" tabindex="-1" autofocus>Welcome to WIRE</h2><button id="closeFirstConnection" type="button" class="quiet icon-only" aria-label="Close welcome"></button></div>
+  <ol class="first-connection-steps">
+    <li><span class="first-connection-step-mark" aria-hidden="true">1</span><span id="firstConnectionWelcomeDescription" class="first-connection-step-text">Connect your Copilot history</span><button id="welcomeReviewSource" type="button" class="primary">Review and connect</button></li>
+    <li id="welcomeAgentStep" hidden><span class="first-connection-step-mark" aria-hidden="true">2</span><span class="first-connection-step-text">Add the WIRE agent to GitHub Copilot</span><span id="welcomeAgentAction"></span></li>
+  </ol>
+  <div class="first-connection-actions first-connection-welcome-actions"><button id="dismissFirstConnection" type="button" class="quiet">Not now</button></div>
 </dialog>`;
 
 export const firstConnectionStyles = `
@@ -19,16 +22,28 @@ export const firstConnectionStyles = `
 .first-connection>p {margin-top:12px}
 .first-connection-actions {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px}
 .first-connection-actions a {display:inline-flex;align-items:center;min-height:44px}
-.first-connection-actions button:focus-visible {outline:none}
-.first-connection-actions button:focus-visible::before {outline:2px solid var(--focus);outline-offset:2px}
+.first-connection-actions button:focus-visible,.first-connection-steps button:focus-visible {outline:none}
+.first-connection-actions button:focus-visible::before,.first-connection-steps button:focus-visible::before {outline:2px solid var(--focus);outline-offset:2px}
 @media(forced-colors:active) {
- .first-connection-actions button:focus-visible::before {outline-color:Highlight}
+ .first-connection-actions button:focus-visible::before,.first-connection-steps button:focus-visible::before {outline-color:Highlight}
 }
 .first-connection-welcome {width:min(560px,calc(100% - 32px));padding:24px;scroll-padding-top:24px}
 .first-connection-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
 .first-connection-heading h2 {font-size:var(--type-dialog);line-height:var(--leading-dialog);padding-top:7px}
 .first-connection-heading button {flex:none}
 .first-connection-welcome>p {max-width:none}
+.first-connection-steps {list-style:none;margin:4px 0 0;padding:0}
+.first-connection-steps>li {display:flex;align-items:center;gap:var(--space-md);min-height:60px;padding-block:var(--space-sm);border-top:1px solid var(--rule)}
+.first-connection-steps>li:last-of-type {border-bottom:1px solid var(--rule)}
+.first-connection-steps>li[hidden] {display:none}
+.first-connection-step-mark {flex:none;display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--control);border-radius:50%;font-size:var(--type-small);color:var(--muted)}
+.first-connection-step-mark:has(.wire-icon) {border:0;color:var(--success)}
+.first-connection-step-mark .wire-icon {width:24px;height:24px}
+.first-connection-steps:not(:has(#welcomeAgentStep:not([hidden]))) .first-connection-step-mark {display:none}
+.first-connection-step-text {flex:1;min-width:0}
+.first-connection-steps>li>button {flex:none}
+.first-connection-step-done {color:var(--success);font-weight:var(--weight-medium)}
+.first-connection-welcome-actions {justify-content:flex-end;margin-top:var(--space-md)}
 #firstConnectionProgress {margin-block:0 20px}
 #workspace[data-first-connection]>.page-heading {margin-bottom:24px}
 #workspace[data-first-connection]>.page-heading>div:first-child {position:static!important;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
@@ -42,12 +57,12 @@ export const firstConnectionStyles = `
 
 // Presentation only: source review, approval and collection keep their existing owners.
 export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }) {
-    // The welcome names the Copilot CLIs WIRE found, which the same review connects with the app.
-    const FOUND_CLI = { "cli-windows": "the Copilot CLI on Windows", "cli-wsl": "the Copilot CLI in WSL" };
+    // Step 1 of the welcome is one short line. When WIRE found a Copilot CLI it says so; the review it opens lists
+    // each found CLI, switched on, so one approval connects it with the app.
+    const CLI_ORIGINS = ["cli-windows", "cli-wsl"];
     function welcomeText(status) {
-        const found = Object.keys(FOUND_CLI).filter(origin => status?.sources?.[origin]?.detected?.available === true).map(origin => FOUND_CLI[origin]);
-        if (!found.length) return "WIRE needs local Copilot history to show Work IQ activity.";
-        return `WIRE needs local Copilot history to show Work IQ activity. It also found ${found.join(" and ")}, so you can connect ${found.length > 1 ? "them" : "it"} with the app in one approval.`;
+        return CLI_ORIGINS.some(origin => status?.sources?.[origin]?.detected?.available === true)
+            ? "Connect your Copilot app and CLI history" : "Connect your Copilot history";
     }
     const $ = id => document.getElementById(id);
     const dialog = $("firstConnectionWelcome"), panel = $("firstConnection");

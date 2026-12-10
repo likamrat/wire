@@ -218,6 +218,7 @@ function AppShell({ ports, workspace, navigate, refresh, closeReader, activity }
         </>, ports.toolbar)}
         {createPortal(<>
             <NativeHost node={ports.emptyScope} />
+            <div id="copilotAgentHint" className="copilot-agent-hint" hidden />
             <section id="analyzeFigures" className="analyze-figures" aria-labelledby="analyzeFiguresTitle" hidden>
                 <h2 id="analyzeFiguresTitle" className="visually-hidden">At a glance</h2><div id="analyzeFiguresContent" className="analyze-figure-grid" />
             </section>

@@ -11805,6 +11805,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         },
     });
     firstConnection = assessmentFactories.mountFirstConnection({ api, ux, reviewSource: reviewFirstConnection, collectionStatus: historyStatus });
+    assessmentFactories.mountCopilotAgent?.({ api, ux });
     const privateContentIds = [
         "activityList", "activityListSummary", "activityListScope", "activityPager", "analyzeUsageContent", "sessionAnalysis", "homeInsights", "homeFindings",
         "requestContent", "contextSidebarFooter", "contextSidebarTitle", "contextSidebarOrigin", "savedReportReader", "bundleList", "savedReportCount",
