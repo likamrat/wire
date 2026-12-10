@@ -1,6 +1,6 @@
 ---
 name: wire-search
-description: WIRE Search. Load first, before any other wire_ tool and before searching chat or session history, when the user asks where they've seen, got or had a quoted word, phrase, error message or name ("where have I seen "…"?", "find "…"", "which requests mentioned …"), even without saying WIRE or Work IQ. WIRE's Search covers their recorded Work IQ requests, replies, error messages, tools, services, reports and WIRE settings. Also to find a request by words they remember from it.
+description: WIRE Search answers "where have I seen <text>?" for the user's recorded Work IQ activity. Load it first, as the first step, before any other wire_ tool and before searching chat or session history (session_store_sql), files or Microsoft 365, when the user asks where they've seen, got or had a quoted word, phrase, error message or name ("where have I seen "…"?", "find "…"", "which requests mentioned …"), even without saying WIRE or Work IQ, and send no message before WIRE's answer (no note on what you'll search or what another search found). WIRE's Search covers their recorded Work IQ requests, replies, error messages, tools, services, reports and WIRE settings. Also to find a request by words they remember from it.
 ---
 
 # WIRE Search
