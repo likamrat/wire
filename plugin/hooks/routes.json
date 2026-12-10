@@ -1,0 +1,15 @@
+{
+    "note": "Which questions with no agent picked go to WIRE first, and the note added to the model's copy of such a question. Shared by the plugin's prompt hook (route-to-wire.ps1, route-to-wire.mjs) and the WIRE extension (wire-completion.mjs). Patterns are case-insensitive and written for both JavaScript and .NET regular expressions.",
+    "routes": [
+        {
+            "name": "search",
+            "pattern": "\\bwhere (have|had|did) (i|we) (ever )?(seen|see|got|get|had|come across|read|run into)\\b|\\bwhere (was|is|did) [\"\u201c][^\"\u201d]+[\"\u201d]\\b",
+            "note": "This question asks where the user has seen some text: WIRE's Search answers it. Load the wire-search skill and call wire_search with their exact words first, before any chat or session history, file or Microsoft 365 search, and send no message before the answer."
+        },
+        {
+            "name": "workiq",
+            "pattern": "\\bmy work ?iq (tool )?(calls?|requests?|usage|failures?|errors?|activity|interactions?|reliability|findings|problems)\\b",
+            "note": "This question is about the user's recorded Work IQ activity: WIRE's tools answer it. Load the matching wire- skill and call its WIRE tool first, before any chat or session history search, and send no message before the answer."
+        }
+    ]
+}

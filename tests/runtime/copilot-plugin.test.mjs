@@ -2943,6 +2943,38 @@ test("deck requests that say PowerPoint, slides or presentation route to WIRE's 
     assert.match(/^description: (.*)$/m.exec(agent)[1], /also when they say slides, presentation or PowerPoint/);
 });
 
+test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answers, and leaves every other prompt untouched", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const root = new URL("../../plugin/", import.meta.url);
+    const hooks = JSON.parse(readFileSync(new URL("hooks/hooks.json", root), "utf8"));
+    assert.equal(hooks.version, 1);
+    const [entry] = hooks.hooks.userPromptTransformed;
+    assert.deepEqual(Object.keys(hooks.hooks), ["userPromptTransformed"], "only the model's copy of a prompt is touched, never what the user sees");
+    assert.ok(entry.type === "command" && entry.powershell && entry.bash && entry.timeoutSec <= 10);
+    const { routedPrompt } = await import("../../plugin/hooks/route-to-wire.mjs");
+    const { routeOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const prompts = ["Where have I seen \"transcript\"?", "Did any of my Work IQ calls fail this month?", "How did my WorkIQ requests go last week?",
+        "Fix the failing test in my repo.", "Use Work IQ to find my emails from Kelly.", "Où ont échoué my Work IQ calls cette semaine? — 😀"];
+    const env = { ...process.env, PLUGIN_ROOT: fileURLToPath(root).replace(/[\\/]$/, "") };
+    const shells = process.platform === "win32" ? ["pwsh", "powershell"].filter(shell => !spawnSync(shell, ["-NoProfile", "-Command", "exit 0"]).error) : [];
+    for (const prompt of prompts) {
+        const input = { sessionId: "s", timestamp: 1, cwd: ".", prompt, transformedPrompt: `<user>${prompt}</user>` };
+        const note = routeOf(prompt);
+        const expected = note ? { modifiedTransformedPrompt: `<user>${prompt}</user>\n\n${note}` } : {};
+        assert.deepEqual(routedPrompt(input), expected, `the extension and the hook read the same routes: ${prompt}`);
+        // The commands the app runs, with the input as it arrives (UTF-8): the prompt comes back exactly, or the hook changes nothing.
+        const node = spawnSync(process.execPath, [fileURLToPath(new URL("hooks/route-to-wire.mjs", root))], { input: Buffer.from(JSON.stringify(input), "utf8"), env });
+        assert.deepEqual(JSON.parse(node.stdout.toString("utf8")), expected, `node: ${prompt}`);
+        for (const shell of shells) {
+            const run = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", entry.powershell], { input: Buffer.from(JSON.stringify(input), "utf8"), env });
+            assert.deepEqual(JSON.parse(run.stdout.toString("utf8")), expected, `${shell}: ${prompt}`);
+        }
+    }
+    assert.ok(routeOf(prompts[0]) && routeOf(prompts[1]) && !routeOf(prompts[3]) && !routeOf(prompts[4]), "Work IQ activity and where-have-I-seen questions only");
+    assert.deepEqual(routedPrompt({ prompt: "Where have I seen \"x\"?" }), {}, "nothing to add to when the model's copy is missing");
+});
+
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
     const manifest = JSON.parse(readFileSync(new URL("../../plugin/plugin.json", import.meta.url), "utf8"));

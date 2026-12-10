@@ -117,6 +117,11 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 - **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
   In the CLI, run `/agent` and choose **WIRE**.
+- **Or just ask.** With no agent picked, a question about your Work IQ calls,
+  requests or failures ("my Work IQ calls", "where have I seen …") still goes to
+  WIRE first. The plugin adds a short routing note to Copilot's copy of that
+  question only; you see your question as you typed it, and other questions are
+  left alone.
 - **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
   row's outcome. On a row with failed calls, it asks about all of them.
 

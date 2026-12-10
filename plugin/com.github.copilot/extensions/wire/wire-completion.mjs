@@ -1,5 +1,6 @@
 import { isWireAgent } from "./wire-handoff.mjs";
 import { ANSWER_LEAD, resultData } from "./wire-guidance.mjs";
+import routesFile from "../../../hooks/routes.json" with { type: "json" };
 
 // Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
 // reply lacks what a WIRE result handed over to paste (a chart, times, recorded messages, links, a match list), the
@@ -72,14 +73,11 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
     + SAVED_TRUSTED;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
 // their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
-export const SEARCH_ROUTE = "This question asks where the user has seen some text: WIRE's Search answers it. Load the wire-search skill and call wire_search with their exact words first, before any chat or session history, file or Microsoft 365 search, and send no message before the answer.";
-export const WORKIQ_ROUTE = "This question is about the user's recorded Work IQ activity: WIRE's tools answer it. Load the matching wire- skill and call its WIRE tool first, before any chat or session history search, and send no message before the answer.";
-const SEEN = /\bwhere (have|had|did) (i|we) (ever )?(seen|see|got|get|had|come across|read|run into)\b|\bwhere (was|is|did) ["“][^"”]+["”]\b/i;
-export const routeOf = prompt => {
-    const text = String(prompt ?? "");
-    if (SEEN.test(text)) return SEARCH_ROUTE;
-    return /\bmy work ?iq (tool )?(calls?|requests?|usage|failures?|errors?|activity|interactions?|reliability|findings|problems)\b/i.test(text) ? WORKIQ_ROUTE : null;
-};
+// The same routes the plugin's prompt hook adds to a chat's first question (plugin/hooks/routes.json), so both read alike.
+const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i") }));
+export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
+export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
+export const routeOf = prompt => ROUTES.find(route => route.test.test(String(prompt ?? "")))?.note ?? null;
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
