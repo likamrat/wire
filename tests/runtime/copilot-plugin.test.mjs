@@ -487,6 +487,13 @@ test("when WIRE isn't on this computer, the tools and the first session say how 
     assert.match(notSetUp(false), /GitHub Copilot app, or follow Install and start WIRE: https:\/\/github\.com\/likamrat\/wire#install-and-run\./);
     assert.match(firstRun(true), /^WIRE plugin is ready\. Open WIRE from the Canvas picker/);
     assert.match(firstRun(false), /https:\/\/github\.com\/likamrat\/wire#install-and-run/);
+    // First use sets WIRE up: the app's line doesn't wait for an offer, and a CLI that can ask where WIRE runs says asking is enough.
+    assert.doesNotMatch(firstRun(true), /offers/);
+    assert.match(firstRun(true), /or ask the WIRE agent/);
+    for (const text of [firstRun(false, { canAsk: true }), notSetUp(false, { canAsk: true })]) {
+        assert.match(text, /Ask a Work IQ question in the Copilot CLI/);
+        assert.doesNotMatch(text, /canvas|GitHub Copilot app/);
+    }
     for (const text of [notSetUp(true), notSetUp(false), firstRun(true), firstRun(false)]) assert.doesNotMatch(text, /usual way/);
     const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
     assert.match(manifest.canvases[0].description, /Opens WIRE, and sets it up on this computer the first time\./);

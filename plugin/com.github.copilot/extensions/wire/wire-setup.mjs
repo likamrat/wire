@@ -21,15 +21,20 @@ export class SetupError extends Error {}
 export const FIRST_RUN_MARKER = "plugin-first-run.json";
 export const INSTALL_GUIDE = "https://github.com/likamrat/wire#install-and-run";
 
-// What a WIRE tool says when WIRE isn't on this computer. The CLI has no canvas, so it points to the app or the guide.
-export const notSetUp = inApp => inApp
+// What a WIRE tool says when WIRE isn't set up and it can't set WIRE up itself. canAsk: a CLI that can ask where WIRE runs,
+// where a Work IQ question sets WIRE up.
+export const notSetUp = (inApp, { canAsk = false } = {}) => inApp
     ? "WIRE isn't set up on this computer yet. Open WIRE from the Canvas picker: it sets WIRE up, which takes a few minutes the first time. Then ask again."
-    : `WIRE isn't set up on this computer yet. Set it up from the WIRE canvas in the GitHub Copilot app, or follow Install and start WIRE: ${INSTALL_GUIDE}. Then ask again.`;
+    : canAsk
+        ? "WIRE isn't set up on this computer yet. Ask a Work IQ question in the Copilot CLI: you choose where WIRE runs, and it's set up then, which takes a few minutes the first time."
+        : `WIRE isn't set up on this computer yet. Set it up from the WIRE canvas in the GitHub Copilot app, or follow Install and start WIRE: ${INSTALL_GUIDE}. Then ask again.`;
 
-// The one-time line in the first session after the plugin is installed.
-export const firstRun = inApp => inApp
-    ? "WIRE plugin is ready. Open WIRE from the Canvas picker to finish: if WIRE isn't on this computer yet, it offers to set it up, which takes a few minutes."
-    : `WIRE plugin is ready. WIRE itself runs on your computer: set it up from the WIRE canvas in the GitHub Copilot app, or follow ${INSTALL_GUIDE}.`;
+// The one-time line in the first session after the plugin is installed. First use sets WIRE up (wire-setup-flow.mjs).
+export const firstRun = (inApp, { canAsk = false } = {}) => inApp
+    ? "WIRE plugin is ready. Open WIRE from the Canvas picker or ask the WIRE agent: the first time, WIRE is set up on this computer, which takes a few minutes."
+    : canAsk
+        ? "WIRE plugin is ready. Ask a Work IQ question in the Copilot CLI: the first time, you choose where WIRE runs and it's set up on this computer, which takes a few minutes."
+        : `WIRE plugin is ready. WIRE itself runs on your computer: set it up from the WIRE canvas in the GitHub Copilot app, or follow ${INSTALL_GUIDE}.`;
 
 // The panel can set up and start WIRE on Windows and through WSL or Linux. On macOS neither the Windows host
 // nor the Linux script runs, so the panel says so instead of offering setup.

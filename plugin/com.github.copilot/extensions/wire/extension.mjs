@@ -91,6 +91,8 @@ async function wireForTools() {
 
 // The Copilot app shows canvases; the CLI reports none.
 const inApp = () => session?.capabilities?.ui?.canvases !== false;
+// A CLI that can show a question: there, a Work IQ question asks where WIRE runs and sets it up.
+const canAsk = () => !inApp() && Boolean(session?.capabilities?.ui?.elicitation);
 
 // Once per computer, the first session after install says how to finish, unless WIRE is already there.
 async function firstRunNote() {
@@ -101,7 +103,7 @@ async function firstRunNote() {
     const present = Boolean(await findWire()) || (await where({ fresh: true })).source !== "default";
     await mkdir(path.dirname(marker), { recursive: true });
     await writeFile(marker, JSON.stringify({ shownAt: new Date().toISOString(), present }) + "\n");
-    if (!present) await session.log(setupUnavailable ? `WIRE plugin is ready. ${setupUnavailable}` : firstRun(inApp()));
+    if (!present) await session.log(setupUnavailable ? `WIRE plugin is ready. ${setupUnavailable}` : firstRun(inApp(), { canAsk: canAsk() }));
 }
 const hiddenCards = createHiddenCards();
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
@@ -158,7 +160,7 @@ const handlers = {
         if (!wire) {
             const result = await launcher.ensure();
             if (result.stage === "ready") wire = await findWire();
-            else return { running: false, ...(result.stage === "missing" ? { setUp: false, next: notSetUp(inApp()) } : { reason: startFailure(result) }), ...plugin };
+            else return { running: false, ...(result.stage === "missing" ? { setUp: false, next: notSetUp(inApp(), { canAsk: canAsk() }) } : { reason: startFailure(result) }), ...plugin };
         }
         return wire ? { running: true, url: `${wire.origin}/`, build: wire.build, ...plugin } : { running: false, start: launcher.status(), ...plugin };
     },
