@@ -218,13 +218,13 @@ test("the plugin's update mark is WIRE's own", async () => {
     assert.equal(copy.replaceAll("\r\n", "\n"), `${updateMark.trim()}\n`, "regenerate the copy from lib/branding.mjs");
 });
 
-async function fakeHost(port, { owned = false, exe = true, binding = {} } = {}) {
+async function fakeHost(port, { owned = false, exe = true, binding = {}, background = true } = {}) {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-host-"));
     const home = path.join(root, "WIRE", "WindowsHost", "abc");
     await mkdir(home, { recursive: true });
     const scripts = path.join(root, "WorkIQEvidence", "installation-main", "scripts", "windows-host");
     await mkdir(scripts, { recursive: true });
-    await writeFile(path.join(scripts, "background.mjs"), "");
+    if (background) await writeFile(path.join(scripts, "background.mjs"), "");
     await writeFile(path.join(home, "binding.json"), JSON.stringify({ port, store: "C:\\store", node: "C:\\Node\\node.exe",
         root: "C:\\Local\\WorkIQEvidence\\installation-main", ...binding }));
     if (exe) await writeFile(path.join(home, "WIRE.exe"), "");
@@ -248,6 +248,22 @@ test("the plugin starts WIRE once through its Windows host, hidden so a refusal 
         } finally {
             await host.close();
         }
+    }
+});
+
+test("a Windows host from an older WIRE (no quiet start, no Node.js launcher) is started the way its Start WIRE entry does, never set up again", async () => {
+    // The binding WIRE v0.2.10 to v0.2.15 wrote: root, store, port, git, node, installed; its installation has no background.mjs.
+    const host = await fakeHost(4000, { background: false, binding: { installed: false } });
+    try {
+        let up = false;
+        const launches = [];
+        const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => assert.fail("WSL was asked"),
+            findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
+            launch: async (...args) => { launches.push(args); setTimeout(() => { up = true; }, 5); } });
+        assert.equal((await launcher.ensure()).stage, "ready", "an installed WIRE is started, not reported missing");
+        assert.deepEqual(launches, [["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\"", { hidden: true }]]);
+    } finally {
+        await host.close();
     }
 });
 
@@ -759,6 +775,12 @@ test("asking the WIRE agent is first use: the app starts setup in the canvas, th
     const app = fake();
     await assert.rejects(setupFromTool({ flow: app, inApp: true, notSetUp: "-" }), { message: TOOL_SETUP.started });
     assert.deepEqual(app.installed, ["windows"]);
+    // A setup that refuses while it checks this computer is reported as that refusal, never as "being set up".
+    const refusing = { autoStart: async () => "installing", status: (states => async () => states.length > 1 ? states.shift() : states[0])([
+        { stage: "installing", message: "Getting ready" }, { stage: "installing", message: "Checking this computer" },
+        { stage: "failed", reason: "setup", message: "WIRE's data folder is already in use. Nothing was changed." }]) };
+    await assert.rejects(setupFromTool({ flow: refusing, inApp: true, notSetUp: "-", sleep: async () => {} }),
+        { message: TOOL_SETUP.failed("WIRE's data folder is already in use. Nothing was changed.") });
     assert.match(TOOL_SETUP.started, /Open the WIRE canvas so the user can follow it \(it also lets them choose WSL instead\)/);
     const cli = fake(), said = [];
     await setupFromTool({ flow: cli, inApp: false, ask: async () => "wsl", log: message => said.push(message), notSetUp: "-", sleep: async () => {} });
@@ -949,6 +971,15 @@ test("setup checks the connection first, never shares a hand-run WIRE's data, an
         await writeFile(path.join(root, "WorkIQEvidence", "data", "journal.json"), "{}");
         await assert.rejects(setupWindows({ localAppData: root, fetchImpl: async () => assert.fail("downloaded") }),
             /is already in use by a WIRE that was set up by hand\. Start that WIRE the way it was set up, for example npm start in its folder, then open WIRE again\. Nothing was changed\./);
+        // A Windows host that owns the data folder is an installed WIRE (from before the plugin), never "set up by hand".
+        const owner = path.join(root, "WIRE", "WindowsHost", "8e30f7147888481f4b3c");
+        await mkdir(owner, { recursive: true });
+        await writeFile(path.join(owner, "binding.json"), JSON.stringify({ root: path.join(root, "WorkIQEvidence", "installation-main-v0.2.10"),
+            store: path.join(root, "WorkIQEvidence", "data").toUpperCase(), port: 4000, git: "C:\\Git\\git.exe", node: "C:\\Node\\node.exe", installed: false }));
+        await assert.rejects(setupWindows({ localAppData: root, fetchImpl: async () => assert.fail("downloaded") }), error => {
+            assert.equal(error.message, `WIRE is already installed on this computer, but it didn't start, so setup stopped without changing anything. Start it by running WIRE.exe in ${owner}, then open WIRE again.`);
+            return true;
+        });
         const folder = path.join(root, "Start Menu", "WIRE");
         assert.equal(await addStartMenu({ host: "C:\\Local\\WIRE\\WindowsHost\\abc\\binding.json", port: 4001, folder }), false, "no WIRE.exe, no shortcuts to it");
         assert.equal(await addStartMenu({ host: "C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe", port: 4001, folder }), true);

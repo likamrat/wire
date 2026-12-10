@@ -97,11 +97,18 @@ export const TOOL_SETUP = {
 };
 
 export async function setupFromTool({ flow, inApp, ask = null, log = () => {}, defaultTarget = "windows", notSetUp, pollMs = 1000, waitMs = 30 * 60000, askTimeoutMs = 60000,
-    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
+    settleMs = 15000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
     if (inApp) {
         const started = await flow.autoStart(defaultTarget);
         if (started === "cancelled") throw new Error(TOOL_SETUP.cancelled);
         if (started === "failed") throw new Error(TOOL_SETUP.failed((await flow.status())?.message ?? ""));
+        // Setup checks this computer first and can refuse at once (an existing WIRE owns the data folder): that refusal is
+        // what the user hears, never "WIRE is being set up".
+        for (const end = now() + settleMs; now() < end; await sleep(Math.min(pollMs, 500))) {
+            const status = await flow.status();
+            if (status?.stage === "failed") throw new Error(TOOL_SETUP.failed(status.message ?? ""));
+            if (status?.stage !== "installing" || !/^(Getting ready|Checking this computer)/.test(status.message ?? "")) break;
+        }
         throw new Error(TOOL_SETUP.started);
     }
     if ((await flow.status())?.stage !== "installing") {

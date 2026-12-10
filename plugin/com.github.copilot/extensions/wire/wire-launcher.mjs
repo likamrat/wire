@@ -58,9 +58,12 @@ export async function findWindowsHost({ port, appData, wsl = isWsl() }) {
             // The plugin never runs plain WIRE.exe: a refused start there shows a desktop dialog. It uses WIRE.exe's quiet
             // start when the host has one, else the host's hidden Node.js launcher; both record a refusal in last-error.txt only.
             const quiet = exe && binding.quietStart === true ? `${exe} start-quiet` : null;
-            if (!quiet && !background) continue;
+            // A host from an older WIRE (v0.2.15 and before) has neither: it starts the way its Start WIRE menu entry does.
+            // That WIRE.exe shows a refusal as a dialog and records it in last-error.txt, which the start below reads.
+            const legacy = exe && !quiet && !background ? exe : null;
+            if (!quiet && !background && !legacy) continue;
             const used = await stat(path.join(home, "owner")).catch(() => stat(path.join(home, "binding.json")));
-            hosts.push({ home, exe, quiet, background, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs });
+            hosts.push({ home, exe, quiet, background, legacy, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs });
         } catch {}
     }
     return hosts.sort((a, b) => b.used - a.used)[0] ?? null;
@@ -251,7 +254,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
             if (!host) {
                 const result = await startInWsl();
                 if (result.stage === "failed") return set({ stage: "failed", ...wslStartFailure(result.reason) });
-            } else try { await launch(host.quiet ?? host.background, { hidden: true }); }
+            } else try { await launch(host.quiet ?? host.background ?? host.legacy, { hidden: true }); }
             catch (error) {
                 if (!host.quiet || !host.background) return set({ stage: "failed", message: error.message });
                 // App control can refuse WIRE.exe after it was installed; the host's Node.js launcher needs no new executable.

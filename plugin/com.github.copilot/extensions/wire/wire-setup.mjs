@@ -295,6 +295,17 @@ export async function addStartMenu({ host, port, folder, exec = run }) {
 
 const startMenuFolder = () => process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "WIRE") : null;
 const nonEmpty = async folder => (await readdir(folder).catch(() => [])).length > 0;
+// The Windows host folder whose binding uses this data folder, or null.
+async function hostFor(base, store) {
+    for (const name of await readdir(base).catch(() => [])) {
+        if (name.startsWith("install-")) continue;
+        try {
+            const binding = JSON.parse(await readFile(path.join(base, name, "binding.json"), "utf8"));
+            if (typeof binding.store === "string" && path.resolve(binding.store).toLowerCase() === path.resolve(store).toLowerCase()) return path.join(base, name);
+        } catch {}
+    }
+    return null;
+}
 export const RELEASES = "https://github.com/likamrat/wire/releases/download";
 
 // WIRE's prebuilt files for a release (built screens and production packages), so setup needn't build on this computer.
@@ -351,6 +362,13 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
         report("Checking this computer");
         // A data folder with no installation beside it belongs to a WIRE set up by hand; a second installation mustn't share it.
         if (!existsSync(installation) && await nonEmpty(store)) {
+            // An existing Windows host owns this data folder: that's an installed WIRE (one from before the plugin, say)
+            // that didn't start, not one set up by hand.
+            const owner = await hostFor(path.join(localAppData, "WIRE", "WindowsHost"), store);
+            if (owner) {
+                throw new SetupError(`WIRE is already installed on this computer, but it didn't start, so setup stopped without changing anything. `
+                    + `Start it by running WIRE.exe in ${owner}, then open WIRE again.`);
+            }
             throw new SetupError(`WIRE's data folder (${store}) is already in use by a WIRE that was set up by hand. Start that WIRE the way it was set up, `
                 + "for example npm start in its folder, then open WIRE again. Nothing was changed.");
         }
