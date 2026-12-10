@@ -52,6 +52,9 @@ const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the compl
 const REPLY_TURN = ANSWER_TURN.slice(LOOKUP_FIRST.length).replace(/^Once you have the evidence, return/, "Now return");
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
+// After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
+export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's line: copy each one into the reply whole, exactly as given, one bullet per line, after any summary lines the result gives. "
+    + "Each line already holds what was asked, who wrote it, the model, the chat, when the calls failed, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it.";
 // The turn ended with WIRE's answer only in the closing summary, which the chat doesn't show as a reply. Sent once as the agent
 // stops (agentStop), so the agent continues and posts it; nothing is refused.
 export const UNPOSTED = "The answer isn't in the chat yet: a closing summary isn't shown as a reply. Post the whole answer now as your reply message, as written, with its links and any chart block, and no tool call in that response. Then finish with one sentence, the main finding.";
@@ -252,6 +255,9 @@ export function createCompletionGuard() {
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
                     // A saved deck opens beside the chat first, where the app has canvases.
                     if (toolName === "wire_save_findings_deck" && sent?.canvasInput) pending = DECK_TURN;
+                    // Failure lines are each a whole record (what was asked, who wrote it, the model, the chat, the failure times, the
+                    // request IDs, the step and the link): said every time, so no short bullets of the agent's own stand in for them.
+                    if (Array.isArray(sent?.parts) && sent.parts.some(part => part?.line)) pending = `${pending} ${PARTS_WHOLE}`;
                 }
             }
             // The deck is open: what's left is the reply.

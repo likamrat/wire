@@ -1293,6 +1293,12 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.equal(after("wire_reference", { text: "Reference" }), undefined);
     }
     assert.deepEqual(after("wire_compare", { reply: "Write the answer." }), { additionalContext: POST_FIRST });
+    // A result with failure lines: the hint after it says each line goes into the reply whole, never as a shorter bullet of the agent's own.
+    const { PARTS_WHOLE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    guard.userMessage({ content: "Where do most failures come from?" });
+    const lined = after("wire_find_failures", { reply: "Write the answer.", parts: [{ line: "- a" }, { line: "- b" }] });
+    assert.ok(lined.additionalContext.endsWith(PARTS_WHOLE));
+    assert.match(PARTS_WHOLE, /copy each one into the reply whole.*never replace it with a shorter bullet of your own/);
     // An answer written only into the closing summary: when the agent stops, it is continued once to post it as a reply, with
     // nothing refused; a posted reply, or the continued stop itself, ends the turn as usual.
     const { UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
