@@ -53,9 +53,12 @@ export async function findWindowsHost({ port, appData, wsl = isWsl() }) {
             const local = script && readable(script);
             const background = !binding.developmentMain && typeof binding.node === "string" && local && existsSync(local)
                 ? `"${binding.node}" "${script}" "${hostDir}"` : null;
-            if (!exe && !background) continue;
+            // The plugin never runs plain WIRE.exe: a refused start there shows a desktop dialog. It uses WIRE.exe's quiet
+            // start when the host has one, else the host's hidden Node.js launcher; both record a refusal in last-error.txt only.
+            const quiet = exe && binding.quietStart === true ? `${exe} start-quiet` : null;
+            if (!quiet && !background) continue;
             const used = await stat(path.join(home, "owner")).catch(() => stat(path.join(home, "binding.json")));
-            hosts.push({ home, exe, background, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs });
+            hosts.push({ home, exe, quiet, background, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs });
         } catch {}
     }
     return hosts.sort((a, b) => b.used - a.used)[0] ?? null;
@@ -215,9 +218,10 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         if (running || host?.exe && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
             set({ stage: "starting", ...(notice && { message: notice }) });
-            try { await (host ? launch(host.exe ?? host.background, { hidden: !host.exe }) : launch(WSL_START)); }
+            // Every start the plugin makes is hidden and can't show a dialog, including WSL's.
+            try { await launch(host ? host.quiet ?? host.background : WSL_START, { hidden: true }); }
             catch (error) {
-                if (!host?.exe || !host.background) return set({ stage: "failed", message: error.message });
+                if (!host?.quiet || !host.background) return set({ stage: "failed", message: error.message });
                 // App control can refuse WIRE.exe after it was installed; the host's Node.js launcher needs no new executable.
                 notice = `Windows refused to start WIRE.exe${error.windowsCode === undefined ? "" : ` (code ${error.windowsCode})`}; an app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.`;
                 try { await launch(host.background, { hidden: true }); }

@@ -159,19 +159,22 @@ async function fakeHost(port, { owned = false, exe = true, binding = {} } = {}) 
     return { appData: { windows: "C:\\Local", local: root }, home, lock, close: async () => { await lock?.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
-test("the plugin starts WIRE once through its Windows host and waits for it", async () => {
-    const host = await fakeHost(4000);
-    let up = false, launches = [];
-    const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
-        findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
-        launch: async exe => { launches.push(exe); setTimeout(() => { up = true; }, 5); } });
-    try {
-        const [first, second] = await Promise.all([launcher.ensure(), launcher.ensure()]);
-        assert.equal(first.stage, "ready");
-        assert.equal(second, first, "a second open joins the start under way");
-        assert.deepEqual(launches, ["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\""]);
-    } finally {
-        await host.close();
+test("the plugin starts WIRE once through its Windows host, hidden so a refusal can never show a desktop dialog", async () => {
+    const background = "\"C:\\Node\\node.exe\" \"C:\\Local\\WorkIQEvidence\\installation-main\\scripts\\windows-host\\background.mjs\" \"C:\\Local\\WIRE\\WindowsHost\\abc\"";
+    for (const [binding, expected] of [[{}, background], [{ quietStart: true }, "\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\" start-quiet"]]) {
+        const host = await fakeHost(4000, { binding });
+        let up = false, launches = [];
+        const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+            findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
+            launch: async (command, options) => { launches.push([command, options]); setTimeout(() => { up = true; }, 5); } });
+        try {
+            const [first, second] = await Promise.all([launcher.ensure(), launcher.ensure()]);
+            assert.equal(first.stage, "ready");
+            assert.equal(second, first, "a second open joins the start under way");
+            assert.deepEqual(launches, [[expected, { hidden: true }]], "plain WIRE.exe, which shows its errors as a dialog, is never run");
+        } finally {
+            await host.close();
+        }
     }
 });
 
@@ -195,7 +198,7 @@ test("when app control refuses WIRE.exe, the plugin starts WIRE hidden through N
     } finally {
         await installed.close();
     }
-    const refused = await fakeHost(4000);
+    const refused = await fakeHost(4000, { binding: { quietStart: true } });
     try {
         const launches = [];
         const { launcher, seen } = start(refused, async (...args) => {
@@ -203,7 +206,7 @@ test("when app control refuses WIRE.exe, the plugin starts WIRE hidden through N
             if (launches.length === 1) throw Object.assign(new Error("Windows refused to start WIRE (code 2)."), { windowsCode: 2 });
         });
         assert.equal((await launcher.ensure()).stage, "ready");
-        assert.deepEqual(launches, [["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\"", { hidden: false }], background]);
+        assert.deepEqual(launches, [["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\" start-quiet", { hidden: true }], background]);
         assert.equal(seen[0], "Windows refused to start WIRE.exe (code 2); an app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.");
     } finally {
         await refused.close();
