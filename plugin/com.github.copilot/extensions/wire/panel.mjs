@@ -76,7 +76,7 @@ function show(state) {
     installing: ["Setting up WIRE", state.message || "This takes a few minutes the first time."],
     ready: ["Opening WIRE", ""],
     missing: state.canInstall ? ["WIRE isn't set up on this computer", state.message || "Set it up once and it opens here."]
-      : ["WIRE isn't running", "Start WIRE and it opens here."],
+      : ["WIRE isn't running", state.message || "Start WIRE and it opens here."],
     failed: ["WIRE couldn't start", state.message || "Open WIRE again to try once more."],
   }[state.stage] ?? ["Starting WIRE", ""];
   if ($("title").textContent !== text[0]) $("title").textContent = text[0];

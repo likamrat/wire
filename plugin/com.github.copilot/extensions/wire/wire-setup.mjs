@@ -15,6 +15,14 @@ const NODE_MAJOR = 24;
 
 export class SetupError extends Error {}
 
+// The panel can set up and start WIRE on Windows and through WSL or Linux. On macOS neither the Windows host
+// nor the Linux script runs, so the panel says so instead of offering setup.
+export function panelSetupUnavailable(platform = process.platform) {
+    return platform === "darwin"
+        ? "On macOS this panel can't set up or start WIRE yet. Start WIRE with the start command from WIRE's install prompt, then open WIRE again."
+        : null;
+}
+
 // npm ends a failure with its log's location; its error code and the line after it say why.
 function failureReason(output) {
     const lines = output.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -64,6 +72,8 @@ async function onPath(name, { platform = process.platform } = {}) {
 export async function ensureNode({ toolsDir, platform = process.platform, arch = process.arch, fetchImpl = fetch, report = () => {}, useSystem = true }) {
     const system = useSystem ? await onPath(platform === "win32" ? "node.exe" : "node", { platform }) : null;
     if (system && (await nodeVersion(system)) >= NODE_MAJOR) return system;
+    // Setup downloads only the Windows and Linux builds it can check and unpack.
+    if (!["win32", "linux"].includes(platform)) throw new SetupError(`Setup can't download Node.js for this system. Install Node.js ${NODE_MAJOR} or newer yourself, then try again.`);
     // Managed networks often block nodejs.org; say so and how to continue instead of "fetch failed".
     const download = async url => {
         const instead = `Install Node.js ${NODE_MAJOR} or newer yourself, then try again.`;
@@ -167,10 +177,11 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
 // The script mirrors setupWindows (verified Node.js download, clone, build) and stays in WSL so
 // WIRE's launcher can start that same WIRE again later.
 export const WSL_SCRIPT = "$HOME/.local/share/WIRE/wire-wsl.sh";
-export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine } = {}) {
+export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine, platform = process.platform } = {}) {
+    if (!["win32", "linux"].includes(platform)) throw new SetupError("WSL setup runs on Windows or Linux.");
     report("Setting up WIRE in WSL");
     const script = await readFile(new URL("./wsl-setup.sh", import.meta.url), "utf8");
-    const bash = (command, ...args) => process.platform === "win32" ? ["wsl.exe", ["-e", "bash", "-lc", command, "wire", ...args]] : ["bash", ["-lc", command, "wire", ...args]];
+    const bash = (command, ...args) => platform === "win32" ? ["wsl.exe", ["-e", "bash", "-lc", command, "wire", ...args]] : ["bash", ["-lc", command, "wire", ...args]];
     await exec(...bash(`mkdir -p "$HOME/.local/share/WIRE" && printf '%s' "$1" > "${WSL_SCRIPT}"`, script.replaceAll("\r\n", "\n")));
     await exec(...bash(`bash "${WSL_SCRIPT}" setup "$1" "$2"`, repository, String(port)),
         { onLine: line => { if (line.startsWith("WIRE-SETUP: ")) report(line.slice(12)); } });

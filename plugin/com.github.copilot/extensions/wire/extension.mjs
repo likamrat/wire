@@ -12,7 +12,7 @@ import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
-import { setupWindows, setupWsl } from "./wire-setup.mjs";
+import { panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
@@ -28,6 +28,8 @@ const findWire = async () => await probeWire(wireOrigin(), { fetchImpl })
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire });
 let session;
 let setup = null;
+// Why this panel can't set up WIRE on this system (macOS), or null where setup is offered.
+const setupUnavailable = panelSetupUnavailable();
 
 // First-time setup, started only by the user's click on the panel's setup button.
 function install(target) {
@@ -46,7 +48,8 @@ async function wireForTools() {
     const result = await launcher.ensure();
     if (result.stage === "ready") return findWire();
     throw new WireToolError("wire_unavailable", result.stage === "missing"
-        ? "WIRE isn't running and no WIRE installation was found on this computer. The user can start WIRE the usual way."
+        ? setupUnavailable ? `WIRE isn't running. ${setupUnavailable}`
+            : "WIRE isn't running and no WIRE installation was found on this computer. The user can start WIRE the usual way."
         : `WIRE couldn't start: ${result.message ?? "unknown reason"}`);
 }
 const hiddenCards = createHiddenCards();
@@ -66,14 +69,15 @@ const panels = createPanelServer({
         if (setup) return setup;
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
-        return { stage, ...(message && { message }) };
+        const note = message ?? (stage === "missing" ? setupUnavailable : null);
+        return { stage, ...(note && { message: note }) };
     },
     wireUrl: async view => {
         const wire = await findWire();
         return wire ? `${wire.origin}${safeView(view) ?? "/"}` : null;
     },
     ask: request => handoff.ask(request),
-    install,
+    install: setupUnavailable ? null : install,
     onView: (path, record, extras) => currentView.update(path, record, extras),
     // Only a deck saved in the user's WIRE decks folder, read by its own file name.
     readDeck: name => readFile(path.join(deckDirectory(), name), "utf8").catch(() => null),

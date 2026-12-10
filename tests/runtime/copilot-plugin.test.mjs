@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { probeWire } from "../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs";
@@ -223,7 +223,15 @@ test("the plugin never starts WIRE for another port, and reports a failed start 
         let launches = 0;
         const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
             findWire: async () => null,
-            launch: async () => { launches++; await writeFile(path.join(host.home, "last-error.txt"), "The data folder is in use."); } });
+            launch: async () => {
+                launches++;
+                const file = path.join(host.home, "last-error.txt");
+                await writeFile(file, "The data folder is in use.");
+                // Linux stamps files with a coarse clock that can read a few milliseconds before Date.now(); the
+                // Windows host's own files don't. Date the error just after the start, as WIRE.exe would.
+                const after = new Date(Date.now() + 1000);
+                await utimes(file, after, after);
+            } });
         const result = await launcher.ensure();
         assert.equal(result.stage, "failed");
         assert.equal(result.message, "The data folder is in use.");
@@ -2783,15 +2791,42 @@ test("setup says why a refused npm install or a blocked Node.js download stopped
 test("setup finds the Git that the Copilot app installs", async () => {
     const { findGit } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-git-"));
+    const searchPath = process.env.PATH;
     try {
         for (const version of ["github-copilot-git-2.53.0-3", "github-copilot-git-2.56.1-7"]) {
             await mkdir(path.join(root, version, "cmd"), { recursive: true });
             await writeFile(path.join(root, version, "cmd", "git.exe"), "");
         }
+        // No Git on PATH, as on a computer without one; Linux and macOS would otherwise find their own.
+        process.env.PATH = root;
         const found = await findGit({ platform: "linux-without-git", localAppData: root });
         assert.equal(found, null, "the bundled Git is a Windows fallback only");
     } finally {
+        process.env.PATH = searchPath;
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("on macOS the panel offers no setup, says how to start WIRE, and setup refuses to run", async () => {
+    const { ensureNode, panelSetupUnavailable, setupWsl } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    assert.match(panelSetupUnavailable("darwin"), /^On macOS this panel can't set up or start WIRE yet\. .*install prompt/);
+    for (const platform of ["win32", "linux"]) assert.equal(panelSetupUnavailable(platform), null, platform);
+    let ran = false;
+    await assert.rejects(setupWsl({ platform: "darwin", exec: async () => { ran = true; } }), /WSL setup runs on Windows or Linux/);
+    assert.equal(ran, false, "the Linux setup script never runs on a Mac");
+    await assert.rejects(ensureNode({ toolsDir: os.tmpdir(), platform: "darwin", arch: "arm64", useSystem: false,
+        fetchImpl: async () => assert.fail("downloaded") }), /Setup can't download Node\.js for this system/);
+
+    const panels = createPanelServer({ status: async () => ({ stage: "missing", message: panelSetupUnavailable("darwin") }), wireUrl: async () => null, install: null });
+    try {
+        const origin = new URL(await panels.panelUrl(null, { ready: false })).origin;
+        const state = await (await fetch(`${origin}/status`)).json();
+        assert.equal(state.canInstall, false);
+        assert.match(state.message, /^On macOS/);
+        assert.equal((await fetch(`${origin}/install?target=wsl`, { method: "POST" })).status, 404, "no setup route without setup");
+        assert.match(await (await fetch(`${origin}/`)).text(), /\["WIRE isn't running", state\.message \|\| "Start WIRE and it opens here\."\]/);
+    } finally {
+        await panels.close();
     }
 });
 
