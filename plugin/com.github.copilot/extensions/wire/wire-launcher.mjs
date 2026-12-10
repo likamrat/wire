@@ -114,7 +114,25 @@ export function portListening(port, { host = "127.0.0.1", timeoutMs = 1000 } = {
  */
 // WIRE set up in WSL by the plugin, started by the script setup left there.
 export const WSL_START = 'wsl.exe -e bash -lc "bash ~/.local/share/WIRE/wire-wsl.sh start"';
-export async function wslSetUp({ exec = run } = {}) {
+// Written beside WIRE's Windows records when WSL setup finishes, so finding that WIRE never starts WSL.
+export const WSL_MARKER = "wsl-setup.json";
+
+// True when `wsl --list --verbose` shows the default distribution running. Listing never starts one.
+export function defaultDistroRunning(listing) {
+    return String(listing).replaceAll("\0", "").split(/\r?\n/).some(line => /^\s*\*\s+\S.*\s+Running\s+\d+\s*$/i.test(line));
+}
+
+export async function wslSetUp({ exec = run, appData = () => localAppData(), exists = existsSync } = {}) {
+    const data = await appData().catch(() => null);
+    if (data && exists(path.join(data.local, "WIRE", WSL_MARKER))) return true;
+    // A WSL setup from before the marker: look only inside a default distribution that's already running.
+    let listing;
+    try {
+        ({ stdout: listing } = await exec("wsl.exe", ["--list", "--verbose"], { windowsHide: true, timeout: 15000, env: { ...process.env, WSL_UTF8: "1" } }));
+    } catch {
+        return false;
+    }
+    if (!defaultDistroRunning(listing)) return false;
     try {
         await exec("wsl.exe", ["-e", "bash", "-lc", 'test -f "$HOME/.local/share/WIRE/copilot-wsl.json"'], { windowsHide: true, timeout: 30000 });
         return true;
@@ -123,8 +141,11 @@ export async function wslSetUp({ exec = run } = {}) {
     }
 }
 
+export const portTaken = port => `Another program is using port ${port}, so WIRE can't start there. Close that program, then open WIRE again.`;
+export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (Settings > Plugins > Update), then open WIRE again.`;
+
 export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp, listening = () => portListening(port),
-    pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+    identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null;
     let status = { stage: "idle" };
     const set = next => { status = { ...next, at: now() }; return status; };
@@ -132,6 +153,12 @@ export function createLauncher({ port, findWire, appData = () => localAppData(),
     async function attempt() {
         // A WIRE already on the port, however it was started, is waited for and never started again.
         const running = await listening();
+        if (running) {
+            // Something that answers but isn't WIRE won't become WIRE: say so now instead of waiting 3 minutes.
+            const { kind } = await identify();
+            if (kind === "other") return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
+            if (kind === "incompatible") return set({ stage: "failed", reason: "incompatible", message: portIncompatible(port) });
+        }
         const host = running ? null : await findWindowsHost({ port, appData: await appData() });
         const inWsl = !running && !host && await wsl();
         if (!running && !host && !inWsl) return set({ stage: "missing" });

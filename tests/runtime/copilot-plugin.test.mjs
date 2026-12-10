@@ -47,7 +47,7 @@ test("the start screen follows WIRE's start and hands over to the requested page
         const page = await (await fetch(url)).text();
         assert.match(page, /Starting WIRE/);
         assert.match(page, /update-mark-light/, "the same mark motion as WIRE's update screen");
-        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "starting", canInstall: false });
+        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "starting", canInstall: false, canRetry: false });
         const early = await fetch(url.replace("/?", "/panel?"), { redirect: "manual" });
         assert.equal(early.status, 303, "the frame waits for WIRE");
         wire = "http://127.0.0.1:4999";
@@ -262,6 +262,102 @@ test("a WIRE already on the port, started any way, is waited for and never start
         await new Promise(resolve => server.close(resolve));
     }
     assert.equal(await portListening(port), false);
+});
+
+test("another program on WIRE's port is named within seconds, not after the 3-minute wait", async () => {
+    const { probePort } = await import("../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs");
+    const page = await listen((req, res) => { res.setHeader("Content-Type", "text/html"); res.end("<h1>Dev server</h1>"); });
+    const oldWire = await listen(json({ service: "workiq-evidence", protocol: 2, runtimeId: "r" }));
+    try {
+        assert.equal((await probePort(page.origin)).kind, "other");
+        assert.equal((await probePort(oldWire.origin)).kind, "incompatible");
+    } finally {
+        await Promise.all([page.close(), oldWire.close()]);
+    }
+    assert.equal((await probePort(page.origin)).kind, "silent", "nothing answering is not another program");
+    for (const [kind, reason, words] of [["other", "port-taken", /Another program is using port 4000, so WIRE can't start there\. Close that program, then open WIRE again\./],
+        ["incompatible", "incompatible", /version this plugin can't read\. Update WIRE/]]) {
+        let probes = 0;
+        const launcher = createLauncher({ port: 4000, listening: async () => true, identify: async () => ({ kind }), appData: async () => null, wsl: async () => false,
+            findWire: async () => { probes++; return null; }, launch: async () => assert.fail("launched"), sleep: async () => assert.fail("waited") });
+        const result = await launcher.ensure();
+        assert.equal(result.stage, "failed");
+        assert.equal(result.reason, reason);
+        assert.match(result.message, words);
+        assert.equal(probes, 0);
+    }
+});
+
+test("finding a WIRE set up in WSL never starts WSL", async () => {
+    const { wslSetUp, defaultDistroRunning, WSL_MARKER } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const listing = state => `  NAME            STATE           VERSION\r\n* Ubuntu          ${state}         2\r\n  Debian          Running         2\r\n`;
+    // wsl.exe writes UTF-16 unless WSL_UTF8 is set; both read the same.
+    assert.equal(defaultDistroRunning(listing("Running").split("").join("\0")), true);
+    assert.equal(defaultDistroRunning(listing("Stopped")), false, "another distribution running isn't the default one");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-"));
+    const appData = async () => ({ windows: "C:\\Local", local: root });
+    try {
+        for (const [state, expected] of [["Stopped", false], ["Running", true]]) {
+            const calls = [];
+            const exec = async (file, args) => { calls.push(args.join(" ")); return { stdout: args[0] === "--list" ? listing(state) : "" }; };
+            assert.equal(await wslSetUp({ exec, appData }), expected);
+            assert.equal(calls[0], "--list --verbose");
+            assert.equal(calls.some(call => call.startsWith("-e")), state === "Running", "a stopped distribution is never started to look");
+        }
+        await mkdir(path.join(root, "WIRE"), { recursive: true });
+        await writeFile(path.join(root, "WIRE", WSL_MARKER), "{}");
+        assert.equal(await wslSetUp({ exec: async () => assert.fail("ran wsl.exe"), appData }), true, "WSL setup's Windows record is enough");
+        assert.equal(await wslSetUp({ exec: async () => { throw new Error("wsl.exe not found"); }, appData: async () => null }), false);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
+    const { setupWsl } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const { WSL_MARKER } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-"));
+    try {
+        await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }) });
+        assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4000, copilot: true });
+        await rm(path.join(root, "WIRE"), { recursive: true });
+        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-2) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
+            windowsAppData: async () => ({ windows: "C:\\Local", local: root }) }), /build failed/);
+        assert.equal(existsSync(path.join(root, "WIRE", WSL_MARKER)), false, "a failed setup leaves no record");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a failed start offers Try again, which asks for one new start", async () => {
+    let retries = 0;
+    const panels = createPanelServer({ status: async () => ({ stage: "failed", message: "Another program is using port 4000." }), wireUrl: async () => null,
+        retry: () => { retries++; } });
+    try {
+        const url = await panels.panelUrl(null, { ready: false });
+        const page = await (await fetch(url)).text();
+        assert.match(page, /<div id="again" hidden><button id="retry" type="button">Try again<\/button><\/div>/);
+        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "failed", message: "Another program is using port 4000.", canInstall: false, canRetry: true });
+        assert.equal((await fetch(new URL("/retry", url), { method: "POST" })).status, 202);
+        assert.equal(retries, 1);
+    } finally {
+        await panels.close();
+    }
+});
+
+test("when WIRE isn't on this computer, the tools and the first session say how to set it up", async () => {
+    const { defaultPort } = await import("../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs");
+    assert.equal(defaultPort({}), 4000);
+    assert.equal(defaultPort({ WIRE_PORT: "4917" }), 4917, "a clean-profile test never reaches the user's own WIRE");
+    assert.equal(defaultPort({ WIRE_PORT: "auto" }), 4000);
+    const { notSetUp, firstRun } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    assert.match(notSetUp(true), /^WIRE isn't set up on this computer yet\. Open WIRE from the Canvas picker and choose Set up and start WIRE\./);
+    assert.match(notSetUp(false), /GitHub Copilot app, or follow Install and start WIRE: https:\/\/github\.com\/likamrat\/wire#install-and-run\./);
+    assert.match(firstRun(true), /^WIRE plugin is ready\. Open WIRE from the Canvas picker/);
+    assert.match(firstRun(false), /https:\/\/github\.com\/likamrat\/wire#install-and-run/);
+    for (const text of [notSetUp(true), notSetUp(false), firstRun(true), firstRun(false)]) assert.doesNotMatch(text, /usual way/);
+    const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
+    assert.match(manifest.canvases[0].description, /Opens WIRE, and sets it up on this computer the first time\./);
 });
 const BOOKMARK = "interaction-bookmark-v2-0123456789abcdef0123456789abcdef";
 const CAPABILITY = "a".repeat(64);

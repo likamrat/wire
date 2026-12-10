@@ -5,7 +5,7 @@
         {
             "id": "wire",
             "displayName": "WIRE",
-            "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens your existing WIRE. Pass view (a wireView from a WIRE tool result) to open that exact page, or deck to show a findings deck just saved (the WIRE agent opens it itself, right after saving; never ask for or show this input).",
+            "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens WIRE, and sets it up on this computer the first time. Pass view (a wireView from a WIRE tool result) to open that exact page, or deck to show a findings deck just saved (the WIRE agent opens it itself, right after saving; never ask for or show this input).",
             "icon": "icon.png",
             "inputSchema": {
                 "type": "object",

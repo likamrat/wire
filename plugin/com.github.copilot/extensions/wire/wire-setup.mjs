@@ -8,12 +8,27 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { localAppData, WSL_MARKER } from "./wire-launcher.mjs";
 
 const run = promisify(execFile);
 export const WIRE_REPOSITORY = "https://github.com/likamrat/wire.git";
 const NODE_MAJOR = 24;
 
 export class SetupError extends Error {}
+
+// Kept beside WIRE's Windows records once the first session has said how to finish setting up.
+export const FIRST_RUN_MARKER = "plugin-first-run.json";
+export const INSTALL_GUIDE = "https://github.com/likamrat/wire#install-and-run";
+
+// What a WIRE tool says when WIRE isn't on this computer. The CLI has no canvas, so it points to the app or the guide.
+export const notSetUp = inApp => inApp
+    ? "WIRE isn't set up on this computer yet. Open WIRE from the Canvas picker and choose Set up and start WIRE. The first setup takes a few minutes; then ask again."
+    : `WIRE isn't set up on this computer yet. Set it up from the WIRE canvas in the GitHub Copilot app, or follow Install and start WIRE: ${INSTALL_GUIDE}. Then ask again.`;
+
+// The one-time line in the first session after the plugin is installed.
+export const firstRun = inApp => inApp
+    ? "WIRE plugin is ready. Open WIRE from the Canvas picker to finish: if WIRE isn't on this computer yet, it offers to set it up, which takes a few minutes."
+    : `WIRE plugin is ready. WIRE itself runs on your computer: set it up from the WIRE canvas in the GitHub Copilot app, or follow ${INSTALL_GUIDE}.`;
 
 // The panel can set up and start WIRE on Windows and through WSL or Linux. On macOS neither the Windows host
 // nor the Linux script runs, so the panel says so instead of offering setup.
@@ -177,7 +192,8 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
 // The script mirrors setupWindows (verified Node.js download, clone, build) and stays in WSL so
 // WIRE's launcher can start that same WIRE again later.
 export const WSL_SCRIPT = "$HOME/.local/share/WIRE/wire-wsl.sh";
-export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine, platform = process.platform } = {}) {
+export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine, platform = process.platform,
+    windowsAppData = () => localAppData() } = {}) {
     if (!["win32", "linux"].includes(platform)) throw new SetupError("WSL setup runs on Windows or Linux.");
     report("Setting up WIRE in WSL");
     const script = await readFile(new URL("./wsl-setup.sh", import.meta.url), "utf8");
@@ -185,4 +201,10 @@ export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, repo
     await exec(...bash(`mkdir -p "$HOME/.local/share/WIRE" && printf '%s' "$1" > "${WSL_SCRIPT}"`, script.replaceAll("\r\n", "\n")));
     await exec(...bash(`bash "${WSL_SCRIPT}" setup "$1" "$2"`, repository, String(port)),
         { onLine: line => { if (line.startsWith("WIRE-SETUP: ")) report(line.slice(12)); } });
+    // Lets the plugin find this WIRE later without starting WSL to look (wire-launcher.mjs wslSetUp).
+    const data = await windowsAppData().catch(() => null);
+    if (data) {
+        await mkdir(path.join(data.local, "WIRE"), { recursive: true });
+        await writeFile(path.join(data.local, "WIRE", WSL_MARKER), JSON.stringify({ port, copilot: true }) + "\n");
+    }
 }

@@ -61,6 +61,7 @@ button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
     <button id="install" type="button">Set up and start WIRE</button>
     <p><button id="wsl" class="quiet" type="button">Use WSL instead</button></p>
   </div>
+  <div id="again" hidden><button id="retry" type="button">Try again</button></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -70,6 +71,7 @@ function show(state) {
   activity.dataset.step = String(steps[state.stage] ?? 1);
   activity.dataset.state = ["missing", "failed"].includes(state.stage) ? (state.stage === "failed" ? "failed" : "idle") : "working";
   $("setup").hidden = state.stage !== "missing" || !state.canInstall;
+  $("again").hidden = state.stage !== "failed" || !state.canRetry;
   const text = {
     starting: ["Starting WIRE", state.message || "WIRE opens here in a moment."],
     waiting: ["Starting WIRE", state.message || "WIRE opens here in a moment."],
@@ -77,7 +79,7 @@ function show(state) {
     ready: ["Opening WIRE", ""],
     missing: state.canInstall ? ["WIRE isn't set up on this computer", state.message || "Set it up once and it opens here."]
       : ["WIRE isn't running", state.message || "Start WIRE and it opens here."],
-    failed: ["WIRE couldn't start", state.message || "Open WIRE again to try once more."],
+    failed: ["WIRE couldn't start", state.message || "Choose Try again to start it once more."],
   }[state.stage] ?? ["Starting WIRE", ""];
   if ($("title").textContent !== text[0]) $("title").textContent = text[0];
   if ($("line").textContent !== text[1]) $("line").textContent = text[1];
@@ -85,6 +87,7 @@ function show(state) {
 async function post(path) { await fetch(path, { method: "POST" }).catch(() => {}); }
 $("install").addEventListener("click", () => post("/install?target=windows"));
 $("wsl").addEventListener("click", () => post("/install?target=wsl"));
+$("retry").addEventListener("click", () => { $("again").hidden = true; show({ stage: "starting" }); post("/retry"); });
 (async function watch() {
   for (;;) {
     try {
@@ -166,7 +169,7 @@ async function readJson(req, limit = 65536) {
  * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, listed, focused }): the page WIRE shows now.
  * - notice: { notice, fix } shown above WIRE, or null.
  */
-export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, notice = null, readDeck = null }) {
+export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, retry = null, notice = null, readDeck = null }) {
     let started;
     const token = randomBytes(24).toString("hex");
     function start() {
@@ -179,7 +182,7 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                 const json = (code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
                 try {
                     if (req.method === "GET" && url.pathname === "/status") {
-                        return json(200, { ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install) });
+                        return json(200, { ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install), canRetry: Boolean(retry) });
                     }
                     if (req.method === "GET" && url.pathname === "/panel") {
                         const target = await wireUrl(url.searchParams.get("view"));
@@ -204,6 +207,11 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                     if (req.method === "POST" && url.pathname === "/install" && install
                         && ["windows", "wsl"].includes(url.searchParams.get("target"))) {
                         install(url.searchParams.get("target"));
+                        res.statusCode = 202;
+                        return res.end();
+                    }
+                    if (req.method === "POST" && url.pathname === "/retry" && retry) {
+                        retry();
                         res.statusCode = 202;
                         return res.end();
                     }

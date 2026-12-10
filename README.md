@@ -81,8 +81,9 @@ also opens in your browser.
    copilot plugin install wire@wire
    ```
 
-2. In the Copilot app, open **Settings > Plugins**, turn on **wire**, then
-   reload extensions.
+2. In the Copilot app, reload extensions, then choose **WIRE** in the Canvas
+   picker. If WIRE isn't on this computer yet, it offers to set it up. If
+   **WIRE** isn't listed, turn on **wire** in **Settings > Plugins**.
 
 Or paste the [plugin install prompt](docs/copilot-plugin.md#ask-your-coding-agent-to-install-it)
 into the Copilot CLI or app.

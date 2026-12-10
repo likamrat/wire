@@ -1,22 +1,23 @@
 import { createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
-import { DEFAULT_WIRE_PORT, probeWire, wireOrigin } from "./wire-runtime.mjs";
+import { DEFAULT_WIRE_PORT, probePort, probeWire, wireOrigin } from "./wire-runtime.mjs";
 import { createPanelServer } from "./panel.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, WireToolError } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
-import { createLauncher, portListening } from "./wire-launcher.mjs";
+import { createLauncher, findWindowsHost, localAppData, portListening, WSL_MARKER } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
-import { panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
+import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const [declaration] = manifest.canvases;
@@ -25,7 +26,7 @@ const fetchImpl = createWireFetch();
 // before anything calls it missing or starts another.
 const findWire = async () => await probeWire(wireOrigin(), { fetchImpl })
     ?? (await portListening(DEFAULT_WIRE_PORT) ? probeWire(wireOrigin(), { fetchImpl, timeoutMs: 20000 }) : null);
-const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire });
+const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire, identify: () => probePort(wireOrigin(), { fetchImpl, timeoutMs: 3000 }) });
 let session;
 let setup = null;
 // Why this panel can't set up WIRE on this system (macOS), or null where setup is offered.
@@ -48,9 +49,24 @@ async function wireForTools() {
     const result = await launcher.ensure();
     if (result.stage === "ready") return findWire();
     throw new WireToolError("wire_unavailable", result.stage === "missing"
-        ? setupUnavailable ? `WIRE isn't running. ${setupUnavailable}`
-            : "WIRE isn't running and no WIRE installation was found on this computer. The user can start WIRE the usual way."
-        : `WIRE couldn't start: ${result.message ?? "unknown reason"}`);
+        ? setupUnavailable ? `WIRE isn't running. ${setupUnavailable}` : notSetUp(inApp())
+        : `WIRE couldn't start. ${result.message ?? "The reason wasn't recorded."}`);
+}
+
+// The Copilot app shows canvases; the CLI reports none.
+const inApp = () => session?.capabilities?.ui?.canvases !== false;
+
+// Once per computer, the first session after install says how to finish, unless WIRE is already there.
+async function firstRunNote() {
+    const data = await localAppData();
+    if (!data) return;
+    const marker = path.join(data.local, "WIRE", FIRST_RUN_MARKER);
+    if (existsSync(marker)) return;
+    const present = Boolean(await findWire()) || Boolean(await findWindowsHost({ port: DEFAULT_WIRE_PORT, appData: data }))
+        || existsSync(path.join(data.local, "WIRE", WSL_MARKER));
+    await mkdir(path.dirname(marker), { recursive: true });
+    await writeFile(marker, JSON.stringify({ shownAt: new Date().toISOString(), present }) + "\n");
+    if (!present) await session.log(setupUnavailable ? `WIRE plugin is ready. ${setupUnavailable}` : firstRun(inApp()));
 }
 const hiddenCards = createHiddenCards();
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
@@ -78,6 +94,8 @@ const panels = createPanelServer({
     },
     ask: request => handoff.ask(request),
     install: setupUnavailable ? null : install,
+    // Try again after a failed start: one new attempt, joined by any already under way.
+    retry: () => { if (!setup) void launcher.ensure(); },
     onView: (path, record, extras) => currentView.update(path, record, extras),
     // Only a deck saved in the user's WIRE decks folder, read by its own file name.
     readDeck: name => readFile(path.join(deckDirectory(), name), "utf8").catch(() => null),
@@ -148,3 +166,5 @@ session = await joinSession({
 session.on("user.message", event => completion.userMessage(event.data ?? {}));
 session.on("assistant.message", event => completion.assistantMessage(event.data?.content, event));
 void followAgent(session, completion);
+// Never holds up the session; a failure here only means the note isn't shown.
+void firstRunNote().catch(() => {});
