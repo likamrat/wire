@@ -15,4 +15,8 @@ try {
         }
     }
 } catch { $output = '{}' }
-[Console]::Out.Write($output)
+# UTF-8 bytes straight to stdout: the console's code page (437 on a fresh machine) would garble anything outside ASCII.
+$bytes = [Text.UTF8Encoding]::new($false).GetBytes($output)
+$stdout = [Console]::OpenStandardOutput()
+$stdout.Write($bytes, 0, $bytes.Length)
+$stdout.Flush()
