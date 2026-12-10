@@ -555,8 +555,9 @@ checks each step. If a check fails, it stops and tells you what went wrong.
 It asks before installing anything other than WIRE, and never reads your chat
 history.
 
-You need Git, Node.js 24 or newer and the GitHub Copilot CLI. If one is
-missing, the agent says how to install it and waits for your answer.
+You need Git, Node.js 24 or newer and the GitHub Copilot CLI. If Node.js is
+missing, the agent offers to install it and waits for your answer. If Git or
+the Copilot CLI is missing, it says how to install it and stops.
 
 The agent never approves your Copilot source. When it finishes, open WIRE and
 approve the source yourself; WIRE reads nothing until you do.
@@ -691,8 +692,11 @@ Mac.
   install folder, then run the start command again.
 - The plugin only finds WIRE on port 4000. On another port, WIRE works in a
   browser but not in the panel.
-- Copilot CLI chats are labelled **GitHub Copilot CLI (Windows)**. Only the
-  label is wrong.
+- Reading your Copilot app history hasn't been checked on a Mac yet. WIRE
+  looks for it in `~/.copilot`; where the Copilot app keeps its database on a
+  Mac isn't confirmed.
+- Copilot CLI chats are labelled **GitHub Copilot CLI (Windows)**, which is
+  wrong.
 
 <!-- macos-support:end -->
 
