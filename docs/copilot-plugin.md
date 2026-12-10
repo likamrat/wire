@@ -80,6 +80,8 @@ Install the WIRE plugin for GitHub Copilot on this computer, then check it.
 
 Rules:
 - Work one step at a time and check each result.
+- Run only the commands these steps name. Don't run other checks, call GitHub
+  or use any token.
 - If a check fails or anything is unclear, stop. Tell me what failed and what I can do.
 - Don't install any other software. Don't use sudo or administrator rights.
 - Don't uninstall, delete or change anything these steps don't name.
@@ -89,19 +91,22 @@ https://docs.github.com/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-c
 
 Step 2. Run copilot plugin list.
 - If wire@wire is listed, run copilot plugin update wire@wire and go to Step 4.
+  "Already up to date" counts as success.
 - If wire is listed in any other form, stop and tell me exactly what you see.
 
 Step 3. Run:
   copilot plugin marketplace add likamrat/wire
   copilot plugin install wire@wire
 
-Step 4. Run copilot plugin list again. Check that wire@wire is listed and report its version.
+Step 4. Run copilot plugin list again. Check that wire@wire is listed and note its version.
 
-Step 5. Tell me what to do next:
-  1. In the Copilot app, choose WIRE in the Canvas picker to open WIRE beside my chat,
-     or WIRE in the agent picker to ask about my Work IQ activity.
-  2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few minutes.
-  3. If WIRE isn't in the Canvas picker, reload extensions in the Copilot app.
+Step 5. End with a reply in this chat, not only a closing summary. Give the version
+from Step 4, then these three next steps, word for word:
+
+1. In the Copilot app, choose WIRE in the Canvas picker to open WIRE beside your chat,
+   or WIRE in the agent picker to ask about your Work IQ activity.
+2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few minutes.
+3. If WIRE isn't in the Canvas picker, reload extensions in the Copilot app.
 ```
 
 In WSL, run the prompt in the WSL CLI too.
