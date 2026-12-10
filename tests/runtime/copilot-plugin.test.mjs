@@ -395,7 +395,10 @@ test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
     const { defaultPort } = await import("../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs");
     const { WSL_MARKER } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-"));
-    const offline = { windowsNode: async () => "C:\\Local\\WIRE\\node\\node-v24\\node.exe", reachable: async () => {} };
+    // The Node.js Windows setup downloaded, as a path this computer reads: on Windows that's the path itself; under
+    // Linux, where this test also runs, the same folders as a Linux path. Setup passes its folder to WSL either way.
+    const windowsNodeFolder = path.join(root, "WIRE", "node", "node-v24");
+    const offline = { windowsNode: async () => path.join(windowsNodeFolder, "node.exe"), reachable: async () => {} };
     try {
         await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: null, ...offline });
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4000, copilot: true });
@@ -407,7 +410,7 @@ test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
         const seen = [];
         await setupWsl({ platform: "win32", version: "0.2.16", windowsAppData: async () => ({ windows: "C:\\Local", local: root }), ...offline,
             exec: async (file, args, options) => { seen.push(args.slice(-5)); options?.onLine?.("WIRE-PORT: 4001"); } });
-        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16", "C:\\Local\\WIRE\\node\\node-v24", String(defaultPort())],
+        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16", windowsNodeFolder, String(defaultPort())],
             "the usual port goes along, for a release that can't choose one");
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4001, copilot: true });
         // Windows that can't reach the WIRE in WSL is named, not waited on for 3 minutes.
