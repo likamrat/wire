@@ -131,6 +131,8 @@ export const liveSearchMarkup = `
 export const liveSearchStyles = `
 /* The sticky field is above the page reading inset; don't apply that inset to native caret scrolling. */
 html:has(.wire-search-entry:focus-within) {scroll-padding-top:0}
+/* Open results belong to the field the reader is using, so they sit above a non-modal panel such as Analyze Filters. */
+.app-header:has(#wireSearchPanel:not([hidden])) {z-index:calc(var(--layer-panel) + 1)}
 .wire-search-entry {position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;flex:1 1 280px;min-width:180px;max-width:480px}
 .wire-search-entry>label {font-size:var(--type-control);line-height:var(--leading-control);font-weight:var(--weight-medium);white-space:nowrap}
 .wire-search-panel {position:absolute;isolation:isolate;inset-inline:0;top:calc(100% + 8px);margin:0;min-width:0;padding:0 8px 8px;background:var(--paper);border:1px solid var(--surface-edge);border-radius:16px;box-shadow:var(--surface-shadow);font:var(--type-body)/var(--leading-ui) var(--font);max-height:min(30rem,calc(100dvh - var(--app-header-height,148px) - 24px));overflow-y:auto;overscroll-behavior:contain;scroll-padding:calc(var(--wire-search-controls-height,60px) + 4px) 8px 8px;

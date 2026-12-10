@@ -387,6 +387,41 @@ test("joined Search reaches current Display settings independently of filters", 
     assert.equal(await page.locator("#sidebarMotionPreference").count(), 0);
 });
 
+test("open Search results stay above the open Analyze filter panel, whatever its height", { timeout: 30000 }, async t => {
+    const { page } = await setup(t);
+    const hit = page.locator(".wire-search-hit").filter({ has: page.locator(".wire-search-title", { hasText: /^Time zone$/ }) });
+    for (const theme of ["light", "dark"]) for (const width of [1440, 800]) {
+        await closeAnalyzeFilters(page); await page.setViewportSize({ width, height: 1000 });
+        await chooseTheme(page, theme);
+        await openAnalyzeFilters(page);
+        await page.waitForFunction(() => !document.querySelector("#analyzeFilterDialog").getAnimations().length);
+        await page.locator("#wireSearch").fill("Time zone"); await hit.waitFor();
+        const layers = await page.evaluate(() => {
+            const owner = node => node?.closest("#wireSearchPanel") ? "search" : node?.closest("#analyzeFilterDialog") ? "filters" : node?.tagName;
+            const search = document.querySelector("#wireSearchPanel").getBoundingClientRect();
+            const filters = document.querySelector("#analyzeFilterDialog").getBoundingClientRect();
+            const left = Math.max(search.left, filters.left), right = Math.min(search.right, filters.right);
+            const top = Math.max(search.top, filters.top), bottom = Math.min(search.bottom, filters.bottom);
+            const target = [...document.querySelectorAll(".wire-search-hit")].find(node => node.querySelector(".wire-search-title")?.textContent === "Time zone").getBoundingClientRect();
+            return { overlap: left < right && top < bottom,
+                overlapOwner: left < right && top < bottom ? owner(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) : null,
+                hitOwner: owner(document.elementFromPoint(target.left + target.width / 2, target.top + target.height / 2)) };
+        });
+        // The panel's top follows the Filters button, which moves with notices above it; at 800 px the two always overlap.
+        if (width === 800) assert.equal(layers.overlap, true, "the case under test needs the panels to overlap");
+        if (layers.overlap) assert.equal(layers.overlapOwner, "search", `${theme} ${width}: Search results are painted over Filters`);
+        assert.equal(layers.hitOwner, "search", `${theme} ${width}: the Time zone result can be clicked`);
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator("#wireSearchPanel").isHidden(), true);
+        assert.equal(await page.locator("#analyzeFilterDialog").evaluate(node => node.open), true, "Escape in Search closes only Search");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "wireSearch");
+        await page.locator("#dateFilter-control").focus();
+        await page.keyboard.press("Escape");
+        await page.locator("#analyzeFilterDialog").waitFor({ state: "hidden" });
+        assert.equal(await page.evaluate(() => document.activeElement.id), "openAnalyzeFilters");
+    }
+});
+
 async function metadataListSetup(t, options) {
     const records = Array.from({ length: 60 }, (_, index) => {
         const record = fixture("filter-list-" + index), label = String(index).padStart(2, "0");
