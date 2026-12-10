@@ -4,6 +4,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { once } from "node:events";
+import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -54,4 +56,52 @@ test("when Windows refuses to run the built WIRE.exe, the host falls back to Nod
     const lines = stdout.trim().split(/\r?\n/);
     assert.match(lines[0], new RegExp(`^WIRE-HOST-NOTICE: Windows blocked WIRE\\.exe, WIRE's small Windows launcher, from running \\(Windows refused WIRE\\.exe: E[A-Z]+\\)\\. An app-control policy usually does this\\.${fallback.replaceAll(".", "\\.")}$`));
     await nodeHost(lines);
+});
+
+test("WIRE's port is chosen free, from WIRE_PORT when set, past other WIRE records, and kept for its own store", async t => {
+    const { choosePort, recordedPorts, portBusy, startPort } = await import("../../lib/choose-port.mjs");
+    const none = async () => new Set();
+    assert.equal(startPort({}), 4000);
+    assert.equal(startPort({ WIRE_PORT: "4790" }), 4790);
+    assert.throws(() => startPort({ WIRE_PORT: "65500" }), /WIRE_PORT must be/);
+    const checked = [];
+    const busy = async port => { checked.push(port); return port === 4001; };
+    assert.equal(await choosePort({ env: {}, reserved: [4000], busy, windows: none }), 4002, "4000 is another WIRE's, 4001 another program's");
+    assert.deepEqual(checked, [4001, 4002]);
+    assert.equal(await choosePort({ env: { WIRE_PORT: "4790" }, busy: async () => false, windows: none }), 4790);
+    assert.equal(await choosePort({ env: {}, busy: async () => false, windows: async () => new Set([4000]) }), 4001, "in WSL, a Windows listener counts");
+    assert.equal(await choosePort({ reuse: 4321, busy: () => assert.fail("checked"), windows: none }), 4321, "a store keeps its recorded port");
+    await assert.rejects(choosePort({ env: {}, busy: async () => true, windows: none }), /No free port was found from 4000 to 4099/);
+    const base = await mkdtemp(path.join(os.tmpdir(), "wire-hosts-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    for (const [name, binding] of Object.entries({ a: { port: 4000, store: "C:\\Data" }, b: { port: 4002, store: "C:\\Other" }, c: { port: 4100, store: "C:\\Data", developmentMain: true } })) {
+        await mkdir(path.join(base, name));
+        await writeFile(path.join(base, name, "binding.json"), JSON.stringify(binding));
+    }
+    assert.deepEqual(await recordedPorts(base, "c:\\data"), { reuse: 4000, reserved: [4002, 4100] });
+    const server = net.createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    assert.equal(await portBusy(server.address().port), true);
+});
+
+test("--port auto --copilot records the chosen port and the plugin's mark, and says which port", { skip: process.platform !== "win32" }, async t => {
+    const { appData, args } = await fixture(t);
+    const { install } = await import("../../scripts/windows-host/install.mjs");
+    const saved = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = appData;
+    t.after(() => { process.env.LOCALAPPDATA = saved; });
+    const other = path.join(appData, "WIRE", "WindowsHost", "other");
+    await mkdir(other, { recursive: true });
+    await writeFile(path.join(other, "binding.json"), JSON.stringify({ port: 4000, store: "C:\\Someone else" }));
+    const chosen = [];
+    const auto = args.map(value => value === "4799" ? "auto" : value).concat("--copilot");
+    const lines = await install(auto, { compiler: path.join(appData, "no-framework", "csc.exe"), choose: async records => { chosen.push(records); return 4001; } });
+    assert.deepEqual(chosen, [{ reuse: null, reserved: [4000] }]);
+    assert.equal(lines[1], "WIRE-PORT: 4001");
+    const binding = JSON.parse(await readFile(lines.at(-1), "utf8"));
+    assert.equal(binding.port, 4001);
+    assert.equal(binding.copilot, true);
+    await assert.rejects(install([...auto, "--development-main"]), /isn't the Copilot plugin's WIRE/);
+    await assert.rejects(install(args.map(value => value === "4799" ? "40000x" : value)), /or auto/);
 });

@@ -275,6 +275,7 @@ test("the approved favicon is local, host-protected and does not consume panel c
     const health = await (await nativeFetch(origin + "/health")).json();
     assert.equal(health.service, "workiq-evidence", "The established runtime identity remains compatible");
     assert.equal(health.protocol, 1);
+    assert.equal(health.pluginApi, 1, "the Copilot plugin reads what WIRE supports");
 });
 
 test("old browser capability recovers after actual server restart; mutation is never replayed", async t => {
