@@ -2,7 +2,9 @@
 export const WHERE = {
     question: "Where should WIRE run?",
     windows: { name: "Windows", tag: "Recommended", detail: "Reads your Copilot app and CLI history." },
-    wsl: { name: "WSL", detail: "For people who work mainly in the Copilot CLI inside WSL." },
+    // The full name where WSL first appears; WSL after that.
+    wsl: { name: "Windows Subsystem for Linux (WSL)", short: "WSL", detail: "For people who work mainly in the Copilot CLI inside WSL." },
+    useWsl: "Use Windows Subsystem for Linux (WSL) instead",
     differenceLink: "What's the difference?",
     difference: "WIRE on Windows also reads a Copilot CLI in WSL while WSL is running, and starts whenever you open it. "
         + "WIRE in WSL stops when WSL shuts down, and setup adds Node.js to Windows so it can read your Copilot app history.",

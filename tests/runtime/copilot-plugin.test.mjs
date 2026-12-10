@@ -575,7 +575,8 @@ test("asking the WIRE agent is first use: the app starts setup in the canvas, th
         { message: "WIRE couldn't be set up. Setup couldn't reach github.com, so check that this computer is online. Ask again to try once more." });
     // The CLI's choices are the panel's own words, and map back to where setup runs.
     const choices = cliChoices({ wslAvailable: true });
-    assert.deepEqual(choices, [`Windows (recommended): ${WHERE.windows.detail}`, `WSL: ${WHERE.wsl.detail}`, "Not now"]);
+    assert.deepEqual(choices, [`Windows (recommended): ${WHERE.windows.detail}`, `Windows Subsystem for Linux (WSL): ${WHERE.wsl.detail}`, "Not now"],
+        "the full name where WSL first appears");
     assert.deepEqual(choices.map(choiceTarget), ["windows", "wsl", null]);
     assert.deepEqual(cliChoices({ wslAvailable: false }), [`Windows (recommended): ${WHERE.windows.detail}`, "Not now"]);
 });
