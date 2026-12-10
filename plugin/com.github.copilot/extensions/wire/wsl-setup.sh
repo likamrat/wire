@@ -11,7 +11,8 @@ fail() { echo "WIRE-SETUP-ERROR: $1" >&2; exit 1; }
 node_major() { "$1" --version 2>/dev/null | sed -n 's/^v\([0-9]*\)\..*/\1/p'; }
 
 find_node() {
-  if command -v node >/dev/null && [ "$(node_major "$(command -v node)")" -ge 24 ] 2>/dev/null; then command -v node; return; fi
+  # The real file, not a link to it (e.g. ~/.local/bin/node), so npm is found beside it.
+  if command -v node >/dev/null && [ "$(node_major "$(command -v node)")" -ge 24 ] 2>/dev/null; then readlink -f "$(command -v node)"; return; fi
   for candidate in "$tools"/node/*/bin/node; do
     [ -x "$candidate" ] && [ "$(node_major "$candidate")" -ge 24 ] 2>/dev/null && { echo "$candidate"; return; }
   done
@@ -94,15 +95,18 @@ cd "$installation"
 if ! prebuilt; then
   say "Building WIRE"
   npm_cli="$(dirname "$node")/../lib/node_modules/npm/bin/npm-cli.js"
-  PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" ci --no-audit --no-fund
-  PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" run build
+  if [ -f "$npm_cli" ]; then npm() { PATH="$(dirname "$node"):$PATH" "$node" "$npm_cli" "$@"; }
+  else command -v npm >/dev/null || fail "npm wasn't found with Node.js in WSL. Install npm (for example: sudo apt install npm), then try again."; npm() { PATH="$(dirname "$node"):$PATH" command npm "$@"; }
+  fi
+  npm ci --no-audit --no-fund
+  npm run build
 fi
 mkdir -p "$store"
 if [ "$port" = auto ]; then
   if [ -f scripts/choose-port.mjs ]; then
     port="$("$node" scripts/choose-port.mjs --record "$binding")" || fail "No free port for WIRE."
   else
-    port=4000
+    port="${WIRE_PORT:-4000}"
   fi
   echo "WIRE-PORT: $port"
 fi

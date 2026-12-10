@@ -432,7 +432,8 @@ export async function setupWsl({ port = "auto", repository = WIRE_REPOSITORY, re
     const bash = (command, ...args) => platform === "win32" ? ["wsl.exe", ["-e", "bash", "-lc", command, "wire", ...args]] : ["bash", ["-lc", command, "wire", ...args]];
     await exec(...bash(`mkdir -p "$HOME/.local/share/WIRE" && printf '%s' "$1" > "${WSL_SCRIPT}"`, script.replaceAll("\r\n", "\n")), { signal });
     let chosen = Number(port);
-    await exec(...bash(`bash "${WSL_SCRIPT}" setup "$1" "$2" "$3" "$4"`, repository, String(port), (await version) ?? "", node ? path.dirname(node) : ""), {
+    // WIRE_PORT is where a free port is looked for, as on Windows (choose-port.mjs), and the port when WIRE can't choose one.
+    await exec(...bash(`WIRE_PORT="$5" bash "${WSL_SCRIPT}" setup "$1" "$2" "$3" "$4"`, repository, String(port), (await version) ?? "", node ? path.dirname(node) : "", String(defaultPort())), {
         signal,
         onLine: line => {
             if (line.startsWith("WIRE-SETUP: ")) report(line.slice(12));

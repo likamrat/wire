@@ -392,6 +392,7 @@ test("finding a WIRE set up in WSL never starts WSL", async () => {
 
 test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
     const { setupWsl } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const { defaultPort } = await import("../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs");
     const { WSL_MARKER } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-"));
     const offline = { windowsNode: async () => "C:\\Local\\WIRE\\node\\node-v24\\node.exe", reachable: async () => {} };
@@ -399,20 +400,51 @@ test("WSL setup leaves a Windows record of the WIRE it set up", async () => {
         await setupWsl({ port: 4000, platform: "win32", exec: async () => {}, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: null, ...offline });
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4000, copilot: true });
         await rm(path.join(root, "WIRE"), { recursive: true });
-        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-4) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
+        await assert.rejects(setupWsl({ platform: "win32", exec: async (file, args) => { if (args.at(-5) === "https://github.com/likamrat/wire.git") throw new Error("build failed"); },
             windowsAppData: async () => ({ windows: "C:\\Local", local: root }), version: "0.2.16", ...offline }), /build failed/);
         assert.equal(existsSync(path.join(root, "WIRE", WSL_MARKER)), false, "a failed setup leaves no record");
         // The port WSL setup chose, from its WIRE-PORT line, is what the record keeps; Windows Node.js goes with it for the app's history.
         const seen = [];
         await setupWsl({ platform: "win32", version: "0.2.16", windowsAppData: async () => ({ windows: "C:\\Local", local: root }), ...offline,
-            exec: async (file, args, options) => { seen.push(args.slice(-4)); options?.onLine?.("WIRE-PORT: 4001"); } });
-        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16", "C:\\Local\\WIRE\\node\\node-v24"]);
+            exec: async (file, args, options) => { seen.push(args.slice(-5)); options?.onLine?.("WIRE-PORT: 4001"); } });
+        assert.deepEqual(seen.at(-1), ["https://github.com/likamrat/wire.git", "auto", "0.2.16", "C:\\Local\\WIRE\\node\\node-v24", String(defaultPort())],
+            "the usual port goes along, for a release that can't choose one");
         assert.deepEqual(JSON.parse(readFileSync(path.join(root, "WIRE", WSL_MARKER), "utf8")), { port: 4001, copilot: true });
         // Windows that can't reach the WIRE in WSL is named, not waited on for 3 minutes.
         await rm(path.join(root, "WIRE", WSL_MARKER));
         await assert.rejects(setupWsl({ platform: "win32", version: null, windowsAppData: async () => ({ windows: "C:\\Local", local: root }), windowsNode: offline.windowsNode,
             exec: async () => {}, reachable: async () => { throw new Error("WIRE is running in WSL, but Windows can't reach it on port 4000."); } }), /can't reach it/);
         assert.equal(existsSync(path.join(root, "WIRE", WSL_MARKER)), false, "an unreachable WIRE isn't recorded as set up");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+// A Node.js 24 already in WSL is often a link (~/.local/bin/node, nvm, a package manager); npm sits beside the real file.
+test("WSL setup builds with the npm beside a linked Node.js, on the usual port for a release that can't choose one", { skip: process.platform !== "linux" }, async () => {
+    const { execFile } = await import("node:child_process");
+    const { chmod, symlink } = await import("node:fs/promises");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-script-"));
+    const stub = async (file, body) => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, `#!/bin/bash\n${body}\n`); await chmod(file, 0o755); };
+    try {
+        const log = path.join(root, "calls.log");
+        await stub(path.join(root, "nodejs", "bin", "node"), `[ "$1" = --version ] && { echo v24.1.0; exit 0; }; echo "node $*" >> "${log}"`);
+        await mkdir(path.join(root, "nodejs", "lib", "node_modules", "npm", "bin"), { recursive: true });
+        await writeFile(path.join(root, "nodejs", "lib", "node_modules", "npm", "bin", "npm-cli.js"), "");
+        await mkdir(path.join(root, "bin"), { recursive: true });
+        await symlink(path.join(root, "nodejs", "bin", "node"), path.join(root, "bin", "node"));
+        await stub(path.join(root, "bin", "curl"), "exit 0");
+        await stub(path.join(root, "bin", "git"), `[ "$1" = clone ] || exit 1; t="\${@: -1}"; mkdir -p "$t/.git" "$t/scripts"; touch "$t/package.json" "$t/scripts/launch.mjs"`);
+        await stub(path.join(root, "bin", "setsid"), `shift; "$@"`);
+        const script = new URL("../../plugin/com.github.copilot/extensions/wire/wsl-setup.sh", import.meta.url).pathname;
+        const env = { HOME: root, PATH: `${path.join(root, "bin")}:/usr/bin:/bin`, WIRE_PORT: "4947" };
+        const { stdout } = await new Promise((resolve, reject) => execFile("bash", [script, "setup", "https://example.invalid/wire.git", "auto", "", ""], { env },
+            (error, stdout, stderr) => error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve({ stdout })));
+        assert.match(stdout, /^WIRE-PORT: 4947$/m);
+        const calls = readFileSync(log, "utf8");
+        assert.match(calls, /nodejs\/bin\/\.\.\/lib\/node_modules\/npm\/bin\/npm-cli\.js ci /);
+        assert.match(calls, /scripts\/launch\.mjs --port 4947/);
+        assert.match(readFileSync(path.join(root, ".local", "share", "WIRE", "copilot-wsl.json"), "utf8"), /"port":4947,"copilot":true/);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
