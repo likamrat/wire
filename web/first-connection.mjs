@@ -38,6 +38,7 @@ export const firstConnectionStyles = `
 .first-connection-steps>li[hidden] {display:none}
 .first-connection-step-mark {flex:none;display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--control);border-radius:50%;font-size:var(--type-small);color:var(--muted)}
 .first-connection-step-mark:has(.wire-icon) {border:0;color:var(--success)}
+.first-connection-step-mark[data-tone=partial] {color:var(--warning)}
 .first-connection-step-mark .wire-icon {width:24px;height:24px}
 .first-connection-steps:not(:has(#welcomeAgentStep:not([hidden]))) .first-connection-step-mark {display:none}
 .first-connection-step-text {flex:1;min-width:0}

@@ -1457,6 +1457,36 @@ test("the welcome's second step adds the WIRE agent in place, and closing the we
     assert.equal(mutations.length, 0, "adding the agent doesn't approve or change any source");
 });
 
+for (const frontend of ["bundled", "react"]) test(`when Add works on Windows but not in WSL, the welcome's second step says so and retries WSL (${frontend})`, { timeout: 60000 }, async t => {
+    const reason = "\"copilot plugin marketplace add likamrat/wire\" failed: /usr/bin/env: ‘node’: No such file or directory";
+    let adds = 0, adding = false, windows = false, wsl = false, result = null;
+    const copilotAgent = {
+        status: async () => ({ available: true, added: windows, adding, places: [{ id: "local", label: "Windows", added: windows }, { id: "wsl:Ubuntu", label: "WSL (Ubuntu)", added: wsl }], ...(result && { result }) }),
+        add() {
+            const retry = ++adds > 1; adding = true;
+            setTimeout(() => {
+                adding = false;
+                if (retry) { wsl = true; result = { outcomes: [{ id: "wsl:Ubuntu", label: "WSL (Ubuntu)", outcome: "added" }] }; return; }
+                windows = true;
+                result = { outcomes: [{ id: "local", label: "Windows", outcome: "added" }, { id: "wsl:Ubuntu", label: "WSL (Ubuntu)", outcome: "failed", reason, short: "Node.js wasn't found" }],
+                    failed: [`WSL (Ubuntu): ${reason}`], commands: [] };
+            }, 400);
+            return { adding: true };
+        },
+    };
+    const { page, runtime } = await setup(t, { copilotAgent, frontend });
+    await page.goto(runtime.url); await ready(page);
+    const step = page.getByRole("dialog", { name: "Welcome to WIRE" }).locator("#welcomeAgentStep");
+    await step.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(step.locator(".first-connection-step-text")).toHaveText("Added on Windows. Not added in WSL (Ubuntu): Node.js wasn't found.");
+    await expect(step.locator(".first-connection-step-mark")).toHaveAttribute("data-tone", "partial");
+    await expect(step.locator(".first-connection-step-done"), "no Added while WSL is missing").toHaveCount(0);
+    await step.getByRole("button", { name: "Try again in WSL (Ubuntu)" }).click();
+    await expect(step.locator(".first-connection-step-done")).toHaveText("Added");
+    await expect(step.locator(".first-connection-step-text")).toHaveText("Add the WIRE agent to GitHub Copilot");
+    assert.equal(adds, 2);
+});
+
 test("a welcome that becomes ready after the user has started doesn't take their focus", { timeout: 30000 }, async t => {
     const { page, runtime, mutations } = await setup(t);
     const release = Promise.withResolvers(), held = Promise.withResolvers();

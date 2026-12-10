@@ -178,7 +178,11 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
         if (!step || !slot) return;
         step.hidden = status?.available !== true;
         if (step.hidden) return;
-        const state = buttonState(), mark = step.querySelector(".first-connection-step-mark");
+        const state = offerState(), mark = step.querySelector(".first-connection-step-mark");
+        const text = step.querySelector(".first-connection-step-text"), partial = partly().length > 0;
+        // After a partly working Add the row says what the notice says, with a warning mark, and retries the rest.
+        text.textContent = partial ? sentence()[0] : "Add the WIRE agent to GitHub Copilot";
+        mark.dataset.tone = partial ? "partial" : "";
         if (state === "added") {
             mark.replaceChildren(ux.icon("result-success"));
             const done = document.createElement("span");
@@ -186,7 +190,8 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
             slot.replaceChildren(done);
             return;
         }
-        mark.textContent = "2";
+        if (partial) mark.replaceChildren(ux.icon("warning"));
+        else mark.textContent = "2";
         let button = slot.querySelector(".copilot-agent-add");
         if (!button) { button = addButton(false); slot.replaceChildren(button); }
         paint(button, state);

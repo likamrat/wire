@@ -1250,7 +1250,10 @@ its action on the same row:
    approve them.
 2. **Add the WIRE agent to GitHub Copilot**, shown only on an installed WIRE
    whose agent isn't added yet: **Add** turns into **Adding**, then **Added**
-   with a check, in place. Adding the agent never approves or changes a source.
+   with a check, in place. If it's added on Windows but not in a WSL
+   distribution, the row instead says where it failed and why, with a warning
+   mark and **Try again in WSL (Ubuntu)**. Adding the agent never approves or
+   changes a source.
 
 With one step, the welcome shows no step numbers.
 
