@@ -150,8 +150,32 @@ export function portListening(port, { host = "127.0.0.1", timeoutMs = 1000 } = {
  * Tracks one start per plugin process. stage: idle | starting | waiting | ready | failed | missing.
  * WIRE.exe itself refuses a second launcher, so concurrent sessions can't start two.
  */
-// WIRE set up in WSL by the plugin, started by the script setup left there.
-export const WSL_START = 'wsl.exe -e bash -lc "bash ~/.local/share/WIRE/wire-wsl.sh start"';
+// WIRE set up in WSL by the plugin, started by the script setup left there, refreshed first so a WIRE set up by an
+// older plugin starts the same way. The script answers only once WIRE's health check does (ready), Node.js stopped
+// first (failed, with the reason from WIRE's start log), or WIRE is still starting after the script's minute.
+export const WSL_START = 'f="$HOME/.local/share/WIRE/wire-wsl.sh"; if [ -f "$HOME/.local/share/WIRE/copilot-wsl.json" ]; then printf "%s" "$1" > "$f"; fi; bash "$f" start';
+export async function startWsl({ exec = run, platform = process.platform, script = readFile(new URL("./wsl-setup.sh", import.meta.url), "utf8") } = {}) {
+    const text = (await script).replaceAll("\r\n", "\n");
+    const [file, args] = platform === "win32" ? ["wsl.exe", ["-e", "bash", "-lc", WSL_START, "wire", text]] : ["bash", ["-lc", WSL_START, "wire", text]];
+    try {
+        const { stdout } = await exec(file, args, { windowsHide: true, timeout: 90000 });
+        return /^WIRE-START: ready$/m.test(stdout) ? { stage: "ready" } : { stage: "starting" };
+    } catch (error) {
+        const reason = `${error.stderr ?? ""}\n${error.stdout ?? ""}`.match(/^WIRE-START-ERROR: (.+)$/m)?.[1]?.trim();
+        return { stage: "failed", reason: reason ?? (error.killed ? "WSL didn't answer within 90 seconds."
+            : `wsl.exe stopped before WIRE started (${String(error.stderr || error.message).trim().split(/\r?\n/).at(-1).slice(0, 200)}).`) };
+    }
+}
+
+// A WSL start that failed, in one plain line. WIRE's own refusal keeps its words and next step; anything else gets Try
+// again, then setting WIRE up again, with the start log's reason as detail.
+export function wslStartFailure(reason) {
+    const text = String(reason ?? "").trim();
+    const logged = /^WIRE didn't start in WSL: (.*)\. Its log is (\S+)\.$/.exec(text);
+    if (!logged) return /^WIRE\b/.test(text) ? { message: text } : { message: "WIRE didn't start in WSL. {retry-semi} if it happens again, set WIRE up again in WSL.", detail: text };
+    if (/^WIRE\b/.test(logged[1])) return plainStartFailure(logged[1]);
+    return { message: "WIRE didn't start in WSL. {retry-semi} if it happens again, set WIRE up again in WSL.", detail: `${logged[1]}; full log: ${logged[2]} in WSL` };
+}
 // Written beside WIRE's Windows records when WSL setup finishes, so finding that WIRE never starts WSL.
 export const WSL_MARKER = "wsl-setup.json";
 
@@ -195,6 +219,7 @@ export const portTaken = port => `Another program is using port ${port}, so WIRE
 export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (run copilot plugin update wire@wire), then open WIRE again.`;
 
 export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
+    startInWsl = () => startWsl(),
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
     identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null;
@@ -221,9 +246,12 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         else {
             set({ stage: "starting", ...(notice && { message: notice }) });
             // Every start the plugin makes is hidden and can't show a dialog, including WSL's.
-            try { await launch(host ? host.quiet ?? host.background : WSL_START, { hidden: true }); }
+            if (!host) {
+                const result = await startInWsl();
+                if (result.stage === "failed") return set({ stage: "failed", ...wslStartFailure(result.reason) });
+            } else try { await launch(host.quiet ?? host.background, { hidden: true }); }
             catch (error) {
-                if (!host?.quiet || !host.background) return set({ stage: "failed", message: error.message });
+                if (!host.quiet || !host.background) return set({ stage: "failed", message: error.message });
                 // App control can refuse WIRE.exe after it was installed; the host's Node.js launcher needs no new executable.
                 notice = `Windows refused to start WIRE.exe${error.windowsCode === undefined ? "" : ` (code ${error.windowsCode})`}; an app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.`;
                 try { await launch(host.background, { hidden: true }); }

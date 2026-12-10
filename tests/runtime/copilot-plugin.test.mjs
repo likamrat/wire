@@ -433,21 +433,96 @@ test("WSL setup builds with the npm beside a linked Node.js, on the usual port f
         await writeFile(path.join(root, "nodejs", "lib", "node_modules", "npm", "bin", "npm-cli.js"), "");
         await mkdir(path.join(root, "bin"), { recursive: true });
         await symlink(path.join(root, "nodejs", "bin", "node"), path.join(root, "bin", "node"));
-        await stub(path.join(root, "bin", "curl"), "exit 0");
+        await stub(path.join(root, "bin", "curl"), `case "$*" in *health*) echo '{"service":"workiq-evidence"}' ;; esac; exit 0`);
         await stub(path.join(root, "bin", "git"), `[ "$1" = clone ] || exit 1; t="\${@: -1}"; mkdir -p "$t/.git" "$t/scripts"; touch "$t/package.json" "$t/scripts/launch.mjs"`);
-        await stub(path.join(root, "bin", "setsid"), `shift; "$@"`);
+        await stub(path.join(root, "bin", "setsid"), `[ "$1" = -f ] && shift; exec "$@"`);
         const script = new URL("../../plugin/com.github.copilot/extensions/wire/wsl-setup.sh", import.meta.url).pathname;
         const env = { HOME: root, PATH: `${path.join(root, "bin")}:/usr/bin:/bin`, WIRE_PORT: "4947" };
         const { stdout } = await new Promise((resolve, reject) => execFile("bash", [script, "setup", "https://example.invalid/wire.git", "auto", "", ""], { env },
             (error, stdout, stderr) => error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve({ stdout })));
         assert.match(stdout, /^WIRE-PORT: 4947$/m);
+        assert.match(stdout, /^WIRE-START: ready$/m, "setup says WIRE started only once its health check answers");
         const calls = readFileSync(log, "utf8");
         assert.match(calls, /nodejs\/bin\/\.\.\/lib\/node_modules\/npm\/bin\/npm-cli\.js ci /);
         assert.match(calls, /scripts\/launch\.mjs --port 4947/);
-        assert.match(readFileSync(path.join(root, ".local", "share", "WIRE", "copilot-wsl.json"), "utf8"), /"port":4947,"copilot":true/);
+        assert.match(readFileSync(path.join(root, ".local", "share", "WIRE", "copilot-wsl.json"), "utf8"),
+            new RegExp(`"port":4947,"copilot":true,"windowsNode":"","node":"${path.join(root, "nodejs", "bin", "node")}"`), "setup records the Node.js it chose");
     } finally {
         await rm(root, { recursive: true, force: true });
     }
+});
+
+// What a WSL start does, with stand-ins for Node.js and curl: health answers only once the Node.js setup recorded is running.
+test("a WSL start uses the Node.js setup recorded, and says why when Node.js stops before WIRE answers", { skip: process.platform !== "linux" }, async () => {
+    const { execFile } = await import("node:child_process");
+    const { chmod } = await import("node:fs/promises");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-wsl-start-"));
+    const stub = async (file, body) => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, `#!/bin/bash\n${body}\n`); await chmod(file, 0o755); };
+    const share = path.join(root, ".local", "share"), calls = path.join(root, "calls.log"), up = path.join(root, "up");
+    const script = new URL("../../plugin/com.github.copilot/extensions/wire/wsl-setup.sh", import.meta.url).pathname;
+    const start = () => new Promise(resolve => execFile("bash", [script, "start"], { env: { HOME: root, PATH: `${path.join(root, "bin")}:/usr/bin:/bin`, WIRE_START_WAIT: "3" } },
+        (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr })));
+    const binding = node => writeFile(path.join(share, "WIRE", "copilot-wsl.json"), JSON.stringify({ installation: path.join(share, "WorkIQEvidence", "installation-main"), port: 4950, copilot: true, windowsNode: "", node }));
+    try {
+        const node = (name, body) => stub(path.join(root, name, "bin", "node"), `[ "$1" = --version ] && { echo v24.2.0; exit 0; }; echo "${name} $*" >> "${calls}"; ${body}`);
+        await node("recorded", `[ -f "${root}/fail" ] && { echo "    at Module._load (node:internal)"; echo "Error: Cannot find module 'x'" >&2; echo "Node.js v24.2.0"; exit 1; }; touch "${up}"; sleep 2`);
+        await node("other", `touch "${up}"; sleep 2`);
+        await mkdir(path.join(root, "bin"), { recursive: true });
+        const { symlink } = await import("node:fs/promises");
+        await symlink(path.join(root, "other", "bin", "node"), path.join(root, "bin", "node"));
+        await stub(path.join(root, "bin", "curl"), `[ -f "${up}" ] && echo '{"service":"workiq-evidence"}'; exit 0`);
+        await mkdir(path.join(share, "WorkIQEvidence", "installation-main", "scripts"), { recursive: true });
+        await mkdir(path.join(share, "WIRE"), { recursive: true });
+        await binding(path.join(root, "recorded", "bin", "node"));
+
+        const ready = await start();
+        assert.deepEqual([ready.code, ready.stdout.trim()], [0, "WIRE-START: ready"]);
+        assert.match(readFileSync(calls, "utf8"), /^recorded scripts\/launch\.mjs --port 4950$/m, "the recorded Node.js, not the first one on PATH");
+        assert.doesNotMatch(readFileSync(calls, "utf8"), /^other /m);
+
+        await rm(up, { force: true }); await writeFile(path.join(root, "fail"), "");
+        const failed = await start();
+        assert.equal(failed.code, 1);
+        assert.equal(failed.stdout, "", "a start that stopped is never reported as started");
+        assert.equal(failed.stderr.trim(), `WIRE-START-ERROR: WIRE didn't start in WSL: Error: Cannot find module 'x'. Its log is ${path.join(share, "WIRE", "wire.log")}.`);
+
+        await binding(path.join(root, "gone", "bin", "node"));
+        const missing = await start();
+        assert.equal(missing.stderr.trim(), `WIRE-START-ERROR: WIRE can't start in WSL: the Node.js it was set up with (${path.join(root, "gone", "bin", "node")}) is missing or older than 24. Set WIRE up again in WSL.`);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("the plugin's WSL start reports started only when WIRE answers, and a failed start in one plain line with its reason", async () => {
+    const { startWsl, wslStartFailure, startFailure } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const runs = [];
+    const answer = (stdout, stderr) => async (file, args) => {
+        runs.push([file, ...args]);
+        if (stderr) throw Object.assign(new Error("Command failed"), { code: 1, stdout: "", stderr });
+        return { stdout };
+    };
+    assert.deepEqual(await startWsl({ exec: answer("WIRE-START: ready\n"), platform: "win32", script: "echo new" }), { stage: "ready" });
+    assert.deepEqual(runs[0].slice(0, 4), ["wsl.exe", "-e", "bash", "-lc"]);
+    assert.equal(runs[0].at(-1), "echo new", "the start refreshes WSL's start script, so a WIRE set up earlier starts the same way");
+    assert.deepEqual(await startWsl({ exec: answer("WIRE-START: starting\n"), platform: "win32", script: "" }), { stage: "starting" });
+    const log = "/home/me/.local/share/WIRE/wire.log";
+    const failed = await startWsl({ exec: answer("", `WIRE-START-ERROR: WIRE didn't start in WSL: Error: Cannot find module 'x'. Its log is ${log}.\n`), platform: "win32", script: "" });
+    assert.equal(startFailure(wslStartFailure(failed.reason), { panel: true }), "WIRE didn't start in WSL. Choose Try again in the WIRE panel; if it happens again, set WIRE up again in WSL. "
+        + `(WIRE's recorded reason: Error: Cannot find module 'x'; full log: ${log} in WSL)`);
+    // WIRE's own refusal keeps its words and next step.
+    const refused = "WIRE stopped unexpectedly last time (for example when the computer restarted), and it can't confirm its data is safe to reopen yet. Nothing was changed.";
+    assert.deepEqual(wslStartFailure(`WIRE didn't start in WSL: ${refused}. Its log is ${log}.`), { message: refused });
+
+    let looked = 0;
+    const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => null, wsl: async () => true, pollMs: 1, sleep: async () => {},
+        startInWsl: async () => failed, findWire: async () => { looked++; return null; } });
+    const status = await launcher.ensure();
+    assert.equal(status.stage, "failed");
+    assert.equal(looked, 0, "a failed WSL start is said at once, not after the 3-minute wait");
+    const ready = createLauncher({ port: 4000, listening: async () => false, appData: async () => null, wsl: async () => true, pollMs: 1, sleep: async () => {},
+        startInWsl: async () => ({ stage: "ready" }), findWire: async () => ({ origin: "http://127.0.0.1:4000" }) });
+    assert.deepEqual((({ stage, url }) => ({ stage, url }))(await ready.ensure()), { stage: "ready", url: "http://127.0.0.1:4000/" });
 });
 
 test("Windows that can't reach WIRE in WSL says why: localhost forwarding, or WIRE didn't start", async () => {

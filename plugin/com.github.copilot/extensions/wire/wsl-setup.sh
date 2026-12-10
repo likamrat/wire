@@ -7,31 +7,71 @@ base="$share/WorkIQEvidence"; installation="$base/installation-main"; store="$ba
 tools="$share/WIRE"; binding="$tools/copilot-wsl.json"; log="$tools/wire.log"
 say() { echo "WIRE-SETUP: $1"; }
 fail() { echo "WIRE-SETUP-ERROR: $1" >&2; exit 1; }
+# A failed start reads WIRE-START-ERROR in the plugin; during setup it's setup's own error.
+start_fail() { [ "$mode" = start ] && { echo "WIRE-START-ERROR: $1" >&2; exit 1; }; fail "$1"; }
 
 node_major() { "$1" --version 2>/dev/null | sed -n 's/^v\([0-9]*\)\..*/\1/p'; }
+node_ok() { [ -x "$1" ] && [ "$(node_major "$1")" -ge 24 ] 2>/dev/null; }
 
 find_node() {
   # The real file, not a link to it (e.g. ~/.local/bin/node), so npm is found beside it.
-  if command -v node >/dev/null && [ "$(node_major "$(command -v node)")" -ge 24 ] 2>/dev/null; then readlink -f "$(command -v node)"; return; fi
+  if command -v node >/dev/null && node_ok "$(command -v node)"; then readlink -f "$(command -v node)"; return; fi
   for candidate in "$tools"/node/*/bin/node; do
-    [ -x "$candidate" ] && [ "$(node_major "$candidate")" -ge 24 ] 2>/dev/null && { echo "$candidate"; return; }
+    node_ok "$candidate" && { echo "$candidate"; return; }
   done
   return 1
 }
 
+# The Node.js setup chose for this WIRE, never whatever a login shell finds first. Setup records it in the
+# binding; one set up before that used its own download when there is one, else the Node.js on PATH then.
+setup_node() {
+  if [ -n "$recorded" ]; then node_ok "$recorded" && echo "$recorded"; return; fi
+  for candidate in "$tools"/node/*/bin/node; do
+    node_ok "$candidate" && { echo "$candidate"; return; }
+  done
+  find_node
+}
+
+healthy() { curl -fsS --max-time 2 "http://127.0.0.1:$port/health" 2>/dev/null | grep -q '"service":"workiq-evidence"'; }
+
+# The first line of what this start wrote to the log that says why it stopped, else its last line.
+start_reason() {
+  new="$(tail -c +"$(($1 + 1))" "$log" 2>/dev/null | tr -d '\r' | grep -v -E '^[[:space:]]*($|at |\^|[{}]|Node\.js v|throw )' || true)"
+  line="$(printf '%s\n' "$new" | grep -m1 -E 'Error|error|^WIRE|could not|couldn.t|can.t|refused|denied' || true)"
+  [ -n "$line" ] || line="$(printf '%s\n' "$new" | tail -n 1)"
+  printf '%s' "$line" | sed 's/^[[:space:]]*//' | cut -c1-300
+}
+
 start_wire() {
-  node="$(find_node)" || fail "Node.js 24 wasn't found. Set WIRE up again."
   mkdir -p "$tools"
   cd "$installation"
   # The Windows Node.js setup added, first on PATH, so WIRE can read the Copilot app history on Windows.
   wn="$(sed -n 's/.*"windowsNode":"\([^"]*\)".*/\1/p' "$binding" 2>/dev/null || true)"
   [ -n "$wn" ] && [ -d "$wn" ] && PATH="$wn:$PATH"
-  WORKIQ_EVIDENCE_DATA_DIR="$store" PATH="$PATH" setsid -f "$node" scripts/launch.mjs --port "$port" >>"$log" 2>&1 </dev/null
+  before="$({ wc -c <"$log"; } 2>/dev/null || echo 0)"
+  # setsid without -f keeps this Node.js's process ID, so a start that dies is seen, not reported as started.
+  WORKIQ_EVIDENCE_DATA_DIR="$store" PATH="$PATH" setsid "$node" scripts/launch.mjs --port "$port" >>"$log" 2>&1 </dev/null &
+  pid=$!
+  disown "$pid" 2>/dev/null || true
+  # Started means WIRE's health check answers. A Node.js that stops first fails with the reason from its log.
+  for _ in $(seq $((${WIRE_START_WAIT:-60} * 4))); do
+    healthy && { echo "WIRE-START: ready"; return 0; }
+    if ! kill -0 "$pid" 2>/dev/null; then
+      healthy && { echo "WIRE-START: ready"; return 0; }
+      reason="$(start_reason "$before")"
+      start_fail "WIRE didn't start in WSL: ${reason:-Node.js stopped before WIRE answered, and its log says nothing}. Its log is $log."
+    fi
+    sleep 0.25
+  done
+  # Still running but not answering yet: the caller keeps waiting for it.
+  echo "WIRE-START: starting"
 }
 
 if [ "$mode" = "start" ]; then
-  [ -f "$binding" ] || fail "WIRE isn't set up in WSL."
+  [ -f "$binding" ] || start_fail "WIRE isn't set up in WSL. Set it up again."
   port="$(sed -n 's/.*"port":\([0-9]*\).*/\1/p' "$binding")"
+  recorded="$(sed -n 's/.*"node":"\([^"]*\)".*/\1/p' "$binding")"
+  node="$(setup_node)" || start_fail "WIRE can't start in WSL: the Node.js it was set up with${recorded:+ ($recorded)} is missing or older than 24. Set WIRE up again in WSL."
   start_wire
   exit 0
 fi
@@ -112,6 +152,6 @@ if [ "$port" = auto ]; then
 fi
 wn=""
 [ -n "$windows_node" ] && command -v wslpath >/dev/null && wn="$(wslpath -u "$windows_node" 2>/dev/null || true)"
-printf '{"installation":"%s","store":"%s","port":%s,"copilot":true,"windowsNode":"%s"}\n' "$installation" "$store" "$port" "$wn" >"$binding"
+printf '{"installation":"%s","store":"%s","port":%s,"copilot":true,"windowsNode":"%s","node":"%s"}\n' "$installation" "$store" "$port" "$wn" "$node" >"$binding"
 say "Starting WIRE"
 start_wire
