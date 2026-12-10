@@ -91,6 +91,16 @@ To update, choose **Update** next to **wire** in **Settings > Plugins**, or run
 `copilot plugin update wire@wire`. Plugin updates can also come between WIRE
 releases; they change only the plugin.
 
+- **The agent tells you.** When a newer WIRE agent & skills is published, or
+  your WIRE and its agent & skills are out of step, one WIRE answer per chat
+  ends with a one-line note and the step to take. The plugin checks at most
+  once a day and says nothing when it can't check.
+- **Or ask it to update.** Say "update the WIRE agent" and approve the step
+  Copilot asks about. The agent runs Copilot's own plugin update and tells you
+  the new version. Then reload extensions or start a new chat.
+- **WIRE itself** updates from its own **Update and restart**, so the agent
+  points you there instead of updating WIRE.
+
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
 running on Windows. If **Update** doesn't change **wire**'s version, it was
 installed from a folder, and the WIRE panel says so above WIRE with the command

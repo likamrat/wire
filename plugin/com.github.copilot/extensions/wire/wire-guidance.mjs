@@ -269,12 +269,13 @@ export function answerText(guided) {
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
     const parts = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
     if (!parts.length) return null;
+    if (guided.updateNote) parts.push(guided.updateNote);
     // What a group already says in the answer (its request, its recorded error) isn't sent twice.
     const SAID = ["request", "message", "summary", "recorded"];
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote"].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
@@ -814,9 +815,11 @@ export function fitted(sent) {
 
 // One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
 // word for word and what the user can do, instead of a generic error.
-export async function toolResult(tool, input, run) {
+// `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
+export async function toolResult(tool, input, run, { note = null } = {}) {
     try {
-        const guided = leading(guide(tool, input, await run()));
+        let guided = leading(guide(tool, input, await run()));
+        if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
         const sent = forAgent(tool, guided);
         const result = { textResultForLlm: fitted(sent), resultType: "success" };
         // The whole guided result for the completion check, which isn't sent to the app.

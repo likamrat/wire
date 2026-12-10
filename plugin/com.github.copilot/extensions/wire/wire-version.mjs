@@ -1,0 +1,110 @@
+// Whether the user's WIRE agent & skills (this plugin) are behind the published release, or out of step with their WIRE, said once
+// per session in one line; and the update the user asks for, run through Copilot's own plugin command. Never blocks an answer:
+// the check runs in the background, at most once a day, and a failed or offline check says nothing.
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+// The catalog Copilot's plugin Update reads (wire@wire): the version it would install now.
+export const CATALOG_URL = "https://raw.githubusercontent.com/likamrat/wire/main/.github/plugin/marketplace.json";
+// The /health pluginApi this plugin was built against. WIRE without one predates it (still works); a higher one is a newer WIRE.
+export const KNOWN_PLUGIN_API = 1;
+export const UPDATE_COMMAND = "copilot plugin update wire@wire";
+const DAY = 24 * 60 * 60 * 1000;
+
+export function installedVersion(root = new URL("../../../", import.meta.url)) {
+    try { return JSON.parse(readFileSync(new URL("plugin.json", root), "utf8")).version ?? null; } catch { return null; }
+}
+
+// Semantic versions, a pre-release (0.2.16-test.3) before its release; null when either isn't a version.
+export function compareVersions(a, b) {
+    const parse = value => /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(value ?? "").trim());
+    const x = parse(a), y = parse(b);
+    if (!x || !y) return null;
+    for (let i = 1; i <= 3; i++) if (Number(x[i]) !== Number(y[i])) return Number(x[i]) < Number(y[i]) ? -1 : 1;
+    if (!x[4] || !y[4]) return x[4] ? -1 : y[4] ? 1 : 0;
+    const p = x[4].split("."), q = y[4].split(".");
+    for (let i = 0; i < Math.max(p.length, q.length); i++) {
+        if (p[i] === undefined || q[i] === undefined) return p[i] === undefined ? -1 : 1;
+        const m = /^\d+$/.test(p[i]) && /^\d+$/.test(q[i]) ? Number(p[i]) - Number(q[i]) : p[i].localeCompare(q[i]);
+        if (m) return m < 0 ? -1 : 1;
+    }
+    return 0;
+}
+
+// The published version, from a cache at most a day old, else the catalog; null when it can't be read.
+export async function publishedVersion({ fetchImpl = fetch, cacheFile = null, now = () => Date.now(), timeoutMs = 3000 } = {}) {
+    let cached = null;
+    if (cacheFile) try { cached = JSON.parse(await readFile(cacheFile, "utf8")); } catch {}
+    if (cached && Number.isFinite(cached.checkedAt) && now() - cached.checkedAt < DAY && now() >= cached.checkedAt) return cached.latest ?? null;
+    let latest = null;
+    try {
+        const response = await fetchImpl(CATALOG_URL, { signal: AbortSignal.timeout(timeoutMs) });
+        const catalog = response.ok ? await response.json() : null;
+        const version = catalog?.plugins?.find(item => item?.name === "wire")?.version;
+        latest = compareVersions(version, version) === 0 ? version : null;
+    } catch {}
+    // A failed check is remembered too, so an offline computer isn't asked again until tomorrow.
+    if (cacheFile) try { await mkdir(path.dirname(cacheFile), { recursive: true }); await writeFile(cacheFile, JSON.stringify({ checkedAt: now(), latest })); } catch {}
+    return latest;
+}
+
+// The one line for the user, or null: a newer WIRE agent & skills first, then WIRE and its agent & skills out of step.
+export function noticeLine({ installed, latest, health }) {
+    // A test copy (0.2.16-test.N) is never told to move to the release.
+    if (installed && !/-test\b/i.test(installed) && compareVersions(installed, latest) === -1)
+        return `A newer WIRE agent & skills (v${latest}) is available: ask me to update it, or run ${UPDATE_COMMAND}.`;
+    if (!health || health.service !== "workiq-evidence") return null;
+    const api = typeof health.pluginApi === "number" ? health.pluginApi : 0;
+    if (api > KNOWN_PLUGIN_API) return `Your WIRE is newer than its WIRE agent & skills: ask me to update them, or run ${UPDATE_COMMAND}.`;
+    if (api < KNOWN_PLUGIN_API) return "Your WIRE is older than its WIRE agent & skills: in WIRE, choose Update and restart (in its update notice or Settings > General).";
+    return null;
+}
+
+// Once per session: the check starts at once and in the background; a tool result carries the line only when it's ready.
+export function createVersionNotice({ installed = installedVersion(), latest, health }) {
+    let line = null, shown = false;
+    const ready = Promise.all([Promise.resolve().then(latest).catch(() => null), Promise.resolve().then(health).catch(() => null)])
+        .then(([published, body]) => { line = noticeLine({ installed, latest: published, health: body }); }).catch(() => {});
+    return {
+        ready,
+        pending: () => shown ? null : line,
+        shown() { if (line) shown = true; },
+    };
+}
+
+// The Copilot CLI to run the update with: the one the Copilot app ships (newest), else copilot on the PATH.
+export function copilotCli({ env = process.env, platform = process.platform } = {}) {
+    if (env.WIRE_COPILOT_CLI) return env.WIRE_COPILOT_CLI;
+    const base = platform === "win32" && env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, "copilot-sdk", "cli") : null;
+    try {
+        const newest = base && readdirSync(base).filter(name => /^\d+\.\d+\.\d+/.test(name))
+            .sort((a, b) => compareVersions(b.split("-")[0], a.split("-")[0]) || b.localeCompare(a))
+            .map(name => path.join(base, name, "copilot.exe")).find(file => existsSync(file));
+        if (newest) return newest;
+    } catch {}
+    return "copilot";
+}
+
+const runCli = (cli, args) => new Promise((resolve, reject) => execFile(cli, args, { windowsHide: true, timeout: 120000 },
+    (error, stdout, stderr) => error ? reject(Object.assign(error, { said: `${stderr ?? ""}${stdout ?? ""}`.trim() })) : resolve(`${stdout ?? ""}${stderr ?? ""}`)));
+
+// Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
+// does for an existing install, and says the result in one line. Copilot asks the user before this tool runs.
+export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null } = {}) {
+    if (localCopy) return { updated: false, answer: `${localCopy.notice} ${localCopy.fix}` };
+    const versionIn = listing => /wire@wire \(v([^)\s]+)\)/.exec(String(listing ?? ""))?.[1] ?? null;
+    try {
+        await run(["plugin", "marketplace", "update", "wire"]);
+        await run(["plugin", "update", "wire@wire"]);
+        const now = versionIn(await run(["plugin", "list"])) ?? installed;
+        if (now && installed && compareVersions(now, installed) === 1)
+            return { updated: true, from: installed, to: now, answer: `Updated the WIRE agent & skills from v${installed} to v${now}. To use it, reload extensions in the Copilot app or start a new chat (in the CLI, a new session).` };
+        return { updated: false, to: now, answer: `The WIRE agent & skills are already the newest version${now ? ` (v${now})` : ""}.` };
+    } catch (error) {
+        const said = String(error?.said || error?.message || "").split(/\r?\n/).map(text => text.trim()).filter(Boolean).at(-1);
+        const reason = error?.code === "ENOENT" ? "the Copilot CLI wasn't found on this computer" : said || "the update command failed";
+        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}. To update yourself, run ${UPDATE_COMMAND}, or choose Update next to wire in the Copilot app's plugin settings.` };
+    }
+}

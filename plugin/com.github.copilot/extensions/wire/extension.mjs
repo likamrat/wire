@@ -19,6 +19,7 @@ import { createCompletionGuard, followAgent, questionFrom } from "./wire-complet
 import { readReference } from "./wire-reference.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
+import { createVersionNotice, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
 import { existsSync } from "node:fs";
@@ -174,7 +175,16 @@ const handlers = {
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
     wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
+    // Only when the user asked; Copilot asks them to approve it first (no skipPermission).
+    wire_update: async () => ({ responseType: "value", ...(await updatePlugin({ localCopy })) }),
 };
+// Whether a newer WIRE agent & skills is published, or WIRE and they are out of step: checked once in the background, said once.
+const versionNotice = createVersionNotice({
+    latest: () => publishedVersion({ cacheFile: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "version-check.json") : null }),
+    health: async () => { const response = await fetchImpl(`${(await where()).origin}/health`, { redirect: "error", signal: AbortSignal.timeout(1500) }); return response.ok ? response.json() : null; },
+});
+// Lookups that don't answer on their own carry no notice.
+const NO_NOTICE = new Set(["wire_reference", "wire_current_view", "wire_update"]);
 
 function tool(definition) {
     return {
@@ -183,7 +193,9 @@ function tool(definition) {
             const supporting = completion.supporting(definition.name);
             const words = completion.words() || await questionFrom(session, completion);
             input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, input ?? {}, words, evidence), words), words);
-            const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}));
+            const note = NO_NOTICE.has(definition.name) || supporting ? null : versionNotice.pending();
+            const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}), { note });
+            if (note && result.resultType === "success" && result.guided?.updateNote) versionNotice.shown();
             completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;
         },

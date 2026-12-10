@@ -1575,6 +1575,16 @@
                 }
             },
             "skipPermission": true
+        },
+        {
+            "name": "wire_update",
+            "title": "Update the WIRE agent & skills",
+            "description": "Only when the user asks to update the WIRE agent & skills (the WIRE plugin), for example after a notice that a newer version is available: runs Copilot's own plugin update for wire@wire and returns one line with the result and the reload step. Copilot asks the user to approve it first. Doesn't update WIRE itself, which updates from its own Update and restart.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            }
         }
     ]
 }
