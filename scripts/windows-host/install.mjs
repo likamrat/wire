@@ -8,7 +8,8 @@ import { choosePort, recordedPorts } from "../../lib/choose-port.mjs";
 
 // Returns the lines the command prints. Tests may name a compiler that is missing, as on a computer without csc.exe.
 // --port auto chooses a free port (lib/choose-port.mjs) and prints "WIRE-PORT: <n>"; --copilot marks a host set up by the Copilot plugin.
-export async function install(args = process.argv.slice(2), { compiler: chosenCompiler, choose = choosePort } = {}) {
+export async function install(args = process.argv.slice(2), { compiler: chosenCompiler, choose = choosePort, move = rename,
+    pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
     if (process.platform !== "win32") throw Error("The WIRE Windows host must be installed on native Windows.");
     const { values } = parseArgs({ args, options: { installation: { type: "string" }, "data-dir": { type: "string" },
         git: { type: "string" }, port: { type: "string", default: "4000" }, "start-installed": { type: "boolean" },
@@ -76,10 +77,28 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
         destination = path.join(base, id);
         if (!blocked) await copyFile(bridge, path.join(stage, "managed.mjs"));
         await writeFile(path.join(stage, "binding.json"), JSON.stringify(binding, null, 2));
-        try { await rename(stage, destination); }
-        catch (error) {
-            if (!["EEXIST", "EPERM", "ENOTEMPTY"].includes(error.code)) throw error;
-            throw Error(`This binding was not replaced. Check the existing Windows host at ${destination}.`);
+        // The folder's name is a hash of its contents, so one already there with the same binding is this launcher, put
+        // there by an earlier or concurrent setup. Windows can refuse the move for a moment while antivirus checks the
+        // new WIRE.exe, so a refused move is tried again before setup gives up.
+        const same = async () => {
+            try { return await readFile(path.join(destination, "binding.json"), "utf8") === JSON.stringify(binding, null, 2)
+                && (blocked || (await stat(path.join(destination, "WIRE.exe"))).isFile()); } catch { return false; }
+        };
+        for (let attempt = 0; ; attempt++) {
+            try { await move(stage, destination); break; }
+            catch (error) {
+                if (!["EEXIST", "EPERM", "ENOTEMPTY", "EBUSY", "EACCES"].includes(error.code)) throw error;
+                if (await same()) break;
+                if (["EEXIST", "ENOTEMPTY"].includes(error.code) || await stat(path.join(destination, "binding.json")).then(() => true, () => false)) {
+                    throw Error(`WIRE's Windows launcher wasn't registered: a different launcher is already in its folder, so nothing was replaced. `
+                        + `Remove the folder ${destination} if you no longer use it, then try again.`);
+                }
+                if (attempt >= 8) {
+                    throw Error(`WIRE's Windows launcher wasn't registered: Windows kept its new folder in use (${error.code}), often while antivirus checks it. `
+                        + "Nothing was changed. Try again in a minute.");
+                }
+                await pause(500 * (attempt + 1));
+            }
         }
     } finally { await rm(stage, { recursive: true, force: true }); }
     return [...(binding.fallback ? [`WIRE-HOST-NOTICE: ${binding.fallback}`] : []), ...(auto ? [`WIRE-PORT: ${binding.port}`] : []),

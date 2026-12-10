@@ -108,6 +108,38 @@ test("--port auto --copilot records the chosen port and the plugin's mark, and s
     await assert.rejects(install(args.map(value => value === "4799" ? "40000x" : value)), /or auto/);
 });
 
+test("a launcher folder Windows holds for a moment, or the same launcher already in place, still installs; a different one is refused plainly", { skip: process.platform !== "win32" }, async t => {
+    const { appData, args } = await fixture(t);
+    const { install } = await import("../../scripts/windows-host/install.mjs");
+    const { rename } = await import("node:fs/promises");
+    const saved = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = appData;
+    t.after(() => { process.env.LOCALAPPDATA = saved; });
+    const compiler = path.join(appData, "no-framework", "csc.exe");
+    // Antivirus scanning the new launcher makes Windows refuse the move for a moment.
+    let refused = 0;
+    const busy = async (from, to) => { if (refused++ < 2) throw Object.assign(new Error("operation not permitted"), { code: "EPERM" }); return rename(from, to); };
+    const first = await install(args, { compiler, move: busy, pause: async () => {} });
+    assert.equal(refused, 3);
+    await nodeHost(first);
+    // Setup run again (Try again, or a second chat) finds the same launcher already in place.
+    assert.deepEqual(await install(args, { compiler }), first);
+    await nodeHost(first);
+    // A different launcher in that folder is never replaced, and the message says what to do without a command line.
+    await writeFile(first.at(-1), JSON.stringify({ port: 1 }));
+    await assert.rejects(install(args, { compiler }), error => {
+        assert.match(error.message, /^WIRE's Windows launcher wasn't registered: a different launcher is already in its folder, so nothing was replaced\./);
+        assert.doesNotMatch(error.message, /install\.mjs|--installation/);
+        return true;
+    });
+    // Windows that keeps refusing the move gets a plain message too.
+    const always = async () => { throw Object.assign(new Error("operation not permitted"), { code: "EPERM" }); };
+    await rm(path.dirname(first.at(-1)), { recursive: true, force: true });
+    await assert.rejects(install(args, { compiler, move: always, pause: async () => {} }),
+        /^Error: WIRE's Windows launcher wasn't registered: Windows kept its new folder in use \(EPERM\), often while antivirus checks it\. Nothing was changed\. Try again in a minute\.$/);
+    assert.deepEqual((await readdir(path.join(appData, "WIRE", "WindowsHost"))).filter(name => name.startsWith("install-")), [], "no install stage is left");
+});
+
 test("release bundles keep the names and SHA256SUMS format plugin setup downloads and checks", async t => {
     const { bundleName, writeSums, buildBundles } = await import("../../scripts/build-release-bundle.mjs");
     assert.equal(bundleName("v0.2.16", "win32"), "wire-v0.2.16-win32-x64.tar.gz");
