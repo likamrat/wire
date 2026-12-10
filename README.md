@@ -72,20 +72,31 @@ also opens in your browser.
 > what doesn't work on a Mac yet.
 <!-- macos-support:end -->
 
-### Add the WIRE plugin
+### Add WIRE to GitHub Copilot
 
-1. In a terminal, run:
+<a id="add-the-wire-plugin"></a>
+
+WIRE's agent, skills and panel for Copilot work in both the Copilot app and the
+CLI.
+
+1. In a terminal, add the WIRE marketplace:
 
    ```sh
    copilot plugin marketplace add likamrat/wire
+   ```
+
+2. Install WIRE for Copilot:
+
+   ```sh
    copilot plugin install wire@wire
    ```
 
-2. In the Copilot app, reload extensions, then choose **WIRE** in the Canvas
-   picker. If WIRE isn't on this computer yet, it offers to set it up. If
-   **WIRE** isn't listed, turn on **wire** in **Settings > Plugins**.
+3. Open **WIRE** from the Canvas picker in the Copilot app, or ask the **WIRE**
+   agent a question. The first time, WIRE sets itself up on this computer.
 
-Or paste the [plugin install prompt](docs/copilot-plugin.md#ask-your-coding-agent-to-install-it)
+If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
+
+Or paste the [install prompt](docs/copilot-plugin.md#ask-your-coding-agent-to-install-it)
 into the Copilot CLI or app.
 
 See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
@@ -94,9 +105,12 @@ See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
 
 ### Install and start WIRE
 
-**With the plugin (Windows or WSL):** in the Copilot app, choose **WIRE** in the
-Canvas picker, then **Set up and start WIRE**, or **Use WSL instead**. Setup
-needs Git and installs Node.js 24 if it's missing.
+**From Copilot (Windows or WSL):** the first time you open WIRE or ask the WIRE
+agent, setup runs by itself, step by step, like a WIRE update. It takes a few
+minutes and gets anything that's missing, such as Node.js or Git.
+
+- To run WIRE in WSL, choose **Use Windows Subsystem for Linux (WSL) instead**.
+- In the CLI, the agent asks where WIRE should run.
 
 **By hand (Windows, WSL or Linux, Node.js 24 or newer):**
 

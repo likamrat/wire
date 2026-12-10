@@ -23,7 +23,7 @@ export const INSTALL_GUIDE = "https://github.com/likamrat/wire#install-and-run";
 
 // What a WIRE tool says when WIRE isn't on this computer. The CLI has no canvas, so it points to the app or the guide.
 export const notSetUp = inApp => inApp
-    ? "WIRE isn't set up on this computer yet. Open WIRE from the Canvas picker and choose Set up and start WIRE. The first setup takes a few minutes; then ask again."
+    ? "WIRE isn't set up on this computer yet. Open WIRE from the Canvas picker: it sets WIRE up, which takes a few minutes the first time. Then ask again."
     : `WIRE isn't set up on this computer yet. Set it up from the WIRE canvas in the GitHub Copilot app, or follow Install and start WIRE: ${INSTALL_GUIDE}. Then ask again.`;
 
 // The one-time line in the first session after the plugin is installed.

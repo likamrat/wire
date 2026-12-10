@@ -451,7 +451,7 @@ test("when WIRE isn't on this computer, the tools and the first session say how 
     assert.equal(defaultPort({ WIRE_PORT: "4917" }), 4917, "a clean-profile test never reaches the user's own WIRE");
     assert.equal(defaultPort({ WIRE_PORT: "auto" }), 4000);
     const { notSetUp, firstRun } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
-    assert.match(notSetUp(true), /^WIRE isn't set up on this computer yet\. Open WIRE from the Canvas picker and choose Set up and start WIRE\./);
+    assert.match(notSetUp(true), /^WIRE isn't set up on this computer yet\. Open WIRE from the Canvas picker: it sets WIRE up/);
     assert.match(notSetUp(false), /GitHub Copilot app, or follow Install and start WIRE: https:\/\/github\.com\/likamrat\/wire#install-and-run\./);
     assert.match(firstRun(true), /^WIRE plugin is ready\. Open WIRE from the Canvas picker/);
     assert.match(firstRun(false), /https:\/\/github\.com\/likamrat\/wire#install-and-run/);

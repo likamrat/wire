@@ -9,7 +9,7 @@ browser, so nothing is copied.
 **Contents**
 
 - [Architecture](#architecture)
-- [Install and turn on](#install-and-turn-on)
+- [Install](#install)
 - [Open WIRE in Copilot](#open-wire-in-copilot)
 - [Ask the WIRE agent](#ask-the-wire-agent)
 - [Skills](#skills)
@@ -35,19 +35,24 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
   </picture>
 </a>
 
-## Install and turn on
+## Install
 
-1. In a terminal, run:
+<a id="install-and-turn-on"></a>
+
+1. In a terminal, add the WIRE marketplace:
 
    ```sh
    copilot plugin marketplace add likamrat/wire
+   ```
+
+2. Install WIRE for Copilot:
+
+   ```sh
    copilot plugin install wire@wire
    ```
 
-   This installs it for both the Copilot app and the CLI.
-2. In the Copilot app, open **Settings > Plugins**.
-3. Find **wire** and turn it on.
-4. Reload extensions in the Copilot app.
+It's on straight away, in both the Copilot app and the CLI. If **WIRE** isn't in
+the app's Canvas picker, reload extensions.
 
 ### Ask your coding agent to install it
 
@@ -78,14 +83,13 @@ Step 3. Run:
 Step 4. Run copilot plugin list again. Check that wire@wire is listed and report its version.
 
 Step 5. Tell me what to do next:
-  1. In the Copilot app, open Settings > Plugins, turn on wire, then reload extensions.
-  2. Choose WIRE in the Canvas picker to open WIRE beside my chat,
+  1. In the Copilot app, choose WIRE in the Canvas picker to open WIRE beside my chat,
      or WIRE in the agent picker to ask about my Work IQ activity.
-  3. If WIRE itself isn't installed yet, choose Set up and start WIRE in the WIRE panel.
+  2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few minutes.
+  3. If WIRE isn't in the Canvas picker, reload extensions in the Copilot app.
 ```
 
-You still turn the plugin on yourself in **Settings > Plugins**. In WSL, run
-the prompt in the WSL CLI too.
+In WSL, run the prompt in the WSL CLI too.
 
 To update, choose **Update** next to **wire** in **Settings > Plugins**, or run
 `copilot plugin update wire@wire`. Plugin updates can also come between WIRE
@@ -114,9 +118,24 @@ is stopped, the panel starts it first.
 
 <img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze: 16 interactions and 20 Work IQ tool calls, with why calls failed and tokens below." width="480">
 
-On a computer without WIRE, choose **Set up and start WIRE** (Windows) or
-**Use WSL instead**. Setup needs Git, installs Node.js 24 if it's missing, and
-takes a few minutes. Then [connect your history](user-guide.md#connect-local-history).
+### The first time
+
+On a computer without WIRE, opening WIRE or asking the WIRE agent sets it up.
+Setup looks and moves like a WIRE update: **Prepare**, **Download**, **Install**,
+**Start** and **Open**. It takes a few minutes and gets anything that's missing,
+such as Node.js or Git.
+
+<img src="images/copilot-setup.png" alt="The WIRE panel setting up WIRE: WIRE's mark half filled, Downloading WIRE, This takes a few minutes the first time, and the steps Prepare, Download, Install, Start and Open with Download current. At the bottom, Use Windows Subsystem for Linux (WSL) instead and Cancel." width="420">
+
+- WIRE runs on Windows. To run it in WSL instead, choose **Use Windows Subsystem
+  for Linux (WSL) instead**. That's for people who work mainly in the Copilot
+  CLI inside WSL.
+- **Cancel** stops setup. Choose **Set up WIRE** to start again.
+- If setup stops, the panel says why in one line. Choose **Try again**.
+- In the CLI, the agent asks where WIRE should run, then shows each step in the
+  chat.
+
+When WIRE opens, [connect your history](user-guide.md#connect-local-history).
 
 <!-- macos-support:start -->
 On macOS the panel can't set up or start WIRE. Install and start it with the

@@ -862,20 +862,28 @@ separate approval and a fresh verification.
 
 `plugin/` is the WIRE plugin for GitHub Copilot. It contains:
 
-- The **WIRE** canvas (`com.github.copilot/extensions/wire`). It opens your existing WIRE
-  on port 4000 beside the conversation. If WIRE isn't running, opening the canvas
-  starts it through its Windows host (`WIRE.exe`, see below; where app control
-  blocks `WIRE.exe`, a hidden Node.js launcher) and shows the same
-  start motion as WIRE's update screen until Analyze opens. The host is started
-  through Windows Management Instrumentation, so WIRE doesn't belong to Copilot's
-  processes and keeps running after Copilot quits. A failed start shows its
-  reason and isn't retried until you open WIRE again. On a computer without WIRE,
-  the panel offers **Set up and start WIRE** (or **Use WSL instead**). Only that
-  click installs anything: Node.js 24 if it's missing (the official build,
-  checked against nodejs.org's published SHA-256, for this user only), a clone
-  of this repository in WIRE's standard folders, a build, and WIRE's own
-  launcher (the Windows host, or a start script in WSL). Existing folders that
-  aren't a WIRE installation are never overwritten.
+- The **WIRE** canvas (`com.github.copilot/extensions/wire`). It opens the user's
+  WIRE beside the conversation, found by its setup record (`wire-locate.mjs`), not a
+  fixed port. If WIRE isn't running, opening the canvas starts it hidden, through
+  `WIRE.exe start-quiet` or the host's Node.js launcher, never plain `WIRE.exe`, whose
+  refusals show a desktop dialog. It's started through Windows Management
+  Instrumentation, so WIRE doesn't belong to Copilot's processes and keeps running
+  after Copilot quits. A failed start shows one plain reason and **Try again**.
+- Setup runs on first use: opening the canvas, or asking the WIRE agent, on a
+  computer without WIRE. The panel is WIRE's own update screen (`setupScreen` in
+  `wire-setup-screen.mjs`, with WIRE's styles copied into `setup-styles.css`). The
+  steps are Prepare, Download, Install, Start and Open, each shown for at least
+  5 s. Setup installs Node.js 24 and Git (MinGit) when they're missing, each checked
+  against its published SHA-256, for this user only. It adds a clone of this
+  repository at the plugin's release, WIRE's prebuilt files when they match the
+  release (otherwise a build), and WIRE's own launcher (the Windows host, or a
+  start script in WSL). Existing folders that aren't a WIRE installation are never
+  overwritten.
+- Setup state is shared by every chat (`wire-setup-state.mjs`). An interrupted
+  setup continues, **Cancel** and **Use Windows Subsystem for Linux (WSL) instead**
+  stop it cleanly, and a cancelled setup waits until the user starts it again.
+  In the CLI, the agent asks where WIRE should run; no answer within a minute
+  means not now.
   Tools can pass a `view`, a WIRE page address, to open that exact page.
 - Inside the panel, WIRE runs in a frame served by the plugin. The frame tells
   WIRE it's inside Copilot (`web/copilot-host.mjs`), so each Analyze row, and

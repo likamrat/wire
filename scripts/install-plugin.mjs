@@ -71,7 +71,7 @@ try {
         }
         if (state.problems.length) throw new Error(state.problems.join("\n"));
         console.log(`${PLUGIN} v${state.installed.version} is installed from the wire marketplace${channel ? ` (test channel ${channel})` : ""} and on.`
-            + `\nNext: in the Copilot app, reload extensions, then open WIRE from the Canvas picker. If WIRE isn't on this computer yet, it offers to set it up.`
+            + `\nNext: open WIRE from the Canvas picker in the Copilot app, or ask the WIRE agent. If WIRE isn't on this computer yet, it sets itself up.`
             + (channel ? "\nTo return to the released plugin: node scripts/install-plugin.mjs" : ""));
     }
 } catch (error) {
