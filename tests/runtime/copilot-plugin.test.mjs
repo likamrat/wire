@@ -451,7 +451,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.ok(said.suggestions.includes("Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3.") && !/(on Dec 2 with Dec 3|no recorded result on Dec 3)/.test(said.nextBlock),
             "the next prompts follow the 7 days the failures came from, not the near-empty day");
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
-        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nSo this answer uses the other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
+        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it: 100% \(1 of 1\) failed\.\nWith so few calls there, here are the last 7 days \(Nov 27 to Dec 3\) for context: 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
             "the lead says which reading is which, in whole sentences that stand above a list or a report alike");
         assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
@@ -464,13 +464,13 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const usage = await wire.evidence.query({ from: "2026-12-03", to: "2026-12-03", relative: true });
         assert.deepEqual([usage.period.from, usage.period.to, usage.totals.calls, usage.asked.calls], ["2026-11-27", "2026-12-03", 3, 1]);
         const read = guide("wire_query", { from: "2026-12-03", to: "2026-12-03" }, usage).reading;
-        assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
+        assert.match(read.interpretation, /^Work IQ tool calls, [^.]+\. Dec 3: 1 Work IQ tool call, 0% \(0 of 1\) succeeded\. With so few calls there, the figures below are the last 7 days, for context\. Last 7 days, Nov 27 to Dec 3:$/, "the period asked comes first, with how its calls went");
         assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
         assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
         // Trends too: a split trend of the near-empty day is answered with the last 7 days, and says so in its reading.
         const split = await wire.evidence.trends({ from: "2026-12-03", to: "2026-12-03", splitBy: "tool", relative: true });
         assert.deepEqual([split.period.from, split.period.to, split.asked.calls], ["2026-11-27", "2026-12-03", 1]);
-        assert.match(guide("wire_trends", { from: "2026-12-03", to: "2026-12-03", splitBy: "tool" }, split).reading.interpretation, /Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
+        assert.match(guide("wire_trends", { from: "2026-12-03", to: "2026-12-03", splitBy: "tool" }, split).reading.interpretation, /Dec 3: 1 Work IQ tool call, 0% \(0 of 1\) succeeded\. With so few calls there, the figures below are the last 7 days, for context\./);
         // "This week" is the calendar week so far, whatever period the model passed: WIRE then decides about the last 7 days.
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const monday = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-08" }) };

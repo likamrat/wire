@@ -638,7 +638,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const { from: _from, to: _to, ...filters } = input.filters ?? {};
         const wide = await again({ ...input, days: undefined, from: week.from, to: week.to, filters });
         if (count(wide) <= count(result)) return result;
-        return { ...wide, asked: { period: named, calls: count(result), failed: result.totals?.failed ?? result.visibleOnly?.totals?.failed ?? 0, wireUrl: result.wireUrl } };
+        const failedIn = value => value?.totals?.failed ?? value?.visibleOnly?.totals?.failed
+            ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.points ?? []).reduce((s, point) => s + (point.failed ?? 0), 0), 0) : 0);
+        return { ...wide, asked: { period: named, calls: count(result), failed: failedIn(result), wireUrl: result.wireUrl } };
     }    // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
     function whyFailed(data, session, hidden, filters) {

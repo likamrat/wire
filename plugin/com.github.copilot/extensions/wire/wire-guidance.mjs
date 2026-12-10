@@ -320,7 +320,13 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
 
 // When WIRE answered a near-empty period the user named with its last 7 days (`asked`), the reading line says so: what the named
 // period had, and that these figures are the other reading.
-const instead = result => !result.asked ? "" : ` ${range(result.asked.period)} had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, so this answer uses the other reading, the last 7 days.`;
+// The period the user named comes first, with its own calls and how they went; the last 7 days follow as context, never instead of it.
+const instead = result => {
+    if (!result.asked) return "";
+    const { calls = 0, failed = 0 } = result.asked;
+    const own = calls ? `${calls} Work IQ tool call${calls === 1 ? "" : "s"}, ${pct(calls - failed, calls)}% (${calls - failed} of ${calls}) succeeded` : "no Work IQ tool calls";
+    return ` ${range(result.asked.period)}: ${own}. With so few calls there, the figures below are the last 7 days, for context.`;
+};
 // The calls a question covered, in words a next prompt keeps, so a follow-up stays on the same tool or service: "Work IQ calls to Teams".
 const filtersOf = (input, result) => {
     const filters = result.filters ?? {}, list = value => [].concat(value ?? []).filter(item => typeof item === "string" && item);
@@ -447,7 +453,8 @@ const guides = {
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
-            reading: { interpretation: `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || (outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer.")}`
+            reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result)} Last 7 days, ${range(period)}:`
+                : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.${outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer."}`
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([
@@ -1448,8 +1455,8 @@ export function guide(tool, input, result) {
     // says which reading is which, so neither depends on the agent's own wording. The lead is the answer's whole reading line, in
     // complete sentences, so it reads the same above a list of failures or a report's own summary.
     const week = responseType === "value" && tool === "wire_find_failures" && result.lastSevenDays?.groups?.length ? result.lastSevenDays : null;
-    const weekLead = week && [`${extra.reading?.interpretation ?? ""} WIRE recorded ${result.totals?.calls ? `${result.totals.calls} Work IQ tool call${result.totals.calls === 1 ? "" : "s"} in it, ${result.totals.failed ?? 0} failed` : "no Work IQ tool calls in it"}.`.trim(),
-        `So this answer uses the other reading, the last 7 days (${range(week)}): ${week.failedPhrase}.`].join("\n");
+    const weekLead = week && [`${extra.reading?.interpretation ?? ""} WIRE recorded ${result.totals?.calls ? `${result.totals.calls} Work IQ tool call${result.totals.calls === 1 ? "" : "s"} in it: ${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls}) failed` : "no Work IQ tool calls in it"}.`.trim(),
+        `With so few calls there, here are the last 7 days (${range(week)}) for context: ${week.failedPhrase}.`].join("\n");
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
         ? failureAnswer({ ...result, ...(groups && { groups }) }, [askedOf(input, result), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
