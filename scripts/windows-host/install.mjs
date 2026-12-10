@@ -29,7 +29,9 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
     const git = await realpath(gitPath);
     if (!run(git, ["--version"]).startsWith("git version ")) throw Error("Git for Windows could not be verified.");
     const binding = { root, store, port: auto ? null : Number(values.port), git, node: await realpath(process.execPath), installed: values["start-installed"] === true,
-        ...(values["development-main"] && { developmentMain: true }), ...(values.copilot && { copilot: true }) };
+        ...(values["development-main"] && { developmentMain: true }), ...(values.copilot && { copilot: true }),
+        // This WIRE.exe accepts start-quiet and stop-quiet, which never show a dialog; the plugin starts it that way.
+        quietStart: true };
     const bridge = new URL("managed.mjs", import.meta.url), source = new URL("WireHost.cs", import.meta.url);
     const appData = await realpath(process.env.LOCALAPPDATA), base = path.join(appData, "WIRE", "WindowsHost");
     for (const protectedRoot of [root, store]) {

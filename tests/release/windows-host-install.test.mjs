@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { once } from "node:events";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -122,4 +123,35 @@ test("release bundles keep the names and SHA256SUMS format plugin setup download
         `${sha("linux")}  wire-v0.2.16-linux-x64.tar.gz\n${sha("windows")}  wire-v0.2.16-win32-x64.tar.gz\n`);
     await assert.rejects(buildBundles({ tag: "main", out }), /release tag/);
     await assert.rejects(buildBundles({ tag: "v0.2.16", out, platforms: ["darwin"] }), /Unknown platform/);
+});
+
+test("start-quiet and stop-quiet never show a dialog: a refusal goes to last-error.txt in plain words, and Stop reaches WIRE the plugin started hidden", { skip: process.platform !== "win32", timeout: 120000 }, async t => {
+    const { appData, args } = await fixture(t);
+    const { install } = await import("../../scripts/windows-host/install.mjs");
+    const saved = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = appData;
+    t.after(() => { process.env.LOCALAPPDATA = saved; });
+    const lines = await install(args);
+    assert.match(lines.at(-1), /\\WIRE\.exe$/, "this test needs csc.exe and a WIRE.exe Windows will run");
+    const home = path.dirname(lines.at(-1)), exe = lines.at(-1), errorFile = path.join(home, "last-error.txt");
+    assert.equal(JSON.parse(await readFile(path.join(home, "binding.json"), "utf8")).quietStart, true);
+    // A dialog would wait for a click, so the run would end only at its timeout.
+    const quietly = (...extra) => promisify(execFile)(exe, extra, { windowsHide: true, timeout: 30000 }).then(() => 0, error => {
+        assert.notEqual(error.killed, true, `WIRE.exe ${extra.join(" ")} waited, as a dialog would`);
+        return error.code;
+    });
+    // This fixture installation has no launcher, so WIRE can't start.
+    assert.equal(await quietly("start-quiet"), 1);
+    assert.equal(await readFile(errorFile, "utf8"), "WIRE couldn't check its installation, so it didn't start. Nothing was changed. If this keeps happening, report it at https://github.com/likamrat/wire/issues with this message.");
+    await rm(errorFile);
+    assert.equal(await quietly("stop-quiet"), 0, "nothing to stop");
+    assert.equal(existsSync(errorFile), false);
+    // WIRE started through background.mjs answers a stop on the host's pipe.
+    const heard = [];
+    const hidden = net.createServer(socket => socket.on("data", text => { heard.push(String(text)); socket.end("closed\n"); }));
+    hidden.listen(`\\\\.\\pipe\\WIRE-host-${path.basename(home)}`);
+    await once(hidden, "listening");
+    t.after(() => hidden.close());
+    assert.equal(await quietly("stop-quiet"), 0);
+    assert.deepEqual(heard, ["stop\n"]);
 });

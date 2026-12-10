@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Runtime.Serialization.Json;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -44,15 +45,35 @@ internal static class WireHost {
     }
 
     static int Stop() {
-        var id = ReadGeneration();
-        using (var closed = EventWaitHandle.OpenExisting(EventName(id, "closed"), EventWaitHandleRights.Synchronize))
-        using (var failed = EventWaitHandle.OpenExisting(EventName(id, "failed"), EventWaitHandleRights.Synchronize))
-        using (var stop = EventWaitHandle.OpenExisting(EventName(id, "stop"), EventWaitHandleRights.Modify)) {
-            stop.Set();
-            if (WaitHandle.WaitAny(new WaitHandle[] { closed, failed }, 90000) != 0)
-                throw new IOException("WIRE did not confirm a clean stop. Check the original owner and last-error.txt before restarting.");
+        string id = null;
+        try { id = ReadGeneration(); } catch (IOException) { /* No WIRE.exe has started here, or it isn't ready. */ }
+        if (id != null) {
+            try {
+                using (var closed = EventWaitHandle.OpenExisting(EventName(id, "closed"), EventWaitHandleRights.Synchronize))
+                using (var failed = EventWaitHandle.OpenExisting(EventName(id, "failed"), EventWaitHandleRights.Synchronize))
+                using (var stop = EventWaitHandle.OpenExisting(EventName(id, "stop"), EventWaitHandleRights.Modify)) {
+                    stop.Set();
+                    if (WaitHandle.WaitAny(new WaitHandle[] { closed, failed }, 90000) != 0)
+                        throw new PlainException("WIRE didn't stop within 90 seconds. Wait a moment, then choose Stop WIRE again.");
+                }
+                return 0;
+            } catch (WaitHandleCannotBeOpenedException) { /* WIRE.exe isn't running it; the Node.js launcher may be. */ }
         }
-        return 0;
+        if (StopBackground()) return 0;
+        throw new PlainException("WIRE isn't running.", true);
+    }
+
+    // WIRE started hidden through Node.js (background.mjs) owns this host's named pipe and stops when asked on it.
+    static bool StopBackground() {
+        using (var pipe = new NamedPipeClientStream(".", "WIRE-host-" + Path.GetFileName(Home.TrimEnd('\\')), PipeDirection.InOut)) {
+            try { pipe.Connect(2000); } catch (TimeoutException) { return false; } catch (IOException) { return false; }
+            var writer = new StreamWriter(pipe) { AutoFlush = true };
+            writer.Write("stop\n");
+            var reply = new StreamReader(pipe).ReadLineAsync();
+            if (!reply.Wait(90000)) throw new PlainException("WIRE didn't stop within 90 seconds. Wait a moment, then choose Stop WIRE again.");
+            if (reply.Result != "closed") throw new PlainException("WIRE stopped, but didn't close cleanly. Open WIRE again to restart it.");
+            return true;
+        }
     }
 
     static int Start(Binding b, string selectedMain) {
@@ -66,7 +87,7 @@ internal static class WireHost {
                 using (var ready = EventWaitHandle.OpenExisting(EventName(ReadGeneration(), "ready"), EventWaitHandleRights.Synchronize)) {
                     if (ready.WaitOne(0)) return 0;
                 }
-                throw new IOException("WIRE is starting or stopping. No second launcher was started.");
+                throw new PlainException("WIRE is already starting. Wait a moment, then open it again.", true);
             }
             throw;
         }
@@ -104,32 +125,47 @@ internal static class WireHost {
             if (WaitHandle.WaitAny(new WaitHandle[] { ended, stop }) == 1) { serving.Reset(); child.StandardInput.Close(); }
             child.WaitForExit(); // Also drains the asynchronous diagnostic handlers.
             if (child.ExitCode == 0) { claim.Dispose(); closed.Set(); return 0; }
-            string detail = error ?? "The WIRE launcher exited without confirming a clean close.";
+            string detail = error ?? "WIRE stopped unexpectedly. Open WIRE again to restart it.";
             File.WriteAllText(ErrorFile, detail);
             failed.Set();
-            if (!ready) throw new IOException(detail);
+            if (!ready) throw new PlainException(detail);
             return 1;
         }
     }
 
+    // A message written for the person using WIRE, shown as it is; `information` marks one that isn't a failure.
+    sealed class PlainException : Exception {
+        public readonly bool Information;
+        public PlainException(string message, bool information = false) : base(message) { Information = information; }
+    }
+
     [STAThread]
     static int Main(string[] args) {
+        // start-quiet and stop-quiet (used by the Copilot plugin) never show a dialog: a refusal goes only to last-error.txt.
+        bool quiet = args.Length == 1 && (args[0] == "start-quiet" || args[0] == "stop-quiet");
         try {
             // Setup runs this once to learn whether Windows lets WIRE.exe run; it shows nothing.
             if (args.Length == 1 && args[0] == "probe") return 0;
-            if (args.Length == 1 && args[0] == "stop") return Stop();
+            if (args.Length == 1 && (args[0] == "stop" || args[0] == "stop-quiet")) return Stop();
             string selected = null;
             if (args.Length == 2 && args[0] == "start-main" && Regex.IsMatch(args[1], @"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z")) selected = args[1];
-            else if (args.Length != 0) throw new ArgumentException("Start WIRE with no arguments, use stop for a clean shutdown, or use start-main FULL_COMMIT on a development host.");
+            else if (args.Length != 0 && !(args.Length == 1 && args[0] == "start-quiet"))
+                throw new ArgumentException("Start WIRE with no arguments or start-quiet, use stop or stop-quiet for a clean shutdown, or use start-main FULL_COMMIT on a development host.");
             using (var stream = File.OpenRead(Path.Combine(Home, "binding.json"))) {
                 var b = (Binding)new DataContractJsonSerializer(typeof(Binding)).ReadObject(stream);
                 return Start(b, selected);
             }
-        } catch (WaitHandleCannotBeOpenedException) {
-            MessageBox.Show("No running WIRE Windows host owns this generation.", "WIRE");
+        } catch (PlainException e) {
+            if (e.Information) { if (!quiet) MessageBox.Show(e.Message, "WIRE", MessageBoxButtons.OK, MessageBoxIcon.Information); return 0; }
+            Report(e.Message, quiet);
         } catch (Exception e) {
-            MessageBox.Show(e.Message, "WIRE Windows host", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Report("WIRE couldn't start or stop. If this keeps happening, report it at https://github.com/likamrat/wire/issues with this message: " + e.Message, quiet);
         }
         return 1;
+    }
+
+    static void Report(string message, bool quiet) {
+        try { File.WriteAllText(ErrorFile, message); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (!quiet) MessageBox.Show(message, "WIRE", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 }

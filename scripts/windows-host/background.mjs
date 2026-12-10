@@ -12,10 +12,23 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const home = path.resolve(process.argv[2] ?? ".");
 const errorFile = path.join(home, "last-error.txt");
 const refuse = message => Object.assign(new Error(message), { code: "WIRE_LAUNCH" });
+// WIRE.exe stop (the Start menu's Stop WIRE) asks over this host's pipe; each asker hears "closed" or "failed" once WIRE ends.
+let owner = null, stopWanted = false;
+const askers = [];
 
 function claim() {
     return new Promise((resolve, reject) => {
-        const server = net.createServer(socket => socket.destroy());
+        const server = net.createServer(socket => {
+            socket.setEncoding("utf8");
+            socket.setTimeout(2000, () => { if (!askers.includes(socket)) socket.destroy(); });
+            socket.once("data", text => {
+                if (text.trim() !== "stop") return socket.destroy();
+                askers.push(socket);
+                stopWanted = true;
+                void owner?.stop();
+            });
+            socket.on("error", () => {});
+        });
         server.once("error", error => error.code === "EADDRINUSE" ? resolve(null) : reject(error));
         server.listen(`\\\\.\\pipe\\WIRE-host-${path.basename(home)}`, () => resolve(server));
     });
@@ -37,15 +50,17 @@ try {
         process.env.WIRE_UPDATE_CHANNEL = "release";
         delete process.env.NODE_OPTIONS; delete process.env.NODE_PATH;
         const launcher = await import(pathToFileURL(path.join(binding.root, "lib", "update-launch.mjs")));
-        const owner = await launcher.launchInstallation(binding.root, [...(binding.installed ? ["--start-installed", binding.root] : []), "--port", String(binding.port)]);
+        owner = await launcher.launchInstallation(binding.root, [...(binding.installed ? ["--start-installed", binding.root] : []), "--port", String(binding.port)]);
         if (!owner) throw refuse("This is not a clean, managed WIRE installation on official main. No manual writer was started.");
+        if (stopWanted) void owner.stop();
         process.exitCode = await owner.finished;
-        if (process.exitCode !== 0) throw refuse("The managed launcher did not confirm a clean close. Check the original installation before restarting.");
+        if (process.exitCode !== 0) throw refuse("WIRE stopped unexpectedly. Open WIRE again to restart it.");
     }
 } catch (error) {
     await writeFile(errorFile, error.code === "WIRE_LAUNCH" ? error.message
-        : "WIRE could not verify the selected installation or its update journal. No replacement was authorized.").catch(() => {});
+        : "WIRE couldn't check its installation, so it didn't start. Nothing was changed. If this keeps happening, report it at https://github.com/likamrat/wire/issues with this message.").catch(() => {});
     process.exitCode = 1;
 } finally {
+    for (const socket of askers) socket.end(process.exitCode ? "failed\n" : "closed\n");
     lock?.close();
 }

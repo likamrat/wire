@@ -24,10 +24,10 @@ try {
     if (!stopping) console.log("WIRE-HOST-READY");
     if (await Promise.race([requested, owner.finished]) === "stop") await owner.stop();
     process.exitCode = await owner.finished;
-    if (process.exitCode !== 0) console.error("WIRE-HOST-ERROR: The managed launcher did not confirm a clean close. Check the original installation before restarting.");
+    if (process.exitCode !== 0) console.error("WIRE-HOST-ERROR: WIRE stopped unexpectedly. Open WIRE again to restart it.");
 } catch (error) {
     console.error("WIRE-HOST-ERROR: " + (error.code === "WIRE_LAUNCH" ? error.message
-        : "WIRE could not verify the selected installation or its update journal. No replacement was authorized."));
+        : "WIRE couldn't check its installation, so it didn't start. Nothing was changed. If this keeps happening, report it at https://github.com/likamrat/wire/issues with this message."));
     process.exitCode = 1;
 } finally {
     process.stdin.destroy();

@@ -328,7 +328,7 @@ activationTest("special modes cannot bypass an active slot or an unresolved orig
             await request(url, "apply", { candidate }); await phase(url, "current"); await stop(app);
         }
         const dataDir = f.store + "-special"; await mkdir(dataDir);
-        await assertRefused(f.launch({ args, dataDir }), transition === "crash" ? /clean close/ : /active build|active slot/);
+        await assertRefused(f.launch({ args, dataDir }), transition === "crash" ? /can't confirm its data is safe to reopen/ : /active build|active slot/);
         assert.equal(existsSync(path.join(dataDir, "events")), false);
     }
 });
@@ -381,7 +381,7 @@ activationTest("owned replacement retains a single writer, port, settings and or
     await fetch(againURL + "crash").catch(() => {});
     assert.notEqual((await again.done).code, 0);
     const refused = f.launch();
-    assert.equal((await refused.done).code, 1); assert.match(refused.stderr, /clean close/);
+    assert.equal((await refused.done).code, 1); assert.match(refused.stderr, /can't confirm its data is safe to reopen/);
 });
 
 activationTest("changed app content or incompatible store protocol requires a new decision; unhealthy candidate rolls back safely", { timeout: 90000 }, async t => {
@@ -416,7 +416,7 @@ activationTest("a candidate that touches storage and fails before returning a ru
     await eventually(async () => ({ exit: app.exit, events: await f.events() }), v => v.exit || v.events.length > 3);
     assert.deepEqual((await f.events()).map(e => e.event), ["start", "close", "touched-store"]);
     assert.equal((await app.done).code, 1);
-    await assertRefused(f.launch(), /clean close/);
+    await assertRefused(f.launch(), /can't confirm its data is safe to reopen/);
 });
 
 activationTest("a default store is pinned from the first child even when the staged build selects a different default", { timeout: 90000 }, async t => {
@@ -482,4 +482,24 @@ activationTest("interrupted activation requires the same store, recovers prior b
     assert.equal(status.installed, f.original); assert.match(status.message, /interrupted/);
     assert.deepEqual((await f.events()).map(e => e.event), ["start","close","start","health-pending","close","start"]);
     await stop(resumed);
+});
+
+test("a writer lease from before this computer last started proves its writer is gone, even when its PID now runs something else", async t => {
+    const { collectorHostIdentity, withReviewedCollectorClaims } = await import("../../lib/collector-io.mjs");
+    const { randomUUID } = await import("node:crypto");
+    const { utimes } = await import("node:fs/promises");
+    const dir = await mkdtemp(path.join(tmpdir(), "wire-lease-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const lock = path.join(dir, "collector.lock"), host = await collectorHostIdentity();
+    // This test's own PID stands in for an unrelated process that reused the old writer's PID.
+    const lease = owner => writeFile(lock, JSON.stringify({ pid: process.pid, token: randomUUID(), host: owner }));
+    const reserve = () => withReviewedCollectorClaims(claim => claim(dir, process.pid, owner => owner.pid), { bootedAt: Date.now() - 60000 });
+    await lease(host);
+    await assert.rejects(reserve(), /live or its PID has been reused/, "a lease from this boot still refuses a live PID");
+    const before = (Date.now() - 3600000) / 1000;
+    await utimes(lock, before, before);
+    assert.equal(await reserve(), process.pid, "a lease from before the restart is admitted");
+    await lease({ ...host, machine: "0".repeat(64) });
+    await utimes(lock, before, before);
+    await assert.rejects(reserve(), /host does not match/, "another computer's lease never is");
 });

@@ -116,9 +116,14 @@ test("recover a killed v1 writer in its original standalone installation", { ski
     };
     const prior = childRow("child");
     assert.deepEqual(Object.keys(prior).sort(), ["id", "state"]); assert.equal(prior.state, "running");
+    // While something from before the stop is unfinished, an ordinary start still refuses, in one plain line.
+    const unresolved = await gate.read();
+    await gate.write({ ...unresolved, receipts: [{ ...ambiguous, outcome: "pending" }] });
     const ordinary = start(args);
-    assert.equal(await ordinary.done, 1); assert.match(ordinary.err, /clean close/);
+    assert.equal(await ordinary.done, 1); assert.match(ordinary.err, /clean close|can't confirm its data is safe to reopen yet: a saved file, sign-in or other change from before the stop is unfinished\. Nothing was changed\. If this keeps happening, report it/);
     assert.deepEqual(childRow("child"), prior);
+    assert.deepEqual(await Promise.all(files.map(file => readFile(file, "utf8"))), leases);
+    await gate.write(unresolved);
     await git(root, "merge", "--ff-only", target); await build();
     async function refuse(change, reason) {
         await writeFile(plan, JSON.stringify({ ...custody, ...change }));
@@ -165,6 +170,19 @@ test("recover a killed v1 writer in its original standalone installation", { ski
         targetBuild: target, targetStore: custody.store, port });
     const replay = start(recoveryArgs);
     assert.equal(await replay.done, 1); assert.deepEqual(childRow("child"), closed);
+    // An unexpected stop, as a restart leaves it: the record still says running and no WIRE process is left.
+    // An ordinary start then restarts the same build, port and store on its own, with no custody file.
+    const stopping = start(args), live = await ready(stopping, target);
+    const writer = JSON.parse(await readFile(files[0], "utf8")).pid;
+    process.kill(writer, "SIGKILL"); assert.equal(await stopping.done, 1);
+    const stale = childRow("child");
+    assert.equal(stale.state, "running"); assert.notEqual(stale.id, closed.id);
+    const resumed = start(args), back = await ready(resumed, target);
+    assert.equal(back.url, before.url); assert.notEqual(back.id, live.id);
+    resumed.child.disconnect(); assert.equal(await resumed.done, 0, resumed.err);
+    assert.equal(childRow("interrupted:" + stale.id).state, "interrupted");
+    assert.equal(childRow("child").state, "closed");
+    for (const [file, bytes] of retained) assert.deepEqual(await readFile(file), bytes);
     // Restore the old code only in this disposable clone. No store rollback or
     // fabricated close: the old launcher reads the genuine successor close.
     await git(root, "switch", "--detach", original);

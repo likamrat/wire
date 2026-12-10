@@ -58,9 +58,13 @@ itself, not `cmd`, PowerShell or `node.exe`, as the shortcut target.
 If replacing a running launcher, first use **its** normal clean-stop path;
 do not close a shared Windows Terminal or kill the writer. Double-click Start
 and open `http://127.0.0.1:4000/`. Stop waits for that host to confirm a clean
-close; use Start again to return to the same installation. A refused start
-displays its reason; after a failed running session, check `last-error.txt`
-beside the executable before restarting.
+close; use Start again to return to the same installation. Stop also stops a
+WIRE the Copilot plugin started hidden through Node.js. A refused start
+displays its reason in one plain line; after a failed running session, check
+`last-error.txt` beside the executable before restarting. `WIRE.exe start-quiet`
+and `WIRE.exe stop-quiet` work the same without any dialog, writing a refusal
+only to `last-error.txt`; the plugin uses them when `binding.json` has
+`"quietStart": true`.
 
 If app control, such as AppLocker, App Control for Business (formerly Windows
 Defender Application Control) or Smart App Control, won't build or run
@@ -432,13 +436,28 @@ contract rather than silently treating older readers as compatible.
 
 ### Recover an interrupted managed writer
 
-On Windows or WSL, a dead PID or free port doesn't make the last child receipt a
-clean close. Ordinary startup still refuses a child marked `running`. Don't
-remove its journals or collector leases, move the data, or use a development
-launch to get around that refusal.
+When WIRE stops unexpectedly, for example when the computer restarts, its last
+child receipt still says `running`. An ordinary start (WIRE.exe, the Start
+menu, the Copilot plugin or `npm start` with the original port) then restarts
+it on its own, through the same checks as manual recovery below:
 
-If the installation owner can identify the interrupted runtime and its store,
-the recovery-capable launcher supports an explicit restart on the same address:
+- This launcher holds the installation journal, so no other WIRE launcher runs.
+- No process holds the old child's lock, so the old WIRE is gone.
+- The writer recorded in the store's `collector.lock` has exited. A lock
+  written before the computer last started counts as exited, even if its PID
+  now names another process.
+- Nothing is unfinished: no pending operation, saved-file result, sign-in
+  change or unaccounted-for export.
+- The build is the same settled activation and no update is in progress.
+
+It then starts the same build on the same port and store, and records the old
+child as **interrupted**. If any check fails, the start refuses with one plain
+line ("WIRE stopped unexpectedly last time … can't confirm its data is safe to
+reopen yet") and changes nothing. Don't remove its journals or collector
+leases, move the data, or use a development launch to get around that refusal.
+
+For a refusal you can't clear, or to restart on a different approved build,
+the installation owner can run an explicit restart on the same address:
 
 ```text
 npm start -- --recover-launch "<absolute path to reviewed custody JSON>" --port <original port>
