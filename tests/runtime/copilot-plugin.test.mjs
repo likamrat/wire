@@ -481,15 +481,15 @@ test("opening WIRE starts setup once; Cancel and switching to WSL stop it cleanl
         wsl: async () => { runs.push("wsl"); },
     };
     const chat = owner => createSetupFlow({ state: createSetupState({ dir, owner, beatMs: 1e9 }), setups, pollMs: 5, launcher: { ensure: async () => ({ stage: "ready" }) } });
-    const until = async check => { for (let tries = 0; !(await check()); tries++) { if (tries > 200) assert.fail("timed out"); await new Promise(resolve => setTimeout(resolve, 10)); } };
+    const until = async (check, label) => { for (let tries = 0; !(await check()); tries++) { if (tries > 200) assert.fail(`timed out: ${label}`); await new Promise(resolve => setTimeout(resolve, 10)); } };
     try {
         const panel = chat("panel"), other = chat("other");
         assert.equal(await panel.autoStart("windows"), "installing");
         assert.equal(await other.autoStart("windows"), "installing", "opening WIRE in another chat joins the same setup");
-        await until(async () => (await other.status())?.message === "Downloading WIRE");
+        await until(async () => (await other.status())?.message === "Downloading WIRE", "progress");
         assert.deepEqual(runs, ["windows"]);
         await other.switchTo("wsl");
-        await until(async () => runs.length === 2 && (await panel.status()) === null);
+        await until(async () => runs.length === 2 && (await panel.status()) === null, `switch ${JSON.stringify(runs)} ${JSON.stringify(await panel.status())}`);
         assert.deepEqual(runs, ["windows", "wsl"], "the switch stops Windows setup, then sets up in WSL");
         // A cancelled setup stays cancelled: opening WIRE again doesn't restart it unasked.
         await rm(dir, { recursive: true, force: true });
@@ -637,6 +637,43 @@ test("cancelling Windows setup removes the installation it made and nothing else
         await assert.rejects(setupWindows({ localAppData: local, repository, version: Promise.resolve(null), fetchImpl: async () => ({ status: 200 }), signal: controller.signal,
             prebuilt: async () => { controller.abort(); throw new SetupCancelled("Setup was cancelled."); } }), SetupCancelled);
         assert.deepEqual(await readdir(path.join(local, "WorkIQEvidence")), [], "no installation, staging folder or data folder is left");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("with no Git on the computer, setup gets the official portable Git, verified, and says nothing unless that fails", { skip: process.platform !== "win32" && "needs Windows tar" }, async () => {
+    const { ensureGit, GIT_RELEASE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const { execFileSync } = await import("node:child_process");
+    const { createHash } = await import("node:crypto");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-git-"));
+    try {
+        await mkdir(path.join(root, "src", "cmd"), { recursive: true });
+        await writeFile(path.join(root, "src", "cmd", "git.exe"), "");
+        execFileSync("tar", ["-a", "-cf", path.join(root, "MinGit.zip"), "-C", path.join(root, "src"), "cmd"]);
+        const bytes = readFileSync(path.join(root, "MinGit.zip")), sum = createHash("sha256").update(bytes).digest("hex");
+        const name = "MinGit-2.56.1.2-64-bit.zip", url = `https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/${name}`;
+        const release = (digest = sum, body = sum) => ({ assets: [{ name: "MinGit-2.56.1.2-busybox-64-bit.zip", digest: `sha256:${"0".repeat(64)}`, browser_download_url: url },
+            { name, digest: `sha256:${digest}`, browser_download_url: url }], body: `Filename | SHA-256\n-------- | -------\n${name} | ${body}\n` });
+        const serve = (info, downloads = []) => async target => {
+            if (target === GIT_RELEASE) return { ok: true, json: async () => info };
+            downloads.push(target);
+            return target === url ? { ok: true, arrayBuffer: async () => bytes } : { ok: false };
+        };
+        const toolsDir = path.join(root, "WIRE", "git");
+        const options = { toolsDir, arch: "x64", find: async () => null, works: async file => existsSync(file), tar: "tar" };
+        const plain = { message: "Setup couldn't download Git, which WIRE needs. Check your connection and choose Try again, or install Git for Windows yourself." };
+        assert.equal(await ensureGit({ ...options, find: async () => "C:\\Git\\cmd\\git.exe", fetchImpl: () => assert.fail("downloaded") }), "C:\\Git\\cmd\\git.exe",
+            "a Git already on this computer is used");
+        await assert.rejects(ensureGit({ ...options, fetchImpl: serve(release(sum, "f".repeat(64))) }), plain, "GitHub's digest and the published one must agree");
+        await assert.rejects(ensureGit({ ...options, fetchImpl: serve(release("e".repeat(64), "e".repeat(64))) }), plain, "a download that doesn't match is never used");
+        await assert.rejects(ensureGit({ ...options, fetchImpl: async () => { throw new TypeError("fetch failed"); } }), plain);
+        assert.deepEqual(await readdir(toolsDir).catch(() => []), [], "a failed attempt leaves nothing behind");
+        const downloads = [];
+        const git = await ensureGit({ ...options, fetchImpl: serve(release(), downloads) });
+        assert.equal(git, path.join(toolsDir, "MinGit-2.56.1.2-64-bit", "cmd", "git.exe"));
+        assert.deepEqual(downloads, [url], "the plain 64-bit MinGit, never the busybox build");
+        assert.equal(await ensureGit({ ...options, fetchImpl: () => assert.fail("downloaded again") }), git, "Try again or a later setup reuses it");
     } finally {
         await rm(root, { recursive: true, force: true });
     }

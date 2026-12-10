@@ -152,6 +152,60 @@ export async function findGit({ platform = process.platform, localAppData = proc
     return bundled ?? null;
 }
 
+export const GIT_RELEASE = "https://api.github.com/repos/git-for-windows/git/releases/latest";
+const GIT_UNAVAILABLE = "Setup couldn't download Git, which WIRE needs. Check your connection and choose Try again, or install Git for Windows yourself.";
+
+async function gitVersion(file) {
+    try { return (await run(file, ["--version"], { windowsHide: true, timeout: 15000 })).stdout.startsWith("git version "); } catch { return false; }
+}
+
+// Git for WIRE on Windows: the user's own, the Copilot app's, a portable Git setup downloaded before, or else the official
+// portable Git for Windows (MinGit) downloaded into WIRE's own folder. A CLI-only computer has no Git, and setting up WIRE
+// shouldn't need the user to install it. The download is used only when its SHA-256 matches both the digest GitHub reports
+// for the file and the one Git for Windows publishes in its release notes. Says nothing unless it fails.
+export async function ensureGit({ localAppData = process.env.LOCALAPPDATA, toolsDir = path.join(localAppData ?? "", "WIRE", "git"), arch = process.arch,
+    fetchImpl = fetch, signal, find = findGit, works = gitVersion, tar = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") } = {}) {
+    const found = await find({ localAppData });
+    if (found) return found;
+    const kept = (await readdir(toolsDir).catch(() => [])).filter(name => name.startsWith("MinGit-")).sort().reverse()
+        .map(name => path.join(toolsDir, name, "cmd", "git.exe"));
+    for (const file of kept) if (existsSync(file) && await works(file)) return file;
+    const unavailable = () => new SetupError(GIT_UNAVAILABLE);
+    let release;
+    try {
+        const response = await fetchImpl(GIT_RELEASE, { signal, headers: { Accept: "application/vnd.github+json" } });
+        if (!response.ok) throw unavailable();
+        release = await response.json();
+    } catch (error) { if (signal?.aborted) throw new SetupCancelled("Setup was cancelled."); throw unavailable(); }
+    const pattern = arch === "arm64" ? /^MinGit-[\d.]+-arm64\.zip$/ : /^MinGit-[\d.]+-64-bit\.zip$/;
+    const asset = release?.assets?.find(item => pattern.test(item.name ?? ""));
+    const digest = /^sha256:([a-f0-9]{64})$/.exec(asset?.digest ?? "")?.[1];
+    const published = new RegExp(`^\\s*${asset?.name?.replaceAll(".", "\\.")}\\s*\\|\\s*([a-f0-9]{64})\\s*$`, "m").exec(String(release?.body ?? ""))?.[1];
+    if (!asset || !digest || digest !== published || !/^https:\/\/github\.com\/git-for-windows\//.test(asset.browser_download_url ?? "")) throw unavailable();
+    const home = path.join(toolsDir, asset.name.replace(/\.zip$/, "")), staging = `${home}.partial`, archive = path.join(toolsDir, asset.name);
+    try {
+        const response = await fetchImpl(asset.browser_download_url, { signal });
+        if (!response.ok) throw unavailable();
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (createHash("sha256").update(bytes).digest("hex") !== digest) throw unavailable();
+        await rm(staging, { recursive: true, force: true });
+        await mkdir(staging, { recursive: true });
+        await writeFile(archive, bytes);
+        await commandLine(tar, ["-xf", archive, "-C", staging], { signal });
+        const git = path.join(staging, "cmd", "git.exe");
+        if (!existsSync(git) || !await works(git)) throw unavailable();
+        await rm(home, { recursive: true, force: true });
+        await rename(staging, home);
+        return path.join(home, "cmd", "git.exe");
+    } catch (error) {
+        await rm(staging, { recursive: true, force: true }).catch(() => {});
+        if (signal?.aborted || error instanceof SetupCancelled) throw new SetupCancelled("Setup was cancelled.");
+        throw error instanceof SetupError ? error : unavailable();
+    } finally {
+        await rm(archive, { force: true }).catch(() => {});
+    }
+}
+
 function npmCli(node) {
     const dir = path.dirname(node);
     for (const candidate of [path.join(dir, "node_modules", "npm", "bin", "npm-cli.js"), path.join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js")]) {
@@ -242,7 +296,7 @@ export async function usePrebuilt({ installation, tag, git, platform = process.p
  * app control refused WIRE.exe and WIRE uses its Node.js launcher instead.
  */
 export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, port = 4000, repository = WIRE_REPOSITORY,
-    report = () => {}, fetchImpl = fetch, version = pluginVersion(), startMenu = startMenuFolder(), shortcuts = addStartMenu, signal, prebuilt = usePrebuilt } = {}) {
+    report = () => {}, fetchImpl = fetch, version = pluginVersion(), startMenu = startMenuFolder(), shortcuts = addStartMenu, signal, prebuilt = usePrebuilt, ensureGit: gitFor = ensureGit } = {}) {
     if (process.platform !== "win32") throw new SetupError("Windows setup runs on Windows.");
     const base = path.join(localAppData, "WorkIQEvidence");
     const installation = path.join(base, "installation-main"), store = path.join(base, "data"), staging = `${installation}.partial`;
@@ -255,8 +309,7 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
                 + "for example npm start in its folder, then open WIRE again. Nothing was changed.");
         }
         const node = await ensureNode({ toolsDir: path.join(localAppData, "WIRE", "node"), fetchImpl, report, signal });
-        const git = await findGit({ localAppData });
-        if (!git) throw new SetupError("Git wasn't found. Install Git for Windows, then try again.");
+        const git = await gitFor({ localAppData, fetchImpl, signal });
         const env = { PATH: `${path.dirname(node)};${path.dirname(git)};${process.env.PATH ?? ""}`, NODE_OPTIONS: "" };
         stopIfCancelled(signal);
         report("Checking the connection");

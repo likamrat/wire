@@ -14,7 +14,14 @@ export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-
         await mkdir(dir, { recursive: true });
         const temporary = `${stateFile}.${owner}.tmp`;
         await writeFile(temporary, JSON.stringify(state) + "\n");
-        await rename(temporary, stateFile);
+        // On Windows a rename over a file another chat is reading fails for a moment; retried so progress isn't lost.
+        for (let attempt = 0; ; attempt++) {
+            try { await rename(temporary, stateFile); return; }
+            catch (error) {
+                if (!["EPERM", "EBUSY", "EACCES"].includes(error.code) || attempt >= 40) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
+                await new Promise(resolve => setTimeout(resolve, 10 + attempt * 5));
+            }
+        }
     }
     const fresh = state => state && now() - (state.heartbeat ?? 0) <= staleMs;
     const release = async () => { clearInterval(beat); current = null; await rm(cancelFile, { force: true }); await rm(lockFile, { force: true }); };
