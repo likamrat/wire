@@ -1556,6 +1556,8 @@ function rates(result) {
     for (const side of [result.a, result.b].filter(Boolean)) for (const group of side.topGroups ?? []) lines.push([`${side.label ?? "side"}: ${group.label}`, phrase(group)]);
     const problems = result.measures?.problems?.overall?.[0];
     if (problems?.eligible) lines.push(["problems", of(problems.count, problems.eligible, "interactions", "had a problem")]);
+    // The failed calls behind those interactions, as a rate of all calls: never a bare count beside the interactions' rate.
+    if (Number.isSafeInteger(problems?.failedCalls) && problems.failedCalls > 0 && result.totals?.calls) lines.push(["failed calls", of(problems.failedCalls, result.totals.calls, "Work IQ tool calls", "failed")]);
     if (Array.isArray(result.groups) && result.totals?.failed && result.groups[0]?.tool) {
         // Every bar the failures chart draws gets its share, failures from later parts and Other too, so none is left without one.
         for (const group of failureBars(result)) lines.push([group.label, of(group.count, result.totals.failed, "failed Work IQ tool calls", "")?.trim()]);

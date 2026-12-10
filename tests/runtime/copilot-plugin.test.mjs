@@ -1395,7 +1395,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.match(SEARCH_ROUTE, /wire_search with their exact words first, before any chat or session history/);
     // A chat's first question reaches no hook, so the skill list and the tool's description say the same, before any history search.
     const searchSkill = readFileSync(new URL("../../plugin/skills/wire-search/SKILL.md", import.meta.url), "utf8");
-    assert.match(/^description: (.*)$/m.exec(searchSkill)[1], /^WIRE Search answers "where have I seen <text>\?".*Load it first, as the first step, before .*chat or session history.*send no message before WIRE's answer/);
+    assert.match(/^description: (.*)$/m.exec(searchSkill)[1], /^WIRE Search answers "where have I seen <text>\?" for the user's recorded Work IQ activity, where that text is kept; Copilot's chat or session history isn't\. Load it first, as the first step, before .*chat or session history.*send no message before WIRE's answer/);
     const searchTool = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(item => item.name === "wire_search");
     assert.match(searchTool.description, /call it first, before searching chat or session history, files or Microsoft 365, with no message before WIRE's answer/);
     assert.deepEqual(chat.userPrompt({ ...turn, prompt: "Based on my Work IQ interactions, where do you see most failures come from?" }), { additionalContext: `${WORKIQ_ROUTE} ${ANSWER_IN_REPLY}` });
@@ -1404,6 +1404,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(chat.userPrompt(other), undefined, "a sub-agent's selection isn't the chat's agent");
     assert.deepEqual(chat.userPrompt({ sessionId: "s-child", prompt: "User question (verbatim): …", agentId: "s-child", agentType: "wire:wire", parentAgentId: "s-root" }),
         { additionalContext: ANSWER_IN_REPLY + HANDED_OVER }, "WIRE handed the question by Copilot answers the user, not Copilot's note");
+    assert.match(HANDED_OVER, /never write a tool's input \(such as a canvas input or `\{"deck": …\}`\) into the answer/, "a canvas input Copilot asked for never reaches the user");
     assert.equal(chat.userPrompt({ sessionId: "s-other", agentType: "explore" }), undefined, "another sub-agent gets nothing");
     emit(picked);
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked during the chat");
@@ -1496,8 +1497,9 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     // Side-sentence rates come ready-made too.
     assert.equal(oneRequest.say.phrases["workiq-retrieve · InternalError"], "100% (1 of 1 failed Work IQ tool call)");
     const problems = guide("wire_trends", { measures: ["problems"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
-        measures: { problems: { overall: [{ count: 11, eligible: 47, percent: 23.4 }], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
+        measures: { problems: { overall: [{ count: 11, eligible: 47, percent: 23.4, failedCalls: 16 }], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
     assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");
+    assert.equal(problems.say.phrases["failed calls"], "9.1% (16 of 176 Work IQ tool calls) failed", "the failed calls behind them come as a rate, never a bare count");
     const sizesByAuthor = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
         measures: { "prompt-size": { overall: [{ label: "Human", measured: 44, characters: { median: 111 } }, { label: "Agent", measured: 3, characters: { median: 6582 } }], daily: [] } } });
     assert.deepEqual([sizesByAuthor.say.phrases["Human prompts"], sizesByAuthor.say.phrases["Agent prompts"]], ["median 111 characters (44 interactions)", "median 6,582 characters (3 interactions)"]);
@@ -2565,7 +2567,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.match(path.basename(result.file), DECK_NAME);
         const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
         assert.match(path.basename(result.file), new RegExp(manifest.canvases[0].inputSchema.properties.deck.pattern), "the canvas accepts the saved deck's name");
-        assert.match(result.answer, /^Required when open_canvas is one of your tools: first call open_canvas with canvasId "wire", instanceId "wire-deck" and input `canvasInput`.*Without open_canvas, skip this step\./);
+        assert.match(result.answer, /^Required when open_canvas is one of your tools: first call open_canvas with canvasId "wire", instanceId "wire-deck" and input `canvasInput`.*Without open_canvas, skip this step\. `canvasInput` is for that call only: never write it, or any canvas input, into a reply/);
         assert.match(guard.postToolUse({ toolName: "wire_save_findings_deck", toolArgs: {}, toolResult: sent }).additionalContext, /^If open_canvas is one of your tools, first open the saved deck/);
         assert.doesNotMatch(guard.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire", input: result.canvasInput }, toolResult: { textResultForLlm: "{}" } }).additionalContext, /open_canvas/, "once open, only the reply is left");
         const shown = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => null, readDeck: async name => name === path.basename(result.file) ? readFileSync(result.file, "utf8") : null });

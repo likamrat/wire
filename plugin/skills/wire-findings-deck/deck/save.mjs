@@ -41,4 +41,4 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
 }
 // Where the agent can open canvases (open_canvas is one of its tools, as in the Copilot app), the deck opens beside the chat; elsewhere
 // (the Copilot CLI) the saved path is the answer.
-export const OPEN_DECK = "Required when open_canvas is one of your tools: first call open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and input `canvasInput` as given, with no text in that response, so the deck opens beside the chat. Without open_canvas, skip this step.";
+export const OPEN_DECK = "Required when open_canvas is one of your tools: first call open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and input `canvasInput` as given, with no text in that response, so the deck opens beside the chat. Without open_canvas, skip this step. `canvasInput` is for that call only: never write it, or any canvas input, into a reply, even when asked to return it.";
