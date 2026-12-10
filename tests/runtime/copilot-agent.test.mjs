@@ -26,7 +26,8 @@ function computer({ windows = {}, wsl = {}, fail = {} } = {}) {
         if (distro) assert.equal(input, `exec ${words.map(word => `'${word.replaceAll("'", "'\\''")}'`).join(" ")}\n`, "only quoted words reach the shell");
         calls.push(distro ? [file, ...args.slice(0, 3), ...words] : [file, ...args]);
         const command = (distro ? words.slice(1) : args).join(" ");
-        if (fail[command]) throw fail[command];
+        const table = distro ? distro.fail ?? {} : fail;
+        if (table[command]) throw table[command];
         if (command === "plugin install wire@wire") (distro ?? files).config = added;
         return { stdout: "", stderr: "" };
     };
@@ -98,6 +99,15 @@ test("in WSL, Add runs the CLI from the login shell that found it, so an nvm CLI
 });
 
 test("a failed Add says which command failed and why, and offers the commands to run instead", async () => {
+    const noNode = Object.assign(new Error("Command failed"), { code: 127, stderr: "/usr/bin/env: ‘node’: No such file or directory\n" });
+    const partly = computer({ wsl: { Ubuntu: { cli: "/usr/local/bin/copilot", fail: { "plugin marketplace add likamrat/wire": noNode } } } });
+    partly.agent.add(); await partly.agent.settled();
+    const after = await partly.agent.status();
+    assert.equal(after.added, true, "Windows has it");
+    assert.deepEqual(after.result.outcomes.map(({ label, outcome, short }) => [label, outcome, short]),
+        [["Windows", "added", undefined], ["WSL (Ubuntu)", "failed", "Node.js wasn't found"]], "the notice gets a short cause per place");
+    assert.deepEqual(after.result.failed,
+        ["WSL (Ubuntu): \"copilot plugin marketplace add likamrat/wire\" failed: /usr/bin/env: ‘node’: No such file or directory"], "Settings keeps Copilot's own words");
     const missingCli = computer({ fail: { "plugin marketplace add likamrat/wire": Object.assign(new Error("spawn copilot ENOENT"), { code: "ENOENT" }) } });
     missingCli.agent.add(); await missingCli.agent.settled();
     const status = await missingCli.agent.status();

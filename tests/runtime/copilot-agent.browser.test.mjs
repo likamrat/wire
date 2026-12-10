@@ -96,6 +96,49 @@ test("a failed Add says why and offers the commands, with Try again", { timeout:
     await expect(hint(page).locator(".copilot-agent-add")).toBeEnabled();
 });
 
+for (const frontend of ["bundled", "react"]) test(`an Add that works on Windows but not in WSL says both in one line, and its button retries WSL (${frontend})`, { timeout: 60000 }, async t => {
+    const reason = "\"copilot plugin marketplace add likamrat/wire\" failed: /usr/bin/env: ‘node’: No such file or directory";
+    let wsl = false, adding = false, result = null, finish;
+    const agent = {
+        adds: 0,
+        async status() {
+            const places = [{ id: "local", label: "Windows", added: this.adds > 0 && !adding || this.adds > 1 }, { id: "wsl:Ubuntu", label: "WSL (Ubuntu)", added: wsl }];
+            return { available: true, added: places[0].added, adding, places, ...(result && { result }) };
+        },
+        add() {
+            this.adds++; adding = true;
+            const retry = this.adds > 1;
+            new Promise(resolve => { finish = resolve; }).then(() => {
+                adding = false;
+                if (retry) { wsl = true; result = { outcomes: [{ id: "wsl:Ubuntu", label: "WSL (Ubuntu)", outcome: "added" }] }; }
+                else result = {
+                    outcomes: [{ id: "local", label: "Windows", outcome: "added" },
+                        { id: "wsl:Ubuntu", label: "WSL (Ubuntu)", outcome: "failed", reason, short: "Node.js wasn't found" }],
+                    failed: [`WSL (Ubuntu): ${reason}`], commands: AGENT_COMMANDS,
+                };
+            });
+            return { adding: true };
+        },
+    };
+    const page = await open(t, agent, frontend);
+    await notice(page).getByRole("button", { name: "Add", exact: true }).click();
+    await expect.poll(() => agent.adds).toBe(1);
+    finish();
+    const line = "Added on Windows. Not added in WSL (Ubuntu): Node.js wasn't found.";
+    await expect(notice(page).locator("strong")).toHaveText(line);
+    await expect(notice(page)).toHaveAttribute("data-tone", "partial");
+    await expect(notice(page)).not.toContainText("WIRE agent added to GitHub Copilot.");
+    await expect(hint(page).locator(".copilot-agent-hint-text")).toHaveText(line);
+    for (const where of [notice(page), hint(page)]) await expect(where.locator(".copilot-agent-add")).toHaveText("Try again in WSL (Ubuntu)");
+    await hint(page).getByRole("button", { name: "Try again in WSL (Ubuntu)" }).click();
+    await expect(notice(page).locator(".copilot-agent-add")).toHaveText("Adding");
+    await expect.poll(() => agent.adds).toBe(2);
+    finish();
+    await expect(notice(page).locator("strong")).toHaveText("WIRE agent added to GitHub Copilot.");
+    await expect(notice(page).locator(".copilot-agent-add")).toHaveText("Added");
+    assert.equal(agent.adds, 2);
+});
+
 test("without the installed runtime's agent check, WIRE offers nothing", { timeout: 60000 }, async t => {
     const page = await open(t, undefined);
     await expect(page.locator("#analyzeFigures")).toBeVisible();

@@ -67,6 +67,10 @@ WIRE offers to add its agent to GitHub Copilot until it's added:
   where the agent was added.
 - If Add fails, WIRE shows the command that failed, Copilot's reason and the
   commands to run yourself.
+- If Add works on Windows but not in a WSL distribution, the notice says so in
+  one line, for example "Added on Windows. Not added in WSL (Ubuntu): Node.js
+  wasn't found." Its button, **Try again in WSL (Ubuntu)**, adds the agent only
+  where it's missing.
 - Then open a new chat in GitHub Copilot and choose **WIRE**.
 
 ### Ask your coding agent to install it

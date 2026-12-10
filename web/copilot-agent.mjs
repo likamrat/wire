@@ -14,7 +14,7 @@ export const copilotAgentStyles = `
 .copilot-agent-add[aria-busy=true] .update-spinner {animation:wire-update-spin .9s linear infinite}
 .wire-toast.copilot-agent-notice>.wire-icon {color:var(--accent)}
 .wire-toast.copilot-agent-notice[data-tone=added]>.wire-icon {color:var(--success)}
-.wire-toast.copilot-agent-notice[data-tone=failed]>.wire-icon {color:var(--warning)}
+.wire-toast.copilot-agent-notice:is([data-tone=failed],[data-tone=partial])>.wire-icon {color:var(--warning)}
 .copilot-agent-notice .ux-code-block {margin:var(--space-sm) 0 0}
 .copilot-agent-notice .ux-code-block pre {font-size:.75rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .copilot-agent-hint {position:relative;overflow:hidden;display:flex;align-items:center;gap:var(--space-md);min-height:52px;margin:0 0 var(--space-md);
@@ -59,12 +59,20 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
     const offered = () => status?.available === true && status.added === false;
     const missing = () => (status?.places ?? []).filter(place => !place.added);
     const where = places => places.map(place => place.label).join(" and ");
+    // After an Add from this page that worked here but not in every place (say, a WSL distribution): the places it missed.
+    function partly() {
+        if (phase !== "added" || !status?.added) return [];
+        const left = new Set(missing().map(place => place.id));
+        return (status.result?.outcomes ?? []).filter(row => row.outcome === "failed" && left.has(row.id));
+    }
     // What every Add button shows now.
     function buttonState({ everywhere = false } = {}) {
         if (phase === "adding" || status?.adding) return "adding";
         if (everywhere ? status?.available && !missing().length : status?.added) return "added";
         return "offer";
     }
+    // The notice and the Analyze line: after a partly working Add, their button retries the places it missed.
+    const offerState = () => buttonState({ everywhere: partly().length > 0 });
     function paint(button, state) {
         button.dataset.state = state;
         button.disabled = state !== "offer";
@@ -74,6 +82,7 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
             spinner.className = "update-spinner"; spinner.setAttribute("aria-hidden", "true");
             button.replaceChildren(spinner, "Adding");
         } else if (state === "added") button.replaceChildren("Added", ux.icon("select-check"));
+        else if (partly().length) button.replaceChildren(`Try again in ${where(partly())}`);
         else button.replaceChildren(phase === "failed" || failure?.length ? "Try again" : "Add");
     }
     function addButton(primary) {
@@ -98,6 +107,11 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
     const failedReason = () => failure?.join(" ") || "WIRE couldn't add the agent.";
     function sentence() {
         if (phase === "failed") return ["WIRE couldn't add the agent to GitHub Copilot.", failedReason()];
+        const left = partly();
+        if (left.length) {
+            const added = (status.places ?? []).filter(place => place.added);
+            return [`Added on ${where(added)}. Not added in ${left.map(row => `${row.label}: ${row.short ?? "WIRE couldn't add it there"}`).join("; ")}.`, ""];
+        }
         if (buttonState() === "added") return [ADDED, USE];
         return [OFFER, ""];
     }
@@ -110,8 +124,8 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
             if (notice) { const leaving = notice; notice = null; leaving.setAttribute("inert", ""); setTimeout(() => leaving.remove(), 320); }
             return;
         }
-        const tone = phase === "failed" ? "failed" : buttonState() === "added" ? "added" : "offer";
-        if (notice?.dataset.tone === tone && notice.dataset.phase === phase) { paint(notice.querySelector(".copilot-agent-add"), buttonState()); return; }
+        const tone = phase === "failed" ? "failed" : partly().length ? "partial" : buttonState() === "added" ? "added" : "offer";
+        if (notice?.dataset.tone === tone && notice.dataset.phase === phase) { paint(notice.querySelector(".copilot-agent-add"), offerState()); return; }
         const fresh = !notice;
         notice ??= document.createElement("aside");
         notice.className = "wire-toast copilot-agent-notice";
@@ -126,14 +140,14 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
         const actions = document.createElement("div");
         actions.className = "wire-toast-actions";
         const button = addButton(true);
-        paint(button, buttonState());
+        paint(button, offerState());
         if (phase === "failed") {
             const help = document.createElement("p");
             help.textContent = "Run these in a terminal, or ask your coding agent to add the WIRE agent (wire@wire) to GitHub Copilot.";
             copy.append(help, commandsBlock());
         }
         actions.append(button);
-        notice.replaceChildren(ux.icon(tone === "failed" ? "warning" : tone === "added" ? "result-success" : "copilot-agent"),
+        notice.replaceChildren(ux.icon(tone === "failed" || tone === "partial" ? "warning" : tone === "added" ? "result-success" : "copilot-agent"),
             copy, actions, close("Dismiss", dismiss));
         if (fresh) $("wireToasts")?.append(notice);
     }
@@ -144,7 +158,7 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
         const show = !dismissed && (offered() || phase !== "idle");
         hint.hidden = !show;
         if (!show) { hint.replaceChildren(); return; }
-        const state = buttonState(), [title, line] = sentence();
+        const state = offerState(), [title, line] = sentence();
         const key = `${phase}:${state}`;
         if (hint.dataset.rendered === key) return;
         hint.dataset.rendered = key;
