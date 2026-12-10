@@ -653,7 +653,7 @@ test("with no Git on the computer, setup gets the official portable Git, verifie
         execFileSync("tar", ["-a", "-cf", path.join(root, "MinGit.zip"), "-C", path.join(root, "src"), "cmd"]);
         const bytes = readFileSync(path.join(root, "MinGit.zip")), sum = createHash("sha256").update(bytes).digest("hex");
         const name = "MinGit-2.56.1.2-64-bit.zip", url = `https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/${name}`;
-        const release = (digest = sum, body = sum) => ({ assets: [{ name: "MinGit-2.56.1.2-busybox-64-bit.zip", digest: `sha256:${"0".repeat(64)}`, browser_download_url: url },
+        const release = (digest = sum, body = sum) => ({ tag_name: "v2.56.1.windows.2", assets: [{ name: "MinGit-2.56.1.2-busybox-64-bit.zip", digest: `sha256:${"0".repeat(64)}`, browser_download_url: url },
             { name, digest: `sha256:${digest}`, browser_download_url: url }], body: `Filename | SHA-256\n-------- | -------\n${name} | ${body}\n` });
         const serve = (info, downloads = []) => async target => {
             if (target === GIT_RELEASE) return { ok: true, json: async () => info };
@@ -674,6 +674,16 @@ test("with no Git on the computer, setup gets the official portable Git, verifie
         assert.equal(git, path.join(toolsDir, "MinGit-2.56.1.2-64-bit", "cmd", "git.exe"));
         assert.deepEqual(downloads, [url], "the plain 64-bit MinGit, never the busybox build");
         assert.equal(await ensureGit({ ...options, fetchImpl: () => assert.fail("downloaded again") }), git, "Try again or a later setup reuses it");
+        // GitHub's API out of anonymous requests (a shared office network): the release's own pages give the same two checksums.
+        await rm(toolsDir, { recursive: true, force: true });
+        const pages = async target => {
+            if (target === GIT_RELEASE) return { ok: false, status: 403 };
+            if (target.endsWith("/releases/latest")) return { ok: true, url: "https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2",
+                text: async () => `<tr>\n<td>${name}</td>\n<td>${sum}</td>\n</tr>` };
+            if (target.endsWith("/expanded_assets/v2.56.1.windows.2")) return { ok: true, text: async () => `<a href="/download/${name}">${name}</a> <span>sha256:${sum}</span>` };
+            return target === url ? { ok: true, arrayBuffer: async () => bytes } : { ok: false };
+        };
+        assert.equal(await ensureGit({ ...options, fetchImpl: pages }), git);
     } finally {
         await rm(root, { recursive: true, force: true });
     }

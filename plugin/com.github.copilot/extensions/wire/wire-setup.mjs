@@ -159,6 +159,38 @@ async function gitVersion(file) {
     try { return (await run(file, ["--version"], { windowsHide: true, timeout: 15000 })).stdout.startsWith("git version "); } catch { return false; }
 }
 
+export const GIT_RELEASES = "https://github.com/git-for-windows/git/releases";
+const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// The latest MinGit for this computer: { name, url, digest }, or null. The checksum must agree in two places: the one GitHub
+// computes for the file and the one Git for Windows publishes in its release notes. GitHub's API allows only 60 anonymous
+// requests an hour per network address, which a shared office network can use up, so the release's web pages are the fallback.
+export async function minGitRelease({ fetchImpl = fetch, signal, arch = process.arch }) {
+    const pattern = arch === "arm64" ? "arm64" : "64-bit";
+    const pick = (tag, name, digest, published) => /^v[\w.]+$/.test(tag ?? "") && name && /^[a-f0-9]{64}$/.test(digest ?? "") && digest === published
+        ? { name, url: `${GIT_RELEASES}/download/${tag}/${name}`, digest } : null;
+    try {
+        const response = await fetchImpl(GIT_RELEASE, { signal, headers: { Accept: "application/vnd.github+json" } });
+        if (response.ok) {
+            const release = await response.json();
+            const asset = release.assets?.find(item => new RegExp(`^MinGit-[\\d.]+-${pattern}\\.zip$`).test(item.name ?? ""));
+            const published = asset && new RegExp(`^\\s*${escape(asset.name)}\\s*\\|\\s*([a-f0-9]{64})\\s*$`, "m").exec(String(release.body ?? ""))?.[1];
+            return pick(release.tag_name, asset?.name, /^sha256:([a-f0-9]{64})$/.exec(asset?.digest ?? "")?.[1], published);
+        }
+    } catch (error) { if (signal?.aborted) throw error; }
+    const latest = await fetchImpl(`${GIT_RELEASES}/latest`, { signal });
+    if (!latest.ok) return null;
+    const tag = /\/releases\/tag\/([^/?#]+)$/.exec(latest.url ?? "")?.[1];
+    const notes = await latest.text();
+    const row = new RegExp(`(MinGit-[\\d.]+-${pattern}\\.zip)</td>\\s*<td>([a-f0-9]{64})</td>`).exec(notes);
+    if (!tag || !row) return null;
+    const files = await fetchImpl(`${GIT_RELEASES}/expanded_assets/${tag}`, { signal });
+    if (!files.ok) return null;
+    const list = await files.text(), at = list.indexOf(row[1]);
+    const digest = at < 0 ? null : /sha256:([a-f0-9]{64})/.exec(list.slice(at, at + 3000))?.[1];
+    return pick(tag, row[1], digest, row[2]);
+}
+
 // Git for WIRE on Windows: the user's own, the Copilot app's, a portable Git setup downloaded before, or else the official
 // portable Git for Windows (MinGit) downloaded into WIRE's own folder. A CLI-only computer has no Git, and setting up WIRE
 // shouldn't need the user to install it. The download is used only when its SHA-256 matches both the digest GitHub reports
@@ -171,17 +203,11 @@ export async function ensureGit({ localAppData = process.env.LOCALAPPDATA, tools
         .map(name => path.join(toolsDir, name, "cmd", "git.exe"));
     for (const file of kept) if (existsSync(file) && await works(file)) return file;
     const unavailable = () => new SetupError(GIT_UNAVAILABLE);
-    let release;
-    try {
-        const response = await fetchImpl(GIT_RELEASE, { signal, headers: { Accept: "application/vnd.github+json" } });
-        if (!response.ok) throw unavailable();
-        release = await response.json();
-    } catch (error) { if (signal?.aborted) throw new SetupCancelled("Setup was cancelled."); throw unavailable(); }
-    const pattern = arch === "arm64" ? /^MinGit-[\d.]+-arm64\.zip$/ : /^MinGit-[\d.]+-64-bit\.zip$/;
-    const asset = release?.assets?.find(item => pattern.test(item.name ?? ""));
-    const digest = /^sha256:([a-f0-9]{64})$/.exec(asset?.digest ?? "")?.[1];
-    const published = new RegExp(`^\\s*${asset?.name?.replaceAll(".", "\\.")}\\s*\\|\\s*([a-f0-9]{64})\\s*$`, "m").exec(String(release?.body ?? ""))?.[1];
-    if (!asset || !digest || digest !== published || !/^https:\/\/github\.com\/git-for-windows\//.test(asset.browser_download_url ?? "")) throw unavailable();
+    let pick;
+    try { pick = await minGitRelease({ fetchImpl, signal, arch }); }
+    catch (error) { if (signal?.aborted) throw new SetupCancelled("Setup was cancelled."); throw unavailable(); }
+    if (!pick) throw unavailable();
+    const asset = { name: pick.name, browser_download_url: pick.url }, digest = pick.digest;
     const home = path.join(toolsDir, asset.name.replace(/\.zip$/, "")), staging = `${home}.partial`, archive = path.join(toolsDir, asset.name);
     try {
         const response = await fetchImpl(asset.browser_download_url, { signal });
