@@ -345,9 +345,7 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
         const env = { PATH: `${path.dirname(node)};${path.dirname(git)};${process.env.PATH ?? ""}`, NODE_OPTIONS: "" };
         stopIfCancelled(signal);
         report("Checking the connection");
-        let registry = "https://registry.npmjs.org/";
-        try { registry = (await run(node, [npmCli(node), "config", "get", "registry"], { windowsHide: true, timeout: 30000, env: { ...process.env, ...env } })).stdout.trim() || registry; } catch {}
-        await checkConnection([["github.com", `${repository.replace(/\.git$/, "")}.git/info/refs?service=git-upload-pack`], [new URL(registry).host, registry]], { fetchImpl });
+        await checkConnection([["github.com", `${repository.replace(/\.git$/, "")}.git/info/refs?service=git-upload-pack`]], { fetchImpl });
         stopIfCancelled(signal);
         if (existsSync(installation) && !existsSync(path.join(installation, "package.json")) && existsSync(path.join(installation, ".git"))) {
             // A clone an older setup started but didn't finish: kept aside, never deleted, and downloaded again.
@@ -387,6 +385,11 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
         stopIfCancelled(signal);
         const ready = await prebuilt({ installation, tag: release && tag, git, fetchImpl, report, signal });
         if (!ready) {
+            // Only a build downloads from npm's registry (the one npm is set to use), so a network that blocks it still gets a release's prebuilt files.
+            let registry = "https://registry.npmjs.org/";
+            try { registry = (await run(node, [npmCli(node), "config", "get", "registry"], { windowsHide: true, timeout: 30000, env: { ...process.env, ...env } })).stdout.trim() || registry; } catch {}
+            await checkConnection([[new URL(registry).host, registry]], { fetchImpl });
+            stopIfCancelled(signal);
             report("Building WIRE");
             await commandLine(node, [npmCli(node), "ci", "--no-audit", "--no-fund"], { cwd: installation, env, signal });
             await commandLine(node, [npmCli(node), "run", "build"], { cwd: installation, env, signal });

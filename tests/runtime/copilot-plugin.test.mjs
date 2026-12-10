@@ -755,6 +755,36 @@ test("cancelling Windows setup removes the installation it made and nothing else
     }
 });
 
+test("a network that blocks npm still gets a release's prebuilt WIRE; only a build needs npm's registry", { skip: process.platform !== "win32" }, async () => {
+    const { setupWindows, SetupCancelled } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const { execFileSync } = await import("node:child_process");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-npm-blocked-"));
+    try {
+        const repository = path.join(root, "source");
+        await mkdir(path.join(repository, "scripts", "windows-host"), { recursive: true });
+        await writeFile(path.join(repository, "package.json"), "{}");
+        await writeFile(path.join(repository, "scripts", "windows-host", "install.mjs"), "");
+        const git = (...args) => execFileSync("git", ["-C", repository, ...args], { encoding: "utf8" });
+        git("init", "--quiet"); git("add", "."); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "wire");
+        const npmBlocked = async url => { if (String(url).includes("registry.npmjs.org")) throw new TypeError("fetch failed"); return { status: 200 }; };
+        let reached = 0;
+        const options = { repository, version: Promise.resolve(null), fetchImpl: npmBlocked, startMenu: null };
+        const registry = process.env.NPM_CONFIG_REGISTRY;
+        process.env.NPM_CONFIG_REGISTRY = "https://registry.npmjs.org/";
+        try {
+            await assert.rejects(setupWindows({ ...options, localAppData: path.join(root, "Prebuilt"),
+                prebuilt: async () => { reached++; throw new SetupCancelled("Setup was cancelled."); } }), SetupCancelled);
+            assert.equal(reached, 1, "the prebuilt files are tried although npm's registry can't be reached");
+            await assert.rejects(setupWindows({ ...options, localAppData: path.join(root, "Build"), prebuilt: async () => false }),
+                { message: /^Setup couldn't reach registry\.npmjs\.org, which it downloads WIRE from\./ });
+        } finally {
+            if (registry === undefined) delete process.env.NPM_CONFIG_REGISTRY; else process.env.NPM_CONFIG_REGISTRY = registry;
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("with no Git on the computer, setup gets the official portable Git, verified, and says nothing unless that fails", { skip: process.platform !== "win32" && "needs Windows tar" }, async () => {
     const { ensureGit, GIT_RELEASE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
     const { execFileSync } = await import("node:child_process");
