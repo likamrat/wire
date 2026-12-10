@@ -965,6 +965,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.equal(where.whereLine, "By tool: workiq-fetch 58.3% (7 of 12 failed Work IQ tool calls); workiq-ask 41.7% (5 of 12 failed Work IQ tool calls).");
         assert.match(where.answer, /opening with `reading.interpretation` as written, whole.*as `whereLine` written whole, never a summary of your own by day, chat, error type or which groups are largest/);
         assert.match(where.answer, /No section that goes over the groups again .* no glossary of terms or codes/);
+        assert.match(where.answer, /No remark on what WIRE didn't compare or return/, "no comment on a comparison nobody asked for");
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
         assert.match(dated.reading.rule, /never again a question WIRE can't \(a cost becomes token totals\)/, "the other reading's prompt never asks again for what WIRE can't give");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
