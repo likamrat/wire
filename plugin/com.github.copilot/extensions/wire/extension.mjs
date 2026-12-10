@@ -118,7 +118,7 @@ const panels = createPanelServer({
         const wire = await findWire();
         if (wire) return { stage: "ready" };
         const setup = await flow.status();
-        const wsl = setupUnavailable ? {} : { wsl: await wslChoice() };
+        const wsl = setupUnavailable ? {} : { wsl: await wslChoice(), setupTarget: defaultTarget };
         if (setup) return { ...setup, ...wsl };
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }

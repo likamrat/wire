@@ -139,6 +139,76 @@ test("the WIRE agent receives references, not recorded text, and is selected fir
     assert.match(clean.prompt, /^Analyze this WIRE card: .*use the wire-interaction skill\.\ninteractionId: history-a-b\nWIRE view: \/request\?record=/);
     assert.doesNotMatch(clean.prompt, /problems on|all \d+ problems/);
 });
+test("setup shows WIRE's update screen: steps in order, ready, failed with Try again, cancelled, no WSL and the WSL choice", async () => {
+    const { setupScreen } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-screen.mjs");
+    const base = { canInstall: true, canRetry: true, canCancel: true, wsl: true, setupTarget: "windows" };
+    const steps = ["Prepare", "Download", "Install", "Start", "Open"];
+    // Setup's own messages move through the five steps in order, each with the update's title-and-line form.
+    let memory = {};
+    const seen = [];
+    for (const message of ["Getting ready", "Checking this computer", "Downloading Node.js", "Downloading WIRE", "Building WIRE", "Registering WIRE's launcher"]) {
+        const screen = setupScreen({ ...base, stage: "installing", target: "windows", message }, memory);
+        memory = screen.memory;
+        seen.push([screen.step, screen.title]);
+        assert.deepEqual([screen.kind, screen.steps, screen.wsl, screen.cancel], ["progress", steps, "on", true]);
+    }
+    assert.deepEqual(seen, [[0, "Setting up WIRE"], [0, "Setting up WIRE"], [1, "Downloading WIRE"], [1, "Downloading WIRE"], [2, "Installing WIRE"], [2, "Installing WIRE"]]);
+    // News within a step (a moved port) is shown first, without moving the step.
+    const moved = setupScreen({ ...base, stage: "installing", target: "windows", message: "Port 4000 is used by another program, so WIRE will use port 4001." }, memory);
+    assert.deepEqual([moved.step, moved.lines[0]], [2, "Port 4000 is used by another program, so WIRE will use port 4001."]);
+    // Once setup hands over, WIRE starting is the Start step, and ready is the update's done screen.
+    const starting = setupScreen({ ...base, stage: "waiting" }, memory);
+    assert.deepEqual([starting.title, starting.step, starting.steps, starting.wsl, starting.cancel], ["Starting WIRE", 3, steps, null, false]);
+    const ready = setupScreen({ stage: "ready" }, starting.memory);
+    assert.deepEqual([ready.kind, ready.title, ready.lines, ready.step], ["ready", "WIRE is ready", ["Next, choose which Copilot history WIRE reads."], 5]);
+    // An everyday start, with no setup, has no step row and hands over quickly.
+    const everyday = setupScreen({ stage: "waiting" }, {});
+    assert.deepEqual([everyday.title, everyday.steps], ["Starting WIRE", null]);
+    assert.equal(setupScreen({ stage: "ready" }, {}).handoverMs, 600);
+    // Failed: the update's small card, one reason, Try again, and still the WSL choice.
+    const failed = setupScreen({ ...base, stage: "failed", reason: "setup", target: "windows", message: "Couldn't reach github.com. Check your connection." });
+    assert.deepEqual([failed.kind, failed.title, failed.lines, failed.primary, failed.wsl, failed.cancel],
+        ["stopped", "WIRE couldn't be set up", ["Couldn't reach github.com. Check your connection."], { label: "Try again", action: "retry" }, "on", false]);
+    assert.equal(setupScreen({ ...base, stage: "failed", reason: "setup", target: "wsl", message: "x" }).wsl, null, "a WSL setup that failed doesn't offer WSL again");
+    assert.deepEqual(setupScreen({ ...base, stage: "failed", message: "Another program is using port 4000." }).title, "WIRE couldn't start");
+    // Cancelled: one button to set up again, and the WSL choice.
+    const cancelled = setupScreen({ ...base, stage: "missing", reason: "cancelled" });
+    assert.deepEqual([cancelled.title, cancelled.lines, cancelled.primary, cancelled.wsl],
+        ["WIRE isn't set up", ["Setup was cancelled."], { label: "Set up WIRE", action: "install", target: "windows" }, "on"]);
+    // No WSL: the choice stays visible, unavailable, with its reason in the tooltip.
+    assert.equal(setupScreen({ ...base, wsl: false, stage: "installing", target: "windows", message: "Downloading WIRE" }).wsl, "disabled");
+    // Setting up in WSL offers only Cancel; on Linux or in WSL, where setup already runs there, WSL isn't offered.
+    const inWsl = setupScreen({ ...base, stage: "installing", target: "wsl", message: "Setting up WIRE in WSL" });
+    assert.deepEqual([inWsl.wsl, inWsl.cancel], [null, true]);
+    assert.equal(setupScreen({ ...base, setupTarget: "wsl", stage: "missing", reason: "cancelled" }).wsl, null);
+});
+
+test("the setup panel draws with WIRE's own screen styles, update mark and wording, and the WSL button switches setup", async () => {
+    const { buildSetupStyles } = await import("../../lib/plugin-setup-styles.mjs");
+    const copy = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/setup-styles.css", import.meta.url), "utf8");
+    assert.equal(copy, buildSetupStyles(), "regenerate with node scripts/build-plugin-setup-styles.mjs");
+    for (const rule of ["#appUpdateFence[open]:has(#appUpdateActivity:not([hidden]))", ".update-steps li[data-state=current]", "#appUpdateActivity[data-step=\"5\"] .update-mark-done", ".primary {"]) {
+        assert.ok(copy.includes(rule), rule);
+    }
+    let installs = [], cancels = 0;
+    const panels = createPanelServer({ status: async () => ({ stage: "installing", target: "windows", message: "Downloading WIRE" }), wireUrl: async () => null,
+        install: target => { installs.push(target); }, cancel: async () => { cancels++; } });
+    try {
+        const url = await panels.panelUrl(null, { ready: false });
+        const page = await (await fetch(url)).text();
+        assert.match(page, /<dialog id="appUpdateFence"/);
+        assert.match(page, />Use Windows Subsystem for Linux \(WSL\) instead</, "the full name where WSL first appears");
+        assert.match(page, /"For people who work mainly in the Copilot CLI inside WSL\."/);
+        assert.match(page, /const setupScreen = function setupScreen/, "the page runs the same screen logic the tests check");
+        assert.doesNotMatch(page, /text-decoration:underline/, "no underlined links");
+        assert.equal((await fetch(new URL("/install?target=wsl", url), { method: "POST" })).status, 202);
+        assert.equal((await fetch(new URL("/cancel", url), { method: "POST" })).status, 202);
+        assert.deepEqual([installs, cancels], [["wsl"], 1]);
+    } finally {
+        await panels.close();
+    }
+});
+
 test("the plugin's update mark is WIRE's own", async () => {
     const { updateMark } = await import("../../lib/branding.mjs");
     const copy = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/update-mark.svg", import.meta.url), "utf8");
@@ -363,7 +433,7 @@ test("a failed start offers Try again, which asks for one new start", async () =
     try {
         const url = await panels.panelUrl(null, { ready: false });
         const page = await (await fetch(url)).text();
-        assert.match(page, /<div id="again" hidden><button id="retry" type="button">Try again<\/button><\/div>/);
+        assert.match(page, /<button id="primary" class="primary" type="button"><\/button>/, "the screen's one button, labelled by setupScreen");
         assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "failed", message: "Another program is using port 4000.", canInstall: false, canRetry: true, canCancel: false });
         assert.equal((await fetch(new URL("/retry", url), { method: "POST" })).status, 202);
         assert.equal(retries, 1);
@@ -3278,7 +3348,9 @@ test("on macOS the panel offers no setup, says how to start WIRE, and setup refu
         assert.equal(state.canInstall, false);
         assert.match(state.message, /^On macOS/);
         assert.equal((await fetch(`${origin}/install?target=wsl`, { method: "POST" })).status, 404, "no setup route without setup");
-        assert.match(await (await fetch(`${origin}/`)).text(), /\["WIRE isn't running", state\.message \|\| "Start WIRE and it opens here\."\]/);
+        const { setupScreen } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-screen.mjs");
+        const screen = setupScreen(state);
+        assert.deepEqual([screen.title, screen.lines, screen.primary, screen.wsl, screen.cancel], ["WIRE isn't running", [state.message], null, null, false]);
     } finally {
         await panels.close();
     }

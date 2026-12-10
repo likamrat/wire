@@ -1,12 +1,19 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setupScreen } from "./wire-setup-screen.mjs";
+import { WHERE } from "./wire-where.mjs";
 
 const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
 // A findings deck's own file name, as wire_save_findings_deck writes it: never a path.
 export const DECK_NAME = /^wire-findings-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}(-dark)?-\d{8}-\d{6}\.html$/;
 
-// Mirrors WIRE's update screen: the mark fills one stage at a time while a light travels around it.
+// WIRE's own update screen (#appUpdateFence, drawn with WIRE's styles in setup-styles.css) showing setup or start:
+// the mark fills one step at a time, one status line rotates, and the step row follows. setupScreen decides what it says.
+const font = readFileSync(new URL("../../../skills/wire-findings-deck/deck/assets/asta-sans-latin-variable.woff2", import.meta.url)).toString("base64");
+const wireStyles = readFileSync(new URL("./setup-styles.css", import.meta.url), "utf8");
+// Steps stay at least as long as WIRE's update keeps them, and lines change at its pace (web/app-update.mjs).
+export const STEP_MINIMUM_MS = 5000, LINE_MS = 6000;
 const page = `<!doctype html>
 <html lang="en">
 <head>
@@ -14,86 +21,106 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WIRE</title>
 <style>
-:root { --page:#dbe8e7; --paper:#fcfefd; --ink:#202d32; --muted:#244649; --control:#596f73; --success:#006677; --accent-fill:#204347; --on-accent:#fff;
-  --status-bar-color:#dbe8e7; color-scheme:light dark; }
-@media (prefers-color-scheme: dark) { :root:not([data-color-mode=light]) { --page:#111e20; --paper:#213537; --ink:#edf4f4; --muted:#d3e4e5; --control:#a5bbbc; --success:#75c6d3; --accent-fill:#d3e4e5; --on-accent:#111e20; --status-bar-color:#111e20; } }
-:root[data-color-mode=dark] { --page:#111e20; --paper:#213537; --ink:#edf4f4; --muted:#d3e4e5; --control:#a5bbbc; --success:#75c6d3; --accent-fill:#d3e4e5; --on-accent:#111e20; --status-bar-color:#111e20; }
-body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--page); color:var(--ink);
-  font-family:var(--font-sans, "Segoe UI", system-ui, sans-serif); font-size:15px; line-height:1.5; }
-main { display:grid; justify-items:center; gap:16px; padding:24px; text-align:center; max-width:30rem; }
-.activity { display:grid; place-items:center; }
-.update-mark { width:6rem; height:6rem; overflow:visible; }
-.update-mark-track { fill:none; stroke:var(--control); stroke-width:4; stroke-linejoin:round; }
-.update-mark-light { fill:none; stroke:var(--wire-brand-high); stroke-width:7; stroke-linecap:round; stroke-dasharray:13 87; animation:trace 2.6s linear infinite; }
-@media (prefers-color-scheme: dark) { :root:not([data-color-mode=light]) .update-mark-light { stroke:var(--wire-brand-dark-high); } }
-:root[data-color-mode=dark] .update-mark-light { stroke:var(--wire-brand-dark-high); }
-.update-mark .brand-low { stop-color:var(--wire-brand-low); } .update-mark .brand-high { stop-color:var(--wire-brand-high); }
-@media (prefers-color-scheme: dark) { :root:not([data-color-mode=light]) .update-mark .brand-low { stop-color:var(--wire-brand-dark-low); } :root:not([data-color-mode=light]) .update-mark .brand-high { stop-color:var(--wire-brand-dark-high); } }
-:root[data-color-mode=dark] .update-mark .brand-low { stop-color:var(--wire-brand-dark-low); } :root[data-color-mode=dark] .update-mark .brand-high { stop-color:var(--wire-brand-dark-high); }
-@keyframes trace { to { stroke-dashoffset:-100; } }
-#appUpdateLevel { transform:translateY(136px); transition:transform .9s cubic-bezier(.16,1,.3,1); }
-[data-step="1"] #appUpdateLevel { transform:translateY(103px); }
-[data-step="2"] #appUpdateLevel { transform:translateY(72px); }
-[data-step="3"] #appUpdateLevel { transform:translateY(42px); }
-[data-step="5"] #appUpdateLevel { transform:none; }
-.update-mark-done { opacity:0; transition:opacity .3s; }
-.update-mark-done circle { fill:var(--success); }
-.update-mark-done path { fill:none; stroke:var(--paper); stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; }
-[data-step="5"] .update-mark-done { opacity:1; }
-[data-step="5"] .update-mark-light, [data-state=idle] .update-mark-light, [data-state=failed] .update-mark-light { animation:none; opacity:0; }
-h1 { margin:0; font-size:1.125rem; font-weight:400; }
-p { margin:0; color:var(--muted); text-wrap:balance; }
-button { font:inherit; border:1px solid var(--accent-fill); background:var(--accent-fill); color:var(--on-accent); border-radius:6px; padding:8px 16px; cursor:pointer; }
-button.quiet { background:none; border:0; color:var(--ink); text-decoration:underline; text-underline-offset:3px; padding:4px; }
-button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
-[hidden] { display:none !important; }
-@media (prefers-reduced-motion: reduce) { .update-mark-light { display:none; } #appUpdateLevel, .update-mark-done { transition:none; } }
+@font-face {font-family:"Asta Sans";src:url("data:font/woff2;base64,${font}") format("woff2");font-style:normal;font-weight:300 800;font-display:swap}
+${wireStyles}
+html,body {height:100%;margin:0;background:var(--page)}
+#appUpdateFence::backdrop {background:var(--page)}
+[hidden] {display:none !important}
+.setup-actions {position:fixed;left:0;right:0;bottom:var(--space-xl);display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-sm);padding:0 var(--space-lg)}
+button.setup-pill {min-height:36px;padding:6px var(--pill-inset);font-size:var(--type-control);--pill-hover:var(--hover);--pill-hover-border:var(--control)}
+.setup-stopped-actions {display:flex;flex-wrap:wrap;gap:var(--space-sm);margin-top:var(--space-lg)}
+.setup-stopped-actions button {min-height:36px;padding:6px var(--pill-inset)}
+.setup-tip {display:inline-flex}
+.setup-tip [role=tooltip] {position:absolute;bottom:calc(100% + var(--tooltip-gap));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 2rem);
+ padding:var(--space-xs) var(--space-sm);border-radius:var(--radius-small);background:var(--ink);color:var(--page);font-size:var(--type-caption);line-height:var(--leading-caption);
+ opacity:0;pointer-events:none;transition:opacity var(--control-reveal-duration) ease-out}
+.setup-tip:is(:hover,:focus-within) [role=tooltip] {opacity:1}
+#appUpdateFence:not([data-keyboard]):focus-visible,#appUpdateFence:not([data-keyboard]):focus-visible #appUpdateActivity {outline:none}
 </style>
 </head>
 <body>
-<main>
-  <div class="activity" id="activity" data-step="1" data-state="working" aria-hidden="true">${mark}</div>
-  <div role="status" aria-live="polite">
-    <h1 id="title">Starting WIRE</h1>
-    <p id="line">WIRE opens here in a moment.</p>
+<dialog id="appUpdateFence" tabindex="-1" aria-labelledby="appUpdateFenceTitle" aria-describedby="appUpdateHint">
+  <div role="status" aria-atomic="true"><div class="app-update-title"><span id="appUpdateActivity" aria-hidden="true" data-step="2">${mark}</span><h2 id="appUpdateFenceTitle">Starting WIRE</h2></div>
+  <p id="appUpdateHint" aria-live="off">WIRE opens here in a moment.</p></div>
+  <ol id="appUpdateSteps" class="update-steps" aria-hidden="true" hidden></ol>
+  <div id="stoppedActions" class="setup-stopped-actions" hidden><button id="primary" class="primary" type="button"></button></div>
+  <div id="setupActions" class="setup-actions" hidden>
+    <span class="setup-tip" id="wslTipHost"><button id="wsl" class="setup-pill" type="button" aria-describedby="wslTip">${WHERE.useWsl}</button><span role="tooltip" id="wslTip"></span></span>
+    <button id="cancel" class="setup-pill" type="button">Cancel</button>
   </div>
-  <div id="setup" hidden>
-    <button id="install" type="button">Set up and start WIRE</button>
-    <p><button id="wsl" class="quiet" type="button">Use WSL instead</button></p>
-  </div>
-  <div id="again" hidden><button id="retry" type="button">Try again</button></div>
-</main>
+</dialog>
 <script>
+const setupScreen = ${setupScreen.toString()};
+const WSL_TIP = ${JSON.stringify(WHERE.wsl.detail)}, WSL_MISSING = ${JSON.stringify(WHERE.wslMissing)};
+const STEP_MINIMUM_MS = ${STEP_MINIMUM_MS}, LINE_MS = ${LINE_MS};
 const $ = id => document.getElementById(id);
-const steps = { starting: 2, waiting: 3, ready: 5, installing: 1 };
-function show(state) {
-  const activity = $("activity");
-  activity.dataset.step = String(steps[state.stage] ?? 1);
-  activity.dataset.state = ["missing", "failed"].includes(state.stage) ? (state.stage === "failed" ? "failed" : "idle") : "working";
-  $("setup").hidden = state.stage !== "missing" || !state.canInstall;
-  $("again").hidden = state.stage !== "failed" || !state.canRetry;
-  const text = {
-    starting: ["Starting WIRE", state.message || "WIRE opens here in a moment."],
-    waiting: ["Starting WIRE", state.message || "WIRE opens here in a moment."],
-    installing: ["Setting up WIRE", state.message || "This takes a few minutes the first time."],
-    ready: ["Opening WIRE", ""],
-    missing: state.canInstall ? ["WIRE isn't set up on this computer", state.message || "Set it up once and it opens here."]
-      : ["WIRE isn't running", state.message || "Start WIRE and it opens here."],
-    failed: ["WIRE couldn't start", state.message || "Choose Try again to start it once more."],
-  }[state.stage] ?? ["Starting WIRE", ""];
-  if ($("title").textContent !== text[0]) $("title").textContent = text[0];
-  if ($("line").textContent !== text[1]) $("line").textContent = text[1];
+const fence = $("appUpdateFence");
+// The screen itself takes focus, as WIRE's update does: no button shows a focus ring or tooltip on its own, and Escape can't close it.
+fence.addEventListener("cancel", event => event.preventDefault());
+fence.showModal(); fence.focus({ preventScroll: true });
+// The screen took focus on its own, so its ring waits for the keyboard; buttons keep theirs.
+addEventListener("keydown", () => { fence.dataset.keyboard = ""; }, { once: true });
+let memory = {}, shown = null, lineTimer = null, pending = null, pendingTimer = null;
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function paintLine(fade) {
+  const hint = $("appUpdateHint"), text = shown.lines.length ? shown.lines[shown.index % shown.lines.length] : "";
+  if (hint.textContent === text) return;
+  hint.textContent = text;
+  if (fade && !reduced()) hint.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+}
+function paint(screen) {
+  const same = shown && shown.title === screen.title && shown.kind === screen.kind;
+  const index = same && JSON.stringify(shown.lines) === JSON.stringify(screen.lines) ? shown.index : 0;
+  shown = { ...screen, index, since: same ? shown.since : Date.now() };
+  if ($("appUpdateFenceTitle").textContent !== screen.title) $("appUpdateFenceTitle").textContent = screen.title;
+  $("appUpdateHint").setAttribute("aria-live", screen.kind === "stopped" ? "polite" : "off");
+  paintLine(false);
+  if (!same || screen.lines.length < 2) { clearInterval(lineTimer); lineTimer = null; }
+  if (screen.lines.length > 1 && !lineTimer) lineTimer = setInterval(() => { shown.index++; paintLine(true); }, LINE_MS);
+  const activity = $("appUpdateActivity");
+  activity.hidden = screen.kind === "stopped";
+  if (screen.step !== null) activity.dataset.step = String(screen.step);
+  const row = $("appUpdateSteps");
+  row.hidden = !screen.steps;
+  if (screen.steps) {
+    if (row.children.length !== screen.steps.length) row.replaceChildren(...screen.steps.map(label => Object.assign(document.createElement("li"), { textContent: label })));
+    [...row.children].forEach((item, i) => { item.dataset.state = i < screen.step ? "done" : i === screen.step ? "current" : ""; });
+  }
+  $("stoppedActions").hidden = !screen.primary;
+  if (screen.primary) Object.assign($("primary"), { textContent: screen.primary.label, onclick: () => act(screen.primary) });
+  $("setupActions").hidden = !screen.wsl && !screen.cancel;
+  $("wslTipHost").hidden = !screen.wsl;
+  $("wsl").disabled = screen.wsl === "disabled";
+  $("wslTip").textContent = screen.wsl === "disabled" ? WSL_MISSING : WSL_TIP;
+  $("cancel").hidden = !screen.cancel;
+}
+// Like WIRE's update, a step stays at least STEP_MINIMUM_MS before the next one shows; a problem shows at once.
+function show(screen) {
+  if (screen.memory) memory = screen.memory;
+  const wait = shown && shown.kind === "progress" && screen.kind !== "stopped" && screen.step !== shown.step
+    ? STEP_MINIMUM_MS - (Date.now() - shown.since) : 0;
+  clearTimeout(pendingTimer); pending = null;
+  if (wait > 0) { pending = screen; pendingTimer = setTimeout(() => { const next = pending; pending = null; if (next) paint(next); }, wait); return; }
+  paint(screen);
 }
 async function post(path) { await fetch(path, { method: "POST" }).catch(() => {}); }
-$("install").addEventListener("click", () => post("/install?target=windows"));
-$("wsl").addEventListener("click", () => post("/install?target=wsl"));
-$("retry").addEventListener("click", () => { $("again").hidden = true; show({ stage: "starting" }); post("/retry"); });
+function act(action) {
+  if (action.action === "retry") post("/retry");
+  if (action.action === "install") { memory = { afterSetup: true, step: 0 }; post("/install?target=" + encodeURIComponent(action.target)); }
+}
+$("wsl").addEventListener("click", () => { memory = { afterSetup: true, step: 0 }; post("/install?target=wsl"); });
+$("cancel").addEventListener("click", () => post("/cancel"));
 (async function watch() {
   for (;;) {
     try {
-      const state = await (await fetch("/status" + location.search, { cache: "no-store" })).json();
-      show(state);
-      if (state.stage === "ready") { setTimeout(() => location.replace("/panel" + location.search), 600); return; }
+      const status = await (await fetch("/status" + location.search, { cache: "no-store" })).json();
+      const screen = setupScreen(status, memory);
+      if (screen.kind === "ready") {
+        clearTimeout(pendingTimer); pending = null; paint(screen);
+        setTimeout(() => location.replace("/panel" + location.search), screen.handoverMs);
+        return;
+      }
+      if (!pending || pending.title !== screen.title) show(screen);
     } catch {}
     await new Promise(resolve => setTimeout(resolve, 1000));
   }

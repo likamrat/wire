@@ -909,6 +909,13 @@ separate approval and a fresh verification.
 - One skill per area under `skills/`, each with its own `references/`. A new skill
   needs a line in `scripts/build-plugin-skills-table.mjs`; run that script to
   update the [plugin guide's skills table](copilot-plugin.md#skills).
+- The WIRE panel's setup and start screen is WIRE's update screen, drawn from a
+  copy of WIRE's own styles. After changing the update screen, its buttons or the
+  screen tokens, regenerate the copy:
+
+  ```text
+  node scripts/build-plugin-setup-styles.mjs
+  ```
 
 To try the checkout's plugin, load it for one CLI run without installing it:
 `$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
