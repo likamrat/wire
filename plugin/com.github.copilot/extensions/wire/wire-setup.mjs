@@ -9,6 +9,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { promisify } from "node:util";
 import { localAppData, WSL_MARKER } from "./wire-launcher.mjs";
+import { defaultPort } from "./wire-runtime.mjs";
 
 const run = promisify(execFile);
 export const WIRE_REPOSITORY = "https://github.com/likamrat/wire.git";
@@ -321,7 +322,7 @@ export async function usePrebuilt({ installation, tag, git, platform = process.p
  * Returns { installation, store, host, port, notice, release, prebuilt } once WIRE's Windows host is registered; notice says when
  * app control refused WIRE.exe and WIRE uses its Node.js launcher instead.
  */
-export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, port = 4000, repository = WIRE_REPOSITORY,
+export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, port = defaultPort(), repository = WIRE_REPOSITORY,
     report = () => {}, fetchImpl = fetch, version = pluginVersion(), startMenu = startMenuFolder(), shortcuts = addStartMenu, signal, prebuilt = usePrebuilt, ensureGit: gitFor = ensureGit } = {}) {
     if (process.platform !== "win32") throw new SetupError("Windows setup runs on Windows.");
     const base = path.join(localAppData, "WorkIQEvidence");
@@ -438,7 +439,7 @@ export async function setupWsl({ port = "auto", repository = WIRE_REPOSITORY, re
             if (line.startsWith("WIRE-PORT: ")) chosen = Number(line.slice(11));
         },
     });
-    if (!Number.isInteger(chosen) || chosen < 1) chosen = 4000;
+    if (!Number.isInteger(chosen) || chosen < 1) chosen = defaultPort();
     // The panel shows WIRE from Windows; a WIRE in WSL that Windows can't reach would never open there.
     if (platform === "win32") await reachable({ port: chosen, exec, signal });
     // Lets the plugin find this WIRE later without starting WSL to look (wire-locate.mjs).

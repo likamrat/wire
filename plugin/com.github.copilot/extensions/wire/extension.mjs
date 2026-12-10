@@ -122,6 +122,10 @@ const panels = createPanelServer({
         if (setup) return { ...setup, ...wsl };
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
+        // No WIRE here and no setup recorded: an open panel is first use, so setup starts now and Prepare shows at once.
+        if (stage === "missing" && !setupUnavailable && await flow.autoStart(defaultTarget) === "installing") {
+            return { ...(await flow.status() ?? { stage: "installing", message: "Getting ready", target: defaultTarget }), ...wsl };
+        }
         const note = message ? withNextStep(message) : (stage === "missing" ? setupUnavailable : null);
         return { stage, ...(note && { message: note }), ...wsl };
     },

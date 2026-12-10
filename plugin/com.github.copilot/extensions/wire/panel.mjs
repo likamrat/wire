@@ -116,8 +116,10 @@ $("cancel").addEventListener("click", () => post("/cancel"));
       const status = await (await fetch("/status" + location.search, { cache: "no-store" })).json();
       const screen = setupScreen(status, memory);
       if (screen.kind === "ready") {
-        clearTimeout(pendingTimer); pending = null; paint(screen);
-        setTimeout(() => location.replace("/panel" + location.search), screen.handoverMs);
+        // Done waits out the step on screen, like every step, then hands over to WIRE.
+        clearTimeout(pendingTimer); pending = null;
+        const wait = shown && shown.kind === "progress" && screen.steps ? Math.max(0, STEP_MINIMUM_MS - (Date.now() - shown.since)) : 0;
+        setTimeout(() => { paint(screen); setTimeout(() => location.replace("/panel" + location.search), screen.handoverMs); }, wait);
         return;
       }
       if (!pending || pending.title !== screen.title) show(screen);

@@ -153,6 +153,9 @@ test("setup shows WIRE's update screen: steps in order, ready, failed with Try a
         assert.deepEqual([screen.kind, screen.steps, screen.wsl, screen.cancel], ["progress", steps, "on", true]);
     }
     assert.deepEqual(seen, [[0, "Setting up WIRE"], [0, "Setting up WIRE"], [1, "Downloading WIRE"], [1, "Downloading WIRE"], [2, "Installing WIRE"], [2, "Installing WIRE"]]);
+    // A setup that just started opens on Prepare even when it has already moved on; one opened later shows where it is.
+    assert.equal(setupScreen({ ...base, stage: "installing", target: "windows", message: "Downloading WIRE", startedAt: 1000 }, { now: 3000 }).step, 0);
+    assert.equal(setupScreen({ ...base, stage: "installing", target: "windows", message: "Downloading WIRE", startedAt: 1000 }, { now: 60000 }).step, 1);
     // News within a step (a moved port) is shown first, without moving the step.
     const moved = setupScreen({ ...base, stage: "installing", target: "windows", message: "Port 4000 is used by another program, so WIRE will use port 4001." }, memory);
     assert.deepEqual([moved.step, moved.lines[0]], [2, "Port 4000 is used by another program, so WIRE will use port 4001."]);
@@ -506,7 +509,7 @@ test("one setup at a time across chats: progress, failure and Try again are shar
     // File writes can lag on a busy disk; wait for the state a chat would see rather than a fixed time.
     const eventually = async (read, expected, message) => {
         for (let tries = 0; ; tries++) {
-            const value = await read();
+            const value = await read().then(found => found && typeof found === "object" ? (({ startedAt, ...rest }) => rest)(found) : found);
             try { assert.deepEqual(value, expected, message); return; } catch (error) { if (tries > 100) throw error; }
             await settle();
         }

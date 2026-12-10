@@ -13,7 +13,7 @@ export function createSetupFlow({ state, setups, launcher, onDone = () => {}, po
         if (local) return;
         // Marked at once, so a status read straight after starting already shows the setup.
         const controller = new AbortController();
-        local = { stage: "installing", message: "Getting ready", target, controller, next: null };
+        local = { stage: "installing", message: "Getting ready", target, controller, next: null, startedAt: Date.now() };
         const run = local;
         if (!(await state.claim(target))) { local = null; return; }
         // Another chat's Cancel or switch reaches the chat doing the work through the shared state.
@@ -71,10 +71,10 @@ export function createSetupFlow({ state, setups, launcher, onDone = () => {}, po
             void launcher.ensure();
         },
         async status() {
-            if (local) return { stage: "installing", message: local.message, target: local.target };
+            if (local) return { stage: "installing", message: local.message, target: local.target, startedAt: local.startedAt };
             const shared = await state.read();
             if (!shared) return null;
-            if (shared.stage === "installing") return { stage: "installing", message: shared.message, target: shared.target };
+            if (shared.stage === "installing") return { stage: "installing", message: shared.message, target: shared.target, startedAt: shared.startedAt };
             if (shared.stage === "failed") return { stage: "failed", reason: "setup", message: shared.message, target: shared.target };
             if (shared.stage === "interrupted") return { stage: "missing", reason: "interrupted", message: INTERRUPTED, target: shared.target };
             if (shared.stage === "cancelled") return { stage: "missing", reason: "cancelled", message: CANCELLED };

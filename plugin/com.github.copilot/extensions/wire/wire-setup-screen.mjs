@@ -19,9 +19,11 @@ export function setupScreen(status, memory = {}) {
     const setUp = label => s.canInstall ? { label, action: "install", target: s.target ?? s.setupTarget ?? "windows" } : null;
 
     if (s.stage === "installing") {
-        const step = stepOf(message) ?? memory.step ?? 0, screen = stepScreens[step];
+        // Every step is shown, as in WIRE's update: a setup that just started opens on Prepare even when it has moved on.
+        const fresh = memory.step === undefined && typeof s.startedAt === "number" && (memory.now ?? Date.now()) - s.startedAt < 10000;
+        const step = fresh ? 0 : stepOf(message) ?? memory.step ?? 0, screen = stepScreens[step];
         // A message that isn't a step name is news for this step (a moved port, a blocked launcher): shown first.
-        const lines = stepOf(message) === null && message && message !== "Getting ready" ? [message, ...screen.lines] : screen.lines;
+        const lines = !fresh && stepOf(message) === null && message && message !== "Getting ready" ? [message, ...screen.lines] : screen.lines;
         return { kind: "progress", title: screen.title, lines, step, steps, primary: null,
             wsl: s.target === "wsl" ? null : offerWsl, cancel: Boolean(s.canCancel), memory: { afterSetup: true, step } };
     }
