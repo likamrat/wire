@@ -268,7 +268,7 @@ export function forAgent(tool, full) {
     // they're another period's, as with partsReading); a later group with the same text keeps it, or it would arrive with no error.
     const own = index => (guided.partsReading ? null : guided.parts?.[index]) ?? null;
     // A group whose part is a whole line (its kind, link and step too) keeps only what identifies it and its counts.
-    const LINED = new Set(["kindTitle", "evidenceUrl", "latest", "httpStatus", "codes", "failedAt", "inRequest", "history"]);
+    const LINED = new Set(["kindTitle", "copilotFailure", "evidenceUrl", "latest", "httpStatus", "codes", "failedAt", "inRequest", "history"]);
     const groups = Array.isArray(sent.groups) ? sent.groups.map((group, index) => Object.fromEntries(Object.entries(group)
         .filter(([key]) => !(own(index)?.line && LINED.has(key)))
         .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && (own(index).line || [own(index).request, own(index).recorded].includes(value)) ? IN_PARTS : value]))) : sent.groups;
@@ -665,8 +665,15 @@ const guides = {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
+        // Calls whose result was too large to hand to the model (Copilot gave it a file instead), each with how full the chat was, in
+        // WIRE's drawer words, then why that matters once.
+        const large = (result.calls ?? []).filter(call => call.copilotFacts?.plain?.largeResult);
+        const copilotNotes = large.length ? [...large.map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts.plain.largeResult}`
+            + (call.copilotFacts.plain.chatFullness ? `; chat ${call.copilotFacts.plain.chatFullness}` : "")),
+            large.find(call => call.copilotFacts.plain.whyFile)?.copilotFacts.plain.whyFile].filter(Boolean).join("\n") : null;
         return {
-            ...(failed.length && { present: DIAGNOSIS }),
+            ...((failed.length || copilotNotes) && { present: [failed.length && DIAGNOSIS, copilotNotes && "Required: write `copilotNotes` as written, after the failure lines when there are any: WIRE's own words for the calls whose result Copilot handed over as a file."].filter(Boolean).join(" ") }),
+            ...(copilotNotes && { copilotNotes }),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
                 tools[0] && day && `How did my ${tools[0]} calls go from ${label(shift(day, -6))} to ${label(day)}?`,
@@ -1406,7 +1413,7 @@ function failureAnswer(result, reading, suggestions) {
     const failedAll = result.totals?.failed ?? 0, groupsAll = result.pages?.groups ?? (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0);
     const shareOf = count => failedAll > 1 && groupsAll > 1 && count ? `${pct(count, failedAll)}% (${count} of ${failedAll}) of failures` : null;
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`, share: shareOf(group.count ?? 1),
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
         count: group.count ?? 1, failedAt: group.failedAt ?? null, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
@@ -1415,8 +1422,9 @@ function failureAnswer(result, reading, suggestions) {
             const own = (result.calls ?? []).filter(item => entry.toolCallIds?.includes(item.toolCallId));
             const times = [...new Set(own.map(item => item.started).filter(Boolean))];
             const count = entry.toolCallIds?.length ?? own.length;
+            const copilot = own.map(item => item.copilotFacts?.plain?.copilotFailure ?? null);
             return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]}` : ""}${count > 1 ? ` (${count} calls)` : ""}`,
-                recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit),
+                recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
                 count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };
         }));
@@ -1427,13 +1435,13 @@ function failureAnswer(result, reading, suggestions) {
     const more = rest.length, paged = result.pages ?? null, later = (paged?.page ?? 1) > 1;
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null,
+        recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, failedAt: group.failedAt ?? null, modelSplit: group.modelSplit ?? null,
         request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // when it was asked and then when it failed, in that order beside each other so neither time is copied as the other,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
-    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
+    const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.copilotFailure ? ` · ${item.copilotFailure}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
         + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
         + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
@@ -1460,7 +1468,7 @@ function failureLines(failures) {
     const line = given => {
         const group = idsOnce(given), note = notKeptNote(!group.message && group.noMessage);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
-            + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${codesBefore(group, group.recorded)}"${group.recorded}"${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
+            + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, group.recorded)}"${group.recorded}"${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
             + (group.request ? ` · Request: ${group.request}` : "");
     };
     return [...all.map(line), ...(failures.moreGroups ? [`- ${failures.moreGroups} smaller failure group${failures.moreGroups === 1 ? "" : "s"}, with ${failures.moreGroups === 1 ? "its" : "their"} recorded errors: ${allFailedLink(failures.wireUrl)}`] : []),
@@ -1548,7 +1556,7 @@ export function guide(tool, input, result) {
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
     const wireLink = dates ? `[Open ${dates} in WIRE](${result.wireUrl})` : null;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.copilotNotes && { copilotNotes: extra.copilotNotes }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),

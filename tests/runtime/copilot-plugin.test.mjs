@@ -4064,3 +4064,22 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
         + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 2 of 4 calls)", "a code only some calls recorded says how many");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
 });
+test("Copilot's own record of a call reads as WIRE's drawer says it: its failure beside WIRE's kind, a large result handed over as a file, and the chat's effort beside its model", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const plain = { largeResult: "Large (32 KB) · the AI got it as a file instead of reading it in the chat",
+        whyFile: "Copilot puts results over 20 KB in a file instead of in the chat. When that happens, the AI sometimes fetches the same data again.",
+        chatFullness: "19.1% (38,211 of 200,000 tokens) when this call finished" };
+    const result = { interactionId: "s-9", request: "\"Find the plan\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
+        failureFacts: { failures: [{ toolCallIds: ["c-2"], tool: "workiq-retrieve", kind: "service", message: "Internal error." }] },
+        calls: [{ toolCallId: "c-1", tool: "workiq-fetch", outcome: "success", started: "Dec 3, 9:00:10 AM", copilotFacts: { kept: true, recorded: true, plain } },
+            { toolCallId: "c-2", tool: "workiq-retrieve", outcome: "failure", started: "Dec 3, 9:01:02 AM", failure: {},
+                copilotFacts: { kept: true, recorded: true, plain: { copilotFailure: "Copilot recorded a server error during the call" } } }] };
+    const guided = guide("wire_get_interaction", {}, result);
+    assert.ok(guided.parts[0].line.includes(" · Copilot recorded a server error during the call · Recorded:"), guided.parts[0].line);
+    assert.equal(guided.copilotNotes, `- workiq-fetch, Dec 3, 9:00:10 AM: ${plain.largeResult}; chat ${plain.chatFullness}\n${plain.whyFile}`);
+    assert.match(guided.present, /write `copilotNotes` as written/);
+    const scenario = { userPrompt: { text: "Find the plan" }, originalModel: { status: "recorded", value: "claude-opus-5.5" }, chatSetup: { version: 1, copilotVersion: "1.0.124", reasoningEffort: "xhigh" } };
+    assert.match(requestOf(scenario, {}, null, { names: { "claude-opus-5.5": "Claude Opus 5.5" } }), / · model Claude Opus 5\.5 · Extra high effort/);
+    assert.doesNotMatch(requestOf({ ...scenario, chatSetup: { version: 1, copilotVersion: null, reasoningEffort: null } }), /effort/, "an effort not recorded adds nothing to the line");
+});
