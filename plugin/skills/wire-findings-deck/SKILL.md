@@ -11,7 +11,7 @@ This skill owns every request for a deck, slides, a presentation or a PowerPoint
 
 One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures, charts or HTML: WIRE counts and draws everything, and the layout is fixed, so the same period and theme always give the same file.
 
-**Your reply is the answer.** Send the user no message before your first WIRE call or between calls. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence: where the deck was saved.
+**Your reply is the answer.** Send the user no message before your first WIRE call or between calls. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence: where the deck was saved. It's the takeaway Copilot's finish reminder allows, not a recap: never empty or "Done.", never a pointer to the reply ("shown above"), never the answer re-listed.
 
 ## The period
 
