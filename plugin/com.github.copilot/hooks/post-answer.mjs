@@ -1,6 +1,7 @@
-// The WIRE plugin's stop hook where PowerShell isn't the shell (macOS, Linux): a turn that ends with no message the user can see
-// (the answer only in task_complete's summary, which the chat doesn't show as a reply, or a WIRE lookup with no reply) is continued
-// once to post it (agentStop). Never a turn that changed files or ran a shell command, and never twice. Same rules as post-answer.ps1.
+// The WIRE plugin's stop hook where PowerShell isn't the shell (macOS, Linux): in the Copilot app, a turn that ends with no message
+// the user can see (the answer only in task_complete's summary, which the app doesn't show as a reply, or a WIRE lookup with no reply)
+// is continued once to post it (agentStop). Never in a terminal's CLI, which prints the summary, never a turn that changed files or
+// ran a shell command, and never twice. Same rules as post-answer.ps1.
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -41,7 +42,10 @@ function tail(file) {
     return start ? lines.slice(1) : lines;
 }
 
-export function stopDecision(input) {
+export function stopDecision(input, env = process.env) {
+    // Only where the summary isn't shown as the answer: the Copilot app, which names itself in AI_AGENT for the CLI it runs. A
+    // terminal's Copilot CLI prints task_complete's summary, so asking there would show the answer twice.
+    if (!/copilot_app/i.test(env.AI_AGENT ?? "")) return {};
     if (input?.stopHookActive ?? input?.stop_hook_active) return {};
     const file = typeof input?.transcriptPath === "string" ? input.transcriptPath : "";
     return file && unanswered(tail(file)) ? { decision: "block", reason: unposted } : {};

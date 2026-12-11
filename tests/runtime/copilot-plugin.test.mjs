@@ -2059,18 +2059,21 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     const transcripts = await mkdtemp(path.join(os.tmpdir(), "wire-stop-"));
     const ev = (type, data, extra = {}) => JSON.stringify({ type, data, ...extra });
     const asked = ev("user.message", { content: "What's the difference between git merge and git rebase?" });
-    const stop = async (name, events, input = {}) => {
+    const stop = async (name, events, input = {}, agent = "github_copilot_app_agent") => {
         const transcriptPath = path.join(transcripts, `${name}.jsonl`);
         await writeFile(transcriptPath, events.join("\n") + "\n");
         const given = { stopReason: "end_turn", stop_hook_active: false, transcriptPath, ...input };
-        const decision = stopDecision(given);
+        const env = { ...process.env, PLUGIN_ROOT: pluginRoot, AI_AGENT: agent };
+        if (!agent) delete env.AI_AGENT;
+        const decision = stopDecision(given, env);
         for (const shell of stopShells) assert.deepEqual(JSON.parse(spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", hooksJson.hooks.agentStop[0].powershell],
-            { input: Buffer.from(JSON.stringify(given), "utf8"), env: { ...process.env, PLUGIN_ROOT: pluginRoot } }).stdout.toString("utf8")), decision, `${shell}: ${name}`);
+            { input: Buffer.from(JSON.stringify(given), "utf8"), env }).stdout.toString("utf8")), decision, `${shell}: ${name}`);
         return decision;
     };
     const completed = ev("tool.execution_start", { toolName: "task_complete" });
     try {
         assert.deepEqual(await stop("summary-only", [ev("user.message", { content: "" }), asked, completed]), { decision: "block", reason: UNPOSTED }, "any question, WIRE's or not");
+        assert.deepEqual(await stop("terminal", [asked, completed], {}, ""), {}, "a terminal's CLI prints the summary: asking would show the answer twice");
         assert.deepEqual(await stop("wire-no-reply", [asked, ev("tool.execution_start", { toolName: "wire_find_failures" })]), { decision: "block", reason: UNPOSTED });
         assert.deepEqual(await stop("again", [asked, completed], { stop_hook_active: true }), {}, "never twice");
         assert.deepEqual(await stop("replied", [asked, ev("assistant.message", { content: "Merge keeps history; rebase rewrites it." }), completed, ev("user.message", { content: "", isAutopilotContinuation: true })]), {},

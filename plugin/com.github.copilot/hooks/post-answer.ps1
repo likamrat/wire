@@ -1,6 +1,7 @@
-# The WIRE plugin's stop hook on Windows: a turn that ends with no message the user can see (the answer only in task_complete's
-# summary, which the chat doesn't show as a reply, or a WIRE lookup with no reply) is continued once to post it (agentStop).
-# Never a turn that changed files or ran a shell command, and never twice. Same rules as post-answer.mjs, from routes.json.
+# The WIRE plugin's stop hook on Windows: in the Copilot app, a turn that ends with no message the user can see (the answer only in
+# task_complete's summary, which the app doesn't show as a reply, or a WIRE lookup with no reply) is continued once to post it
+# (agentStop). Never in a terminal's CLI, which prints the summary, never a turn that changed files or ran a shell command, and never
+# twice. Same rules as post-answer.mjs, from routes.json.
 # Run as a script block with the hook's input, so no script policy applies.
 param([string]$Raw, [string]$Folder = $PSScriptRoot)
 $output = '{}'
@@ -8,7 +9,10 @@ try {
     $file = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $Folder 'routes.json') | ConvertFrom-Json
     $given = $Raw | ConvertFrom-Json
     $path = [string]$given.transcriptPath
-    if (-not ($given.stopHookActive -or $given.stop_hook_active) -and $path -and (Test-Path -LiteralPath $path)) {
+    # Only where the summary isn't shown as the answer: the Copilot app, which names itself in AI_AGENT for the CLI it runs. A
+    # terminal's Copilot CLI prints task_complete's summary, so asking there would show the answer twice.
+    $inApp = [string]$env:AI_AGENT -match 'copilot_app'
+    if ($inApp -and -not ($given.stopHookActive -or $given.stop_hook_active) -and $path -and (Test-Path -LiteralPath $path)) {
         # The transcript's last 4 MB, read while Copilot keeps writing it.
         $stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
         try {
