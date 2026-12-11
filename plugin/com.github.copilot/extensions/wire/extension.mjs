@@ -188,7 +188,7 @@ const handlers = {
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
     wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
     // Asks first (wire-version.mjs): the first call returns the question; a later call with the user's yes runs the update.
-    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, userAgreed: input?.userAgreed === true, chat: session?.sessionId ?? "this chat" })) }),
+    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, userAgreed: input?.userAgreed === true, said: completion.words(), chat: session?.sessionId ?? "this chat" })) }),
 };
 // Whether a newer WIRE agent & skills is published, or WIRE and they are out of step: checked once in the background, said once.
 const versionNotice = createVersionNotice({
@@ -241,7 +241,9 @@ session = await joinSession({
         })],
     },
 });
-session.on("user.message", event => completion.userMessage(event.data ?? {}));
+// The user's own question only: a sub-agent's prompt (the WIRE agent handed a question by Copilot) is Copilot's words, never the
+// user's, so it neither starts a new question nor counts as what the user said (an update's consent, a reading of "this week").
+session.on("user.message", event => { if (!event.agentId) completion.userMessage(event.data ?? {}); });
 session.on("assistant.message", event => completion.assistantMessage(event.data?.content, event));
 void followAgent(session, completion);
 // Never holds up the session; a failure here only means the note isn't shown.
