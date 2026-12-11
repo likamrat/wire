@@ -259,7 +259,7 @@ export function mountAppUpdate({ capability, currentCapability, blocked, unsaved
         automatic.disabled = manual.disabled || !state?.supported;
         automatic.checked = !manualMode && (pendingPreference ?? state?.automatic === true);
         const checkHelp = state?.automatic && state.installWhenSafeV1 === true
-            ? "Automatic installation is on. Turn this off to stop background checks and automatic installs."
+            ? "Automatic installation is on. Turning this off stops checks and installs."
             : "Check in the background. You can still check manually when this is off.";
         if ($("appUpdateAutoHelp").textContent !== checkHelp) $("appUpdateAutoHelp").textContent = checkHelp;
         const checking = feedback === checkingMessage || state?.phase === "checking" || stillChecking;

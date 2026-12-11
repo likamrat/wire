@@ -86,13 +86,13 @@ export const settingsMarkup = `
     </section>
     <div class="settings-task-row"><div class="settings-row-copy">
     <h3>Collected activity</h3>
-    <p id="deleteActivityHelp">Delete WIRE’s copy of the activity for good. Your Copilot chats and saved reports stay.</p>
+    <p id="deleteActivityHelp">Permanently delete WIRE’s copy. Your Copilot chats and saved reports stay.</p>
     </div>
     <button id="deleteActivity" type="button" class="danger" aria-describedby="deleteActivityHelp">Review deletion</button>
     </div>
     <div class="settings-task-row"><div class="settings-row-copy">
     <h3>Missing calls and results</h3>
-    <p id="recollectActivityHelp">Read chosen chats again for what WIRE missed. You review first; deleted stays deleted.</p>
+    <p id="recollectActivityHelp">Read chosen chats again to fill gaps. You review first; deleted stays deleted.</p>
     <p id="recollectionUpdateStatus" role="status" aria-live="polite" hidden></p>
     </div><button id="recollectActivity" type="button" aria-describedby="recollectActivityHelp">Choose chats</button></div>
     <div class="settings-task-row"><div class="settings-row-copy"><h3>Saved reports</h3></div><a class="button-link quiet" href="/reports" data-settings-link>Open saved reports ${uxIcons.forward}</a></div>
@@ -142,7 +142,7 @@ export const settingsMarkup = `
           ${sourcePathField("sourceDatabase", "Metadata database")}
           ${sourcePathField("sourceSessions", "Chat history folder")}
           </div>
-          <p id="sourcePathsHelp" class="settings-help">Prompts are saved on this device. Replies stay off unless you turn them on in Privacy &amp; saved data.</p>
+          <p id="sourcePathsHelp" class="settings-help">Prompts are saved on this device. Turn on replies in Privacy &amp; saved data.</p>
           <div id="sourceUsageRecordsRow" class="source-records">
             <div class="source-records-heading"><div class="source-records-title"><h4><label for="sourceUsageRecords">Token records</label></h4><span id="sourceUsageRecordsState" class="source-records-state"></span></div>
               <label class="settings-switch"><input id="sourceUsageRecords" type="checkbox" role="switch" aria-describedby="sourceUsageRecordsHelp sourceUsageRecordsState sourceUsageRecordsFacts approvalScope"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
@@ -159,10 +159,10 @@ export const settingsMarkup = `
           </div>
           <div id="chatStateChoices" class="source-records settings-chat-states">
             <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionArchivedChats">Include archived chats</label></h4>
-              <p id="collectionArchivedChatsHelp" class="settings-help">Read chats you archived in the Copilot app like any other chat. Their activity shows as Archived chat. When this is off, WIRE skips them and hides what it already has from them.</p></div>
+              <p id="collectionArchivedChatsHelp" class="settings-help">Marked Archived chat. When off, WIRE skips them and hides what it read.</p></div>
               <label class="settings-switch"><input id="collectionArchivedChats" type="checkbox" role="switch" aria-describedby="collectionArchivedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
             <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionDeletedChats">Include deleted chats</label></h4>
-              <p id="collectionDeletedChatsHelp" class="settings-help">Show what WIRE collected from chats you later deleted in the Copilot app, marked Deleted chat. When this is off, it stays saved but hidden.</p></div>
+              <p id="collectionDeletedChatsHelp" class="settings-help">Marked Deleted chat. When off, WIRE keeps what it saved but hides it.</p></div>
               <label class="settings-switch"><input id="collectionDeletedChats" type="checkbox" role="switch" aria-describedby="collectionDeletedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
           </div>
         </div>

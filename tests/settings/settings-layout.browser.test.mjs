@@ -155,6 +155,33 @@ test("reply saving gives a short connection prerequisite without an implicit opt
     await expect(page.locator("#assessmentSetup input,#assessmentSetup button")).toHaveCount(0);
 });
 
+test("Settings row descriptions fit on one line beside their control at desktop widths", { timeout: 90000 }, async t => {
+    const { page, runtime } = await setup(t);
+    const measured = new Set();
+    for (const theme of ["light", "dark"]) for (const width of [1280, 1466, 1920]) {
+        await chooseTheme(page, theme);
+        await page.setViewportSize({ width, height: 1100 });
+        for (const section of ["general", "connection", "privacy", "analyze", "trends", "reports", "compare"]) {
+            await page.goto(new URL(`/settings?section=${section}`, runtime.url).href); await ready(page);
+            await page.evaluate(() => document.fonts.ready);
+            const { wrapped, ids } = await page.locator(`[data-settings-section=${section}]`).evaluate(pane => {
+                // General and some rows appear only with a supported updater or a CLI source; their copy must fit as well.
+                if (pane.hidden) for (const other of document.querySelectorAll("[data-settings-section]")) other.hidden = other !== pane;
+                const rows = [...pane.querySelectorAll(".settings-row-copy > p:not([role=status]), .settings-chat-states .settings-help, #sourcePathsHelp")];
+                for (const p of rows) for (let node = p; node && node !== pane; node = node.parentElement) node.hidden = false;
+                const shown = rows.filter(p => p.checkVisibility() && p.textContent.trim());
+                return { ids: shown.map(p => p.id).filter(Boolean),
+                    wrapped: shown.filter(p => p.getBoundingClientRect().height > parseFloat(getComputedStyle(p).lineHeight) * 1.5)
+                        .map(p => `${p.id}: ${p.textContent.trim()}`) };
+            });
+            for (const id of ids) measured.add(id);
+            assert.deepEqual(wrapped, [], `${section} at ${width}px in ${theme}`);
+        }
+    }
+    for (const id of ["appUpdateAutoHelp", "sourcePathsHelp", "collectionArchivedChatsHelp", "collectionDeletedChatsHelp",
+        "cliWindowsDeletedChatsHelp", "deleteActivityHelp", "recollectActivityHelp"]) assert.ok(measured.has(id), id);
+});
+
 test("healthy Display exposes familiar controls without explanatory prose or extra disclosures", { timeout: 30000 }, async t => {
     const { page } = await setup(t);
     const pane = page.locator("[data-settings-section=regional]");

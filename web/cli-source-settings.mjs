@@ -22,7 +22,7 @@ function block({ key, origin, name }) {
               <input id="${key}Sessions" type="text" autocomplete="off" spellcheck="false">
               <button type="button" id="${key}SessionsBrowse" aria-label="Browse for chat history folder">Browse</button></div></div>
           </div>
-          <p class="settings-help">Prompts are saved on this device. Replies stay off unless you turn them on in Privacy &amp; saved data.</p>
+          <p class="settings-help">Prompts are saved on this device. Turn on replies in Privacy &amp; saved data.</p>
           <div class="source-records">
             <div class="source-records-heading"><div class="source-records-title"><h4>Token records</h4><span class="source-records-state">From chat history</span></div></div>
             <dl class="source-records-facts"><dt>Reads</dt><dd>The token counts the CLI writes into each chat. Chats from older CLI versions have none, and show tokens as unavailable.</dd></dl>
@@ -30,7 +30,7 @@ function block({ key, origin, name }) {
           </div>
           <div id="${key}ChatStates" class="source-records settings-chat-states" hidden>
             <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="${key}DeletedChats">Include deleted chats</label></h4>
-              <p id="${key}DeletedChatsHelp" class="settings-help">Show what WIRE collected from CLI chats you later deleted, marked Deleted chat. When this is off, it stays saved but hidden. The CLI has no archive, so there's nothing archived to include.</p></div>
+              <p id="${key}DeletedChatsHelp" class="settings-help">Marked Deleted chat, kept but hidden when off. The CLI has no archive.</p></div>
               <label class="settings-switch"><input id="${key}DeletedChats" type="checkbox" role="switch" aria-describedby="${key}DeletedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
           </div>
           <div class="settings-actions source-actions"><button id="${key}Approve" type="button" class="primary">Approve source</button><button id="${key}Cancel" type="button" class="quiet" hidden>Cancel changes</button><button id="${key}Remove" type="button" class="quiet source-remove" hidden>Remove source</button></div>

@@ -352,7 +352,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-task-row {margin-top:0}
 .settings-row-copy {min-width:0}
 .settings-row-copy h3,.settings-row-copy h3 label {margin:0;font-size:var(--type-reading);line-height:var(--leading-ui);font-weight:var(--weight-strong)}
-.settings-row-copy p,.settings-row-copy .settings-help {color:var(--muted);margin:6px 0 0;max-width:52ch}
+.settings-row-copy p,.settings-row-copy .settings-help {color:var(--muted);margin:6px 0 0}
 .settings-task-row>:is(button,.button-link,.ux-disabled-help) {justify-self:end;max-width:100%}
 #approvedConnection>p {margin:0}
 #approvedConnection {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
@@ -390,7 +390,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-view .settings-chat-states .settings-task-row:first-child {padding-top:0;border-top:0}
 .settings-view .settings-chat-states .settings-task-row:last-child {padding-bottom:0}
 .settings-chat-states h4 {margin:0;font-size:var(--type-reading)}
-.settings-view .settings-chat-states .settings-help {margin:4px 0 0;max-width:62ch}
+.settings-view .settings-chat-states .settings-help {margin:4px 0 0}
 .settings-view #connectionPreferences {padding-bottom:0}
 .settings-view .settings-collection-state {border:0;padding-block:0 var(--space-sm);align-items:center}
 .settings-view #connectionTitle {margin-bottom:var(--space-lg)}
