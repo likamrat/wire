@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { stoppedRuntimePid } from "../support/stopped-runtime-fixture.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { readFile, writeFile, readdir, appendFile, rename } from "node:fs/promises";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -268,12 +269,11 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
             authorship: { actor: "user", basis: "host-direct-input" }, authorshipVersion: promptAuthorship.version },
         sourceEvent: pin(1, companion.id, app.child), kickoff: null, aliases: [],
         checkpointContextSha256: digest(checkpoint), olderRetained: false } : null;
-    const exited = spawnSync(process.execPath, ["-e", ""], { stdio: "ignore" });
     const configBytes = await readFile(path.join(app.context.dataDir, "collector", "config.json"));
     const config = JSON.parse(configBytes);
     const repairPlan = { schemaVersion: 1, operationId: randomUUID(),
         attestation: { packetSha256: hash("owned source packet"), recheckSha256: hash("owned exact recheck"),
-            stoppedRuntimePid: exited.pid, recorderIdle: true, evaluatorIdle: true, noDispatchVerified: true },
+            stoppedRuntimePid: await stoppedRuntimePid(t), recorderIdle: true, evaluatorIdle: true, noDispatchVerified: true },
         source: { configSha256: hash(configBytes),
             indexSha256: hash(await readFile(indexFile)), ...assessmentSource(state, config), windowDays: config.windowDays },
         stateGuardSha256: maintenanceStateGuard(state),
