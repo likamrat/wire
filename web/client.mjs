@@ -1110,9 +1110,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const owner = saved.focus?.key ? keyed(saved.focus.key) : null;
             const remembered = saved.focus?.id ? $(saved.focus.id) : null;
             const target = remembered && contextSidebar.contains(remembered) ? remembered
-                : owner && contextBody.contains(owner) ? [...owner.querySelectorAll(saved.focus.tag)].find(node => node.getAttribute("aria-label") === saved.focus.label) : null;
+                : owner && contextBody.contains(owner) ? saved.focus.self ? owner : [...owner.querySelectorAll(saved.focus.tag)].find(node => node.getAttribute("aria-label") === saved.focus.label) : null;
             if (saved.focus?.text !== undefined && target?.textContent !== saved.focus.text) { stop(); return; }
-            if (target?.checkVisibility()) target.focus({ preventScroll: true });
+            if (target?.checkVisibility()) {
+                if (!target.matches("button,input,summary,a,textarea,select,[tabindex]")) target.tabIndex = -1;
+                target.focus({ preventScroll: true });
+            }
             contextBody.scrollTop = saved.top;
             stop();
         };
@@ -1390,6 +1393,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const active = document.activeElement, owner = active?.closest("[data-view-key]");
         const readerPosition = contextOwner?.interaction && contextBody.contains(active)
             ? { identity: sidebarIdentity, top: contextBody.scrollTop } : null;
+        // A snapshot re-read keeps the reader's place even when its focus target can't be restored.
+        const readerScroll = next && contextOwner?.interaction && !requestInvalidated
+            ? { identity: sidebarIdentity, top: contextBody.scrollTop } : null;
         const pending = invalidatedReaderFocus.get(active);
         const retiredFocus = pending && readerPosition?.identity === pending.identity
             && api.isCurrent(pending.publication) && pending.intent === workspaceState.readingIntent ? pending.focus : null;
@@ -1420,7 +1426,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             anchor: selection.anchorOffset, focus: selection.focusOffset,
         } : null;
         return { publication: api.publicationToken(), intent: workspaceState.readingIntent, x: scrollX, y: scrollY, focus, scrollers, anchor: anchor?.dataset.viewKey, top: anchor?.getBoundingClientRect().top, textSelection,
-            chartReference: chartReferenceUI.capture(), reader: readerPosition };
+            chartReference: chartReferenceUI.capture(), reader: readerPosition, readerScroll };
     }
     function forgetReading(saved) {
         if (!saved) return;
@@ -1477,6 +1483,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             restoreSidebarPosition({ top: saved.reader.top, focus: saved.focus }, () =>
                 api.isCurrent(saved.publication) && workspaceState.evidence?.revision === revision
                 && contextOwner?.interaction && sidebarIdentity === saved.reader.identity);
+        } else if (saved.readerScroll?.identity === sidebarIdentity && contextOwner?.interaction) {
+            const revision = workspaceState.evidence?.revision;
+            restoreSidebarPosition({ top: saved.readerScroll.top, focus: saved.reader && saved.focus ? { ...saved.focus, text: undefined } : null }, () =>
+                api.isCurrent(saved.publication) && workspaceState.evidence?.revision === revision
+                && contextOwner?.interaction && sidebarIdentity === saved.readerScroll.identity);
         }
         if (saved.chartReference && workspaceState.route.view === "analyze") {
             const current = chartReferenceUI.value();

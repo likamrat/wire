@@ -24,21 +24,28 @@ test("assessment invalidation distinguishes ordinary data from authority and cle
         const owner = {};
         const api = Object.assign(async () => { throw Error("No API read is required."); },
             { publicationToken: () => owner, isCurrent: value => value === owner });
-        window.reasons = [];
+        window.reasons = []; window.messages = [];
         window.ui = (${createAssessmentExperience.toString()})({api, onChanged() {},
-            onInvalidated: (_message, reason) => reasons.push(reason)});
+            onInvalidated: (message, reason) => { reasons.push(reason); messages.push(message); }});
         window.basis = {sourceRevision: 1, membershipRevision: 1, consentRevision: 1, overrideRevision: 1, deletionEpoch: 0};
         ui.receive({schemaVersion: 1, basis, catalog: []});
         ui.receive({schemaVersion: 1, basis: {...basis, sourceRevision: 2, membershipRevision: 2}, catalog: []});
+        // New activity under the same permission, and a status read older than the snapshot, leave the reader alone.
         ui.observe({basis: {...basis, sourceRevision: 3, membershipRevision: 3}});
         ui.observe({basis: {...basis, sourceRevision: 0, membershipRevision: 0}});
+        ui.observe({basis: {...basis, sourceRevision: 2, membershipRevision: 2, consentRevision: 2}});
         ui.observe({basis: {...basis, sourceRevision: 3, membershipRevision: 3}, pendingCleanup: true, kind: "activity-deletion"});
         for (const key of ["consentRevision", "overrideRevision", "deletionEpoch"]) {
             ui.receive({schemaVersion: 1, basis: {...basis, [key]: 5}, catalog: []});
         }
         ui.receive(null);
     ` });
-    assert.deepEqual(await page.evaluate(() => reasons), ["data", "data", "evidence", "evidence", "evidence", "evidence", "evidence", "evidence"]);
+    assert.deepEqual(await page.evaluate(() => reasons), ["data", "evidence", "evidence", "evidence", "evidence", "evidence", "evidence"]);
+    const messages = await page.evaluate(() => messages);
+    assert.match(messages[0], /^New activity was recorded/);
+    assert.match(messages[1], /Save Copilot replies locally setting changed.*open it again from Analyze/);
+    assert.match(messages[2], /finishing a deletion/);
+    assert.match(messages[5], /were deleted.*open it again from Analyze/);
 });
 
 const answerText = "ARTIFICIAL RESPONSE ONLY\n" + "Exact retained text \u65e5\u672c\u8a9e e\u0301 <not-html> & private. ".repeat(35);
@@ -165,7 +172,7 @@ test("reading timing does not disclose reply text; source cleanup withdraws it b
     assert.equal(await exact.textContent(), answerText, "Unrelated saved-object cleanup does not invalidate current source evidence.");
     await page.evaluate(() => window.experience.observe({ pendingCleanup: true, basis: { sourceRevision: 8, membershipRevision: 8, consentRevision: 2, overrideRevision: 0, deletionEpoch: 1 } }));
     assert.equal(await page.locator("#response pre").count(), 0);
-    assert.match(await page.locator("#response").textContent(), /cleanup is pending/);
+    assert.match(await page.locator("#response").textContent(), /finishing a deletion/);
 });
 
 test("late evidence response cannot repopulate revoked text", { timeout: 30000 }, async t => {

@@ -322,6 +322,52 @@ test("completed calls stay open across a collection cycle and a changed call say
     await expect(notice).toContainText("Open the interaction again from Analyze to see its current calls.");
 });
 
+test("new activity keeps an open reader readable and in place; an older status read cannot retire it", { timeout: 60000 }, async t => {
+    const record = activityRecord(26), app = await setup(t, record), { page, context } = app, body = page.locator("#contextSidebarBody");
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
+    const initial = await body.evaluate(node => node.scrollTop);
+    await body.hover(); await page.mouse.wheel(0, -320);
+    await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeLessThan(initial);
+    const remembered = await body.evaluate(node => node.scrollTop);
+    await page.evaluate(() => {
+        window.readerNotices = [];
+        new MutationObserver(() => {
+            const notice = document.querySelector("#requestContent>p.notice");
+            if (notice) window.readerNotices.push(notice.textContent);
+        }).observe(document.querySelector("#requestContent"), { childList: true });
+    });
+    // Collection records new activity right after the reader opened; the status poll sees it first.
+    let revision = app.snapshot().revision;
+    await replaceEvidence(context, () => ({ records: [record, { ...fixture("collected-later"), userPrompt: { text: "Later.", status: "full", provenance: "human-authored" } }] }));
+    await app.acceptFixtureChange();
+    await expect.poll(() => app.snapshot()?.revision, { timeout: 15000 }).toBeGreaterThan(revision);
+    await ready(page); await settled(page);
+    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(26);
+    const now = await body.evaluate(node => node.scrollTop);
+    assert.ok(Math.abs(now - remembered) <= 1, `The re-read keeps the reader's place (${remembered} -> ${now}).`);
+    // A status read that started before a newer snapshot finishes after it.
+    let release, holding;
+    const gate = new Promise(resolve => { release = resolve; }), held = new Promise(resolve => { holding = resolve; });
+    await page.route("**/api/collection/status", async route => {
+        const response = await route.fetch();
+        holding();
+        await gate;
+        await route.fulfill({ response });
+    }, { times: 1 });
+    await held;
+    revision = app.snapshot().revision;
+    await replaceEvidence(context, () => ({ records: [record] }));
+    await app.acceptFixtureChange();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => app.snapshot()?.revision).toBeGreaterThan(revision);
+    await ready(page);
+    const late = page.waitForResponse(response => response.url().endsWith("/api/collection/status"));
+    release(); await late;
+    await page.waitForResponse(response => response.url().endsWith("/api/collection/status"), { timeout: 10000 });
+    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(26);
+    assert.deepEqual(await page.evaluate(() => window.readerNotices), []);
+});
+
 test("forced colors retain keyboard focus and readable failure text without a second list mode", async t => {
     // One failed call, so its row opens the reader on that call.
     const record = activityRecord();

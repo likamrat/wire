@@ -1493,14 +1493,21 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
     }
     function observe(value) {
         if (!publicationCurrent(publicationToken())) { withdrawAccess(); return; }
-        const context = getContext();
-        if (!value?.basis || JSON.stringify(value.basis) === JSON.stringify(context.snapshot?.assessment?.basis)
-            && !(value.pendingCleanup && value.kind !== "artifact-deletion")) return;
+        const context = getContext(), current = context.snapshot?.assessment?.basis;
+        const cleanup = value?.pendingCleanup && value.kind !== "artifact-deletion";
+        if (!value?.basis || JSON.stringify(value.basis) === JSON.stringify(current) && !cleanup) return;
+        // Basis counters only grow: a status nowhere ahead of the accepted snapshot was read before it.
+        if (!cleanup && current && Object.keys(current).every(key => Number.isSafeInteger(value.basis[key]) && value.basis[key] <= current[key])) return;
         machine?.observe(value); machine?.leave(); generation++; requestKey = ""; blockedSnapshot = snapshotKey(context);
         completionIntent = null; inspectionReturn = null;
         syncReport();
         clearResults();
-        setStatus("Retained evidence or its permission changed. Read the current stored Analyze view before comparing again.", "notice");
+        const changed = key => current && value.basis[key] !== current[key];
+        setStatus(changed("consentRevision")
+            ? "The Save Copilot replies locally setting changed, so WIRE cleared this comparison. It compares again after reading the current activity."
+            : cleanup || changed("deletionEpoch") || changed("overrideRevision")
+                ? "Collected activity or saved replies were deleted, so WIRE cleared this comparison. It compares again after reading what's left."
+                : "New activity was recorded, so WIRE cleared this comparison. It compares again after reading the new activity.", "notice");
     }
     function withdrawAccess() {
         usageChoice = {question:"all",threshold:30000};

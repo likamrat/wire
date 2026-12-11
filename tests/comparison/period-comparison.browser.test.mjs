@@ -421,7 +421,7 @@ test("a changed permission basis withdraws the pair while the focused snapshot s
     const snapshots = () => requests.filter(r => r.route === "/api/snapshot").length;
     await page.locator("#comparisonDates").focus();
     const n = snapshots(); changeBasis();
-    await expect(page.locator("#periodComparisonStatus")).toContainText("permission changed", { timeout: 15000 });
+    await expect(page.locator("#periodComparisonStatus")).toContainText("Save Copilot replies locally setting changed, so WIRE cleared this comparison", { timeout: 15000 });
     await withheld(page); assert.equal(snapshots(), n);
 });
 

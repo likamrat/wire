@@ -300,7 +300,21 @@ export function createAssessmentExperience({ api, createPresentation, createCont
             && ["sourceRevision", "membershipRevision"].every(key => basis[key] >= snapshot.basis[key])
             && ["consentRevision", "overrideRevision", "deletionEpoch"].every(key => snapshot.basis[key] === basis[key]);
     }
-    function invalidate(message = "The recorded evidence changed. Read this interaction again.", reason = "evidence") {
+    // Every basis counter only grows, so a status that is nowhere ahead of the accepted snapshot was read before it.
+    function olderBasis(basis) {
+        return Boolean(snapshot?.basis && basis) && ["sourceRevision", "membershipRevision", "consentRevision", "overrideRevision", "deletionEpoch"]
+            .every(key => Number.isSafeInteger(basis[key]) && basis[key] <= snapshot.basis[key]);
+    }
+    function changeMessage(basis) {
+        if (snapshot?.basis && basis && snapshot.basis.consentRevision !== basis.consentRevision) {
+            return "The Save Copilot replies locally setting changed, so WIRE closed this interaction to recheck what it can show. It reopens once WIRE reads it again. If it doesn't, open it again from Analyze.";
+        }
+        if (snapshot?.basis && basis && ["deletionEpoch", "overrideRevision"].some(key => snapshot.basis[key] !== basis[key])) {
+            return "Collected activity or saved replies were deleted, so WIRE closed this interaction to recheck what's left. It reopens once WIRE reads it again, unless it was deleted. If it doesn't, open it again from Analyze.";
+        }
+        return "New activity was recorded. WIRE is reading this interaction again.";
+    }
+    function invalidate(message = "New activity was recorded. WIRE is reading this interaction again.", reason = "evidence") {
         const publication = api.publicationToken();
         if (!canPublish(publication)) return;
         generation++;
@@ -323,8 +337,10 @@ export function createAssessmentExperience({ api, createPresentation, createCont
             snapshotPublication = null;
             return;
         }
-        if (snapshot && JSON.stringify(snapshot.basis) !== JSON.stringify(value.basis)) invalidate(undefined,
-            dataOnlyChange(value.basis) ? "data" : "evidence");
+        if (snapshot && JSON.stringify(snapshot.basis) !== JSON.stringify(value.basis)) {
+            const dataOnly = dataOnlyChange(value.basis);
+            invalidate(changeMessage(value.basis), dataOnly ? "data" : "evidence");
+        }
         snapshot = value;
         snapshotPublication = publication;
         if (recoveryBlocked() && (recoveryHost.hidden || !recoveryHost.firstChild)) showRecovery();
@@ -332,13 +348,19 @@ export function createAssessmentExperience({ api, createPresentation, createCont
     function observe(status) {
         if (!canPublish(api.publicationToken())) return;
         if (!status?.basis) return;
-        const sourceCleanup = status.pendingCleanup && status.kind !== "artifact-deletion";
-        if (sourceCleanup || snapshot && JSON.stringify(snapshot.basis) !== JSON.stringify(status.basis)) {
-            const reviewChanged = sourceCleanup || ["consentRevision", "overrideRevision", "deletionEpoch"].some(key => snapshot?.basis[key] !== status.basis[key]);
-            invalidate(sourceCleanup ? "Local evidence cleanup is pending. Private response text and stale timing are unavailable." : "The evidence or its permission changed. Read the current interaction.",
-                !sourceCleanup && dataOnlyChange(status.basis) ? "data" : "evidence");
-            if (reviewChanged) onChanged();
+        if (status.pendingCleanup && status.kind !== "artifact-deletion") {
+            invalidate("WIRE is finishing a deletion, so this interaction's saved reply and response timing are hidden until it's done.", "evidence");
+            onChanged();
+            return;
         }
+        if (!snapshot || JSON.stringify(snapshot.basis) === JSON.stringify(status.basis)) return;
+        // A status read that started before the accepted snapshot carries nothing new.
+        if (olderBasis(status.basis)) return;
+        // New activity under the same permission: keep the reader as it is. The snapshot read that
+        // follows re-reads it in place; private reads stay fenced by their own basis checks.
+        if (dataOnlyChange(status.basis)) return;
+        invalidate(changeMessage(status.basis), "evidence");
+        onChanged();
     }
     function envelope(result, expected) {
         if (!result || result.schemaVersion !== 1) throw new Error("Recorded-evidence response has an unsupported version.");
