@@ -41,7 +41,7 @@ Say what a good Work IQ response does on the first attempt in that situation, no
 
 A case's title says what Work IQ should do, neutrally ("reports a clear error when a required setting can't be loaded"), never that a safeguard is skipped or doesn't apply ("isn't blocked when …"). A step or note names only what the user can do (retry in Copilot, open the card in WIRE, ask for access, contact support): WIRE shows recorded activity and can't re-run, retry or capture anything.
 
-Pass criteria follow what was recorded, not WIRE's family for it: a failure recorded as an HTTP status gets criteria about that status, never a time limit, even when WIRE files it with timeouts; a failure with no recorded reason gets no criteria that assume one. The pattern's `criteria` in its details says so. Never require or claim that a retry succeeds: WIRE doesn't show that a retry would work.
+Pass criteria follow what was recorded, not WIRE's family for it: a failure recorded as an HTTP status gets criteria about that status, never a time limit, even when WIRE files it with timeouts; a failure with no recorded reason gets no criteria that assume one. The pattern's `criteria` in its details says so. Criteria judge the first attempt only.
 
 Grade the outcome, not the exact path: an agent may reach a good answer another way. Prefer checks a script can run (`code`), use a model rubric (`model`) for wording and helpfulness, and `human` only to calibrate.
 

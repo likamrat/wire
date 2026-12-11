@@ -40,7 +40,6 @@ Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 See the `reading-comparisons` reference (`wire_reference`). Key rules:
 
-- Rate differences are in **percentage points**, not percent.
 - Under about 20 calls on either side, lead with counts and say the rate is unstable.
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 

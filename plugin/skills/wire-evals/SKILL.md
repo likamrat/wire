@@ -44,8 +44,7 @@ Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (
 After the reading, highlights and the chart, your reply has:
 
 1. The suggested cases, grouped by `failureClass`, followed by the cases by severity: a chart when there are 4 or more cases whose severities differ (percentage first, plain labels), otherwise one line such as "Severity: 1 high, 1 medium, 1 low." For each: title, intent, generalized prompt template, expected behaviour, pass criteria, the observed failure with the recorded error word for word, dates, severity and WIRE evidence links: one for every interaction the case cites (its pattern's `link` and `alsoLinks`), never only the first. A figure from the `overall` line is said there once, never repeated in a case.
-2. What the evidence can't show, starting from the result's `limits`.
-3. The whole document as one `json` block, then the result's `nextBlock` as written. After a save, that block is the document you saved, with each case's `evidence.patternIds` exactly as the save result's `casePatterns` gives them; cases from different patterns can share an evidence link, so a link never tells you a case's pattern.
+2. The whole document as one `json` block, then the result's `nextBlock` as written. After a save, that block is the document you saved, with each case's `evidence.patternIds` exactly as the save result's `casePatterns` gives them; cases from different patterns can share an evidence link, so a link never tells you a case's pattern.
 
 Each pattern's `phrase` is its one denominator (its share of that tool's calls in the period); `byKind` phrases are shares of all calls. Every case lists problem calls, so it never has a success rate.
 
@@ -56,7 +55,7 @@ End the reply with the result's `saveOffer` line, word for word. When the user's
 
 **Nothing to build from:** when the period has no problem calls (no `overall`), say so with WIRE's count of calls, suggest no cases and offer a longer period. Never invent a case, and add nothing else: no collection check, no general caveats.
 
-**Afterwards, per case:** what happened after a case's failures comes only from that case's own pattern details; the overall figures describe all problem interactions together. Keep "what WIRE can't show" to a line or two about these cases, each saying what the user can do.
+**Afterwards, per case:** what happened after a case's failures comes only from that case's own pattern details; the overall figures describe all problem interactions together.
 
 **What WIRE can't judge:** WIRE records outcomes, not whether an answer was right or good. For a request about wrong or low-quality answers, still call `wire_eval_patterns`: say in one line that WIRE can't tell which answers were wrong, then give its `overall` line, since the requests you wrote again after a problem are the nearest evidence WIRE has. Offer that as the option, in plain words with `afterProblems.followUpInRequest` (for example "I can build cases from the requests you asked again after a problem: <percent> (<n> of <m> interactions)"), and show one suggested case from the strongest pattern you wrote again after, with its link.
 
