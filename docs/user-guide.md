@@ -234,7 +234,11 @@ For a request with failed calls, the reader shows:
   - **Later in this chat**: whether a later call to the same tool and operation
     in that chat completed, and how soon. For example: "100% (3 of 3) of the
     later workiq-fetch calls to /chats/{id}/messages completed; the first came
-    4 minutes after these, on the same path."
+    4 minutes after these, on the same path." When the same call failed the
+    same way more than once, WIRE counts from the first failure and says so
+    first: "Called again once after the first of these, failing the same way;
+    a workiq-ask call completed 3 minutes after the first of these." The WIRE
+    agent's suggested eval cases count "called again" the same way.
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to

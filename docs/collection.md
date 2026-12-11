@@ -935,9 +935,18 @@ was saved.
 
 #### Model display names
 
-WIRE reads `copilot-available-models-v2` from the approved app database for
-screen labels. It uses the selected account's scoped list, or the root list
-only when that account owns it and has no scoped list. Only exact ID/name
+WIRE reads screen labels from every model list the approved app database
+keeps, so a name doesn't depend on which workspace is open:
+
+- each signed-in account's list in `copilot-available-models-v2`, the selected
+  account's first, then that key's root list (first when it's the selected
+  account's only list);
+- `copilot-cloud-available-models-v2`;
+- the older `copilot-available-models`, which still names retired models.
+
+A model takes the first name found. A list over 256 entries, or one that names
+an ID two ways, gives no names. If WIRE can't tell which account is selected,
+it still reads every list, without putting one first. Only exact ID/name
 pairs for models already in the current evidence reach the screen. Missing,
 conflicting or unavailable labels leave the recorded ID intact. A newly
 prepared report freezes the same names in its token tables and Compare's
