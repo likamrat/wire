@@ -71,6 +71,7 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
+const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const COPILOT_WORDS = { limits: /\bcontext (window|size|limit)s?\b|\b(large[- ]?result|result[- ]size|file) (limit|threshold)s?\b|\blimits?\b[^.?]*\b(context|large|file)\b/i, file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
     failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of (the )?copilot\b|\b(cli|app) versions?\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i };
 export function calendarWeek(name, input, words, evidence) {
@@ -94,6 +95,12 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query") {
         const asked = Object.entries(COPILOT_WORDS).filter(([, pattern]) => pattern.test(words ?? "")).map(([topic]) => topic);
         // A yes-or-no question gets its yes or no first, from the same figures.
+        // Settings that change rarely (Copilot's limits, version, effort) asked with no period: the last 30 days, not whatever short window
+        // was picked, so the answer rests on enough calls; the reading line names the period.
+        if (asked.some(topic => ["limits", "version", "effort"].includes(topic)) && !PERIOD_WORDS.test(words ?? "")) {
+            const { from: _from, to: _to, ...rest } = input;
+            input = { ...rest, days: 30 };
+        }
         if (asked.length) input = { ...input, copilotAsked: asked, ...(/^\s*(were|was|did|do|does|are|is|has|have)\b/i.test(words ?? "") && { copilotYesNo: true }) };
     }
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.

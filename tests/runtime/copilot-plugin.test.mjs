@@ -4232,6 +4232,9 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "What effort setting did my Work IQ chats start with over the last 30 days?").copilotAsked, ["effort"]);
     assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "What's my context window and large-result limit?").copilotAsked, ["limits", "context"]);
     assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "Which version of Copilot did my chats use?").copilotAsked, ["version"]);
+    const unnamed = calendarWeek("wire_query", { days: 7 }, "What's my context window and large-result limit?");
+    assert.equal(unnamed.days, 30, "a setting asked with no period is read over the last 30 days");
+    assert.equal(calendarWeek("wire_query", { from: "2026-12-01", to: "2026-12-11" }, "What effort did my chats use this month?").from, "2026-12-01", "a period the question names stays");
     assert.equal(calendarWeek("wire_query", { days: 30 }, "Were my Work IQ results too big last month?").copilotYesNo, true);
     const share = (count, of) => ({ count, of, percent: of ? Math.round(count / of * 1000) / 10 : null, text: of ? `${Math.round(count / of * 1000) / 10}% (${count})` : null });
     const copilotFacts = { version: 1, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(0, 8),
