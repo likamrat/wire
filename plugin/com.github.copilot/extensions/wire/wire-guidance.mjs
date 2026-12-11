@@ -226,7 +226,7 @@ const leading = result => result && typeof result === "object" && !Array.isArray
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
 // that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
 export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message, as written. The user sees only your messages, never this result, and a chart draws only in your reply. "
-    + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. In autopilot, task_complete then gets one sentence, the main finding.";
+    + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. Post it as a reply before task_complete, whose summary is never shown as the answer; then task_complete gets one sentence, the main finding.";
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
 // Results whose ready text would be the whole answer (one failure, a match list, a yes, a saved file). Opus summarizes a
@@ -234,9 +234,9 @@ const SHOWN = "(in WIRE's answer above)";
 // itself, so these results give the agent the parts to write from. The finished text stays with the
 // completion check, which carries whatever the reply left out into the closing summary.
 const COMPOSE = new Set(["wire_find_failures", "wire_get_interaction", "wire_search", "wire_collection_status", "wire_save_eval_cases"]);
-const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, written by you from this result's parts as `answer` or `present` lists them, "
-    + "with every link, time and recorded text exactly as given, and any chart block pasted as written. The user sees only your messages, never this result. "
-    + "Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half).";
+const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, written from this result's parts as `answer` or `present` lists them, "
+    + "with every link, time and recorded text exactly as given, any chart block pasted as written, and `unreadChats` and `nextBlock` whole. The user never sees this result. "
+    + "Post it as a reply (never only in task_complete) with no tool call in that response; then task_complete gets one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half).";
 const IN_PARTS = "(in parts)";
 // The next prompts reach the agent once, as nextBlock: the suggestion list and the other readings' prompts it's built from aren't repeated.
 const nextOnce = guided => {
@@ -271,15 +271,22 @@ export function forAgent(tool, full) {
 export function answerText(guided) {
     if (!guided?.reply) return null;
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
-    const parts = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
-    if (!parts.length) return null;
+    const blocks = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
+    if (!blocks.length) return null;
+    // The ready answer is whole on its own, whichever agent posts it: the reading line and overall rate when no block opens with
+    // them, then the note on chats not fully read (with its counts) and the next prompts, each said once.
+    const said = text => typeof text === "string" && text && blocks.some(block => block.includes(text));
+    const opening = !guided.answerBlock && !guided.listBlock && typeof guided.reading?.interpretation === "string"
+        ? [guided.reading.interpretation, guided.say?.phrases?.overall && !said(guided.say.phrases.overall) && `Overall, ${guided.say.phrases.overall}.`].filter(Boolean).join("\n\n") : null;
+    const closing = ["unreadChats", "nextBlock"].filter(key => typeof guided[key] === "string" && guided[key] && !said(guided[key]));
+    const parts = [opening, ...blocks, ...closing.map(key => guided[key])].filter(Boolean);
     if (guided.updateNote) parts.push(guided.updateNote);
     // What a group already says in the answer (its request, its recorded error) isn't sent twice.
     const SAID = ["request", "message", "summary", "recorded"];
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote"].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
@@ -595,7 +602,7 @@ const guides = {
             present: `${thin ? `${NO_VERDICT} ${NO_CAUSE}` : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
             groupLines: [sideLine(side(baseline), baseline), sideLine(side(later), later)].join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${side(baseline)} against ${side(later)}, ${timeZoneName(result.timeZone)}.${asked} Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
+            reading: { interpretation: `${side(baseline)} against ${side(later)}, ${timeZoneName(result.timeZone)}.${weeks ? ` The last 7 days against the 7 days before; the other reading is ${weeks.reading}.` : ""}${asked} Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ ${at(later)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,

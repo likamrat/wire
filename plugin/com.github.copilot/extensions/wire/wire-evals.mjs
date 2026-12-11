@@ -138,9 +138,12 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             const list = chats.get(scenario.sourceSessionId) ?? [];
             const next = list[list.indexOf(scenario) + 1];
             if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;
-            const targets = new Set(own.map(call => `${call.tool}\n${call.operation}`));
-            const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => targets.has(`${call.tool}\n${call.operation}`)
-                && ms(call.startedAt) > last && !own.includes(call));
+            // The same tool and operation called again after its first problem call in this interaction (a later problem call
+            // included): measured from each target's first problem, so a narrower look (one kind) never finds more than the whole.
+            const firstOf = new Map();
+            for (const call of own) { const key = `${call.tool}\n${call.operation}`, at = ms(call.startedAt); if (Number.isFinite(at) && !(firstOf.get(key) <= at)) firstOf.set(key, at); }
+            const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => firstOf.has(`${call.tool}\n${call.operation}`)
+                && ms(call.startedAt) > firstOf.get(`${call.tool}\n${call.operation}`));
             if (later.length) retried++;
             if (later.some(call => call.outcome === "success")) completed++;
         }

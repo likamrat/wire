@@ -1054,7 +1054,7 @@ test("results whose ready text would be the whole answer send the agent parts to
         const result = await toolResult(tool, input, async () => value);
         const sent = resultData(result.textResultForLlm);
         assert.ok(!result.textResultForLlm.startsWith(ANSWER_LEAD) && !("answerBlock" in sent) && !("listBlock" in sent), `${tool}: no finished answer to summarize`);
-        assert.match(sent.reply, /written by you from this result's parts/, tool);
+        assert.match(sent.reply, /written from this result's parts.*never only in task_complete/, tool);
         assert.ok(result.guided.answerBlock || result.guided.listBlock, `${tool}: the completion check still has the finished text`);
     }
     const sent = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => failure)).textResultForLlm);
@@ -3828,4 +3828,33 @@ test("answers name a failure day by its share, say nothing about an absent chart
     guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-trends" }, toolResult: { textResultForLlm: "" } });
     assert.match((await read("wire-trends")).text, /^# WIRE Trends/, "after the skill tool was tried, it is served at once");
     assert.match((await readReference({ name: "chart-format" }, undefined, { skillFirst: () => true })).text, /\S/, "reference pages are never held back");
+});
+
+test("a ready answer is whole on its own: the reading and overall rate when no block opens with them, then the chats-not-read note and the next prompts, each once", async () => {
+    const { toolResult, resultData, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const unread = "3 of the 14 chats behind these numbers weren’t fully read, so these counts may be low. [See which chats and why](http://127.0.0.1:4000/collection-status?setting=issues)";
+    const value = { period: { from: "2026-11-11", to: "2026-12-10", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] }, totals: { calls: 1, succeeded: 1, failed: 0 },
+        groups: [{ label: "workiq-fetch", calls: 1, succeeded: 1, failed: 0 }], unreadChats: unread,
+        timeSeries: { bucket: "day", points: [{ label: "Nov 11", calls: 0, succeeded: 0, failed: 0 }, { label: "Nov 12", calls: 1, succeeded: 1, failed: 0 }] } };
+    const text = (await toolResult("wire_query", { days: 30, filters: { workloads: ["Teams"] } }, async () => value)).textResultForLlm;
+    const answer = text.slice(0, text.indexOf(DATA_MARK));
+    assert.match(answer, /\n\nWork IQ tool calls, Teams only, Nov 11 to Dec 10, UTC[^\n]*\n\nOverall, 100% \(1 of 1 Work IQ tool call to Teams\) succeeded\.\n\n```chart\n/, "the reading and overall rate open it");
+    assert.equal(answer.split(unread).length - 1, 1, "the chats-not-read note, with its counts, once");
+    assert.match(answer, /\*\*You could ask WIRE next:\*\*\n- "/, "the next prompts close it");
+    const data = resultData(text);
+    assert.ok(data.unreadChats !== unread && data.nextBlock !== value.nextBlock, "and the data doesn't repeat them");
+});
+
+test("a call made again after a problem is counted from the first problem, so the whole period never counts fewer than one kind of problem", async () => {
+    const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    // One request whose fetch wasn't delivered at 7:03 and was refused at 7:07: the 7:07 call is that fetch called again.
+    const scenario = { scenarioId: "s1", sourceSessionId: "chat-1", capturedAt: "2026-12-01T15:00:00Z", userPrompt: { sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored" },
+        toolCalls: [{ toolCallId: "c1" }, { toolCallId: "c2" }],
+        failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "workiq-fetch", kind: "delivery", message: "HTTP 404" }, { toolCallIds: ["c2"], tool: "workiq-fetch", kind: "access", codes: ["accessDenied"] }] } };
+    const call = (id, at) => ({ interactionId: "s1", toolCallId: id, tool: "workiq-fetch", operation: "/shares/{id}/driveItem", outcome: "failure", startedAt: at });
+    const analysis = evalAnalysis({ snapshot: { scenarios: [scenario], analytics: { calls: [] } }, calls: [call("c1", "2026-12-01T15:03:00Z"), call("c2", "2026-12-01T15:07:00Z")],
+        hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+    assert.equal(evalSummary(analysis, { kind: "delivery" }).afterProblems.sameCallLater, "100% (1 of 1 interaction)");
+    assert.equal(evalSummary(analysis).afterProblems.sameCallLater, "100% (1 of 1 interaction)", "the whole period agrees with its kinds");
+    assert.equal(evalSummary(analysis, { kind: "access" }).afterProblems.sameCallLater, "0% (0 of 1 interaction)", "nothing after the last call");
 });
