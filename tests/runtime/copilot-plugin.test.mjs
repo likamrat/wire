@@ -4189,3 +4189,18 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     assert.match(requestOf(scenario, {}, null, { names: { "claude-opus-5.5": "Claude Opus 5.5" } }), / · model Claude Opus 5\.5 · Extra high effort/);
     assert.doesNotMatch(requestOf({ ...scenario, chatSetup: { version: 1, copilotVersion: null, reasoningEffort: null } }), /effort/, "an effort not recorded adds nothing to the line");
 });
+test("a comparison's first line names the other reading for every period kind: calendar week, month, quarter or year so far against rolling days, and the reverse", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const today = new Date().toISOString().slice(0, 10), sh = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+    const side = (from, to) => ({ from, to, totals: { calls: 40, succeeded: 36, failed: 4 } });
+    const read = (a, b, c, d) => guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(a, b), later: side(c, d) }).reading;
+    const month = `${today.slice(0, 8)}01`, lastMonth = `${sh(month, -1).slice(0, 8)}01`;
+    const calendar = read(lastMonth, sh(month, -1), month, today);
+    assert.match(calendar.interpretation, /^This month so far \(.*\) against last month \(.*\), UTC; the other reading is the last 30 days \(.*\) against the 30 days before \(.*\)\./);
+    assert.match(calendar.alternatives[0].prompt, /^Compare my Work IQ reliability from /, "and offers it as a prompt WIRE can answer");
+    assert.match(read(sh(today, -59), sh(today, -30), sh(today, -29), today).interpretation, /^The last 30 days .*; the other reading is the calendar months .* \(last month\) and .* \(this month so far\)\./);
+    assert.match(read(sh(today, -179), sh(today, -90), sh(today, -89), today).interpretation, /; the other reading is the calendar quarters /);
+    const year = `${today.slice(0, 4)}-01-01`;
+    assert.match(read(`${Number(today.slice(0, 4)) - 1}-01-01`, sh(year, -1), year, today).interpretation, /^This year so far .*; the other reading is the last 365 days /);
+    assert.deepEqual(read("2026-10-01", "2026-10-31", "2026-11-01", "2026-11-30").alternatives, [], "dates the user named have no other reading");
+});

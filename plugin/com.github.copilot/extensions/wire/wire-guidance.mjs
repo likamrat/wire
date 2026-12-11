@@ -371,6 +371,34 @@ const sameQuestion = (input, result) => range => {
 // Trends measures in plain words: a reading never opens with WIRE's internal measure names ("usage:", "prompt-size:").
 const PLAIN_MEASURES = { timing: "how long Work IQ tool calls took", tools: "Work IQ tool calls by tool", services: "Work IQ tool calls by service", authors: "Work IQ tool calls by prompt author" };
 const sentenceCase = text => text ? `${text[0].toUpperCase()}${text.slice(1)}` : text;
+// Two periods compared, read as the user may have meant them: a calendar week, month, quarter or year so far against the one before,
+// or the same number of days ending today against the days before. Either way the reading line names the other.
+const UNITS = { week: { days: 7, this: "This week so far", last: "last week" }, month: { days: 30, this: "This month so far", last: "last month" },
+    quarter: { days: 90, this: "This quarter so far", last: "last quarter" }, year: { days: 365, this: "This year so far", last: "last year" } };
+const unitStart = (day, unit) => unit === "week" ? shift(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
+    : unit === "month" ? `${day.slice(0, 8)}01` : unit === "quarter" ? `${day.slice(0, 5)}${String(Math.floor((Number(day.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01` : `${day.slice(0, 4)}-01-01`;
+function periodsReading(baseline, later, today) {
+    if (![baseline?.from, baseline?.to, later?.from, later?.to].every(day => DAY.test(day ?? "")) || later.to !== today || shift(later.from, -1) !== baseline.to) return null;
+    const days = period => span(period), compare = (a, b) => `Compare my Work IQ reliability from ${periodLabel(a.from, a.to)} with ${periodLabel(b.from, b.to)}.`;
+    for (const [unit, words] of Object.entries(UNITS)) {
+        const start = unitStart(today, unit), before = unitStart(shift(start, -1), unit);
+        // Calendar units: the rolling days are the other reading.
+        if (later.from === start && baseline.from === before) {
+            const n = words.days, last = { from: shift(today, -(n - 1)), to: today }, prior = { from: shift(today, -(2 * n - 1)), to: shift(today, -n) };
+            const same = last.from === later.from && prior.from === baseline.from;
+            return { lead: side => `${words.this} (${side(later)}) against ${words.last} (${side(baseline)})`,
+                other: same ? null : { reading: `the last ${n} days (${range(last)}) against the ${n} days before (${range(prior)})`, prompt: compare(prior, last) } };
+        }
+        // Rolling days of the unit's usual length: the calendar units are the other reading (none when they're the same dates).
+        const n = days(later), usual = { week: [7, 7], month: [28, 31], quarter: [89, 92], year: [365, 366] }[unit];
+        if (n === days(baseline) && n >= usual[0] && n <= usual[1] && !(later.from === start)) {
+            const thisOne = { from: start, to: today }, lastOne = { from: before, to: shift(start, -1) };
+            return { lead: side => `The last ${n} days (${side(later)}) against the ${n} days before (${side(baseline)})`,
+                other: { reading: `the calendar ${unit}s ${sideRange(lastOne, thisOne)(lastOne)} (${words.last}) and ${sideRange(lastOne, thisOne)(thisOne)} (${words.this.toLowerCase()})`, prompt: compare(lastOne, thisOne) } };
+        }
+    }
+    return null;
+}
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -611,16 +639,9 @@ const guides = {
         // Two rolling weeks ending today ("this week against last week") can also be read as calendar weeks, and the other way round:
         // whichever WIRE was given, the reading line names it first and the other one beside it.
         const today = DAY.test(later?.to ?? "") ? dayOf(new Date().toISOString(), result.timeZone ?? "UTC") : null;
-        const monday = today && shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
-        const thisWeek = !result.asked && later.to === today && monday !== today;
-        const rolling7 = thisWeek && lengths[0] === 7 && lengths[1] === 7 && later.from !== monday;
-        const calendar = thisWeek && later.from === monday && baseline.from === shift(monday, -7) && baseline.to === shift(monday, -1);
-        const weeks = rolling7 ? { reading: `the calendar weeks ${range({ from: shift(monday, -7), to: shift(monday, -1) })} and ${range({ from: monday, to: today })} (this week so far)`,
-                prompt: `Compare my Work IQ reliability from ${periodLabel(shift(monday, -7), shift(monday, -1))} with ${periodLabel(monday, today)}.` }
-            : calendar ? { reading: `the last 7 days (${range({ from: shift(today, -6), to: today })}) against the 7 days before (${range({ from: shift(today, -13), to: shift(today, -7) })})`,
-                prompt: `Compare my Work IQ reliability from ${periodLabel(shift(today, -13), shift(today, -7))} with ${periodLabel(shift(today, -6), today)}.` } : null;
-        const lead = rolling7 || result.asked ? `The last 7 days (${side(later)}) against the 7 days before (${side(baseline)})`
-            : calendar ? `This week so far (${side(later)}) against last week (${side(baseline)})` : `${side(baseline)} against ${side(later)}`;
+        const reading = !result.asked && today ? periodsReading(baseline, later, today) : null;
+        const weeks = reading?.other ?? null;
+        const lead = result.asked ? `The last 7 days (${side(later)}) against the 7 days before (${side(baseline)})` : reading?.lead(side) ?? `${side(baseline)} against ${side(later)}`;
         // A sharp change in how many calls each side had (half or less, or twice or more) is said in words, not left to the counts:
         // a rate over 7 calls reads differently from one over 72. Unequal periods compare calls per day.
         const [before, after] = [baseline?.totals?.calls ?? 0, later?.totals?.calls ?? 0];
