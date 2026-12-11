@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, missingText, periodLabel, spanEnds, timeZoneName, yearLong } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, missingText, periodLabel, spanEnds, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -257,7 +257,8 @@ function cardTime(snapshot, scenario, own) {
 const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
-export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null } = {}) {
+// With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once.
+export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null, parts = false } = {}) {
     if (!scenario) return null;
     const prompt = scenario.userPrompt ?? {};
     const text = String(prompt.text ?? "").replace(/\s+/g, " ").trim();
@@ -270,6 +271,7 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const named = model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
+    if (parts) return { asked, author, model: named ? `model ${named}` : "model not recorded", chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
     // The request's time is when it was asked, said so, never read as when a call failed (that is each failure's own time).
     return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", chat, when && `asked ${when}`].filter(Boolean).join(" · ");
 }
@@ -530,7 +532,9 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         const id = callIds.find(item => facts.has(item));
         const entry = id ? facts.get(id) : null;
         if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
-        const history = id ? historyOf(id) : null, inRequest = id ? inRequestOf(id) : null;
+        // A group from one request also carries that request's share of calls that completed.
+        const oneRequest = id && groups.length <= 3 && callIds.every(item => cards.get(item) === cards.get(id));
+        const history = id ? historyOf(id) : null, inRequest = id ? (oneRequest ? withCompletion(cards.get(id).failureFacts, inRequestOf(id)) : inRequestOf(id)) : null;
         return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(id && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
@@ -1398,7 +1402,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ? (() => { const notes = [[baseline, value.periods.baseline.historyNote], [later, value.periods.later?.historyNote]].filter(([, note]) => note?.text);
                             const link = notes.find(([, note]) => note.action?.href)?.[1].action;
                             const years = new Set([baseline.from, baseline.to, later.from, later.to].map(day => String(day).slice(0, 4))).size > 1;
-                            return notes.length ? { unreadChats: notes.map(([range, note]) => `${periodLabel(range.from, range.to, years)}: ${note.text}`).join(" ")
+                            // Both periods' notes in WIRE's usual words: said once, with each period's count, never the same caveat twice.
+                            const UNREAD = /^(\d+) of the (\d+) chats behind these numbers (?:wasn['’]t|weren['’]t) fully read, so these counts may be low\.$/;
+                            const counts = notes.map(([range, note]) => [range, UNREAD.exec(note.text.trim())]);
+                            const text = notes.length > 1 && counts.every(([, match]) => match)
+                                ? `Not every chat behind these numbers was fully read (${counts.map(([range, match]) => `${match[1]} of the ${match[2]} for ${periodLabel(range.from, range.to, years)}`).join(", ")}), so these counts may be low.`
+                                : notes.map(([range, note]) => `${periodLabel(range.from, range.to, years)}: ${note.text}`).join(" ");
+                            return notes.length ? { unreadChats: text
                                 + (link ? ` [${link.label ?? "Collection status"}](${session.origin}${link.href})` : "") } : {}; })()
                         : withUnread(snapshot, session.origin, inPeriods, { ranges: [baseline, later], timeZone: session.context.timeZone, note: false })),
                     ...withheld(anyHidden()),

@@ -230,8 +230,10 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const call = items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
         return call ? request(call, { excerpt: false }) : null;
     };
+    // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
+    const facts = call => request(call, { parts: true }) ?? null;
     const bookmark = id => byId.get(id)?.interactionBookmark;
-    return { items, visible, patterns, afterward, judged, authorOf, shared, bookmark };
+    return { items, visible, patterns, afterward, judged, authorOf, shared, facts, bookmark };
 }
 
 // How strongly a pattern supports an eval case, by WIRE's own counts: across interactions and chats or days, more than
@@ -279,6 +281,25 @@ function criteriaNote(pattern) {
 }
 
 const ASKED_AGAIN_ROOM = 2400;
+// The requests the user wrote again in after a problem, one line each with what tells them apart: when, what was asked, the tool and
+// kind, the facts the others don't share, and its link. Facts all of them share are said once, above the list.
+function askedAgainList(calls, items, analysis, origin) {
+    const entries = calls.map(call => ({ call, facts: analysis.facts(call) ?? {}, kind: kindLabel(items.find(entry => entry.call === call)?.kind ?? "unclassified") }));
+    const same = new Set(entries.length > 1 ? ["author", "model", "chat", "surface"].filter(key => entries.every(entry => entry.facts[key] && entry.facts[key] === entries[0].facts[key])) : []);
+    const first = entries[0].facts, own = key => !same.has(key);
+    const shared = [same.has("author") && (first.author === "author not recorded" ? "with no author recorded" : first.author),
+        same.has("model") && (first.model === "model not recorded" ? "with no model recorded" : `with ${first.model}`),
+        same.has("chat") ? `in the ${first.chat}${same.has("surface") ? `, ${first.surface}` : ""}` : same.has("surface") && `in the ${first.surface}`].filter(Boolean);
+    const lines = entries.map(({ call, facts, kind }) => {
+        const view = views.request(analysis.bookmark(call.interactionId));
+        const where = [own("chat") && facts.chat, own("surface") && facts.surface].filter(Boolean).join(", ");
+        return `- ${[call.started, facts.asked, `${call.tool} · ${kind}`, own("author") && facts.author, own("model") && facts.model, where].filter(Boolean).join(" · ")}${origin && view ? ` · [Open in WIRE](${origin}${view})` : ""}`;
+    });
+    let room = ASKED_AGAIN_ROOM;
+    const kept = lines.filter(line => (room -= line.length + 1) >= 0);
+    const rest = lines.length - kept.length;
+    return [...(shared.length ? [`All ${shared.join(", ")}:`] : []), ...kept, ...(rest ? [`- ${rest} more in this period: ask about a shorter period to list each one.`] : [])].join("\n");
+}
 
 // One short row per pattern: enough to choose candidates and quote WIRE's numbers. Empty fields are left out.
 function row(pattern, origin) {
@@ -373,19 +394,10 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
         ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
-        // Every request where you wrote again after a problem, ready to list: when, the tool and kind, who wrote it, the model and chat, and its link.
+        // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
+        // them, the model and the chat said once above the list when every request shares them.
         // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.
-        ...(after.askedAgain.length && { askedAgain: (() => {
-            const lines = after.askedAgain.map(call => {
-                const item = items.find(entry => entry.call === call);
-                const view = views.request(analysis.bookmark(call.interactionId));
-                return `- ${[call.started, `${call.tool} · ${kindLabel(item?.kind ?? "unclassified")}`, analysis.shared(call.interactionId)].filter(Boolean).join(" · ")}${origin && view ? ` · [Open in WIRE](${origin}${view})` : ""}`;
-            });
-            let room = ASKED_AGAIN_ROOM;
-            const kept = lines.filter(line => (room -= line.length + 1) >= 0);
-            const rest = lines.length - kept.length;
-            return [...kept, ...(rest ? [`- ${rest} more in this period: ask about a shorter period to list each one.`] : [])].join("\n");
-        })() }),
+        ...(after.askedAgain.length && { askedAgain: askedAgainList(after.askedAgain, items, analysis, origin) }),
         byKind,
         // Every pattern, ranked by how strongly WIRE's counts support a case: the rows are the strongest, the rest are summed up.
         patterns: ranked.slice(0, rows).map(pattern => row(pattern, origin)),
