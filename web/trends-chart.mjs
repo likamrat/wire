@@ -36,8 +36,9 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
     function erase(node) {
         const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
         for (let text = walker.nextNode(); text; text = walker.nextNode()) text.data = "";
+        // Detach before blanking: an attached SVG geometry attribute set to "" is reparsed and logs an error.
         for (const child of node.querySelectorAll("*")) for (const attribute of [...child.attributes]) {
-            attribute.value = ""; child.removeAttributeNode(attribute);
+            child.removeAttributeNode(attribute); attribute.value = "";
         }
         node.replaceChildren();
     }

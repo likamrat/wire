@@ -161,9 +161,9 @@ test("compiled Trends switches a selected dated service between columns and line
     const browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC", reducedMotion: "no-preference" });
-    const errors = [], reads = [];
+    const errors = [], reads = [], drawingErrors = [];
     page.on("pageerror", error => errors.push(error.message));
-    // Load the shipped shell/entry; only reads of the invented projection are admitted.
+    page.on("console", message => { if (message.type() === "error" && /^Error: <\w+> attribute/.test(message.text())) drawingErrors.push(message.text()); });
     await page.route("**/*", route => {
         const r = route.request(), url = new URL(r.url());
         if (url.origin !== "https://wire.invalid") return route.abort();
@@ -200,6 +200,7 @@ test("compiled Trends switches a selected dated service between columns and line
     await expect(mark).toHaveAttribute("aria-pressed", "true");
     await panel.getByRole("button", { name: "Percentage", exact: true }).click();
     await expect(plot.locator("[data-trend-line]")).toHaveCount(6);
+    assert.deepEqual(drawingErrors.slice(0, 3), [], "Redrawing a chart never reparses its cleared marks as broken SVG.");
     const selected = plot.getByRole("button", { name: /Mar 3, 2026: Files, 100%$/ });
     await expect(selected).toHaveAttribute("aria-pressed", "true");
     const kept = await selected.elementHandle(), before = await selected.boundingBox();

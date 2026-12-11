@@ -588,7 +588,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
         for (let text = walker.nextNode(); text; text = walker.nextNode()) text.data = "";
         node.querySelectorAll("*").forEach(child => {
-            for (const attribute of [...child.attributes]) { attribute.value = ""; child.removeAttributeNode(attribute); }
+            for (const attribute of [...child.attributes]) { child.removeAttributeNode(attribute); attribute.value = ""; }
             if ("value" in child) child.value = "";
         });
         node.replaceChildren();
