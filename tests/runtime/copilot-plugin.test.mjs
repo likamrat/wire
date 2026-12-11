@@ -3998,12 +3998,19 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     const only = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-fetch", calls: 5, failed: 1 }] }) });
     assert.equal(only.prompts[0], "How did my workiq-fetch calls go over the last 30 days?");
     // Hidden activity, no activity, a WIRE that isn't running (never asked, never started) or one too slow to answer: generic prompts.
+    // Fresh-computer prompts only when WIRE isn't running (never asked, never started) or has no activity in the period.
     const generic = "Did any of my Work IQ calls fail this week?";
     assert.equal((await suggestPrompts({ running: async () => null, evidence: { query: () => assert.fail("never started") } })).prompts[2], "Which of my recent Work IQ failures would make good eval cases?");
-    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: {}, groups: [{ label: "workiq-ask", calls: 2 }] }) })).prompts[0], generic);
     assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [] }) })).basedOn, null);
     assert.equal((await suggestPrompts({ running: async () => null, evidence: { query: () => assert.fail("WIRE isn't started for this") } })).prompts[0], generic);
-    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: { query: () => new Promise(() => {}) }, waitMs: 10 })).prompts[0], generic);
+    // A WIRE busy with another question is asked again; one still too slow, or hiding activity, gets prompts for recorded activity, never the fresh ones.
+    let tries = 0;
+    const busy = await suggestPrompts({ running: async () => ({}), retryMs: 1, evidence: { query: async () => { if (!tries++) throw Object.assign(new Error("busy"), { code: "wire_busy" }); return { groups: [{ label: "workiq-ask", calls: 3, failed: 1 }] }; } } });
+    assert.deepEqual([tries, busy.prompts[1]], [2, "Why did my workiq-ask calls fail in the last 30 days?"]);
+    const active = "Which Work IQ tools did I use most in the last 30 days?";
+    const slow = await suggestPrompts({ running: async () => ({}), evidence: { query: () => new Promise(() => {}) }, waitMs: 10, retryMs: 1 });
+    assert.deepEqual([slow.prompts[0], slow.basedOn], [active, "your recorded Work IQ activity"]);
+    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: { totals: { calls: 2 } } }) })).prompts[0], active);
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /call `wire_suggest_prompts` once and call no other tool\. Reply with this list as written, then the result's `promptsBlock` as written, last/);
 });
