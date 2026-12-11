@@ -1711,7 +1711,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         // A failures answer's summary of where they came from is WIRE's, by tool over every group; none of the model's own.
         const where = guide("wire_find_failures", {}, { ...await wire.evidence.findFailures({}), failedByTool: [{ tool: "workiq-fetch", count: 7 }, { tool: "workiq-ask", count: 5 }] });
         assert.equal(where.whereLine, "By tool: workiq-fetch 58.3% (7 of 12 failed Work IQ tool calls); workiq-ask 41.7% (5 of 12 failed Work IQ tool calls).");
-        assert.match(where.answer, /opening with `reading.interpretation` as written, whole.*as `whereLine` written whole, never a summary of your own by day, chat, error type or which groups are largest/);
+        assert.match(where.answer, /opening with `reading.interpretation` as written, whole.*Then `whereLine` as written\. .*never a summary of your own by day, chat, error type or which groups are largest/);
         assert.match(where.answer, /No section that goes over the groups again .* no glossary of terms or codes/);
         assert.match(where.answer, /No remark on what WIRE didn't compare or return/, "no comment on a comparison nobody asked for");
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
@@ -4021,4 +4021,15 @@ test("called again for a failed call reads WIRE's own fact for that failure; oth
     const batched = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [{ scenarioId: "s2", toolCallId: "c3", sourceSessionId: "chat-1", targets: [{ path: "/y" }] }] } },
         calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
     assert.equal(evalSummary(batched).afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
+});
+test("a failures answer leads with WIRE's own tool-by-reason summary, every share of the same failed calls", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const result = { period: { from: "2026-11-01", to: "2026-11-30", timeZone: "UTC" }, totals: { calls: 40, succeeded: 30, failed: 10 },
+        groups: [{ tool: "workiq-fetch", count: 6, message: "Bad request" }, { tool: "workiq-ask", count: 4, message: "Timed out" }],
+        failedByTool: [{ tool: "workiq-fetch", count: 6, reasons: [{ title: "Rejected as invalid", count: 4, codes: ["BadRequest", "HTTP 400"] }, { title: "Sign-in needed", count: 2, codes: [] }] },
+            { tool: "workiq-ask", count: 4, reasons: [{ title: "Timed out", count: 4, codes: [] }] }] };
+    const guided = guide("wire_find_failures", { from: "2026-11-01", to: "2026-11-30" }, result);
+    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls):\n"
+        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Timed out 40% (4)");
+    assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
 });

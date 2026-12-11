@@ -963,9 +963,30 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 3 : 7, { hiding });
             // Groups in full reach the agent as a ready line and their counts, so they cost about twice their data; fewer when they'd crowd out the rest.
             for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - GUIDE_FIRST; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            // Each tool's failed calls by WIRE's own failure reason (the card's kind, its words and every code its calls recorded), as the
+            // screen's "Why calls failed" groups them: counted over the visible failed calls, in WIRE's words for each group.
+            const rowOf = new Map((snapshot.data.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
+            const served = new Map((snapshot.data.analytics?.failureReasons ?? []).map(group => [group.id, group]));
+            const reasonsOf = name => {
+                const own = new Map();
+                for (const call of failed.filter(item => (item.tool ?? "Tool not recorded") === name)) {
+                    const row = rowOf.get(`${call.interactionId}\n${call.toolCallId}`);
+                    if (row?.failureReason) own.set(row.failureReason, [...(own.get(row.failureReason) ?? []), row]);
+                }
+                return [...own].map(([id, rows]) => {
+                    const group = hiding ? null : served.get(id), titles = new Set(rows.map(row => row.failureTitle));
+                    const codes = Object.entries(rows.reduce((all, row) => row.failureCode ? { ...all, [row.failureCode]: (all[row.failureCode] ?? 0) + 1 } : all, {})).sort((a, b) => b[1] - a[1]).map(([code]) => code);
+                    return { title: group?.title ?? (titles.size === 1 ? rows[0].failureTitle : rows[0].failureKindTitle ?? rows[0].failureTitle), count: rows.length,
+                        codes: group && group.calls === rows.length ? group.codes ?? codes : codes };
+                }).filter(reason => reason.title).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+            };
+            const failedByTool = Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))
+                .map(([tool, count]) => ({ tool, count, ...(reasonsOf(tool).length && { reasons: reasonsOf(tool) }) })).sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
+            // The answer leads with that summary as a ready line, so the first part leaves room for it.
+            const whereRoom = 2 * JSON.stringify(failedByTool.map(item => item.reasons ?? [])).length;
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
-            const firstRoom = RESULT_BUDGET - GUIDE_FIRST - 2 * size(grouped.groups) - (details ? 4096 : 0), laterRoom = RESULT_BUDGET - 2.5 * 1024;
+            const firstRoom = RESULT_BUDGET - GUIDE_FIRST - 2 * size(grouped.groups) - (details ? 4096 : 0) - whereRoom, laterRoom = RESULT_BUDGET - 2.5 * 1024;
             const pages = [[]];
             let left = firstRoom;
             for (const group of grouped.otherGroups ?? []) {
@@ -995,8 +1016,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 filters: { tool: tool ?? null, service: service ?? null },
                 ...(details && at === 1 && byModel.length > 1 && { byModel }),
                 // Where the failed calls came from, by tool, over every group (not only this part's), for the summary above the lines.
-                ...(at === 1 && failed.length && { failedByTool: Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))
-                    .map(([tool, count]) => ({ tool, count })).sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool)) }),
+                ...(at === 1 && failed.length && { failedByTool }),
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
