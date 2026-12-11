@@ -301,7 +301,12 @@ test("capture documentation through the normal renderer with isolated light-them
         await expect(page.locator("#activityList article.card-glance").first()).toBeVisible();
         // Analyze opens on the four figures above the interactions; each row narrows the list.
         await expect(page.locator("#analyzeFigures")).toBeVisible();
+        // Why calls failed opens its first tool so the image shows the reasons and codes the guide describes.
+        const failedTool = page.locator("#analyzeFigures details.analyze-figure-tool-item").first();
+        await failedTool.locator("summary").click();
+        await expect(failedTool.locator(".analyze-figure-quick-head")).toBeVisible();
         await capture("analyze-figures", { top: true, region: [page.locator("#analyzeFigures")], pad: 12 });
+        await failedTool.locator("summary").click();
         const failedLabel = page.locator("#outcomeChart").getByText("Tool failed", { exact: true });
         await capture("analyze", { region: [page.locator(".analyze-chart-grid")], pad: 12,
             hover: { target: failedLabel, tooltip: "4 of 20 tool calls" } });

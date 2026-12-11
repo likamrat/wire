@@ -121,7 +121,7 @@ the selected dates, and each of their rows narrows the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
-![Analyze's four figures, each with a share bar: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; 4 calls failed, each 25% (1): workiq-fetch Not found with ErrorItemNotFound, Throttled with TooManyRequests and Timed out, and Show 1 more reason by tool; and 1.01M tokens, 74.8% (752.3K) read from cache, 23.3% (234.75K) new input and 1.9% (18.95K) output, with Show most tokens first.](images/analyze-figures.png)
+![Analyze's four figures, each with a share bar: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; Why calls failed with 4 calls, all from workiq-fetch at 100% (4), opened to show its reasons as a share of all 4 failed calls, each 25% (1): Not found with ErrorItemNotFound, Throttled with TooManyRequests, Timed out, and Service unavailable (HTTP 503) with ServiceUnavailable; and 1.01M tokens, 74.8% (752.3K) read from cache, 23.3% (234.75K) new input and 1.9% (18.95K) output, with Show most tokens first.](images/analyze-figures.png)
 
 ### Start from the figures
 
@@ -129,7 +129,7 @@ response models and prompt authors. **Filters** narrows all of them.
 | --- | --- |
 | **Interactions** | **Human prompts** or **Agent prompts** shows only the interactions that person or agent asked. |
 | **Tool calls** | **Tool completed** or **Tool failed** shows the interactions with calls of that outcome. |
-| **Why calls failed** | The number beside the title is how many calls failed. Each row names the tool that failed, such as **workiq-fetch**, with the reason under it in the same words its cards use and the recorded code below that, such as **Service error** and **InternalServerError**. When its calls recorded different codes, the row shows the most frequent and how many more; point to the row to see them all. When WIRE has no reason to show, the row says why, such as **Error text not kept**, or **Source gave no reason** when the source sent none. Choose one to see the interactions behind it. **Show N more reasons by tool** lists the rest under each tool. |
+| **Why calls failed** | The number beside the title is how many calls failed. Each row is a tool that failed, such as **workiq-fetch**, with its share of those calls. Open a tool to see why: each reason in the same words its cards use, such as **Service error**, with the codes its calls recorded beneath it, such as **InternalServerError**. Reasons are shares of all failed calls, so a tool's reasons add up to its own share. When WIRE has no reason to show, the line says why, such as **Error text not kept**, or **Source gave no reason** when the source sent none. If WIRE couldn't fully read some chats behind these failures, a line says the counts may be low. Choose a reason to see the interactions behind it. **Show N more tools** lists every tool. |
 | **Tokens** | The verified token total, split into input read from cache, new input and output, each as a share of all tokens, and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
 
 Choosing a row again, or removing its chip, removes that filter. Rows combine,
