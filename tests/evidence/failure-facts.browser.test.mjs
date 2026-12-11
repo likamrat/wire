@@ -71,7 +71,7 @@ test("a failure group's counted facts appear once in the reader, on its first ca
         + "Of the workiq-ask calls WIRE kept since Nov 9, 75% (3 of 4) timed out, in 2 requests from Nov 9 to Nov 20.");
     // Further counted facts follow, each under its own lead, only where WIRE has them: no operation, so no Arguments line.
     await expect(page.locator('[data-tool-call-id="pair-call-0"] .reader-failure-insight')).toHaveText([
-        "Later in this chat: A workiq-ask call completed 10 seconds after these.",
+        "Later in this chat: Called again once after the first of these, failing the same way; a workiq-ask call completed 20 seconds after the first of these.",
         "Timing: None of the 2 other workiq-ask calls WIRE kept since Nov 9 ran longer than these and completed."]);
 });
 

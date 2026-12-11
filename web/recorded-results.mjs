@@ -1202,12 +1202,17 @@ export function createRecordedResults({ screen = false } = {}) {
         const these = n > 1 ? "these" : "this one", calls = value => `${tool} ${value === 1 ? "call" : "calls"}${entry.operation ? ` to ${entry.operation}` : ""}`;
         const later = entry.laterInChat;
         if (later) {
-            const k = later.completed, m = later.calls;
-            const when = k ? `${elapsed(later.firstCompletedAfterMs)} after ${these}${later.sameTarget ? ", on the same path" : ""}` : "";
-            out.push({ key: "later", lead: "Later in this chat", text: !m ? `WIRE kept no later ${calls(1)}.`
-                : !k ? (m === 1 ? `The one later ${calls(1)} didn’t complete either.` : `None of the ${count(m)} later ${calls(m)} completed.`)
-                : m === 1 ? `A ${calls(1)} completed ${when}.`
-                : `${share(k, m)} (${count(k)} of ${count(m)}) of the later ${calls(m)} completed; the first came ${when}.` });
+            const repeats = later.repeats ?? 0, m = later.calls - repeats, k = later.completed;
+            const after = repeats ? "the first of these" : these;
+            const when = k ? `${elapsed(later.firstCompletedAfterMs)} after ${after}${later.sameTarget ? ", on the same path" : ""}` : "";
+            // A group's own repeats are calls made again, said first, so "no later call" never hides them.
+            const again = repeats ? `Called again ${repeats === 1 ? "once" : `${count(repeats)} times`} after the first of these, failing the same way` : "";
+            const rest = !m ? (repeats ? `no other ${calls(1)} followed` : `WIRE kept no later ${calls(1)}`)
+                : !k ? (m === 1 ? `the one ${repeats ? "other " : ""}later ${calls(1)} didn’t complete either` : `none of the ${count(m)} ${repeats ? "other " : ""}later ${calls(m)} completed`)
+                : m === 1 ? `a ${calls(1)} completed ${when}`
+                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed; the first came ${when}`;
+            const text = again ? `${again}; ${rest}.` : `${rest[0].toUpperCase()}${rest.slice(1)}.`;
+            out.push({ key: "later", lead: "Later in this chat", text });
         }
         const args = entry.arguments;
         if (args?.completed && (args.onlyFailed.length || args.sameAsCompleted !== null)) {

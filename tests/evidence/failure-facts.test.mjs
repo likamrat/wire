@@ -87,6 +87,22 @@ test("failure insights say what came later in the chat, which names only failed 
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
 });
 
+test("a group's own repeats count as calls made again, the same rule as the agent's eval patterns", () => {
+    const results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
+    const insight = (records, id, ids) => results.failureInsights(buildFailureFacts(records).get(id), ids, { day }).find(row => row.key === "later").text;
+    const facts = (records, id) => buildFailureFacts(records).get(id).failures[0].laterInChat;
+    // Three timeouts in a row and nothing after: called again, never "no later call".
+    const repeated = [chat("three", "chat-r", [call("t1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
+        call("t2", "workiq-ask", "2026-11-10T19:02:00.000Z", 90000, timeout), call("t3", "workiq-ask", "2026-11-10T19:04:00.000Z", 90000, timeout)])];
+    assert.deepEqual(facts(repeated, "three"), { calls: 2, repeats: 2, completed: 0, firstCompletedAfterMs: null, sameTarget: null });
+    assert.equal(insight(repeated, "three", ["t1", "t2", "t3"]), "Called again 2 times after the first of these, failing the same way; no other workiq-ask call followed.");
+    // A completed call between two failures of the group is a later call to it, timed from the first failure.
+    const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
+        call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
+    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, sameTarget: false });
+    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; a workiq-ask call completed 3 minutes after the first of these.");
+});
+
 test("two other calls read as both or neither, never all 2 or none of the 2", () => {
     const run = buildFailureFacts(records).get("run"), results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
     const sentence = completed => {
