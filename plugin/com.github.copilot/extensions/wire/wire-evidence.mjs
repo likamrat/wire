@@ -71,6 +71,8 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
+const COPILOT_WORDS = { file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
+    failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of copilot\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i };
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
@@ -82,6 +84,12 @@ export function calendarWeek(name, input, words, evidence) {
             const { from: _from, to: _to, ...rest } = input;
             input = { ...rest, days: n };
         }
+    }
+    // A question about Copilot's own record of the calls (results saved to a file, how full the chat was, Copilot's failure types, its
+    // version or the chats' effort setting): answered from WIRE's period reading of those facts.
+    if (name === "wire_query") {
+        const asked = Object.entries(COPILOT_WORDS).filter(([, pattern]) => pattern.test(words ?? "")).map(([topic]) => topic);
+        if (asked.length) input = { ...input, copilotAsked: asked };
     }
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
@@ -1290,10 +1298,18 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
                     return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }), ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged)),
-                        ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true) };
+                        ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true),
+                        // WIRE's period reading of Copilot's own facts counts hidden activity too, so it isn't shared while any card is hidden.
+                        ...(analytics.copilotFacts && { copilotFactsWithheld: true }) };
                 }
+                // Copilot's own facts about these calls and their chats over the period (saved to a file, how full the chat was, its failure
+                // types, the chats' Copilot version and effort), as WIRE reads them, each model named as WIRE's screens name it.
+                const named = id => typeof snapshot.modelNames?.[id] === "string" && snapshot.modelNames[id].trim() ? snapshot.modelNames[id].trim() : id;
+                const copilotFacts = analytics.copilotFacts ? { ...analytics.copilotFacts, ...(analytics.copilotFacts.chats && { chats: { ...analytics.copilotFacts.chats,
+                    effortByModel: (analytics.copilotFacts.chats.effortByModel ?? []).map(entry => ({ ...entry, model: named(entry.model) })) } }) } : null;
                 return {
                     ...base,
+                    ...(copilotFacts && { copilotFacts }),
                     totals: totals(analytics.totals),
                     groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary)
                         .map(group => (analytics.groupBy ?? groupBy) === "workload" ? namedService(group, analytics.serviceReadings) : group),

@@ -4206,3 +4206,25 @@ test("a comparison's first line names the other reading for every period kind: c
     assert.match(read(`${Number(today.slice(0, 4)) - 1}-01-01`, sh(year, -1), year, today).interpretation, /^This year so far .*; the other reading is the last 365 days /);
     assert.deepEqual(read("2026-10-01", "2026-10-31", "2026-11-01", "2026-11-30").alternatives, [], "dates the user named have no other reading");
 });
+test("a question about Copilot's own record of a period's calls (saved to a file, effort) is answered from WIRE's reading of those facts, not-kept and not-recorded said apart", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "Why did some of my Work IQ results get saved to a file instead of shown in the chat?").copilotAsked, ["file"]);
+    assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "What effort setting did my Work IQ chats start with over the last 30 days?").copilotAsked, ["effort"]);
+    const share = (count, of) => ({ count, of, percent: of ? Math.round(count / of * 1000) / 10 : null, text: of ? `${Math.round(count / of * 1000) / 10}% (${count})` : null });
+    const copilotFacts = { version: 1, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(0, 8),
+        savedToFile: { ...share(2, 8), byTool: [{ tool: "workiq-fetch", ...share(2, 2) }], sizes: { smallest: "24 KB", median: "24 KB", largest: "32 KB", withSize: share(2, 2) }, limits: ["20 KB"],
+            meaning: "Copilot puts results over 20 KB in a file instead of in the chat. When that happens, the AI sometimes fetches the same data again." },
+        chatFullness: { measured: share(8, 8), median: "25.6%", highest: "40.0%", overHalf: share(0, 8) },
+        failures: { calls: 1, kept: share(1, 1), withCopilotRecord: share(1, 1), byType: [] },
+        chats: { count: 3, kept: share(2, 3), notKept: share(1, 3), copilotVersions: [], effort: [{ value: "high", label: "High effort", ...share(1, 2) }, { value: null, label: "Effort not recorded", ...share(1, 2) }],
+            effortByModel: [{ model: "Claude Opus 5.5", interactions: 4, notKept: share(1, 4), effort: [{ value: "high", label: "High effort", ...share(3, 3) }] }] } };
+    const result = { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 10, succeeded: 9, failed: 1 }, groups: [{ label: "workiq-fetch", calls: 10, succeeded: 9, failed: 1 }], copilotFacts };
+    const file = guide("wire_query", { days: 30, copilotAsked: ["file"] }, result);
+    assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
+    assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\.\nCopilot puts results over 20 KB/);
+    assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
+    const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
+    assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model, counted in interactions:\n- Claude Opus 5\.5: High effort 100% \(3\), setup not kept 25% \(1\)/);
+    assert.doesNotMatch(effort.answerBlock + effort.answer.replace("Never say WIRE doesn't record", ""), /doesn't record/);
+});

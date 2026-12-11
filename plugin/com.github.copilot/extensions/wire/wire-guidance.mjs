@@ -399,6 +399,44 @@ function periodsReading(baseline, later, today) {
     }
     return null;
 }
+// Copilot's own record of a period's calls and chats, as WIRE reads it (analytics.copilotFacts): every share percentage first and named by
+// what it's out of; calls or chats WIRE read before it kept these facts ("not kept") and ones Copilot recorded none for ("not recorded")
+// said apart, never as zero. Only the parts the question asked about.
+function copilotAnswer(input, result) {
+    const period = result.period, f = result.copilotFacts;
+    const reading = `Work IQ tool calls${scopeOf(input, result)} and the chats they ran in, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`;
+    const base = { countsOnly: true, noChart: true, reading: { interpretation: reading, alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
+        suggestions: take([`How did my Work IQ calls go ${when(period.from, period.to)}?`]),
+        answer: "Required: the reply is answerBlock as written, then `nextBlock`: WIRE's own reading of what Copilot recorded about these calls and chats. Never say WIRE doesn't record these facts; no chart and nothing about one." };
+    if (!f) return { ...base, answerBlock: [reading, "While some activity is hidden in WIRE, it doesn't give Copilot's own record of calls across a period. Ask about one interaction to see Copilot's record for it."].join("\n\n") };
+    const of = (n, whole) => `${pct(n, whole)}% (${n})`, plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
+    const asked = new Set(input.copilotAsked), parts = [reading];
+    if (["file", "context", "failure"].some(topic => asked.has(topic))) {
+        parts.push(`WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
+            + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
+            + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
+    }
+    const sf = f.savedToFile, fl = f.chatFullness, fa = f.failures, ch = f.chats;
+    if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`**Saved to a file instead of shown in the chat:** ${sf.text} of the ${plural(sf.of, "call")} with Copilot's details.`,
+        ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${item.text} of them`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
+        ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`] : []),
+        sf.meaning].filter(Boolean).join("\n") : `**Saved to a file instead of shown in the chat:** none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details.`);
+    if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
+        + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + "."
+        : "**How full the chat was:** Copilot recorded it for none of these calls.");
+    if (asked.has("failure")) parts.push(!fa.calls ? "**Copilot's failure types:** no Work IQ tool call failed." : !fa.kept.count ? `**Copilot's failure types:** WIRE read all ${plural(fa.calls, "failed call")} before it kept Copilot's details.`
+        : [`**Copilot's failure types**, of the ${plural(fa.kept.count, "failed call")} with Copilot's details${fa.kept.count < fa.calls ? ` (WIRE read ${fa.calls - fa.kept.count} more before it kept them)` : ""}:`,
+            ...fa.byType.map(type => `- ${type.text}: ${of(type.count, fa.kept.count)}`),
+            ...(fa.withCopilotRecord.count < fa.kept.count ? [`- No failure type recorded: ${of(fa.kept.count - fa.withCopilotRecord.count, fa.kept.count)}`] : [])].join("\n"));
+    const chatsLine = what => `**${what} at chat start**, of the ${plural(ch.kept.count, "chat")} whose setup WIRE kept${ch.notKept.count ? ` (WIRE read ${plural(ch.notKept.count, "more chat")} before it kept their setup)` : ""}:`;
+    if ((asked.has("version") || asked.has("effort")) && !ch.kept.count) parts.push(`WIRE read all ${plural(ch.count, "chat")} before it kept their setup, so it has no Copilot version or effort for them.`);
+    else {
+        if (asked.has("version")) parts.push([chatsLine("Copilot version"), ...ch.copilotVersions.map(item => `- ${item.label}: ${item.text}`)].join("\n"));
+        if (asked.has("effort")) parts.push([chatsLine("Effort setting"), ...ch.effort.map(item => `- ${item.label}: ${item.text}`),
+            ...(ch.effortByModel?.length ? ["By model, counted in interactions:", ...ch.effortByModel.map(item => `- ${item.model}: ${[...item.effort.map(e => `${e.label} ${e.text}`), item.notKept.count ? `setup not kept ${item.notKept.text}` : null].filter(Boolean).join(", ")}`)] : [])].join("\n"));
+    }
+    return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6) };
+}
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -448,6 +486,7 @@ const guides = {
     },
 
     wire_query(input, result) {
+        if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
         const period = result.period;
         const groups = result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [];
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
@@ -1514,7 +1553,7 @@ export function guide(tool, input, result) {
     if (extra.countsOnly) { const { failures: _failures, groups: _groups, otherGroup: _other, ...counted } = result; result = counted; }
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
     const next = nextBlock(extra.reading, suggestions);
-    const chart = responseType === "value" && !laterPage ? charts[tool]?.(input ?? {}, result) ?? null : null;
+    const chart = responseType === "value" && !laterPage && !extra.noChart ? charts[tool]?.(input ?? {}, result) ?? null : null;
     const say = responseType === "value" && !laterPage ? rates(result) : null;
     const groups = responseType === "value" && tool === "wire_find_failures" && Array.isArray(result.groups) ? result.groups.map(recordedOf) : null;
     let chartBlock = null, shareBlock = null;
