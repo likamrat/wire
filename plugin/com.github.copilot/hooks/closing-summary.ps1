@@ -52,11 +52,11 @@ try {
                 $words = { param($t) @([regex]::Matches(([string]$t).ToLowerInvariant(), "[\p{L}\p{N}][\p{L}\p{N}+#.'’-]*[\p{L}\p{N}]|[\p{L}\p{N}]") | ForEach-Object Value | Where-Object { $_.Length -ge 3 -and $common -notcontains $_ }) }
                 $split = { param($t) @(([string]$t) -split '(?<=[.!?])\s+' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
                 $known = [Collections.Generic.HashSet[string]]::new([string[]](& $words $reply))
-                $all = & $split $summary
+                $all = @(& $split $summary)
                 $kept = @($all | Where-Object {
                     $sentence = $_
                     if ([regex]::IsMatch($sentence, $file.pointer, $ignore) -or [regex]::IsMatch($sentence, $file.process, $ignore)) { return $false }
-                    $said = & $words $sentence
+                    $said = @(& $words $sentence)
                     $said.Count -gt 0 -and (@($said | Where-Object { $known.Contains($_) }).Count / $said.Count) -ge 0.8
                 })
                 if ($kept.Count -ne $all.Count) {
@@ -66,8 +66,8 @@ try {
                         $prose = @(([regex]::Replace($reply, '```[\s\S]*?(```|$)', "`n")) -split "`n" | ForEach-Object { ($_.Trim() -replace '^([-*]|\d+\.)\s+', '') -replace '\*\*', '' } | Where-Object { $_ -and $_ -notmatch '^(#|\||>)' })
                         $figure = @($prose | ForEach-Object { & $split $_ } | Where-Object { $_ -match '\d+(\.\d+)?% \(' }) | Select-Object -First 1
                         if ($figure) { $new = $figure } elseif ($prose.Count) {
-                            $first = & $split $prose[0]
-                            $new = if ($first.Count -gt 1 -and $first[0].Length -lt 80) { "$($first[0]) $($first[1])" } else { $first[0] }
+                            $first = @(& $split $prose[0])
+                            $new = $(if ($first.Count -gt 1 -and $first[0].Length -lt 80) { "$($first[0]) $($first[1])" } else { $first[0] }) -replace '[:;,]$', '.'
                         }
                     }
                     if ($new) {

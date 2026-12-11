@@ -2212,6 +2212,9 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
             "In Word, go to Home, then click the small arrow in the bottom-right corner of the Font group (or press Ctrl+D).", "a fact the reply never stated is dropped");
         assert.equal(await close("mixed", [asked, git], "The difference is what your history looks like afterward. See the reply above for details."),
             "The difference is what your history looks like afterward.", "the reply's own finding stays; the pointer goes");
+        const lead = ev("assistant.message", { content: "In Word, the default font setting is in the **Font** dialog:\n\n1. Open **Home** > **Font**." });
+        assert.equal(await close("lead-in", [wordAsked, lead], "Answered where Word's default font setting is."), "In Word, the default font setting is in the Font dialog.",
+            "a one-sentence lead-in reads as a sentence");
         assert.equal(await close("own", [asked, git], "Both commands bring changes from one branch into another."), null);
         assert.equal(await close("wire-turn", [asked, ev("tool.execution_start", { toolName: "wire_query" }), git], "I explained it above."), null, "WIRE's turns are the extension's to check");
         assert.equal(await close("task", [asked, ev("tool.execution_start", { toolName: "edit" }), git], "Updated notes.txt."), null, "a task's summary of its work stands");

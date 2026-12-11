@@ -46,7 +46,7 @@ export function findingOf(reply) {
     const figure = prose.flatMap(sentences).find(sentence => /\d+(\.\d+)?% \(/.test(sentence));
     if (figure) return figure;
     const first = sentences(prose[0] ?? "");
-    return (first[0]?.length < 80 && first[1] ? first.slice(0, 2) : first.slice(0, 1)).join(" ");
+    return (first[0]?.length < 80 && first[1] ? first.slice(0, 2) : first.slice(0, 1)).join(" ").replace(/[:;,]$/, ".");
 }
 
 // The summary's sentences that state the reply's own finding: never a pointer, never the agent's own work, never a word the reply didn't use.
