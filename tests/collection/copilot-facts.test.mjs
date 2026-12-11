@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { privateFixture } from "../support/helpers.mjs";
+import { createCollector } from "../../lib/collector.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { TAIL_LIMITS } from "../../lib/collector-io.mjs";
+import { projectLargeSourceEvent } from "../../lib/completion-projection.mjs";
+import { buildActivitySelection } from "../../lib/activity-analytics.mjs";
+import { recordedCallFacts, callFactsReading, chatSetupReading } from "../../web/copilot-facts.mjs";
+
+const sourceId = "44444444-4444-4444-8444-444444444444";
+const encoded = events => events.map(event => JSON.stringify(event) + "\n").join("");
+const spilled = { properties: { largeOutputWrittenToFile: "true", largeOutputOriginalSizeBytes: "104283", largeOutputJsonFormatted: "true",
+    largeOutputSpillId: "invented-spill", largeOutputToolSource: "mcp" },
+metrics: { large_output_threshold_bytes: 20480, context_token_limit: 200000, context_current_tokens: 51234, mcp_result_content_bytes: 104283 } };
+const failed = { properties: { failure_category: "server_error", failure_stage: "invoke" },
+    metrics: { large_output_threshold_bytes: 20480, context_token_limit: 200000, context_current_tokens: 60000 } };
+
+function chat({ start = { copilotVersion: "1.0.200", reasoningEffort: "high" }, payload = "{\"value\":[]}", telemetry = spilled } = {}) {
+    const now = Date.now() - 60000;
+    const event = (id, type, data, offset, parentId) => ({ id, type, timestamp: new Date(now + offset).toISOString(), data, ...(parentId ? { parentId } : {}) });
+    const call = (n, data) => [
+        event(`start-${n}`, "tool.execution_start", { toolCallId: `call-${n}`, toolName: "workiq-fetch", mcpToolName: "fetch",
+            mcpServerName: "workiq", turnId: "turn", arguments: { entityUrls: [`/me/messages/invented-${n}`] } }, 10 * n, "prompt"),
+        event(`end-${n}`, "tool.execution_complete", { toolCallId: `call-${n}`, turnId: "turn", ...data }, 10 * n + 5, `start-${n}`),
+    ];
+    return [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString(), ...start }, 0),
+        event("prompt", "user.message", { content: "Read my invented mail." }, 1, "startup"),
+        ...call(1, { success: true, result: { content: payload }, toolTelemetry: telemetry }),
+        ...call(2, { success: false, error: { message: "Invented failure." }, toolTelemetry: failed }),
+        ...call(3, { success: true, result: { content: "{}" } }),
+    ];
+}
+
+async function installation(t, events) {
+    const { root, context } = await privateFixture(t, []);
+    const config = { appDbPath: path.join(root, "data.db"), sessionRoot: path.join(root, "session-state") };
+    const db = new DatabaseSync(config.appDbPath);
+    try {
+        db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
+        db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(sourceId, "Invented facts", "chat", null, "local");
+    } finally { db.close(); }
+    const file = path.join(config.sessionRoot, sourceId, "events.jsonl");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, encoded(events));
+    const collector = await createCollector(context, { timers: false });
+    t.after(() => collector.close());
+    await collector.configure({ ...config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    return { context, collector, file };
+}
+
+async function settle(app) {
+    let result;
+    for (let n = 0; n < 6; n++) {
+        result = await app.collector.collectNow();
+        assert.ok(result.metrics.lastBytesRead <= TAIL_LIMITS.cycleBytes);
+        if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
+    }
+    const state = await loadBoardState(app.context);
+    return { state, calls: new Map(state.evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call])) };
+}
+
+test("Copilot's call facts keep sizes, limits and failure codes, never text, and missing is not zero", () => {
+    assert.deepEqual(recordedCallFacts(spilled), { version: 1, status: "recorded", savedToFile: { originalBytes: 104283 },
+        largeResultLimitBytes: 20480, contextTokenLimit: 200000, contextTokens: 51234 });
+    assert.deepEqual(recordedCallFacts({ properties: { failure_category: "Server error: secret text", failure_stage: "invoke" } }),
+        { version: 1, status: "recorded", failure: { category: null, stage: "invoke" } });
+    assert.deepEqual(recordedCallFacts(undefined), { version: 1, status: "not-recorded" });
+    assert.deepEqual(recordedCallFacts({ properties: { largeOutputWrittenToFile: "true", largeOutputOriginalSizeBytes: "big" } }),
+        { version: 1, status: "recorded", savedToFile: { originalBytes: null } });
+    const reading = callFactsReading({ copilotFacts: recordedCallFacts(failed) });
+    assert.equal(reading.copilotFailure.text, "Server error, during the call");
+    assert.equal(reading.savedToFile, false);
+    assert.deepEqual(callFactsReading({}), { kept: false });
+    assert.deepEqual(chatSetupReading({}), { kept: false });
+});
+
+test("a large entry read with telemetry selected keeps only the screened keys, and says when the block is absent", () => {
+    const line = (telemetry) => Buffer.from(JSON.stringify({ id: "end", type: "tool.execution_complete", timestamp: new Date().toISOString(),
+        data: { toolCallId: "call", success: true, result: { content: "x".repeat(1100000) }, ...(telemetry ? { toolTelemetry: telemetry } : {}) } }) + "\n");
+    const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: TAIL_LIMITS.maxLineBytes };
+    const selected = projectLargeSourceEvent(line(spilled), budgets, { copilotTelemetry: true });
+    assert.equal(selected.kind, "projected");
+    assert.deepEqual(selected.event.data.toolTelemetry, { properties: { largeOutputWrittenToFile: "true", largeOutputOriginalSizeBytes: "104283" },
+        metrics: { large_output_threshold_bytes: 20480, context_token_limit: 200000, context_current_tokens: 51234 } });
+    assert.equal(projectLargeSourceEvent(line(null), budgets, { copilotTelemetry: true }).event.data.toolTelemetry, null);
+    assert.equal(Object.hasOwn(projectLargeSourceEvent(line(spilled), budgets).event.data, "toolTelemetry"), false);
+});
+
+test("collection keeps each call's facts and the chat's start setup through the card rows", async t => {
+    const app = await installation(t, chat());
+    const { state, calls } = await settle(app);
+    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
+    assert.deepEqual(calls.get("call-2").copilotFacts.failure, { category: "server_error", stage: "invoke" });
+    assert.equal(calls.get("call-2").failureEvidence.version, 1, "WIRE's own failure reading stays");
+    assert.deepEqual(calls.get("call-3").copilotFacts, { version: 1, status: "not-recorded" });
+    assert.deepEqual(state.evidence.map(record => record.chatSetup), [{ version: 1, copilotVersion: "1.0.200", reasoningEffort: "high" }]);
+    const rows = buildActivitySelection(state.evidence, { layer: "tool", filters: { scope: "all" } }).rows;
+    const row = rows.find(r => r.toolCallId === "call-1");
+    assert.equal(row.copilotFacts.savedToFile, true);
+    assert.equal(row.copilotFacts.originalBytes, 104283);
+    assert.equal(rows.find(r => r.toolCallId === "call-2").copilotFacts.copilotFailure.text, "Server error, during the call");
+});
+
+test("a chat that started without an effort setting reads as not recorded, not as a value", async t => {
+    const app = await installation(t, chat({ start: { copilotVersion: "1.0.200" } }));
+    const { state } = await settle(app);
+    assert.deepEqual(chatSetupReading(state.evidence[0]), { kept: true, copilotVersion: "1.0.200", reasoningEffort: null, effortText: null });
+});
+
+test("calls and chats saved before WIRE kept these facts are filled from history still on disk, once", async t => {
+    const app = await installation(t, chat({ payload: "x".repeat(1100000) }));
+    const first = await settle(app);
+    assert.deepEqual(first.calls.get("call-1").copilotFacts, recordedCallFacts(spilled), "a large entry keeps its facts in ordinary collection");
+    // An older WIRE saved these interactions without the facts.
+    await replaceEvidence(app.context, records => ({ records: records.map(({ chatSetup: _setup, ...record }) => ({ ...record,
+        toolCalls: record.toolCalls.map(({ copilotFacts: _facts, ...call }) => call) })), importCoverage: first.state.importCoverage }));
+    const { state, calls } = await settle(app);
+    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
+    assert.deepEqual(calls.get("call-2").copilotFacts.failure, { category: "server_error", stage: "invoke" });
+    assert.deepEqual(calls.get("call-3").copilotFacts, { version: 1, status: "not-recorded" });
+    assert.equal(state.evidence[0].chatSetup.copilotVersion, "1.0.200");
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+});
+
+test("a call whose history is gone stays without the facts, shown as not kept", async t => {
+    const app = await installation(t, chat());
+    const first = await settle(app);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(({ copilotFacts: _facts, ...call }) => call) })), importCoverage: first.state.importCoverage }));
+    await fs.rm(app.file);
+    const { calls } = await settle(app);
+    assert.equal(Object.hasOwn(calls.get("call-1"), "copilotFacts"), false);
+    assert.deepEqual(callFactsReading(calls.get("call-1")), { kept: false });
+});
