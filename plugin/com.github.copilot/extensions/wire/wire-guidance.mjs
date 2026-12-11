@@ -415,16 +415,21 @@ function copilotAnswer(input, result) {
     if (!f) return { ...base, answerBlock: [reading, "While some activity is hidden in WIRE, it doesn't give Copilot's own record of calls across a period. Ask about one interaction to see Copilot's record for it."].join("\n\n") };
     const of = (n, whole) => `${pct(n, whole)}% (${n})`, plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
     const asked = new Set(input.copilotAsked), parts = [reading];
-    if (["file", "context", "failure"].some(topic => asked.has(topic))) {
+    if (["file", "context", "failure", "limits"].some(topic => asked.has(topic))) {
         parts.push(`WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
     }
     const sf = f.savedToFile, fl = f.chatFullness, fa = f.failures, ch = f.chats;
-    if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`**Saved to a file instead of shown in the chat:** ${sf.text} of the ${plural(sf.of, "call")} with Copilot's details.`,
+    const yes = input.copilotYesNo ? (sf.count ? "Yes: " : "No: ") : "";
+    // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
+    const lim = f.limits;
+    if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
+        lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens${lim.recorded?.text ? `, recorded on ${lim.recorded.text} of the calls with Copilot's details` : ""}.` : "**Context window:** Copilot recorded none for these calls."].join("\n"));
+    if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${sf.text} of the ${plural(sf.of, "call")} with Copilot's details.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${item.text} of them`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
         ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`] : []),
-        sf.meaning].filter(Boolean).join("\n") : `**Saved to a file instead of shown in the chat:** none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details.`);
+        sf.meaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details.`);
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
         + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + "."
         : "**How full the chat was:** Copilot recorded it for none of these calls.");
@@ -439,6 +444,7 @@ function copilotAnswer(input, result) {
         if (asked.has("effort")) parts.push([chatsLine("Effort setting"), ...ch.effort.map(item => `- ${item.label}: ${item.text}`),
             ...(ch.effortByModel?.length ? ["By model:", ...ch.effortByModel.map(item => `- ${item.model} (${plural(item.interactions, "interaction")}): ${[...item.effort.map(e => `${e.label} ${e.text}`), item.notKept.count ? `setup not kept ${item.notKept.text}` : null].filter(Boolean).join(", ")}`)] : [])].join("\n"));
     }
+    if (yes && asked.has("file") && f.kept.count) { const at = parts.findIndex(part => part.startsWith(yes)); if (at > 1) parts.splice(1, 0, ...parts.splice(at, 1)); }
     return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6) };
 }
 const guides = {

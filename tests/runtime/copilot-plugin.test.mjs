@@ -4219,6 +4219,9 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "Why did some of my Work IQ results get saved to a file instead of shown in the chat?").copilotAsked, ["file"]);
     assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "What effort setting did my Work IQ chats start with over the last 30 days?").copilotAsked, ["effort"]);
+    assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "What's my context window and large-result limit?").copilotAsked, ["limits", "context"]);
+    assert.deepEqual(calendarWeek("wire_query", { days: 30 }, "Which version of Copilot did my chats use?").copilotAsked, ["version"]);
+    assert.equal(calendarWeek("wire_query", { days: 30 }, "Were my Work IQ results too big last month?").copilotYesNo, true);
     const share = (count, of) => ({ count, of, percent: of ? Math.round(count / of * 1000) / 10 : null, text: of ? `${Math.round(count / of * 1000) / 10}% (${count})` : null });
     const copilotFacts = { version: 1, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(0, 8),
         savedToFile: { ...share(2, 8), byTool: [{ tool: "workiq-fetch", ...share(2, 2) }], sizes: { smallest: "24 KB", median: "24 KB", largest: "32 KB", withSize: share(2, 2) }, limits: ["20 KB"],
@@ -4232,6 +4235,9 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
     assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\.\nCopilot puts results over 20 KB/);
     assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
+    assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"], copilotYesNo: true }, result).answerBlock, /^[^\n]+\n\nYes: \*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\)/, "a yes-or-no question gets its answer first");
+    const limits = guide("wire_query", { days: 30, copilotAsked: ["limits", "context"] }, { ...result, copilotFacts: { ...copilotFacts, limits: { largeResult: ["20 KB"], contextWindow: ["922,000 tokens", "952,000 tokens"], recorded: share(6, 8) } } });
+    assert.match(limits.answerBlock, /\*\*Large-result limit:\*\* 20 KB \(Copilot puts results over this in a file instead of in the chat\)\.\n\*\*Context window:\*\* 922,000 or 952,000 tokens, recorded on 75% \(6\) of the calls with Copilot's details\./);
     const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
     assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model:\n- Claude Opus 5\.5 \(4 interactions\): High effort 75% \(3\), setup not kept 25% \(1\)/);
     assert.doesNotMatch(effort.answerBlock + effort.answer.replace("Never say WIRE doesn't record", ""), /doesn't record/);
