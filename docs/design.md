@@ -651,7 +651,7 @@ WIRE path lettering in the self-contained `wire-lockup` SVGs.
 - There's no expanded-name tagline in the artwork; the README explains Work IQ
   Request Explorer in surrounding text.
 - The application keeps Asta Sans for ordinary UI.
-- Hover or keyboard focus on the existing logo-home link shows **WorkIQ Request
+- Hover or keyboard focus on the existing logo-home link shows **Work IQ Request
   Explorer** through the shared tooltip owner. This brand description stays
   separate from the neighboring navigation control's help.
 
