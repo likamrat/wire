@@ -54,7 +54,8 @@ async function setup(t, { running = false, historyCoverage } = {}) {
         return route.continue();
     });
     // Discovery isn't run here; supply the history gaps a real store reports so Sources carries that line too.
-    if (historyCoverage) await page.route("**/api/snapshot", async route => {
+    // Both reads carry them, as a real store does: the 5-second status poll would otherwise replace the snapshot's.
+    if (historyCoverage) for (const read of ["**/api/snapshot", "**/api/collection/status"]) await page.route(read, async route => {
         const response = await route.fetch(), body = await response.text();
         assert.match(body, /"historyCoverage":null/);
         await route.fulfill({ response, body: body.replace('"historyCoverage":null', `"historyCoverage":${JSON.stringify(historyCoverage)}`) });

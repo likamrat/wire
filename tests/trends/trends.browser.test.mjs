@@ -2065,7 +2065,8 @@ test("populated Trends sidebar motion stays responsive without rebuilding eight 
     if (process.env.WIRE_TRENDS_PERFORMANCE) await writeFile(process.env.WIRE_TRENDS_PERFORMANCE, JSON.stringify(results, null, 2));
     for (const result of results.filter(row => row.route.startsWith("trends"))) {
         assert.equal(result.inputCount, result.phase === "reversal" ? 2 : 1, "The real toggle must receive each activation");
-        assert.ok(result.widthSpan > 100 && result.intermediateFrames >= 8, "Sidebar must actually animate through intermediate widths");
+        // How many frames headless Chromium paints in 320ms depends on the host's load; the glide itself is checked below.
+        assert.ok(result.widthSpan > 100 && result.intermediateFrames >= 3, `${result.route}/${result.phase}: painted frames must show the sidebar partway, not a jump`);
         assert.equal(result.plotRebuilds, 0, `${result.route}/${result.phase}: width changes must reuse mounted charts`);
         assert.ok(result.avatarPreserved && result.focusPreserved, "The selected avatar and active sidebar control remain mounted");
         assert.deepEqual(result.motionDurations, [320], "The native sidebar duration is preserved, not shortened or disabled");
@@ -2077,6 +2078,28 @@ test("populated Trends sidebar motion stays responsive without rebuilding eight 
         id: node.id, remaining: node.scrollWidth - node.clientWidth - node.scrollLeft,
     })));
     assert.ok(latest.every(plot => plot.remaining < 2), `Sidebar reflow preserves latest-date reading: ${JSON.stringify(latest)}`);
+    // The glide, sampled at fixed points of its own timeline rather than at whatever frames the host paints.
+    const curve = await page.evaluate(async () => {
+        const sidebar = document.getElementById("sidebar"), from = sidebar.getBoundingClientRect().width;
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        document.getElementById("navigationCollapse").click();
+        let glide;
+        for (let wait = 0; !glide && wait < 30; wait++) {
+            glide = sidebar.getAnimations().find(animation => animation.effect.target === sidebar && animation.playState !== "finished");
+            if (!glide) await frame();
+        }
+        if (!glide) return null;
+        glide.pause();
+        const duration = glide.effect.getTiming().duration, widths = [];
+        for (let step = 1; step <= 9; step++) { glide.currentTime = duration * step / 10; widths.push(sidebar.getBoundingClientRect().width); }
+        glide.finish(); await frame(); await frame(); await frame();
+        return { from, to: sidebar.getBoundingClientRect().width, duration, widths };
+    });
+    assert.ok(curve, "The sidebar toggle must start a glide");
+    const low = Math.min(curve.from, curve.to), high = Math.max(curve.from, curve.to), sign = Math.sign(curve.to - curve.from);
+    assert.ok(high - low > 100 && curve.widths.every(width => width > low + .5 && width < high - .5)
+        && curve.widths.every((width, i) => !i || (width - curve.widths[i - 1]) * sign > .5),
+        `Sidebar must actually animate through intermediate widths: ${JSON.stringify(curve)}`);
 });
 
 test("sidebar reflow keeps all chart nodes, evidence text, selection and reading while updating hit geometry", { timeout: 60000 }, async t => {

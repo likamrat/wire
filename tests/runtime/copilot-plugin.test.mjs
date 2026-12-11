@@ -648,9 +648,9 @@ test("one setup at a time across chats: progress, failure and Try again are shar
     const settle = () => new Promise(resolve => setTimeout(resolve, 20));
     // File writes can lag on a busy disk; wait for the state a chat would see rather than a fixed time.
     const eventually = async (read, expected, message) => {
-        for (let tries = 0; ; tries++) {
+        for (const deadline = Date.now() + 15000; ;) {
             const value = await read().then(found => found && typeof found === "object" ? (({ startedAt, ...rest }) => rest)(found) : found);
-            try { assert.deepEqual(value, expected, message); return; } catch (error) { if (tries > 100) throw error; }
+            try { assert.deepEqual(value, expected, message); return; } catch (error) { if (Date.now() > deadline) throw error; }
             await settle();
         }
     };
@@ -671,10 +671,10 @@ test("one setup at a time across chats: progress, failure and Try again are shar
         const third = chat("third");
         assert.deepEqual(await third.status(), { stage: "missing", reason: "interrupted", message: INTERRUPTED, target: "windows" });
         third.install("wsl");
-        await settle();
-        assert.deepEqual(runs, ["windows", "windows", "wsl"]);
-        assert.deepEqual(starts, ["third"], "WIRE is started once setup finishes");
-        assert.equal(await third.status(), null, "a finished setup leaves nothing for the panel to show");
+        // Setup, then WIRE's start, then clearing the shared state each finish on their own: wait for all three.
+        await eventually(async () => ({ runs: [...runs], starts: [...starts], status: await third.status() }),
+            { runs: ["windows", "windows", "wsl"], starts: ["third"], status: null },
+            "the next chat resumes setup, WIRE is started once it finishes, and a finished setup leaves nothing for the panel to show");
     } finally {
         release?.resolve();
         await rm(dir, { recursive: true, force: true });
