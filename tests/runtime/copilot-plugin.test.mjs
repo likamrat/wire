@@ -648,9 +648,9 @@ test("one setup at a time across chats: progress, failure and Try again are shar
     const settle = () => new Promise(resolve => setTimeout(resolve, 20));
     // File writes can lag on a busy disk; wait for the state a chat would see rather than a fixed time.
     const eventually = async (read, expected, message) => {
-        for (const deadline = Date.now() + 15000; ;) {
+        for (const deadline = Date.now() + 30000; ;) {
             const value = await read().then(found => found && typeof found === "object" ? (({ startedAt, ...rest }) => rest)(found) : found);
-            try { assert.deepEqual(value, expected, message); return; } catch (error) { if (Date.now() > deadline) throw error; }
+            try { assert.deepEqual(value, expected, ...(message ? [message] : [])); return; } catch (error) { if (Date.now() > deadline) throw error; }
             await settle();
         }
     };
@@ -677,6 +677,25 @@ test("one setup at a time across chats: progress, failure and Try again are shar
             "the next chat resumes setup, WIRE is started once it finishes, and a finished setup leaves nothing for the panel to show");
     } finally {
         release?.resolve();
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test("a setup's end is recorded even while another chat holds the shared state open for seconds", { skip: process.platform !== "win32" }, async () => {
+    const { createSetupState } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-state.mjs");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "wire-setup-held-"));
+    try {
+        const working = createSetupState({ dir, owner: "working", beatMs: 1e9 }), reader = createSetupState({ dir, owner: "reader" });
+        assert.equal(await working.claim("windows"), true);
+        // Windows refuses to replace a file another process has open; a busy chat's read can hold it this long.
+        const held = await open(path.join(dir, "state.json"), "r");
+        const failing = working.fail("Setup couldn't reach github.com.");
+        await new Promise(resolve => setTimeout(resolve, 6000));
+        await held.close();
+        await failing;
+        assert.deepEqual(await reader.read(), { owner: "working", target: "windows", stage: "failed", message: "Setup couldn't reach github.com.",
+            heartbeat: (await reader.read()).heartbeat });
+    } finally {
         await rm(dir, { recursive: true, force: true });
     }
 });

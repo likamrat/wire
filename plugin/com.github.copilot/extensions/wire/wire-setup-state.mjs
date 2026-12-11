@@ -7,19 +7,20 @@ import path from "node:path";
 
 export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-${randomBytes(6).toString("hex")}`, staleMs = 60000, beatMs = 10000 }) {
     const stateFile = path.join(dir, "state.json"), lockFile = path.join(dir, "setup.lock"), cancelFile = path.join(dir, "cancel.json");
-    let beat = null, current = null;
+    let beat = null, current = null, writes = 0;
 
     const readJson = async file => { try { return JSON.parse(await readFile(file, "utf8")); } catch { return null; } };
     async function write(state) {
         await mkdir(dir, { recursive: true });
-        const temporary = `${stateFile}.${owner}.tmp`;
+        const temporary = `${stateFile}.${owner}.${++writes}.tmp`;
         await writeFile(temporary, JSON.stringify(state) + "\n");
-        // On Windows a rename over a file another chat is reading fails for a moment; retried so progress isn't lost.
-        for (let attempt = 0; ; attempt++) {
+        // On Windows a rename over a file another chat is reading fails until that read closes it. Busy chats can keep
+        // it open for seconds, so retry for a while: a lost write would leave every chat showing a setup that ended.
+        for (const deadline = Date.now() + 20000, start = Date.now(); ;) {
             try { await rename(temporary, stateFile); return; }
             catch (error) {
-                if (!["EPERM", "EBUSY", "EACCES"].includes(error.code) || attempt >= 40) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
-                await new Promise(resolve => setTimeout(resolve, 10 + attempt * 5));
+                if (!["EPERM", "EBUSY", "EACCES"].includes(error.code) || Date.now() > deadline) { await rm(temporary, { force: true }).catch(() => {}); throw error; }
+                await new Promise(resolve => setTimeout(resolve, Math.min(100, 10 + (Date.now() - start) / 20)));
             }
         }
     }
