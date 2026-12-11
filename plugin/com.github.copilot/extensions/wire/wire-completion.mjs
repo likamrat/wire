@@ -142,8 +142,10 @@ export const HANDED_BACK = "The WIRE agent's answer above is already shown to th
 // line from Copilot, once, after opening the panel.
 export const SETTING_UP = /WIRE is being set up on this computer/;
 const SETUP_FIRST = String(TOOL_SETUP.started).split(/(?<=[.!?])\s/)[0];
-export const SETUP_TOLD = "The WIRE agent has already told the user that WIRE is being set up and opened the WIRE panel: write no message of your own, open nothing and run no other tool. "
-    + `In autopilot, task_complete's summary is exactly: "${SETUP_FIRST}"`;
+// Outside autopilot Copilot ends its turn with no text (any line of its own is a second setup line); in autopilot, its closing summary.
+export const SETUP_TOLD = "The WIRE agent has already told the user that WIRE is being set up and opened the WIRE panel. Write no text at all: your response is empty, with no tool call, and nothing else is opened or run.";
+export const SETUP_TOLD_AUTOPILOT = "The WIRE agent has already told the user that WIRE is being set up and opened the WIRE panel: write no message of your own and open nothing. "
+    + `Call task_complete with exactly this summary: "${SETUP_FIRST}"`;
 export const SETUP_TURN = `Now reply to the user with exactly this line and nothing else, with no tool call in that response: "${TOOL_SETUP.started}" In autopilot, task_complete's summary is exactly: "${SETUP_FIRST}"`;
 export const SETUP_HANDED = "The WIRE agent's note was written to you, not the user, who hasn't been told anything yet: never pass it on. If open_canvas is one of your tools, first open the WIRE panel: open_canvas with canvasId \"wire\" and instanceId \"wire\", with no text in that response. " + SETUP_TURN;
 // A note that speaks of "the user" or tells its reader to act was written to Copilot, not the user.
@@ -186,6 +188,8 @@ export function createCompletionGuard() {
     let prompted = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
     let skillsTried = new Set(), skillsPointed = new Set();
+    // Whether the user's question runs in autopilot (the app's user message says so).
+    let autopilot = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -214,6 +218,7 @@ export function createCompletionGuard() {
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
+            if (data?.agentMode) autopilot = data.agentMode === "autopilot";
             if (data && !String(data.content ?? "").trim()) return;
             // The follow-up the plugin's stop hook sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
@@ -300,7 +305,7 @@ export function createCompletionGuard() {
             // The WIRE agent's lookup started WIRE's first setup: when the agent told the user (the one setup line), Copilot adds
             // nothing; a raw hand-back that told the user nothing gets the line from Copilot once, after opening the panel.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type }) && SETTING_UP.test(`${handedText}\n${toolResult?.textResultForLlm ?? ""}`)) {
-                if (SETTING_UP.test(handedText) && !TO_COPILOT.test(handedText)) return { additionalContext: SETUP_TOLD };
+                if (SETTING_UP.test(handedText) && !TO_COPILOT.test(handedText)) return { additionalContext: autopilot ? SETUP_TOLD_AUTOPILOT : SETUP_TOLD };
                 pending = SETUP_TURN;
                 return { additionalContext: SETUP_HANDED };
             }

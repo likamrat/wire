@@ -2422,7 +2422,13 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     told.assistantMessage("WIRE is being set up on this computer; the first setup takes a few minutes. You can follow it in the WIRE panel beside the chat, where you can also choose WSL instead. Ask again once WIRE shows there.", { agentId: "wire-sub-agent" });
     assert.equal(told.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "WIRE is being set up on this computer; …" } }).additionalContext, SETUP_TOLD,
         "the WIRE agent told the user: Copilot adds no line and opens nothing");
-    assert.match(SETUP_TOLD, /write no message of your own, open nothing/);
+    assert.match(SETUP_TOLD, /Write no text at all/);
+    const { SETUP_TOLD_AUTOPILOT } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const toldAuto = createCompletionGuard(); toldAuto.userMessage({ content: "Did any of my Work IQ calls fail today?", agentMode: "autopilot" });
+    toldAuto.assistantMessage("WIRE is being set up on this computer; the first setup takes a few minutes. You can follow it in the WIRE panel beside the chat.", { agentId: "wire-sub-agent" });
+    assert.equal(toldAuto.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_TOLD_AUTOPILOT,
+        "in autopilot the closing summary is the line's first sentence");
+    assert.ok(SETUP_TOLD_AUTOPILOT.endsWith(`"${TOOL_SETUP.started.split(/(?<=[.!?])\s/)[0]}"`));
     const raw = createCompletionGuard(); raw.userMessage({ content: "Did any of my Work IQ calls fail today?" });
     raw.assistantMessage("WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it, then ask again.", { agentId: "wire-sub-agent" });
     assert.equal(raw.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_HANDED, "a note written to Copilot isn't passed on");
