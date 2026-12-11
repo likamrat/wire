@@ -3681,6 +3681,8 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.deepEqual(burst.titles.map(title => title.split(":")[0]), ["My Work IQ findings", "At a glance", "The good", "The bad", "The ugly"],
         "one day with every failure is no timeline finding, and next-steps or methodology slides never appear");
     assert.match(burst.html, /Work IQ calls succeeded less often than before/);
+    // With no earlier period to compare, the headline is percentage first with its count, as WIRE's widgets read.
+    assert.ok(renderDeck({ ...base, baseline: null, change: null }, assets).titles.includes("At a glance: 80% (32 of 40) of Work IQ calls succeeded"));
     assert.equal(burst.html.slice(burst.html.indexOf("The bad:"), burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " ").split(">HTTP 404<").length - 1, 1, "one error on several tools reads once, without the MCP server's ID");
     // A pattern WIRE named only by its place takes the status of the failure group of the same calls.
     assert.match(burst.html.slice(burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " "), />HTTP 404</);

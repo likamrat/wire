@@ -194,7 +194,7 @@ function cover(f, k) {
 function glance(f, k) {
     const b = [k.header("At a glance")];
     const change = f.change;
-    const hero = change == null ? `${f.totals.successPercent}% of Work IQ calls succeeded`
+    const hero = change == null ? `${f.totals.successPercent}% (${f.totals.succeeded} of ${f.totals.calls}) of Work IQ calls succeeded`
         : change <= -1 ? "Work IQ calls succeeded less often than before"
         : change >= 1 ? "Work IQ calls succeeded more often than before" : "Work IQ calls succeeded about as often as before";
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
