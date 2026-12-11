@@ -435,7 +435,7 @@ function copilotAnswer(input, result) {
         : "**How full the chat was:** Copilot recorded it for none of these calls.");
     if (asked.has("failure")) parts.push(!fa.calls ? "**Copilot's failure types:** no Work IQ tool call failed." : !fa.kept.count ? `**Copilot's failure types:** WIRE read all ${plural(fa.calls, "failed call")} before it kept Copilot's details.`
         : [`**Copilot's failure types**, of the ${plural(fa.kept.count, "failed call")} with Copilot's details${fa.kept.count < fa.calls ? ` (WIRE read ${fa.calls - fa.kept.count} more before it kept them)` : ""}:`,
-            ...fa.byType.map(type => `- ${type.text}: ${of(type.count, fa.kept.count)}`),
+            ...fa.byType.map(type => `- ${type.label}: ${of(type.count, fa.kept.count)}`),
             ...(fa.withCopilotRecord.count < fa.kept.count ? [`- No failure type recorded: ${of(fa.kept.count - fa.withCopilotRecord.count, fa.kept.count)}`] : [])].join("\n"));
     const chatsLine = what => `**${what} at chat start**, of the ${plural(ch.kept.count, "chat")} whose setup WIRE kept${ch.notKept.count ? ` (WIRE read ${plural(ch.notKept.count, "more chat")} before it kept their setup)` : ""}:`;
     if ((asked.has("version") || asked.has("effort")) && !ch.kept.count) parts.push(`WIRE read all ${plural(ch.count, "chat")} before it kept their setup, so it has no Copilot version or effort for them.`);
@@ -915,10 +915,20 @@ export function rejectionOf(error) {
 }
 
 // The chat reads a tool result whole only up to about 20 KB; a longer one fails to read and the model splits the question.
-// So a result stays under this, by leaving out its bulkiest day-by-day series first (the ready answer and chart are already built).
+// So a result stays under this, by leaving out its bulkiest day-by-day series first (the ready answer and chart are already built),
+// then the lists in Copilot's own record of the period (any the question asked about are in the ready answer), then each group's
+// explanation and the figures the answer already gives in words, then Copilot's record shortened to its figures' text and, last, left out with a note.
 const RESULT_LIMIT = 18000;
 const SERIES = new Set(["daily", "points"]);
 const SERIES_OMITTED = "Left out so this result fits in one read; the answer above already uses it. Ask for a shorter period for the day-by-day values.";
+const COPILOT_LISTS = new Set(["byTool", "byType", "copilotVersions", "effort", "effortByModel"]);
+const COPILOT_LISTS_OMITTED = "Its lists (by tool, failure type, Copilot version, effort and model) were left out so this result fits in one read; any the question asked about are in the answer above.";
+const GROUP_PROSE = ["description", "nextStep"];
+const GROUP_PROSE_OMITTED = "Each group's description and next step were left out so this result fits in one read.";
+// Figures the ready answer, say.phrases and timeLines already give in words.
+const GROUP_REPEATS = ["medianMs", "p95Ms", "successPercent", "sharePercent"];
+const GROUP_ZEROS = ["noResultRecorded", "partial", "transport"];
+const COPILOT_OMITTED = "Copilot's own record of these calls and chats (results saved to a file, size limits, how full the chats were, Copilot's failure types, versions and effort) was left out so this result fits in one read. WIRE has it: a question about those facts gets it.";
 export function fitted(sent) {
     const text = value => answerText(value) ?? JSON.stringify(value);
     let out = text(sent);
@@ -927,10 +937,40 @@ export function fitted(sent) {
     const walk = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value))
         SERIES.has(key) && Array.isArray(item) && item.length ? found.push({ holder: value, key, size: JSON.stringify(item).length }) : walk(item); };
     walk(copy);
+    const fits = () => Buffer.byteLength(out = text(copy)) <= RESULT_LIMIT;
     for (const { holder, key } of found.sort((x, y) => y.size - x.size)) {
         holder[key] = null; holder[`${key}Omitted`] = SERIES_OMITTED;
-        out = text(copy);
-        if (Buffer.byteLength(out) <= RESULT_LIMIT) break;
+        if (fits()) return out;
+    }
+    if (copy.copilotFacts && typeof copy.copilotFacts === "object") {
+        const drop = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) COPILOT_LISTS.has(key) ? delete value[key] : drop(item); };
+        drop(copy.copilotFacts);
+        copy.copilotFacts.listsOmitted = COPILOT_LISTS_OMITTED;
+        if (fits()) return out;
+    }
+    const groups = [...(Array.isArray(copy.groups) ? copy.groups : []), copy.otherGroup].filter(group => group && typeof group === "object");
+    if (groups.some(group => GROUP_PROSE.some(key => key in group))) {
+        for (const group of groups) for (const key of GROUP_PROSE) delete group[key];
+        copy.groupNotesOmitted = GROUP_PROSE_OMITTED;
+        if (fits()) return out;
+    }
+    if (groups.length) {
+        for (const group of groups) {
+            for (const key of GROUP_REPEATS) delete group[key];
+            for (const key of GROUP_ZEROS) if (group[key] === 0) delete group[key];
+            // timeLines gives each group's typical and slowest-5% time.
+            if (typeof copy.timeLines === "string" && copy.timeLines.includes(`- ${group.label}: `)) { delete group.typical; delete group.slowest5Percent; }
+        }
+        if (fits()) return out;
+    }
+    if (copy.copilotFacts && typeof copy.copilotFacts === "object") {
+        const isShare = value => value && typeof value === "object" && Object.keys(value).length === 3 && "count" in value && "of" in value && "text" in value;
+        const collapse = value => { for (const [key, item] of Object.entries(value)) isShare(item) ? value[key] = item.text : item && typeof item === "object" && collapse(item); };
+        collapse(copy.copilotFacts);
+        if (fits()) return out;
+        delete copy.copilotFacts;
+        copy.copilotFactsOmitted = COPILOT_OMITTED;
+        fits();
     }
     return out;
 }

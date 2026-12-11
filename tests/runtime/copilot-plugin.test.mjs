@@ -1366,6 +1366,23 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const big = fitted({ reply: "Post it.", answerBlock: "The answer.", measures: { "prompt-size": { overall: [{ label: "Human" }], daily: days90 } } });
         assert.ok(Buffer.byteLength(big) < 18000 && big.includes("The answer.") && big.includes("\"daily\":null") && big.includes("dailyOmitted"));
         assert.match(fitted({ reply: "Post it.", answerBlock: "Short.", measures: { m: { daily: days90.slice(0, 2) } } }), /"daily":\[/, "a result that fits keeps its series");
+                // A long period's answer next leaves out the lists in Copilot's own record, then what the groups repeat, and only last that record,
+        // with a note that WIRE has it; the ready answer is never cut.
+        const cut = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
+        const copilotRecord = { version: 2, calls: 500, kept: cut(300, 500), notKept: cut(200, 500), savedToFile: { ...cut(40, 300), byTool: Array.from({ length: 6 }, (_, n) => ({ tool: `workiq-tool-${n}`, ...cut(5, 40) })) },
+            chats: { count: 70, kept: cut(30, 70), copilotVersions: Array.from({ length: 6 }, (_, n) => ({ label: `1.0.${n}00-0.unstable.r4${n}779900948.gf48238${n}`, ...cut(5, 30) })) } };
+        const fitGroups = Array.from({ length: 10 }, (_, n) => ({ label: `workiq-tool-${n}`, calls: 50, succeeded: 45, failed: 5, noResultRecorded: 0, partial: 0, transport: 0, successPercent: 90, sharePercent: 10,
+            medianMs: 1358, p95Ms: 5840, typical: "1.4 s", slowest5Percent: "5.8 s", description: "Static explanation of what this group of calls does.".repeat(2) }));
+        const longAnswer = answer => ({ reply: "Post it.", answerBlock: answer, copilotFacts: copilotRecord, groups: fitGroups,
+            timeLines: fitGroups.map(group => `- ${group.label}: typical 1.4 s, slowest 5% 5.8 s (50 calls)`).join("\n") });
+        const trimmed = fitted(longAnswer("x".repeat(15400)));
+        assert.ok(Buffer.byteLength(trimmed) <= 18000 && trimmed.includes("x".repeat(15400)), "the ready answer stays whole");
+        assert.match(trimmed, /"kept":\{"count":300,"of":500,"text":"60% \(300\)"\}/, "Copilot's headline figures stay");
+        assert.doesNotMatch(trimmed, /byTool|copilotVersions|"description"|copilotFactsOmitted/);
+        const omitted = fitted(longAnswer("x".repeat(15600)));
+        assert.ok(Buffer.byteLength(omitted) <= 18000 && omitted.includes("x".repeat(15600)));
+        assert.match(omitted, /"copilotFactsOmitted":"Copilot's own record .* WIRE has it: a question about those facts gets it\."/);
+        assert.match(omitted, /\{"label":"workiq-tool-0","calls":50,"succeeded":45,"failed":5\}/, "a group keeps its counts; its times are in timeLines");
         // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
         const { createCompletionGuard: guardFor, questionFrom } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const history = [{ type: "user.message", data: { content: "" } }, { type: "user.message", data: { content: "What failed in Work IQ this week?" } }, { type: "user.message", agentId: "sub", data: { content: "User question: …" } }];
@@ -4248,7 +4265,7 @@ test("a question about Copilot's own record of a period's calls (saved to a file
         savedToFile: { ...share(2, 8), byTool: [{ tool: "workiq-fetch", ...share(2, 2) }], sizes: { smallest: "24 KB", median: "24 KB", largest: "32 KB", withSize: share(2, 2) }, limits: ["20 KB"],
             meaning: "Copilot puts results over 20 KB in a file instead of in the chat. When that happens, the AI sometimes fetches the same data again." },
         chatFullness: { measured: share(8, 8), median: "25.6%", highest: "40.0%", overHalf: share(0, 8) },
-        failures: { calls: 1, kept: share(1, 1), withCopilotRecord: share(1, 1), byType: [] },
+        failures: { calls: 1, kept: share(1, 1), withCopilotRecord: share(1, 1), byType: [{ label: "Server error, during the call", ...share(1, 1) }] },
         chats: { count: 3, kept: share(2, 3), notKept: share(1, 3), copilotVersions: [], effort: [{ value: "high", label: "High effort", ...share(1, 2) }, { value: null, label: "Effort not recorded", ...share(1, 2) }],
             effortByModel: [{ model: "Claude Opus 5.5", interactions: 4, notKept: share(1, 4), effort: [{ value: "high", label: "High effort", ...share(3, 4) }] }] } };
     const result = { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 10, succeeded: 9, failed: 1 }, groups: [{ label: "workiq-fetch", calls: 10, succeeded: 9, failed: 1 }], copilotFacts };
@@ -4261,6 +4278,7 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.match(limits.answerBlock, /\*\*Large-result limit:\*\* 20 KB \(Copilot puts results over this in a file instead of in the chat\)\.\n\*\*Context window:\*\* 922,000 or 952,000 tokens, recorded on 75% \(6\) of the calls with Copilot's details\./);
     const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
     assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model:\n- Claude Opus 5\.5 \(4 interactions\): High effort 75% \(3\), setup not kept 25% \(1\)/);
+    assert.match(guide("wire_query", { days: 30, copilotAsked: ["failure"] }, result).answerBlock, /\*\*Copilot's failure types\*\*, of the 1 failed call with Copilot's details:\n- Server error, during the call: 100% \(1\)/, "each failure type by its name");
     assert.doesNotMatch(effort.answerBlock + effort.answer.replace("Never say WIRE doesn't record", ""), /doesn't record/);
 });
 test("an answer leads with what was asked: a named model first, each retry outcome from WIRE's own counts, and an empty period with no caveat", async () => {

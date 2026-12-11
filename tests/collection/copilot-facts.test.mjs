@@ -9,7 +9,7 @@ import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { TAIL_LIMITS } from "../../lib/collector-io.mjs";
 import { projectLargeSourceEvent } from "../../lib/completion-projection.mjs";
 import { buildActivitySelection, buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
-import { recordedCallFacts, callFactsReading, chatSetupReading } from "../../web/copilot-facts.mjs";
+import { recordedCallFacts, callFactsReading, chatSetupReading, summarizeCopilotFacts } from "../../web/copilot-facts.mjs";
 
 const sourceId = "44444444-4444-4444-8444-444444444444";
 const encoded = events => events.map(event => JSON.stringify(event) + "\n").join("");
@@ -150,13 +150,23 @@ test("a period's reading counts saved-to-file calls, failure types, versions and
     assert.equal(facts.notKept.text, "25% (1)");
     assert.equal(facts.notRecorded.text, "33.3% (1)");
     assert.equal(facts.savedToFile.text, "33.3% (1)");
-    assert.deepEqual(facts.savedToFile.limits, ["20 KB"]);
     assert.equal(facts.savedToFile.sizes.largest, "102 KB");
-    assert.deepEqual(facts.failures.byType.map(type => [type.sentence, type.text]), [["Copilot recorded a server error during the call", "100% (1)"]]);
+    assert.deepEqual(facts.failures.byType.map(type => [type.label, type.text]), [["Server error, during the call", "100% (1)"]]);
     assert.equal(facts.chats.count, 2);
     assert.equal(facts.chats.notKept.text, "50% (1)");
     assert.deepEqual(facts.chats.effort.map(group => [group.label, group.text]), [["High effort", "100% (1)"]]);
     assert.deepEqual(facts.chats.copilotVersions.map(group => [group.label, group.text]), [["1.0.200", "100% (1)"]]);
     assert.equal(facts.chatFullness.median, "25.6%");
     assert.deepEqual([facts.limits.largeResult, facts.limits.contextWindow, facts.limits.recorded.text], [["20 KB"], ["200,000 tokens"], "66.7% (2)"]);
+});
+test("a period's reading names each list's five largest entries and counts the rest once", () => {
+    // Eight chats, each on its own Copilot version and model, so every list is longer than six.
+    const rows = Array.from({ length: 8 }, (_, n) => ({ toolCallId: `call-${n}`, scenarioId: `chat-${n}`, sourceSessionId: `chat-${n}`, tool: `workiq-tool-${n}`, outcome: "success",
+        responseModel: `model-${n}`, copilotFacts: { kept: true, recorded: true, savedToFile: true, originalBytes: 30000 },
+        chatSetup: { kept: true, copilotVersion: `1.0.${n}`, reasoningEffort: "high" } }));
+    const facts = summarizeCopilotFacts(rows);
+    assert.deepEqual(facts.chats.copilotVersions.map(group => [group.label, group.text]).slice(4), [["1.0.4", "12.5% (1)"], ["3 other versions", "37.5% (3)"]]);
+    assert.deepEqual(facts.savedToFile.byTool.at(-1), { tool: "3 other tools", count: 3, of: 8, text: "37.5% (3)" });
+    assert.deepEqual(facts.chats.effortByModel.at(-1), { model: "3 other models", interactions: 3, notKept: { count: 0, of: 3, text: "0% (0)" },
+        effort: [{ label: "High effort", count: 3, of: 3, text: "100% (3)" }] });
 });
