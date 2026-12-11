@@ -88,6 +88,33 @@ test("synthetic: fresh approved app enumeration pages past 500 and uses authorit
     assert.equal(discovered.roster.find(r => r.sessionId === mapped).projectId, project);
 });
 
+test("an app with more chats than the bounded list keeps every active chat and hides archived activity past it", async t => {
+    const app = await installation(t), insert = app.db.prepare("INSERT INTO sessions(id,title,session_type,archived_at,execution_location) VALUES(?,?,?,?,?)");
+    const { maxSessions } = (await import("../../lib/source-metadata.mjs")).DISCOVERY_LIMITS;
+    app.db.exec("BEGIN");
+    for (let n = 0; n < maxSessions + 3; n++) insert.run(randomUUID().replace(/^./, "0"), "Archived request", "chat", "2026-10-01T00:00:00Z", "local");
+    // The active chats sort last by ID, as a random quarter of new chats do: a list taken in ID order left them out.
+    const active = [1, 2, 3].map(n => `ffffffff-0000-4000-8000-00000000000${n}`);
+    for (const id of active) insert.run(id, "Active request", "chat", null, "local");
+    const archivedLate = "fffffff0-0000-4000-8000-000000000001";
+    insert.run(archivedLate, "Archived late request", "chat", "2026-12-03T00:00:00Z", "local");
+    app.db.exec("COMMIT");
+    const discovered = await discoverSources(app.config);
+    assert.equal(discovered.counts.sessions, maxSessions + 7);
+    assert.deepEqual(active.map(id => discovered.roster.find(row => row.sessionId === id)?.eligible), [true, true, true]);
+    assert.equal(discovered.counts.skippedByLimit, 7);
+    assert.equal(discovered.archivedBeyondLimit.length, 7);
+    assert.ok(discovered.archivedBeyondLimit.includes(archivedLate));
+    const { collectionCoverage } = await import("../../lib/collector.mjs");
+    const record = { scenarioId: "archived-late-call", sourceSessionId: archivedLate, sourceHost: "copilot-app", workloadKind: "recorded-history", toolCalls: [] };
+    const coverage = collectionCoverage(discovered, {}, [record], "2026-01-01T00:00:00Z", new Date().toISOString(), null);
+    assert.deepEqual(coverage.dynamic.archivedBeyondLimit, [archivedLate], "Only archived chats WIRE holds activity from are kept.");
+    const state = { evidence: [record], cards: { [record.scenarioId]: { workflowState: "captured", updatedAt: null, history: [] } },
+        importCoverage: coverage, chatVisibility: { archived: false, deleted: false } };
+    assert.deepEqual(mergeEvidenceWithState(state), [], "Archived chats are off, so its activity isn't counted.");
+    state.chatVisibility.archived = true;
+    assert.equal(mergeEvidenceWithState(state)[0]?.chatState, "archived");
+});
 const event = (type, data, id = randomUUID()) => ({ id, type, timestamp: new Date().toISOString(), data });
 async function logFor(app, id, events = []) {
     const file = path.join(app.config.sessionRoot, id, "events.jsonl");
