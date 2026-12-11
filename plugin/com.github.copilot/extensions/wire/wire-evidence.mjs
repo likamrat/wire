@@ -281,6 +281,14 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", effort, chat, when && `asked ${when}`].filter(Boolean).join(" · ");
 }
 
+// Calls in one request whose result was too large to hand to the model (Copilot gave it a file instead), each with how full the
+// chat was, in WIRE's drawer words, then why that matters, once.
+export function copilotNotesOf(calls) {
+    const large = calls.filter(call => call.copilotFacts?.plain?.largeResult);
+    return large.length ? [...large.map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts.plain.largeResult}`
+        + (call.copilotFacts.plain.chatFullness ? `; chat ${call.copilotFacts.plain.chatFullness}` : "")),
+        large.find(call => call.copilotFacts.plain.whyFile)?.copilotFacts.plain.whyFile].filter(Boolean).join("\n") : null;
+}
 // A chat's reasoning effort in WIRE's words ("High effort", "Extra high effort"); none when not recorded.
 export const effortWords = value => typeof value === "string" && value.trim()
     ? `${value.trim().toLowerCase() === "xhigh" ? "Extra high" : value.trim()[0].toUpperCase() + value.trim().slice(1).toLowerCase()} effort` : null;
@@ -1035,6 +1043,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(details && at === 1 && byModel.length > 1 && { byModel }),
                 // Where the failed calls came from, by tool, over every group (not only this part's), for the summary above the lines.
                 ...(at === 1 && failed.length && { failedByTool }),
+                // Failures from one request: its calls whose result Copilot handed over as a file, as the drawer says it.
+                ...(at === 1 && new Set(failed.map(call => call.interactionId)).size === 1 && copilotNotesOf(all.filter(call => call.interactionId === failed[0].interactionId))
+                    && { copilotNotes: copilotNotesOf(all.filter(call => call.interactionId === failed[0].interactionId)) }),
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
@@ -1114,6 +1125,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
                 calls: own,
+                ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },

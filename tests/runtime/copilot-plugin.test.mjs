@@ -4075,7 +4075,8 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
         calls: [{ toolCallId: "c-1", tool: "workiq-fetch", outcome: "success", started: "Dec 3, 9:00:10 AM", copilotFacts: { kept: true, recorded: true, plain } },
             { toolCallId: "c-2", tool: "workiq-retrieve", outcome: "failure", started: "Dec 3, 9:01:02 AM", failure: {},
                 copilotFacts: { kept: true, recorded: true, plain: { copilotFailure: "Copilot recorded a server error during the call" } } }] };
-    const guided = guide("wire_get_interaction", {}, result);
+    const { copilotNotesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const guided = guide("wire_get_interaction", {}, { ...result, copilotNotes: copilotNotesOf(result.calls) });
     assert.ok(guided.parts[0].line.includes(" · Copilot recorded a server error during the call · Recorded:"), guided.parts[0].line);
     assert.equal(guided.copilotNotes, `- workiq-fetch, Dec 3, 9:00:10 AM: ${plain.largeResult}; chat ${plain.chatFullness}\n${plain.whyFile}`);
     assert.match(guided.present, /write `copilotNotes` as written/);

@@ -138,6 +138,8 @@ const MODEL_RESULTS = "Required: the reading line already says which model a cal
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Add once that it isn't answer quality.";
 const SAMPLE = "Give the counts; don't call a sample small, unstable or unreliable unless the user asks. ";
+// Calls whose result Copilot handed over as a file, in WIRE's drawer words: part of an answer about that request.
+const COPILOT_NOTES = "Required: write `copilotNotes` as written, after the failure lines: WIRE's words for the calls whose result Copilot handed the AI as a file.";
 const NO_CHART = "No chart for this answer: say nothing about a chart, never that or why there isn't one (\"no breakdown to chart\", \"no chart because…\").";
 const NO_CAUSE = "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say so once, in one sentence (\"This shows the difference, not its cause.\"), and no other sentence about causes. End with `nextBlock` as written.";
@@ -405,7 +407,7 @@ const guides = {
                 `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`]).filter(prompt => prompt !== failures),
         };
         return {
-            present: `Open with say.phrases.failed; a failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups come as `otherParts`: each one's line written whole, under a short heading, with the same parts as the others; never an unnamed \"Other\"." : ""}${weekLine}`,
+            present: `Open with say.phrases.failed; a failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.copilotNotes ? `${COPILOT_NOTES} ` : ""}${result.otherGroups ? "The smaller groups come as `otherParts`: each one's line written whole, under a short heading, with the same parts as the others; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.${input.errorsAsked ? " This counts failed calls; the other reading is interactions with any problem." : ""}`, alternatives },
             suggestions: take([
                 weekPrompt,
@@ -665,15 +667,8 @@ const guides = {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
-        // Calls whose result was too large to hand to the model (Copilot gave it a file instead), each with how full the chat was, in
-        // WIRE's drawer words, then why that matters once.
-        const large = (result.calls ?? []).filter(call => call.copilotFacts?.plain?.largeResult);
-        const copilotNotes = large.length ? [...large.map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts.plain.largeResult}`
-            + (call.copilotFacts.plain.chatFullness ? `; chat ${call.copilotFacts.plain.chatFullness}` : "")),
-            large.find(call => call.copilotFacts.plain.whyFile)?.copilotFacts.plain.whyFile].filter(Boolean).join("\n") : null;
         return {
-            ...((failed.length || copilotNotes) && { present: [failed.length && DIAGNOSIS, copilotNotes && "Required: write `copilotNotes` as written, after the failure lines when there are any: WIRE's own words for the calls whose result Copilot handed over as a file."].filter(Boolean).join(" ") }),
-            ...(copilotNotes && { copilotNotes }),
+            ...((failed.length || result.copilotNotes) && { present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES].filter(Boolean).join(" ") }),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
                 tools[0] && day && `How did my ${tools[0]} calls go from ${label(shift(day, -6))} to ${label(day)}?`,
@@ -1556,7 +1551,7 @@ export function guide(tool, input, result) {
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
     const wireLink = dates ? `[Open ${dates} in WIRE](${result.wireUrl})` : null;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.copilotNotes && { copilotNotes: extra.copilotNotes }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
