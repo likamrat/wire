@@ -207,6 +207,9 @@ function projectCall(row, evidence, origin, local = () => null, names = {}) {
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
         failure: row.outcome === "failure" ? failureDetail(call, row) : null,
+        // Copilot's own record of the call as WIRE kept it (saved to a file, how full the context was, Copilot's failure type and step),
+        // beside WIRE's own reading and never instead of it. null: WIRE didn't keep these for the call; a null field: not recorded, never 0.
+        copilotFacts: row.copilotFacts ?? null,
         // The model that answered, named as WIRE's screens name it, so a failure list can say which model was behind each one.
         ...(row.outcome === "failure" && row.responseModel && { model: typeof names?.[row.responseModel] === "string" && names[row.responseModel].trim() ? names[row.responseModel].trim() : row.responseModel }),
         // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
@@ -1095,6 +1098,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 promptAvailable: Boolean(scenario.userPrompt?.text),
                 request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }),
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
+                // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
+                setup: scenario.chatSetup ? { copilotVersion: scenario.chatSetup.copilotVersion ?? null, reasoningEffort: scenario.chatSetup.reasoningEffort ?? null } : null,
                 calls: own,
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };

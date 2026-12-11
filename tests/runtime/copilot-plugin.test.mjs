@@ -1451,6 +1451,8 @@ test("WIRE agent tools report WIRE's counts and recorded reasons, with only a sh
         assert.deepEqual(result.interactions.map(item => [item.interactionId, item.failureFacts?.calls ?? null]), [["s-1", null], ["s-2", FACTS.calls]],
             "each failure's request carries WIRE's own facts");
         assert.deepEqual((await wire.evidence.getInteraction({ interactionId: "s-2" })).failureFacts, FACTS, "WIRE's facts pass through unchanged");
+        const unkept = await wire.evidence.getInteraction({ interactionId: "s-2" });
+        assert.deepEqual([unkept.setup, unkept.calls.map(call => call.copilotFacts)], [null, unkept.calls.map(() => null)], "Copilot's own facts WIRE didn't keep are null, never zeros");
 
         const comparison = await wire.evidence.compareCall({ interactionId: "s-2" });
         assert.deepEqual(comparison.sameOperation.outcomes, { failure: 1, success: 1 });
