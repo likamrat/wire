@@ -1,6 +1,6 @@
 ---
 name: wire-trends
-description: WIRE Trends. Use when the user asks how Work IQ activity, failures, tools, services, timing, prompt authors, prompt size, models or token usage changed over days or weeks in WIRE, including several series side by side ("failures by tool over the weeks", "each service per day"). Not for how a service, tool or period went overall ("how did my calls to <service> go over the last month"), which is wire-analyze, with its per-tool breakdown and failures.
+description: WIRE Trends. Use when the user asks how Work IQ activity, failures, tools, services, timing, prompt authors, prompt size, models or token usage changed over days or weeks in WIRE, including several series side by side ("failures by tool over the weeks", "each service per day"). Not for how a service, tool or period went overall ("how did my calls to <service> go over the last month"), which is wire-analyze, with its per-tool breakdown and failures, and not for Copilot's own recorded facts over a period (results saved to a file, chat fullness, Copilot version, effort setting), also wire-analyze.
 ---
 
 # WIRE Trends
