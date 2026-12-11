@@ -562,6 +562,16 @@ test("capture documentation through the normal renderer with isolated light-them
     await expect(page.locator("#settingsSearchResults")).toContainText("Privacy & saved data");
     await expect(page.locator("#settingsSearchResults")).toContainText("Collection status");
     await capture("settings-search", { region: [page.locator("#settingsSearch"), page.locator("#settingsSearchResults")], pad: 12 });
+    await page.locator("#settingsSearch").fill("");
+
+    // The sidebar account opens the account menu with collection's state word and Sign out.
+    const accountTrigger = page.locator("#wireAccountTrigger"), accountMenu = page.getByRole("menu", { name: "WIRE account" });
+    await accountTrigger.click();
+    await expect(accountMenu).toBeVisible();
+    await expect(accountMenu.getByRole("menuitem", { name: /^Sign out/ })).toBeVisible();
+    await capture("account-menu", { region: [accountMenu, accountTrigger], pad: 4 });
+    await page.keyboard.press("Escape");
+    await expect(accountMenu).toBeHidden();
 
     await page.locator("nav [data-nav=documentation]").click();
     const guides = page.locator("#documentationView");

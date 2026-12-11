@@ -32,7 +32,7 @@ provider. WIRE reads the GitHub Copilot app and the GitHub Copilot CLI only.
 | Save Copilot replies locally | Separate permission for bounded, screened assistant text from the same approved source. |
 | Review deletion | Previews an exact retained-activity scope; a separate confirmation deletes it. |
 | Missing calls and results | Preview missing, nondeleted activity in selected approved chats and dates. Confirm separately to save it. |
-| Sign out of this instance | Stops collection and hides private retained content across this instance's tabs, without deleting it or signing out of GitHub, Copilot or other independent WIRE instances. |
+| Sign out | Stops collection and hides private retained content across this instance's tabs, without deleting it or signing out of GitHub, Copilot or other independent WIRE instances. |
 
 View dates, Search, opening an interaction, report selection and report
 disclosure do not grant collection or reply-saving permission.

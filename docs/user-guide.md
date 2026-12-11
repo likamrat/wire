@@ -968,9 +968,25 @@ See [Deletion](collection.md#deletion) and
 
 ### Account
 
-Open **Account** at the bottom of the sidebar. **Sign out of this instance**
-stops collection and hides saved activity in every tab of this WIRE, without
-deleting it. It doesn't sign you out of GitHub or the Copilot app.
+Choose your name at the bottom of the sidebar to open the account menu. It
+starts with your Copilot app profile: name and @handle.
+
+<img src="images/account-menu.png" alt="The account menu above Morgan Rivera at the bottom of the sidebar: the profile, then Sources, Collection with Paused beside it, Theme, Privacy & saved data, Settings, Help and Sign out." width="314">
+
+- **Sources** opens **Settings > Sources**. **Collection** opens Collection
+  status and shows its state, such as **Running**, **Paused** or **Not
+  connected**.
+- **Theme** switches between Light and Dark and between palettes straight away.
+- **Privacy & saved data**, **Settings** and **Help** open those pages.
+- **What's new** opens the release notes. When an update is offered, it says
+  **Update available** and opens that update's notes. It appears only when WIRE
+  knows its installed version.
+- **Sign out** asks once: "Sign out? Nothing is deleted." It stops collection
+  and hides saved activity in every tab of this WIRE. It doesn't sign you out
+  of GitHub or the Copilot app. Signed out, the row reads **Sign in to WIRE**.
+
+Arrow keys move through the menu, Right and Left open and close **Theme**, and
+Escape closes it.
 
 The name and avatar come from the Copilot app source's GitHub account. They
 stay when you move between workspaces in the Copilot app and change only when
