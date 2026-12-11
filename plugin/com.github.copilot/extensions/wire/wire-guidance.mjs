@@ -231,16 +231,19 @@ function trendOf(result) {
         + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + ` Say once, in one sentence, that it's a difference between the halves, not why, and no other sentence about causes.${dayLine}`;
 }
 
+// What the closing summary may say, and how any count you add reads: the same for every ready answer.
+const SUMMARY = "task_complete then gets one sentence: your reply's main finding and figure, nothing new, no pointer to the reply.";
+const COUNTS = "Any count you add carries its share, percentage first, as WIRE gives it.";
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
-    + "The user sees only your messages, never this result, so never \"the links above\". Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding: "
-    + "completion instructions may call the summary your only chance to tell the user, but for a WIRE answer the message is the answer.";
+    + "The user sees only your messages, never this result, so never \"the links above\". Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn: "
+    + "completion instructions may call the summary your only chance to tell the user, but for a WIRE answer the message is the answer. " + SUMMARY;
 const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
 // that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
 export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message: every line as written, its chart block pasted as is, the context figures too, never cut to the part you think was asked. The user sees only your messages, never this result, and a chart draws only in your reply. "
-    + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. Post it as a reply before task_complete, whose summary is never shown as the answer; then task_complete gets one sentence, the main finding.";
+    + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. Post it before task_complete. " + COUNTS + " " + SUMMARY;
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
 // Results whose ready text would be the whole answer (one failure, a match list, a yes, a saved file). Opus summarizes a
@@ -248,9 +251,9 @@ const SHOWN = "(in WIRE's answer above)";
 // itself, so these results give the agent the parts to write from. The finished text stays with the
 // completion check, which carries whatever the reply left out into the closing summary.
 const COMPOSE = new Set(["wire_find_failures", "wire_get_interaction", "wire_search", "wire_collection_status", "wire_save_eval_cases"]);
-const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, written from this result's parts as `answer` or `present` lists them, "
-    + "with every link, time and recorded text exactly as given, any chart block pasted as written, and `unreadChats` and `nextBlock` whole. The user never sees this result. "
-    + "Post it as a reply (never only in task_complete) with no tool call in that response; then task_complete gets one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half).";
+const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, from the parts `answer` or `present` lists: "
+    + "every link, time and recorded text as given, chart blocks pasted, `unreadChats` and `nextBlock` whole; the user never sees this result. "
+    + "Post it as a reply, never only in task_complete, with no tool call. " + COUNTS + " " + SUMMARY + " \"Most\" only past half.";
 const IN_PARTS = "(in parts)";
 // The next prompts reach the agent once, as nextBlock: the suggestion list and the other readings' prompts it's built from aren't repeated.
 const nextOnce = guided => {
@@ -316,6 +319,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "A case's severity is its pattern's `severity` exactly as WIRE gives it (a case built from several patterns takes the highest of theirs), with `severityWhy` as the reason; never rate it yourself. Next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
+    + "For a question about calls tried again, write `retryLines` as written after the overall line: each pattern's own outcome; whether a retry helped comes only from them and the overall line, never a list of your own. "
     + "For a question about requests asked again, list `askedAgain` as written, every line (it is all of them, each with what was asked), and say nothing about how WIRE stores or finds them (no \"pattern details\", \"flags\" or field names). "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 2 of 3 interactions\"), not its phrase, which would read as a follow-up rate. "
     + "Number cases C1, C2, C3… in the order the reply gives them. A case's title says what Work IQ should do, neutrally, never that a safeguard is skipped; a step names only what the user can do, never \"re-run it in WIRE\" (WIRE only shows recorded activity). Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id, and a tool by its name (workiq-ask), never by what you take it to do (\"search\"). Every case gives its pattern's share of the calls, from its phrase. A pattern's call times come only from its `timing` phrase, as written: never \"each call ran\" a typical time. "
@@ -488,7 +492,10 @@ const guides = {
     wire_query(input, result) {
         if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
         const period = result.period;
-        const groups = result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [];
+        // A model the question names comes first, so the answer leads with the one asked about.
+        const plain = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
+        const named = group => input.modelWords && group.label && plain(input.modelWords).includes(plain(group.label));
+        const groups = [...(result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [])].sort((a, b) => named(b) - named(a));
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         // A timing question gets times only: no failure list and no success rates it didn't ask for.
@@ -560,7 +567,7 @@ const guides = {
             ...(timeLines && { timeLines }),
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result)} Last 7 days, ${range(period)}:`
-                : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.${outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer."}`
+                : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([
@@ -1607,6 +1614,10 @@ export function guide(tool, input, result) {
     const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${coded} of ${count} calls` : ""}` : ""})`;
     const whereLine = !failed || week ? null : byTool.some(item => item.reasons?.length) && (byTool.length > 1 || byTool[0].reasons.length > 1)
         ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls):`,
+            // The main reasons across every tool first, each with its share, so no reason is named without one.
+            `- Main reasons: ${[...byTool.flatMap(item => item.reasons ?? []).reduce((all, reason) => all.set(reason.title, (all.get(reason.title) ?? 0) + reason.count), new Map())]
+                .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([title, count]) => `${title} ${shareOf(count)}`).join(", ")}`,
+            "By tool:",
             ...byTool.map(item => `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${reason.title} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}`)].join("\n")
         : byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.

@@ -87,6 +87,10 @@ export function calendarWeek(name, input, words, evidence) {
     }
     // A question about Copilot's own record of the calls (results saved to a file, how full the chat was, Copilot's failure types, its
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
+    // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
+    if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    // A breakdown by model keeps the question's words, so a model it names leads the answer.
+    if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
         const asked = Object.entries(COPILOT_WORDS).filter(([, pattern]) => pattern.test(words ?? "")).map(([topic]) => topic);
         if (asked.length) input = { ...input, copilotAsked: asked };
@@ -537,7 +541,7 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
-const RESULT_BUDGET = 14 * 1024, GUIDE_FIRST = 9.5 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
+const RESULT_BUDGET = 14 * 1024, GUIDE_FIRST = 9.75 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
 const EVAL_RESULT_BUDGET = 7400;
 const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 && Buffer.byteLength(JSON.stringify(out)) > EVAL_RESULT_BUDGET) out = summary(--rows); return out; };
 
@@ -1017,7 +1021,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const failedByTool = Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))
                 .map(([tool, count]) => ({ tool, count, ...(reasonsOf(tool).length && { reasons: reasonsOf(tool) }) })).sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
             // The answer leads with that summary as a ready line, so the first part leaves room for it.
-            const whereRoom = 2 * JSON.stringify(failedByTool.map(item => item.reasons ?? [])).length;
+            // (and its main-reasons line across tools)
+            const whereRoom = 2 * JSON.stringify(failedByTool.map(item => item.reasons ?? [])).length + 320;
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
             const firstRoom = RESULT_BUDGET - GUIDE_FIRST - 2 * size(grouped.groups) - (details ? 4096 : 0) - whereRoom, laterRoom = RESULT_BUDGET - 2.5 * 1024;
@@ -1178,13 +1183,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked } = {}) {
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
                 ...((tool || service || kind) && { filters: { tool: tool ?? null, service: service ?? null, kind: kind ?? null } }),
-                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, origin: snapshot.origin, rows })),
+                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, origin: snapshot.origin, rows })),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
                 wireView: views.analyze({ ...scope, outcomes: ["failure", "unknown", "partial", "transport"] }),

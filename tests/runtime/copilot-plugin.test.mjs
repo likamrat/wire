@@ -1159,7 +1159,7 @@ test("results whose ready text would be the whole answer send the agent parts to
         const result = await toolResult(tool, input, async () => value);
         const sent = resultData(result.textResultForLlm);
         assert.ok(!result.textResultForLlm.startsWith(ANSWER_LEAD) && !("answerBlock" in sent) && !("listBlock" in sent), `${tool}: no finished answer to summarize`);
-        assert.match(sent.reply, /written from this result's parts.*never only in task_complete/, tool);
+        assert.match(sent.reply, /the whole answer, from the parts.*never only in task_complete/, tool);
         assert.ok(result.guided.answerBlock || result.guided.listBlock, `${tool}: the completion check still has the finished text`);
     }
     const sent = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => failure)).textResultForLlm);
@@ -3277,7 +3277,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         // Each line names the request by its words, so nothing else (a details result's request line) is added under it.
         assert.match(asked[0], /^- Dec 2, .* · "please summarize every message from the quarterly planning thread with the finance team" · workiq-(ask|retrieve) · Timed out · written by you · model not recorded.* · \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
-        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed in any of its 2 interactions"]);
+        assert.deepEqual([full.severity, full.severityWhy], ["high", "the same tool and operation was called again in 1 of its 2 interactions, and no later call completed"]);
         assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
 
         const guided = guide("wire_eval_patterns", { days: 7 }, result);
@@ -4173,7 +4173,7 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
         failedByTool: [{ tool: "workiq-fetch", count: 6, reasons: [{ title: "Rejected as invalid", count: 4, codes: ["BadRequest", "HTTP 400"] }, { title: "Sign-in needed", count: 2, codes: [] }] },
             { tool: "workiq-ask", count: 4, reasons: [{ title: "Service error", count: 4, codes: ["PolicyUnavailable"], codedCalls: 2 }] }] };
     const guided = guide("wire_find_failures", { from: "2026-11-01", to: "2026-11-30" }, result);
-    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls):\n"
+    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls):\n- Main reasons: Rejected as invalid 40% (4), Service error 40% (4), Sign-in needed 20% (2)\nBy tool:\n"
         + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 2 of 4 calls)", "a code only some calls recorded says how many");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
 });
@@ -4235,4 +4235,27 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
     assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model:\n- Claude Opus 5\.5 \(4 interactions\): High effort 75% \(3\), setup not kept 25% \(1\)/);
     assert.doesNotMatch(effort.answerBlock + effort.answer.replace("Never say WIRE doesn't record", ""), /doesn't record/);
+});
+test("an answer leads with what was asked: a named model first, each retry outcome from WIRE's own counts, and an empty period with no caveat", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    const words = "How did my Work IQ calls go when Claude Opus 5.5 was answering?";
+    const input = calendarWeek("wire_query", { days: 30, groupBy: "model" }, words);
+    const byModel = guide("wire_query", input, { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, groupBy: "model", totals: { calls: 62, succeeded: 59, failed: 3 },
+        groups: [{ label: "GPT-6.1 Sol", calls: 59, succeeded: 56, failed: 3 }, { label: "Claude Opus 5.5", calls: 3, succeeded: 3, failed: 0 }] });
+    assert.match(byModel.groupLines, /^- Claude Opus 5\.5: /, "the model the question names comes first");
+    assert.equal(calendarWeek("wire_eval_patterns", { days: 30 }, "When my Work IQ calls failed this month, did trying again help?").retryAsked, true);
+    // Two failures: one called again and completed, one never called again.
+    const base = { sourceSessionId: "chat-1", capturedAt: "2026-12-01T15:00:00Z", userPrompt: { sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored" } };
+    const scenarios = [{ ...base, scenarioId: "s1", toolCalls: [{ toolCallId: "c1" }], failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "workiq-retrieve", kind: "delivery", message: "HTTP 404", laterInChat: { calls: 1, completed: 1 } }] } },
+        { ...base, scenarioId: "s2", sourceSessionId: "chat-2", toolCalls: [{ toolCallId: "c2" }], failureFacts: { failures: [{ toolCallIds: ["c2"], tool: "workiq-ask", kind: "timeout", message: "Took too long", laterInChat: { calls: 0, completed: 0 } }] } }];
+    const calls = [{ interactionId: "s1", toolCallId: "c1", tool: "workiq-retrieve", operation: null, outcome: "failure", startedAt: "2026-12-01T15:01:00Z" },
+        { interactionId: "s2", toolCallId: "c2", tool: "workiq-ask", operation: null, outcome: "failure", startedAt: "2026-12-02T15:01:00Z" }];
+    const summary = evalSummary(evalAnalysis({ snapshot: { scenarios, analytics: { calls: [] } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" }), { retry: true });
+    assert.match(summary.overall, /Of those interactions, 50% \(1 of 2 interactions\) had the same tool and operation called again, /);
+    assert.match(summary.retryLines, /- workiq-ask · Timed out \(no message recorded\), Dec 2: not called again\n- workiq-retrieve · Not delivered \(no message recorded\), Dec 1: called again and a later call completed/);
+    assert.ok(summary.patterns.some(pattern => pattern.severityWhy === "the same tool and operation wasn't called again"), "never read as a retry that failed");
+    const empty = guide("wire_query", { from: "2025-12-15", to: "2026-01-15" }, { period: { from: "2025-12-15", to: "2026-01-15", timeZone: "UTC" }, totals: { calls: 0, succeeded: 0, failed: 0 }, groups: [] });
+    assert.doesNotMatch(empty.answerBlock, /correct answer/, "an empty period is said plainly, with no caveat");
 });

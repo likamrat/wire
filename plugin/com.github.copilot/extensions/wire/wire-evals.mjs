@@ -233,6 +233,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             recorded: reasons,
             afterward: afterwardText(own),
             recovered: (({ interactions, of }) => ({ interactions, of }))(afterward(own).sameCallCompletedLater),
+            retried: (({ interactions, of }) => ({ interactions, of }))(afterward(own).sameCallLater),
             evidence: own.slice(0, 5).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId, started: call.started,
                 ...(request(call) && { request: request(call) }),
                 wireView: views.request(byId.get(call.interactionId)?.interactionBookmark) })),
@@ -268,7 +269,10 @@ const USER_SIDE = new Set(["access", "sign-in"]);
 function severity(pattern) {
     const { interactions = 0, of = 0 } = pattern.recovered ?? {};
     if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: Work IQ refused the item or asked for sign-in, which is low by WIRE's rule` };
-    if (!interactions) return { severity: "high", severityWhy: `no later call to the same tool and operation completed${of > 1 ? ` in any of its ${of} interactions` : ""}` };
+    // Whether it was called again at all, said apart from whether a later call completed: never a retry that didn't happen.
+    const again = pattern.retried?.interactions ?? 0;
+    if (!interactions) return { severity: "high", severityWhy: !again ? `the same tool and operation wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
+        : `the same tool and operation was called again${of > 1 ? ` in ${again} of its ${of} interactions` : ""}, and no later call completed` };
     return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${interactions} of ${of} interactions` : ""}` };
 }
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
@@ -343,7 +347,7 @@ function row(pattern, origin) {
 }
 // Everything WIRE knows about a pattern, for the few the agent asks about.
 function detail(pattern, origin) {
-    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered: _recovered, ...rest } = pattern;
+    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered: _recovered, retried: _retried, ...rest } = pattern;
     return { ...rest, ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
         // Each link also as a ready Markdown link to paste whole, so no answer retypes an address.
         evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}`, md: `[Open in WIRE](${origin}${entry.wireView})` }) })) };
@@ -361,7 +365,7 @@ export const CASE_SHAPE = {
 };
 
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, origin, rows = MAX_ROWS } = {}) {
+export function evalSummary(analysis, { tool, service, kind, details, authors, retry, origin, rows = MAX_ROWS } = {}) {
     const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && (!kind || item.kind === kind || item.problemClass === kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
@@ -398,10 +402,11 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
     const after = analysis.afterward(items.map(item => item.call));
     // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
     const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
-    const afterPhrases = [after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
+    const afterPhrases = [retry && [after.sameCallLater.phrase, "had the same tool and operation called again"],
+        after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
         after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
     const overall = items.length ? `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`
-        + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).join(", and ")}` : ""}.` : null;
+        + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
     const ranked = [...patterns].sort((a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true }));
     const firstLink = ranked.map(pattern => pattern.evidence[0]?.wireView).find(Boolean);
     return {
@@ -413,6 +418,13 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
         ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
+        // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line.
+        ...(retry && items.length && { retryLines: ranked.slice(0, 8).map(pattern => {
+            const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
+            const share = (n, whole) => whole > 1 ? ` in ${n} of ${whole} interactions` : "";
+            return `- ${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
+                + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`);
+        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : []).join("\n") }),
         // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
         // them, the model and the chat said once above the list when every request shares them.
         // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.
