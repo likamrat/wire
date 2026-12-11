@@ -23,7 +23,7 @@ function recordMotion() {
 }
 
 for (const frontend of [undefined, "react"]) {
-    test(`motion: menus open from their control, presses give way, new rows enter in turn, and reduced motion only fades (${frontend ?? "standalone"})`, async t => {
+    test(`motion: menus open from their control, presses tint without moving, new rows enter in turn, and reduced motion only fades (${frontend ?? "standalone"})`, async t => {
         const { context } = await privateFixture(t, frontendRecords(60));
         const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, frontend });
         t.after(() => runtime.close());
@@ -82,17 +82,19 @@ for (const frontend of [undefined, "react"]) {
             assert.ok(await trigger.evaluate(node => node.matches(":focus-visible")));
         }
 
-        // A held button gives way without moving anything around it; releasing elsewhere doesn't activate it.
+        // A held button tints quickly and keeps its exact geometry; releasing elsewhere doesn't activate it.
         const button = page.locator("#analyzeToolbar button").filter({ hasText: /^\s*Filters\s*$/ });
         await button.scrollIntoViewIfNeeded();
-        const layout = () => button.evaluate(node => [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight,
-            node.nextElementSibling?.offsetLeft ?? null, node.previousElementSibling?.offsetLeft ?? null]);
-        const before = await layout(), area = await button.boundingBox();
+        const geometry = () => button.evaluate(node => [JSON.stringify(node.getBoundingClientRect()),
+            node.nextElementSibling?.getBoundingClientRect().x ?? null, node.previousElementSibling?.getBoundingClientRect().x ?? null]);
+        const before = await geometry(), area = await button.boundingBox();
         await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2); await page.mouse.down();
-        await expect.poll(() => button.evaluate(node => getComputedStyle(node).transform)).toBe("matrix(0.95, 0, 0, 0.95, 0, 0)");
-        assert.deepEqual(await layout(), before);
+        assert.equal(await button.evaluate(node => getComputedStyle(node).transitionDuration.split(",")[0].trim()), "0.1s");
+        await page.waitForTimeout(150);
+        assert.deepEqual(await geometry(), before);
+        assert.equal(await button.evaluate(node => getComputedStyle(node).transform), "none");
         await page.mouse.move(5, 5); await page.mouse.up();
-        await expect.poll(() => button.evaluate(node => getComputedStyle(node).transform)).toBe("none");
+        assert.equal(await button.evaluate(node => getComputedStyle(node).transitionDuration.split(",")[0].trim()), "0.2s");
         await expect(page.locator("#analyzeFilterDialog[open]")).toHaveCount(0);
 
         // Reduced motion: the menu only fades, a held button keeps its place and new rows appear at once.

@@ -162,10 +162,9 @@ export const screenTokens = `${tokens}
  --control-face-inset:6px;
  /* Motion: one ease-out curve; only opacity and transform move. Reduced motion keeps short fades and drops movement. */
  --motion-ease-out:cubic-bezier(.16,1,.3,1);
- --motion-paint:200ms;--motion-press:100ms;--motion-release:200ms;
+ --motion-paint:200ms;--motion-press:100ms;
  --motion-menu-in:260ms;--motion-menu-move:280ms;--motion-exit:180ms;--motion-reduced-fade:120ms;
  --motion-menu-scale:.95;--motion-menu-shift:8px;--motion-submenu-in:200ms;--motion-submenu-shift:6px;
- --motion-press-scale:.95;--motion-press-scale-icon:.9;
  --motion-entrance:280ms;--motion-stagger:50ms;--motion-stagger-limit:8;--motion-rise:12px;
  --control-hover-duration:var(--motion-paint);--control-reveal-duration:var(--motion-paint);
  --control-paint-transition:background-color var(--control-hover-duration) var(--motion-ease-out),border-color var(--control-hover-duration) var(--motion-ease-out),color var(--control-hover-duration) var(--motion-ease-out);

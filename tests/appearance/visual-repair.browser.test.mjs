@@ -141,6 +141,8 @@ test(`${frontend}: sidebar feedback prefills the GitHub new issue title and opti
         await expect(title).toBeFocused(); await expect(openIssue).toBeDisabled();
         const mark = openIssue.locator("svg[data-lucide-icon=github][aria-hidden=true]");
         await expect(mark).toBeVisible();
+        // Measure the settled panel, not its opening motion.
+        await panel.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
         const bounds = await panel.boundingBox(), anchor = await feedback.boundingBox();
         const viewportWidth = await page.evaluate(() => document.body.clientWidth);
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewportWidth + 1,

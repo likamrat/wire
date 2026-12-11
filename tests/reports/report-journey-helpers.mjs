@@ -58,6 +58,9 @@ export async function clickReportOption(page, name) {
 
 export async function viewAllSavedReports(page) {
     await page.locator("#viewAllSavedReports").click();
+    // Rows enter one after another; measure them once they've settled.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.waitForFunction(() => [...document.querySelectorAll("#bundleList article")].every(row => !row.getAnimations().length));
 }
 
 export async function openReportLibrary(page) {
