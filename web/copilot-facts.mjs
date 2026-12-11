@@ -142,11 +142,81 @@ export function createCopilotFacts() {
         const reading = { kept: true, copilotVersion: setup.copilotVersion, reasoningEffort: setup.reasoningEffort, effortText: effortText(setup.reasoningEffort) };
         return { ...reading, effort: copilotFacts.effort(reading) };
     }
+    // A period's reading of the same facts, from Analyze's tool rows (each carries `copilotFacts` when kept and `chatSetup`).
+    // Shares are percentage first with the count in parentheses, and each names what it's out of. Calls or chats WIRE read
+    // before it kept these facts are "not kept"; kept ones Copilot recorded nothing for are "not recorded". Neither is zero.
+    function summarizeCopilotFacts(rows) {
+        const share = (n, of) => ({ count: n, of, percent: of ? Math.round(n / of * 1000) / 10 : null,
+            text: of ? `${(Math.round(n / of * 1000) / 10).toFixed(1).replace(/\.0$/, "")}% (${n.toLocaleString("en-US")})` : null });
+        const median = values => { const s = [...values].sort((a, b) => a - b); return s.length ? s[(s.length - 1) >> 1] : null; };
+        const calls = rows.filter(row => row && row.toolCallId);
+        const kept = calls.filter(row => row.copilotFacts?.kept);
+        const saved = kept.filter(row => row.copilotFacts.savedToFile);
+        const sizes = saved.map(row => row.copilotFacts.originalBytes).filter(Number.isSafeInteger);
+        const limits = [...new Set(kept.map(row => row.copilotFacts.largeResultLimitBytes).filter(Number.isSafeInteger))].sort((a, b) => a - b);
+        const fullness = kept.filter(row => Number.isSafeInteger(row.copilotFacts.contextTokens) && row.copilotFacts.contextTokenLimit > 0)
+            .map(row => row.copilotFacts.contextTokens / row.copilotFacts.contextTokenLimit * 100);
+        const pct = value => value === null ? null : `${value.toFixed(1)}%`;
+        const failed = calls.filter(row => row.outcome === "failure"), failedKept = failed.filter(row => row.copilotFacts?.kept);
+        const types = new Map();
+        for (const row of failedKept) {
+            const failure = row.copilotFacts.copilotFailure;
+            if (!failure) continue;
+            const key = `${failure.category ?? ""}|${failure.stage ?? ""}`;
+            if (!types.has(key)) types.set(key, { category: failure.category, stage: failure.stage, text: failure.text,
+                sentence: copilotFacts.failureSentence(failure), calls: 0 });
+            types.get(key).calls++;
+        }
+        const tools = new Map();
+        for (const row of saved) tools.set(row.tool, (tools.get(row.tool) ?? 0) + 1);
+        // Chat setup is per chat; a chat counts once, from the first of its interactions in the period.
+        const chats = new Map(), interactions = new Map();
+        for (const row of calls) {
+            const chat = row.sourceSessionId ?? row.scenarioId;
+            if (!chats.has(chat)) chats.set(chat, row.chatSetup ?? { kept: false });
+            if (!interactions.has(row.scenarioId)) interactions.set(row.scenarioId, { model: row.responseModel ?? null, setup: row.chatSetup ?? { kept: false } });
+        }
+        const chatList = [...chats.values()], keptChats = chatList.filter(setup => setup.kept);
+        const groupBy = (list, key, label) => {
+            const groups = new Map();
+            for (const item of list) { const value = key(item); groups.set(value, (groups.get(value) ?? 0) + 1); }
+            return [...groups].sort((a, b) => b[1] - a[1]).map(([value, n]) => ({ value, label: label(value), ...share(n, list.length) }));
+        };
+        const effortLabel = value => value ? `${capital(effortText(value))} effort` : "Effort not recorded";
+        const models = new Map();
+        for (const { model, setup } of interactions.values()) {
+            const name = model ?? "Model not recorded";
+            if (!models.has(name)) models.set(name, []);
+            models.get(name).push(setup);
+        }
+        return {
+            version: 1, calls: calls.length,
+            kept: share(kept.length, calls.length), notKept: share(calls.length - kept.length, calls.length),
+            notRecorded: share(kept.filter(row => !row.copilotFacts.recorded).length, kept.length),
+            savedToFile: { ...share(saved.length, kept.length), byTool: [...tools].sort((a, b) => b[1] - a[1]).map(([tool, n]) => ({ tool, ...share(n, saved.length) })),
+                sizes: sizes.length ? { smallest: sizeText(Math.min(...sizes)), median: sizeText(median(sizes)), largest: sizeText(Math.max(...sizes)),
+                    withSize: share(sizes.length, saved.length) } : null,
+                limits: limits.map(sizeText), meaning: copilotFacts.whyFile({ largeResultLimitBytes: limits.length === 1 ? limits[0] : null }) },
+            chatFullness: { measured: share(fullness.length, kept.length), median: pct(median(fullness)), highest: pct(fullness.length ? Math.max(...fullness) : null),
+                overHalf: share(fullness.filter(value => value > 50).length, fullness.length) },
+            failures: { calls: failed.length, kept: share(failedKept.length, failed.length),
+                withCopilotRecord: share([...types.values()].reduce((n, type) => n + type.calls, 0), failedKept.length),
+                byType: [...types.values()].sort((a, b) => b.calls - a.calls).map(({ calls: n, ...type }) => ({ ...type, ...share(n, failedKept.length) })) },
+            chats: { count: chatList.length, kept: share(keptChats.length, chatList.length), notKept: share(chatList.length - keptChats.length, chatList.length),
+                copilotVersions: groupBy(keptChats, setup => setup.copilotVersion ?? null, value => value ?? "Not recorded"),
+                effort: groupBy(keptChats, setup => setup.reasoningEffort ?? null, effortLabel),
+                effortByModel: [...models].map(([model, setups]) => {
+                    const known = setups.filter(setup => setup.kept);
+                    return { model, interactions: setups.length, notKept: share(setups.length - known.length, setups.length),
+                        effort: groupBy(known, setup => setup.reasoningEffort ?? null, effortLabel) };
+                }).sort((a, b) => b.interactions - a.interactions) },
+        };
+    }
     return { COPILOT_CALL_FACTS_VERSION, CHAT_SETUP_VERSION, COPILOT_TELEMETRY_KEYS, recordedCallFacts, keptCallFacts, recordedChatSetup, keptChatSetup,
-        copilotFailureText, effortText, sizeText, words: copilotFacts, call: callFactsReading, chat: chatSetupReading };
+        copilotFailureText, effortText, sizeText, words: copilotFacts, call: callFactsReading, chat: chatSetupReading, summarize: summarizeCopilotFacts };
 }
 
 const facts = createCopilotFacts();
 export const { COPILOT_CALL_FACTS_VERSION, CHAT_SETUP_VERSION, COPILOT_TELEMETRY_KEYS, recordedCallFacts, keptCallFacts, recordedChatSetup, keptChatSetup,
     copilotFailureText, effortText, sizeText } = facts;
-export const copilotFacts = facts.words, callFactsReading = facts.call, chatSetupReading = facts.chat;
+export const copilotFacts = facts.words, callFactsReading = facts.call, chatSetupReading = facts.chat, summarizeCopilotFacts = facts.summarize;

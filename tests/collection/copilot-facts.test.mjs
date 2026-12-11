@@ -8,7 +8,7 @@ import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { TAIL_LIMITS } from "../../lib/collector-io.mjs";
 import { projectLargeSourceEvent } from "../../lib/completion-projection.mjs";
-import { buildActivitySelection } from "../../lib/activity-analytics.mjs";
+import { buildActivitySelection, buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { recordedCallFacts, callFactsReading, chatSetupReading } from "../../web/copilot-facts.mjs";
 
 const sourceId = "44444444-4444-4444-8444-444444444444";
@@ -136,4 +136,26 @@ test("a call whose history is gone stays without the facts, shown as not kept", 
     const { calls } = await settle(app);
     assert.equal(Object.hasOwn(calls.get("call-1"), "copilotFacts"), false);
     assert.deepEqual(callFactsReading(calls.get("call-1")), { kept: false });
+});
+
+test("a period's reading counts saved-to-file calls, failure types, versions and effort, with not kept apart from not recorded", async t => {
+    const app = await installation(t, chat());
+    const { state } = await settle(app);
+    // One more interaction saved before WIRE kept these facts: not kept, never counted as zero or as not recorded.
+    const older = structuredClone(state.evidence[0]);
+    older.scenarioId += "-older"; older.sourceSessionId = "older-chat"; delete older.chatSetup;
+    older.toolCalls = older.toolCalls.slice(0, 1).map(({ copilotFacts: _f, ...call }) => ({ ...call, toolCallId: "older-call", startEventId: "older-start" }));
+    const facts = buildActivityAnalytics([...state.evidence, older], { layer: "tool", filters: { scope: "all" } }).copilotFacts;
+    assert.equal(facts.calls, 4);
+    assert.equal(facts.notKept.text, "25% (1)");
+    assert.equal(facts.notRecorded.text, "33.3% (1)");
+    assert.equal(facts.savedToFile.text, "33.3% (1)");
+    assert.deepEqual(facts.savedToFile.limits, ["20 KB"]);
+    assert.equal(facts.savedToFile.sizes.largest, "102 KB");
+    assert.deepEqual(facts.failures.byType.map(type => [type.sentence, type.text]), [["Copilot recorded a server error during the call", "100% (1)"]]);
+    assert.equal(facts.chats.count, 2);
+    assert.equal(facts.chats.notKept.text, "50% (1)");
+    assert.deepEqual(facts.chats.effort.map(group => [group.label, group.text]), [["High effort", "100% (1)"]]);
+    assert.deepEqual(facts.chats.copilotVersions.map(group => [group.label, group.text]), [["1.0.200", "100% (1)"]]);
+    assert.equal(facts.chatFullness.median, "25.6%");
 });
