@@ -4355,6 +4355,8 @@ test("an answer leads with what was asked: a named model first, each retry outco
     const byModel = guide("wire_query", input, { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, groupBy: "model", totals: { calls: 62, succeeded: 59, failed: 3 },
         groups: [{ label: "GPT-6.1 Sol", calls: 59, succeeded: 56, failed: 3 }, { label: "Claude Opus 5.5", calls: 3, succeeded: 3, failed: 0 }] });
     assert.match(byModel.groupLines, /^- Claude Opus 5\.5: /, "the model the question names comes first");
+    assert.match(byModel.answerBlock, /^[^\n]+\n\nWhen Claude Opus 5\.5 answered: 100% \(3 of 3 Work IQ tool calls\) succeeded\.\n\nOverall, /, "its own figure opens the answer");
+    assert.equal(JSON.parse(/```chart\n(.*)\n```/s.exec(byModel.chartBlock)[1]).chart_spec.encodings.y.sortBy.split(",")[0], "[\"Claude Opus 5.5\"", "and the chart");
     assert.equal(calendarWeek("wire_eval_patterns", { days: 30 }, "When my Work IQ calls failed this month, did trying again help?").retryAsked, true);
     // Two failures: one called again and completed, one never called again.
     const base = { sourceSessionId: "chat-1", capturedAt: "2026-12-01T15:00:00Z", userPrompt: { sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored" } };

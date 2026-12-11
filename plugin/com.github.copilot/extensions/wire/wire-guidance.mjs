@@ -463,6 +463,9 @@ function copilotAnswer(input, result) {
     if (yes && asked.has("file") && f.kept.count) { const at = parts.findIndex(part => part.startsWith(yes)); if (at > 1) parts.splice(1, 0, ...parts.splice(at, 1)); }
     return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6) };
 }
+// Whether a breakdown group is the model the question names ("when Claude Opus 5.5 was answering").
+const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
+const namedModel = (input, group) => Boolean(input?.modelWords && group?.label && plainWords(input.modelWords).includes(plainWords(group.label)));
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -515,8 +518,7 @@ const guides = {
         if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
         const period = result.period;
         // A model the question names comes first, so the answer leads with the one asked about.
-        const plain = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
-        const named = group => input.modelWords && group.label && plain(input.modelWords).includes(plain(group.label));
+        const named = group => namedModel(input, group);
         const groups = [...(result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [])].sort((a, b) => named(b) - named(a));
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
@@ -584,7 +586,10 @@ const guides = {
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([failing && `What failed in Work IQ ${when(period.from, period.to)}?`]),
         };
+        const asked = result.groupBy === "model" && groups.find(named);
+        const askedLine = asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : null;
         return {
+            ...(askedLine && { askedLine }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
@@ -1486,7 +1491,7 @@ const chartBlocks = {
                 subtitle: `Work IQ tool calls by result, per ${result.timeSeries.bucket ?? "day"}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
         }
         if (groups.length < 2 || !total) return null;
-        const order = [...groups].sort((p, q) => (p.label === "Other") - (q.label === "Other") || q.calls - p.calls).map(group => group.label);
+        const order = [...groups].sort((p, q) => namedModel(input, q) - namedModel(input, p) || (p.label === "Other") - (q.label === "Other") || q.calls - p.calls).map(group => group.label);
         const leader = groups.find(group => group.label === order[0]);
         const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category", model: "Response model" }[result.groupBy ?? "tool"] ?? "Group";
         // Only the outcomes asked for (for example failed calls): plain bars of calls, never a "Succeeded 0" segment or a success rate.
@@ -1745,7 +1750,7 @@ export function guide(tool, input, result) {
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
-        block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+        block: [extra.reading?.interpretation, extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
