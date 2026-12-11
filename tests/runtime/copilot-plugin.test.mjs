@@ -3866,12 +3866,16 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     assert.equal(mine.totals ?? mine.groups, undefined, "no counts for the answer rules to attach a statistics answer to");
     const clean = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-ask", calls: 2, failed: 0 }] }) });
     assert.equal(clean.prompts[1], "Did any of my Work IQ calls fail this month?");
+    // One prompt is always about eval cases: the user's own failures when there are some, otherwise generic.
+    assert.equal(mine.prompts[2], "Which of my Work IQ failures from the last 30 days would make good eval cases?");
+    assert.equal(clean.prompts[2], "Which of my recent Work IQ failures would make good eval cases?");
     const same = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-fetch", calls: 51, failed: 4 }, { label: "workiq-retrieve", calls: 36, failed: 1 }] }) });
     assert.deepEqual(same.prompts.slice(0, 2), ["How did my workiq-retrieve calls go over the last 30 days?", "Why did my workiq-fetch calls fail in the last 30 days?"], "two prompts, two tools");
     const only = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-fetch", calls: 5, failed: 1 }] }) });
     assert.equal(only.prompts[0], "How did my workiq-fetch calls go over the last 30 days?");
     // Hidden activity, no activity, a WIRE that isn't running (never asked, never started) or one too slow to answer: generic prompts.
     const generic = "Did any of my Work IQ calls fail this week?";
+    assert.equal((await suggestPrompts({ running: async () => null, evidence: { query: () => assert.fail("never started") } })).prompts[2], "Which of my recent Work IQ failures would make good eval cases?");
     assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: {}, groups: [{ label: "workiq-ask", calls: 2 }] }) })).prompts[0], generic);
     assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [] }) })).basedOn, null);
     assert.equal((await suggestPrompts({ running: async () => null, evidence: { query: () => assert.fail("WIRE isn't started for this") } })).prompts[0], generic);

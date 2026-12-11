@@ -4,7 +4,7 @@
 const GENERIC = [
     "Did any of my Work IQ calls fail this week?",
     "Which Work IQ tools did I use most last week?",
-    "Is WIRE up to date?",
+    "Which of my recent Work IQ failures would make good eval cases?",
     "Make me a slide deck of my Work IQ findings for last month.",
 ];
 const TOOL = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
@@ -20,7 +20,8 @@ export function promptsFrom(result) {
     return [
         `How did my ${used} calls go over the last 30 days?`,
         failed ? `Why did my ${failed} calls fail in the last 30 days?` : "Did any of my Work IQ calls fail this month?",
-        "How has my Work IQ usage changed week by week this month?",
+        // Always one about eval cases: from the user's own failures when they have some.
+        failed ? "Which of my Work IQ failures from the last 30 days would make good eval cases?" : GENERIC[2],
         "Make me a slide deck of my Work IQ findings for the last 30 days.",
     ];
 }
