@@ -237,7 +237,7 @@ const leading = result => result && typeof result === "object" && !Array.isArray
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
 // that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
-export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message, as written and whole: every line, context figures and chart included, never cut to the part you think was asked. The user sees only your messages, never this result, and a chart draws only in your reply. "
+export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message: every line as written, its chart block pasted as is, the context figures too, never cut to the part you think was asked. The user sees only your messages, never this result, and a chart draws only in your reply. "
     + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. Post it as a reply before task_complete, whose summary is never shown as the answer; then task_complete gets one sentence, the main finding.";
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
