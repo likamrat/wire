@@ -53,7 +53,7 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 
 The slides are fixed and always cover every tool and service; the What you can do slide is added only with `nextSteps`.
 
-- **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Answer that part in the same reply instead: call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`) and load `wire-analyze` and `wire-visualize` with this skill, then give WIRE's figures and chart for it. After them, say in one line that the deck can't be filtered and always covers every service, and that you can save the full deck if they want it.
+- **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`), loading `wire-analyze` and `wire-visualize` with this skill. Your reply's first line says no deck was saved, before anything else: "No deck saved: a findings deck always covers every Work IQ service, so it can't be limited to <what they named>." Then WIRE's answer for that filter, whole, with its chart. End with one line offering to save the full deck.
 - **Recommendations, insights or what to do:** save the deck with `nextSteps: true`; its What you can do slide holds WIRE's own steps, so add no line saying the deck has no recommendations. Only when the result's `nextSteps` is false (no call failed, so there's no step to give) does its `answerBlock` say so; post it as written.
 - **Other figures** the deck doesn't hold: save the deck, and say in one line before the answer which of them it doesn't show.
 
