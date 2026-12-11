@@ -238,7 +238,7 @@ test("Analyze entry alignment and disclosure remain intact at actual 200% browse
     }
 });
 
-test("the four figures share one row rhythm and each failure reason sits under the tool that failed", { timeout: 30000 }, async t => {
+test("the four figures share one row rhythm and Why calls failed lists each tool once", { timeout: 30000 }, async t => {
     const { page } = await setup(t);
     await expect(page.locator("#analyzeFigures .analyze-figure-reasons .analyze-figure-row").first()).toBeVisible();
     for (const theme of ["dark", "light"]) {
@@ -249,11 +249,8 @@ test("the four figures share one row rhythm and each failure reason sits under t
                 const box = row.getBoundingClientRect(), amount = row.querySelector(".analyze-figure-amount").getBoundingClientRect();
                 return { top: box.top, height: box.height, amountMiddle: amount.top + amount.height / 2 };
             });
-            const tool = figure.querySelector(".analyze-figure-tool"), reason = figure.querySelector(".analyze-figure-reason");
-            const style = node => node && { weight: Number(getComputedStyle(node).fontWeight), color: getComputedStyle(node).color,
-                size: getComputedStyle(node).fontSize, top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom };
-            return { top: figure.getBoundingClientRect().top, rows, tool: style(tool), reason: style(reason),
-                value: figure.querySelector(".analyze-figure-value")?.textContent ?? null };
+            return { top: figure.getBoundingClientRect().top, rows, value: figure.querySelector(".analyze-figure-value")?.textContent ?? null,
+                tools: [...figure.querySelectorAll(".analyze-figure-tool-item")].map(item => item.dataset.tool) };
         }));
         assert.equal(figures.length, 4);
         assert.ok(figures.every(figure => Math.abs(figure.top - figures[0].top) <= 1), "four columns at this width");
@@ -268,11 +265,67 @@ test("the four figures share one row rhythm and each failure reason sits under t
                 assert.ok(Math.abs(row.amountMiddle - rows[0].amountMiddle) <= 1, `row ${index + 1} amounts align: ${JSON.stringify(rows)}`);
             }
         }
-        const { tool, reason } = reasons;
-        assert.ok(tool.bottom <= reason.top + 1, "the reason sits under the tool");
-        assert.equal(tool.size, reason.size, "the reason keeps regular body size");
-        assert.ok(tool.weight > reason.weight && tool.color !== reason.color, `the tool leads the reason: ${JSON.stringify({ tool, reason })}`);
+        assert.ok(reasons.tools.length && new Set(reasons.tools).size === reasons.tools.length, `each tool appears once: ${JSON.stringify(reasons.tools)}`);
     }
+});
+
+test("a tool's quick view opens in place with every reason and code uncut, in shares of all failed calls", { timeout: 60000 }, async t => {
+    const { page } = await setup(t);
+    const item = page.locator("#analyzeFigures .analyze-figure-tool-item").first(), summary = item.locator("summary");
+    await expect(summary).toBeVisible();
+    // Closed, a row is the tool and its share only.
+    assert.equal(await item.locator(".analyze-figure-quick-line").first().isVisible(), false);
+    assert.equal(await page.locator(".analyze-figure-reasons>.analyze-figure-quick-note").first().isVisible().catch(() => false), false);
+    // Reduced motion opens it without a transition.
+    assert.equal(await item.evaluate(node => getComputedStyle(node, "::details-content").transitionDuration.split(",").every(value => parseFloat(value) === 0)), true);
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(item).toHaveJSProperty("open", true);
+    await expect(summary).toBeFocused();
+    const read = () => page.evaluate(() => {
+        const number = text => Number(text.replace(/[^0-9.]/g, ""));
+        const amount = node => { const value = node.querySelector(".analyze-figure-amount"); return { percent: number(value.querySelector("strong").textContent), count: Number(/\(([\d,]+)\)/.exec(value.textContent)[1].replace(/,/g, "")), text: value.textContent.trim() }; };
+        const figure = document.querySelector(".analyze-figure-reasons"), total = number(figure.querySelector(".analyze-figure-value").textContent);
+        const tools = [...figure.querySelectorAll(".analyze-figure-tool-item")].map(node => ({ open: node.open, ...amount(node.querySelector("summary")),
+            lines: [...node.querySelectorAll(".analyze-figure-quick-line")].map(line => ({ ...amount(line), title: line.querySelector(".analyze-figure-quick-title").textContent,
+                codes: line.querySelector(".analyze-figure-quick-codes")?.textContent ?? null })) }));
+        const right = figure.getBoundingClientRect().right;
+        const cut = [...figure.querySelectorAll(".analyze-figure-tool-item[open] *")].filter(node => getComputedStyle(node).textOverflow === "ellipsis"
+            || node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== "visible" || node.getBoundingClientRect().right > right + 0.5).map(node => node.className);
+        return { total, tools, cut, text: figure.innerText, head: figure.querySelector(".analyze-figure-tool-item[open] .analyze-figure-quick-head")?.textContent };
+    });
+    for (const [width, theme] of [[1920, "dark"], [1920, "light"], [1400, "light"], [700, "dark"]]) {
+        await page.setViewportSize({ width, height: 1080 });
+        await chooseTheme(page, theme);
+        const value = await read(), opened = value.tools.find(tool => tool.open);
+        assert.deepEqual(value.cut, [], `nothing in the quick view is cut at ${width}px ${theme}`);
+        assert.doesNotMatch(value.text, /…|\+\d+ more/, "no ellipsis or +N more");
+        assert.equal(value.head, `Share of all ${value.total} failed calls`);
+        // Every share has one base, the failed-call total: a tool's reasons add up to the tool, and the tools to the total.
+        assert.equal(value.tools.reduce((sum, tool) => sum + tool.count, 0), value.total);
+        assert.equal(opened.lines.reduce((sum, line) => sum + line.count, 0), opened.count);
+        for (const row of [...value.tools, ...opened.lines]) {
+            assert.match(row.text, /^\d+(\.\d)?% \(\d+\)$/, `percentage first, count in parentheses: ${row.text}`);
+            assert.ok(Math.abs(row.percent - Math.round(1000 * row.count / value.total) / 10) < 0.051, `${row.text} is a share of ${value.total}`);
+        }
+    }
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    // Choosing a reason filters to it and keeps its tool open; choosing it again removes the filter.
+    const line = item.locator(".analyze-figure-quick-line").first();
+    const lineId = await line.getAttribute("id");
+    await line.click();
+    await expect(page.locator(`#${lineId}`)).toHaveAttribute("aria-current", "true");
+    await expect(page.locator("#analyzeFigures .analyze-figure-tool-item").first()).toHaveJSProperty("open", true);
+    const reason = await page.locator(`#${lineId} .analyze-figure-quick-title`).textContent();
+    await expect(page.locator("#analyzeResultScope")).toContainText(reason);
+    await page.locator(`#${lineId}`).click();
+    await expect(page.locator(`#${lineId}`)).not.toHaveAttribute("aria-current", "true");
+    await expect(page.locator("#analyzeResultScope")).not.toContainText(reason);
+    // The keyboard closes it again.
+    const again = page.locator("#analyzeFigures .analyze-figure-tool-item").first();
+    await again.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(again).toHaveJSProperty("open", false);
 });
 
 test("each figure draws its shares, and its own actions look clickable", { timeout: 30000 }, async t => {
@@ -280,7 +333,7 @@ test("each figure draws its shares, and its own actions look clickable", { timeo
     await expect(page.locator("#analyzeFigures .analyze-figure-reasons .analyze-figure-row").first()).toBeVisible();
     const read = () => page.evaluate(() => {
         const percent = node => Number(node.querySelector(".analyze-figure-amount strong")?.textContent.replace("%", ""));
-        const bars = [...document.querySelectorAll(".analyze-figure-reasons .analyze-figure-row")].map(row => {
+        const bars = [...document.querySelectorAll(".analyze-figure-reasons .analyze-figure-tool-summary")].map(row => {
             const bar = row.querySelector(".analyze-figure-bar"), fill = bar?.firstElementChild;
             return { share: percent(row), drawn: bar ? 100 * fill.getBoundingClientRect().width / bar.getBoundingClientRect().width : null };
         });
@@ -294,11 +347,10 @@ test("each figure draws its shares, and its own actions look clickable", { timeo
         }
         const actions = [...document.querySelectorAll("#analyzeFigures .analyze-action")].map(action => ({ text: action.textContent,
             icon: Boolean(action.querySelector("svg")), outline: getComputedStyle(action, "::before").borderTopColor }));
-        return { bars, strips, actions, groups: document.querySelectorAll(".analyze-figure-group").length,
-            groupedTools: document.querySelectorAll(".analyze-figure-grouped .analyze-figure-tool").length };
+        return { bars, strips, actions, tools: document.querySelectorAll(".analyze-figure-tool-item").length };
     });
     const before = await read();
-    assert.ok(before.bars.length && before.bars.every(bar => bar.drawn !== null && Math.abs(bar.drawn - bar.share) < 1), `each reason's bar is its share: ${JSON.stringify(before.bars)}`);
+    assert.ok(before.bars.length && before.bars.every(bar => bar.drawn !== null && Math.abs(bar.drawn - bar.share) < 1), `each tool's bar is its share: ${JSON.stringify(before.bars)}`);
     for (const key of ["analyze-figure-interactions", "analyze-figure-calls"]) assert.ok(before.strips[key] > 0, `${key} has its split bar`);
     assert.ok(before.actions.length && before.actions.every(action => action.icon && action.outline !== "rgba(0, 0, 0, 0)"),
         `figure actions carry an icon and a visible outline: ${JSON.stringify(before.actions)}`);
@@ -308,7 +360,7 @@ test("each figure draws its shares, and its own actions look clickable", { timeo
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
         await expect(toggle).toBeFocused();
         const opened = await read();
-        assert.ok(opened.groups > 0 && opened.groupedTools === 0, "opened reasons sit under their tool's heading without repeating it");
+        assert.ok(opened.tools > before.tools, "Show more lists every tool");
     }
 });
 

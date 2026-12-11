@@ -658,9 +658,6 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-cue .wire-icon {width:16px;height:16px}
 .analyze-figure-cue.result-tone-success {color:var(--tool-positive)}
 .analyze-figure-cue.result-tone-failure {color:var(--tool-negative)}
-/* The tool that failed leads; its recorded reason and code sit under it in quieter regular body type. */
-.analyze-figure-tool {display:block;font-weight:var(--weight-medium);line-height:20px}
-.analyze-figure-reason {display:block;line-height:20px;color:color-mix(in srgb,var(--muted) 80%,var(--screen-plot))}
 .analyze-figure-amount {flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
 .analyze-figure-amount .percentage-value strong {font-weight:var(--weight-medium)}
 .analyze-figure-amount .percentage-value>span {color:var(--muted)}
@@ -669,11 +666,30 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 /* A reason's share of failed calls: a thin bar in the row's foot padding, on a faint full-width track. */
 .analyze-figure-bar {position:absolute;inset:auto var(--space-sm) 2px;height:3px;border-radius:2px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
 .analyze-figure-bar>span {display:block;height:100%;min-width:2px;border-radius:inherit;background:var(--tool-negative-mark)}
-/* Opened, reasons sit under their tool: the tool and its share head each group. */
-.analyze-figure-group {display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-md);margin:var(--space-md) 0 0;padding:var(--space-xs) var(--space-sm) 0;border-top:1px solid var(--surface-divider)}
-.analyze-figure-group:first-of-type {margin-top:0;border-top:0}
-.analyze-figure-grouped {padding-inline-start:calc(var(--space-sm) + var(--space-md))}
-.analyze-figure-grouped>.analyze-figure-bar {inset-inline-start:calc(var(--space-sm) + var(--space-md))}
+/* Why calls failed: one row per tool; its disclosure opens the tool's reasons in place, each with every recorded code
+   beneath it in secondary text, never cut. A short ease-out height change, instant with reduced motion. */
+.analyze-figure-reasons {interpolate-size:allow-keywords}
+.analyze-figure-tool-item>summary {list-style:none;cursor:pointer}
+.analyze-figure-tool-item>summary::-webkit-details-marker {display:none}
+.analyze-figure-tool-summary {justify-content:flex-start}
+.analyze-figure-tool-summary>.analyze-figure-name {flex:1}
+.analyze-figure-tool-summary>.disclosure-icon {flex:none;width:16px;height:16px;margin:0;color:var(--muted);transition:transform 160ms ease-out}
+.analyze-figure-tool-item::details-content {block-size:0;overflow:hidden;transition:block-size 180ms ease-out,content-visibility 180ms ease-out allow-discrete}
+.analyze-figure-tool-item[open]::details-content {block-size:auto}
+.analyze-figure-quick {display:grid;grid-template-columns:minmax(0,1fr);padding:0 0 var(--space-sm) calc(16px + var(--space-md))}
+.analyze-figure-quick-head {margin:0;padding:var(--space-xs) var(--space-sm) 0;text-align:end;color:var(--muted);font-size:var(--type-caption);line-height:20px}
+.analyze-figure-quick-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:44px;padding:var(--space-xs) var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
+.analyze-figure-quick-line:hover {background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.analyze-figure-quick-line[aria-current=true] {background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.analyze-figure-quick-line:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+.analyze-figure-quick-reason {display:grid;min-width:0}
+.analyze-figure-quick-title {display:flex;align-items:center;gap:var(--space-sm);line-height:20px;overflow-wrap:anywhere}
+.analyze-figure-quick-title>.wire-icon {flex:none;width:16px;height:16px;color:var(--accent)}
+.analyze-figure-quick-codes {line-height:20px;color:color-mix(in srgb,var(--muted) 80%,var(--screen-plot));overflow-wrap:anywhere}
+.analyze-figure-quick-codes>code {padding:0;border:0;background:none;color:inherit;font:var(--weight-regular) var(--type-caption)/20px var(--mono)}
+.analyze-figure-reasons>.analyze-figure-quick-note {display:none;line-height:20px}
+.analyze-figure-reasons:has(.analyze-figure-tool-item[open])>.analyze-figure-quick-note {display:block}
+@media (prefers-reduced-motion:reduce) {.analyze-figure-tool-item::details-content,.analyze-figure-tool-summary>.disclosure-icon {transition:none}}
 /* An Analyze widget's own action (more rows, another order, all groups): link-coloured words and an icon that says
    what happens, a subtle fill on hover and the shared focus ring, so it reads as clickable without an underline. */
 .analyze-action.quiet {--pill-hover:var(--hover);--pill-border:color-mix(in srgb,var(--accent) 38%,transparent);--pill-hover-border:var(--accent);display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:var(--weight-medium)}

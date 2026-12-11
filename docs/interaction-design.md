@@ -127,27 +127,33 @@ workspace width, never sideways.
   keyboard focus, shows a check while applied and adds the ordinary chip.
 - Counts are the widgets' own accepted readings, with the percentage first and
   the count in parentheses. The figures add no new measure.
-- **Why calls failed** groups failed Work IQ calls by tool and the card's own
-  failure kind (**Throttled**, **Access refused**, **Service error**). A call's
-  recorded code or status names its kind; when the call itself has none, the
-  error its returned entries answered with does. Each row leads with the tool in
-  medium weight; the reason sits under it in quieter regular body type, followed
-  on its own line by the recorded code: the one every call shares, else the
-  most frequent with **+N more**, or the share of calls it covers when others
-  recorded none. The row's tooltip lists every code. A reason that's
-  missing says why: **Error text withheld as sensitive**, **Error text not
-  kept**, **Error WIRE couldn't read**, or **Source gave no reason** only when
-  the source sent none. The heading shows the failed-call total, which is the
-  denominator of every share. Each row has a thin bar for its share of failed
-  calls. Three show at first; a chosen reason outside them stays visible.
-  **Show N more reasons by tool** lists every reason under its tool, tools with
-  the most failed calls first, each with its own share. Grouping never infers a
-  cause the reader doesn't state.
+- **Why calls failed** lists each tool once: one row with the tool, its share
+  of failed calls and a thin bar. The heading shows the failed-call total, the
+  denominator of every share in the figure. A row's disclosure opens a quick
+  view in place (a short ease-out, instant with reduced motion) and nothing else
+  shows until then.
+  - The quick view lists the tool's reasons, the card's own failure kinds
+    (**Throttled**, **Access refused**, **Service error**), each on its own line
+    with every code or status its calls recorded beneath it in secondary text
+    and code type. When some calls recorded none, the line says how many did
+    (**PolicyUnavailable on 2 of 5 calls**). Text wraps; nothing is cut.
+  - Reasons are shares of all failed calls, labelled **Share of all N failed
+    calls**, so a tool's reasons add up to its own share. Choosing a reason
+    applies the `failure` filter; its tool stays open.
+  - A call's recorded code or status names its kind; when the call itself has
+    none, the error its returned entries answered with does. A reason that's
+    missing says why: **Error text withheld as sensitive**, **Error text not
+    kept**, **Error WIRE couldn't read**, or **Source gave no reason** only when
+    the source sent none. Grouping never infers a cause the reader doesn't state.
+  - While a tool is open, one quiet line says when chats behind these failures
+    weren't fully read, so the counts may be low.
+  - Three tools show at first, plus the tool of a chosen reason; **Show N more
+    tools** lists every tool, most failed calls first.
 - Each figure draws its shares the way **Tool calls** does: a split bar under
   the heading for **Interactions** (who asked) and **Tokens** (read from cache,
   new input, output, as shares of all recorded tokens), with matching colour
   cues on the rows.
-- A figure's own actions (**Show N more reasons by tool**, **Show most tokens
+- A figure's own actions (**Show N more tools**, **Show most tokens
   first**) and the chart's **Show all** are outlined, link-coloured buttons with
   an icon for what they do, a hover fill and the shared focus ring.
 - Rows in all four figures share one 48px rhythm, and each head reserves the

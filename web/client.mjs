@@ -128,7 +128,7 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
             const callRows = Array.isArray(snapshot.requestActivity?.tool) ? new Map(snapshot.requestActivity.tool.map(row => [row.id, row])) : null;
             const failureReasons = !base.failureReasons ? base.failureReasons : !callRows ? null : base.failureReasons.map(group => {
                 const kept = refineRows(group.rowIds.map(id => callRows.get(id)).filter(Boolean));
-                return { ...group, rowIds: kept.map(row => row.id), calls: kept.length,
+                return { ...group, rowIds: kept.map(row => row.id), calls: kept.length, sourceSessionIds: [...new Set(kept.map(row => row.sourceSessionId).filter(Boolean))],
                     interactions: new Set(kept.flatMap(row => row.scenarioIds?.length ? row.scenarioIds : [row.scenarioId])).size };
             }).filter(group => group.calls).sort((a, b) => b.calls - a.calls || b.interactions - a.interactions || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
             let parentCalls;
@@ -5367,7 +5367,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     // Four figures above the list. Each row is the filter for the requests it counts, and choosing it again removes it.
     // The counts are the widgets' own accepted readings; nothing here is a separate measure.
-    let figureReasonsOpen = false;
+    // Which tools' quick views are open, and whether every tool is listed, kept across re-renders.
+    const figureToolsOpen = new Set();
+    let figureToolsAll = false;
     function renderFigures(breakdown, usage) {
         const section = $("analyzeFigures"), host = $("analyzeFiguresContent");
         const layer = workspaceState.scope.layer, route = workspaceState.route;
@@ -5469,62 +5471,79 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 part: totals[key], whole: totals.count, description: `interactions with ${resultLabels[key].toLowerCase()} calls` }));
         }
         figures.push(calls);
-        // Why calls failed: failed calls grouped by tool and the card's own reason, with the recorded code when every call shares it.
+        // Why calls failed: one row per tool with its share of failed calls. Its disclosure opens a quick view of that
+        // tool's reasons (the card's own failure kinds), each with every code its calls recorded, as shares of the same total.
         const reasons = workspaceState.analytics.failureReasons ?? [], failedCalls = reasons.reduce((sum, group) => sum + group.calls, 0);
         const why = figure("reasons", "Why calls failed", failedCalls ? format.format(failedCalls) : null,
             failedCalls ? `${format.format(failedCalls)} failed ${failedCalls === 1 ? "call" : "calls"}` : null);
         if (!reasons.length) why.append(el("p", "analyze-figure-note", totals.failure ? "WIRE has no reason grouping for these failed calls." : "No failed calls in this view."));
-        // Top three, plus a chosen reason outside them so its selected state stays in view.
-        // Opened, every reason is listed under its tool, tools with the most failed calls first.
-        const chosenReason = reasons.find(group => group.id === route.failure);
+        const callsWord = n => `${format.format(n)} ${n === 1 ? "call" : "calls"}`;
         const toolCalls = new Map();
         for (const group of reasons) toolCalls.set(group.tool, (toolCalls.get(group.tool) ?? 0) + group.calls);
-        const shown = figureReasonsOpen
-            ? [...reasons].sort((a, b) => toolCalls.get(b.tool) - toolCalls.get(a.tool) || [...toolCalls.keys()].indexOf(a.tool) - [...toolCalls.keys()].indexOf(b.tool))
-            : [...reasons.slice(0, 3), ...(chosenReason && !reasons.slice(0, 3).includes(chosenReason) ? [chosenReason] : [])];
-        let currentTool;
-        for (const group of shown) {
-            const tool = group.tool ?? "Tool not identified";
-            if (figureReasonsOpen && group.tool !== currentTool) {
-                currentTool = group.tool;
-                const heading = el("p", "analyze-figure-group");
-                const toolAmount = el("span", "analyze-figure-amount"); toolAmount.append(ux.countShare({ count: toolCalls.get(group.tool), percentage: share(toolCalls.get(group.tool), failedCalls) }));
-                heading.append(el("span", "analyze-figure-tool", tool), toolAmount);
-                why.append(heading);
+        const firstSeen = [...toolCalls.keys()];
+        const tools = [...firstSeen].sort((a, b) => toolCalls.get(b) - toolCalls.get(a) || firstSeen.indexOf(a) - firstSeen.indexOf(b));
+        // Three tools at first, plus the tool of a chosen reason so its selected state stays in view.
+        const chosenTool = reasons.find(group => group.id === route.failure)?.tool;
+        const listed = figureToolsAll || tools.length <= 3 ? tools
+            : [...tools.slice(0, 3), ...(chosenTool !== undefined && !tools.slice(0, 3).includes(chosenTool) ? [chosenTool] : [])];
+        for (const tool of listed) {
+            const own = reasons.filter(group => group.tool === tool), name = tool ?? "Tool not identified";
+            const item = el("details", "analyze-figure-tool-item");
+            item.dataset.tool = name;
+            item.open = figureToolsOpen.has(name) || own.some(group => group.id === route.failure);
+            item.addEventListener("toggle", () => item.open ? figureToolsOpen.add(name) : figureToolsOpen.delete(name));
+            const summary = el("summary", "analyze-figure-row analyze-figure-tool-summary");
+            const label = el("span", "analyze-figure-name"); label.append(el("span", "analyze-figure-label", name));
+            const amount = el("span", "analyze-figure-amount");
+            amount.append(ux.countShare({ count: toolCalls.get(tool), percentage: share(toolCalls.get(tool), failedCalls) }));
+            summary.append(label, amount, shareBar(toolCalls.get(tool) / failedCalls));
+            summary.setAttribute("aria-label", `${name}: ${amount.textContent} of failed calls, ${format.format(own.length)} ${own.length === 1 ? "reason" : "reasons"}`);
+            // Each reason on its own line with every recorded code beneath it, never cut; shares are of all failed calls,
+            // so a tool's reasons add up to its own share.
+            const quick = el("div", "analyze-figure-quick");
+            quick.append(el("p", "analyze-figure-quick-head", `Share of all ${format.format(failedCalls)} failed calls`));
+            for (const group of own) {
+                const codes = (group.code ? [group.code] : group.codes ?? []).filter(code => code && !group.title?.includes(code));
+                const uncoded = group.code ? 0 : group.uncodedCalls ?? 0, coded = group.calls - uncoded, active = route.failure === group.id;
+                const next = routeFor("analyze", { widget: undefined, page: undefined, request: undefined, failure: active ? undefined : group.id });
+                const entry = routeLink("", next, "analyze-figure-quick-line", { keepFocus: true });
+                entry.id = `analyzeFigure-failure-${group.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+                const words = el("span", "analyze-figure-quick-reason");
+                const title = el("span", "analyze-figure-quick-title", group.title);
+                words.append(title);
+                if (codes.length) {
+                    const line = el("span", "analyze-figure-quick-codes");
+                    codes.forEach((code, index) => { if (index) line.append(", "); line.append(el("code", "", code)); });
+                    // When some calls recorded no code, say how many did, so a code isn't read as every call's.
+                    if (uncoded) line.append(` on ${format.format(coded)} of ${callsWord(group.calls)}`);
+                    words.append(line);
+                }
+                const part = el("span", "analyze-figure-amount");
+                part.append(ux.countShare({ count: group.calls, percentage: share(group.calls, failedCalls) }));
+                if (active) { entry.setAttribute("aria-current", "true"); title.append(ux.icon("select-check")); }
+                entry.append(words, part);
+                const reason = [group.title, codes.length && `recorded ${codes.length === 1 ? "code" : "codes"} ${codes.join(", ")}${uncoded ? ` on ${format.format(coded)} of ${callsWord(group.calls)}` : ""}`].filter(Boolean).join(", ");
+                entry.setAttribute("aria-label", `${name}, ${reason}: ${part.textContent} of all failed calls. ${active ? "Remove the filter" : "Show only those interactions"}`);
+                quick.append(entry);
             }
-            // The shared code, else the codes its calls recorded (most frequent first), so a reason is never just its kind.
-            // The row names the leading code on its own short line; the tooltip and accessible name list every code,
-            // and how many calls recorded none, so one listed code isn't read as every call's.
-            const codes = (group.code ? [group.code] : group.codes ?? []).filter(code => code && !group.title?.includes(code));
-            const uncoded = group.code ? 0 : group.uncodedCalls ?? 0, coded = group.calls - uncoded;
-            const codeLine = !codes.length ? ""
-                : codes.length > 1 ? `${codes[0]} +${format.format(codes.length - 1)} more`
-                : uncoded ? `${codes[0]} ${share(coded, group.calls)} (${format.format(coded)})` : codes[0];
-            const codeDetail = !codes.length ? "" : `recorded ${codes.length === 1 ? "code" : "codes"} ${codes.join(", ")}`
-                + (uncoded ? `; ${format.format(uncoded)} of ${format.format(group.calls)} ${group.calls === 1 ? "call" : "calls"} recorded none` : "");
-            const reason = [group.title, codeDetail].filter(Boolean).join(", ");
-            const label = el("span", "");
-            // Under its tool's heading a row needs only the reason; on its own it names the tool first.
-            if (!figureReasonsOpen) label.append(el("span", "analyze-figure-tool", tool));
-            label.append(el("span", "analyze-figure-reason", group.title));
-            if (codeLine) label.append(el("span", "analyze-figure-reason analyze-figure-code", codeLine));
-            const row = filterRow({ key: "failure", value: group.id, active: route.failure === group.id, label: "", part: group.calls, whole: failedCalls, bar: true,
-                description: `the ${format.format(group.interactions)} ${group.interactions === 1 ? "interaction" : "interactions"} where ${group.tool ?? "a tool"} failed: ${reason}` });
-            row.querySelector(".analyze-figure-label").replaceChildren(label);
-            if (figureReasonsOpen) row.classList.add("analyze-figure-grouped");
-            row.setAttribute("aria-label", `${tool}, ${reason}: ${row.querySelector(".analyze-figure-amount").textContent} of failed calls. ${route.failure === group.id ? "Remove the filter" : "Show only those interactions"}`);
-            why.append(row);
+            item.append(summary, quick);
+            why.append(item);
         }
-        if (reasons.length > 3) {
-            const hiddenCount = reasons.length - (figureReasonsOpen ? 3 : shown.length);
-            const more = figureAction(figureReasonsOpen ? "Show fewer reasons" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "reason" : "reasons"} by tool`,
-                figureReasonsOpen ? "show-fewer" : "show-more", () => {
-                    figureReasonsOpen = !figureReasonsOpen;
+        // Chats behind these failures that WIRE couldn't read in full: one quiet line, shown while a tool is open.
+        const failureChats = new Set(reasons.flatMap(group => group.sourceSessionIds ?? []));
+        const gaps = (workspaceState.evidence?.sessions ?? []).filter(chat => failureChats.has(chat.sessionId) && chat.readGap).length;
+        if (gaps) why.append(el("p", "analyze-figure-note analyze-figure-quick-note",
+            `${format.format(gaps)} of ${format.format(failureChats.size)} ${failureChats.size === 1 ? "chat" : "chats"} ${gaps === 1 ? "wasn’t" : "weren’t"} fully read; counts may be low.`));
+        if (tools.length > 3) {
+            const more = tools.length - 3;
+            const toggle = figureAction(figureToolsAll ? "Show fewer tools" : `Show ${format.format(more)} more ${more === 1 ? "tool" : "tools"}`,
+                figureToolsAll ? "show-fewer" : "show-more", () => {
+                    figureToolsAll = !figureToolsAll;
                     renderFigures(percentages.referenceModel(), usage);
                     $("analyzeFigureReasonsToggle")?.focus();
                 }, "analyzeFigureReasonsToggle");
-            more.setAttribute("aria-expanded", String(figureReasonsOpen));
-            why.append(more);
+            toggle.setAttribute("aria-expanded", String(figureToolsAll));
+            why.append(toggle);
         }
         figures.push(why);
         // Tokens: the same verified totals as Token usage, split into what was read from cache, new input and output,
