@@ -511,6 +511,37 @@ metadata.
 - Installing this reader doesn't rewrite already-consumed historical
   completions.
 
+#### Copilot's call facts
+
+WIRE keeps a few facts Copilot records about each Work IQ call and chat. It
+keeps only sizes, limits, codes and versions, never result text.
+
+- **Per Work IQ call**, from the completion's telemetry:
+  - whether Copilot saved the result to a file instead of handing it to the
+    model, with the result's original size;
+  - the large-result limit;
+  - the chat context in use and its limit;
+  - for a failed call, Copilot's failure type and the step it failed at.
+- **Per interaction**, from the chat's start record: the Copilot version and
+  the reasoning effort the chat started with. Model or effort changes during a
+  chat aren't read.
+- Other telemetry, such as file IDs and tool sources, isn't read.
+
+A missing fact is never zero:
+
+- **Not recorded**: the completion has no such facts; Copilot didn't record
+  them.
+- **Not kept**: WIRE saved the call before it kept these facts, and the chat's
+  history is gone.
+
+Calls and chats WIRE saved before it kept these facts are filled in by
+ordinary collection (`COPILOT_FACTS_READ_VERSION`). It reads each collected
+chat that has such a call or interaction again from its start, once, in
+bounded pages across cycles. Between cycles it keeps only its read position.
+It adds only these facts, and only to calls whose completion ID, time and
+outcome match. A chat over the read limits, or whose history is gone, keeps
+what was saved. No Check or Confirm is needed.
+
 ### Event reading and committed progress
 
 The reader follows this order:
