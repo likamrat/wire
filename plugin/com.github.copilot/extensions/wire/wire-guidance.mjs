@@ -433,7 +433,7 @@ function copilotAnswer(input, result) {
     else {
         if (asked.has("version")) parts.push([chatsLine("Copilot version"), ...ch.copilotVersions.map(item => `- ${item.label}: ${item.text}`)].join("\n"));
         if (asked.has("effort")) parts.push([chatsLine("Effort setting"), ...ch.effort.map(item => `- ${item.label}: ${item.text}`),
-            ...(ch.effortByModel?.length ? ["By model, counted in interactions:", ...ch.effortByModel.map(item => `- ${item.model}: ${[...item.effort.map(e => `${e.label} ${e.text}`), item.notKept.count ? `setup not kept ${item.notKept.text}` : null].filter(Boolean).join(", ")}`)] : [])].join("\n"));
+            ...(ch.effortByModel?.length ? ["By model:", ...ch.effortByModel.map(item => `- ${item.model} (${plural(item.interactions, "interaction")}): ${[...item.effort.map(e => `${e.label} ${e.text}`), item.notKept.count ? `setup not kept ${item.notKept.text}` : null].filter(Boolean).join(", ")}`)] : [])].join("\n"));
     }
     return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6) };
 }

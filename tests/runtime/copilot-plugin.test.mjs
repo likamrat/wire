@@ -4218,13 +4218,13 @@ test("a question about Copilot's own record of a period's calls (saved to a file
         chatFullness: { measured: share(8, 8), median: "25.6%", highest: "40.0%", overHalf: share(0, 8) },
         failures: { calls: 1, kept: share(1, 1), withCopilotRecord: share(1, 1), byType: [] },
         chats: { count: 3, kept: share(2, 3), notKept: share(1, 3), copilotVersions: [], effort: [{ value: "high", label: "High effort", ...share(1, 2) }, { value: null, label: "Effort not recorded", ...share(1, 2) }],
-            effortByModel: [{ model: "Claude Opus 5.5", interactions: 4, notKept: share(1, 4), effort: [{ value: "high", label: "High effort", ...share(3, 3) }] }] } };
+            effortByModel: [{ model: "Claude Opus 5.5", interactions: 4, notKept: share(1, 4), effort: [{ value: "high", label: "High effort", ...share(3, 4) }] }] } };
     const result = { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 10, succeeded: 9, failed: 1 }, groups: [{ label: "workiq-fetch", calls: 10, succeeded: 9, failed: 1 }], copilotFacts };
     const file = guide("wire_query", { days: 30, copilotAsked: ["file"] }, result);
     assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
     assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\.\nCopilot puts results over 20 KB/);
     assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
     const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
-    assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model, counted in interactions:\n- Claude Opus 5\.5: High effort 100% \(3\), setup not kept 25% \(1\)/);
+    assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model:\n- Claude Opus 5\.5 \(4 interactions\): High effort 75% \(3\), setup not kept 25% \(1\)/);
     assert.doesNotMatch(effort.answerBlock + effort.answer.replace("Never say WIRE doesn't record", ""), /doesn't record/);
 });
