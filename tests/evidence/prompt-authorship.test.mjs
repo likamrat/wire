@@ -1013,6 +1013,8 @@ test("a sparse saved start receives its matching late completion and author thro
         assert.deepEqual(target.userPrompt, record.userPrompt);
         assert.deepEqual(target.toolCalls, [{ ...savedStart, completionEventId: end.id, completedAt: end.timestamp,
             durationMs: Date.parse(end.timestamp) - Date.parse(savedStart.startedAt), reportedOutcome: "succeeded", toolSucceeded: true,
+            // The late completion is the original entry, so Copilot's own call facts come with it; this one recorded none.
+            copilotFacts: { version: 1, status: "not-recorded" },
             resultEvidence: { version: 1, source: "sdk-result", contentStatus: "not-supplied",
                 applicationError: null, statusCode: null, resultCount: null } }]);
         assert.equal(saved.evidence.flatMap(row => row.toolCalls).filter(call => call.toolCallId === human.callId).length, 1);
