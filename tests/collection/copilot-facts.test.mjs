@@ -50,7 +50,7 @@ async function installation(t, events) {
     const collector = await createCollector(context, { timers: false });
     t.after(() => collector.close());
     await collector.configure({ ...config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
-    return { context, collector, file };
+    return { context, collector, file, config };
 }
 
 async function settle(app) {
@@ -138,6 +138,31 @@ test("a call whose history is gone stays without the facts, shown as not kept", 
     assert.deepEqual(callFactsReading(calls.get("call-1")), { kept: false });
 });
 
+test("an archived chat past the app's bounded list gets its calls' facts whenever its calls are shown", async t => {
+    const app = await installation(t, chat());
+    const first = await settle(app);
+    await replaceEvidence(app.context, records => ({ records: records.map(({ chatSetup: _setup, ...record }) => ({ ...record,
+        toolCalls: record.toolCalls.map(({ copilotFacts: _facts, ...call }) => call) })), importCoverage: first.state.importCoverage }));
+    // The chat is archived and more than the bounded list of archived chats sort before it, so the app names it by ID only.
+    const { maxSessions } = (await import("../../lib/source-metadata.mjs")).DISCOVERY_LIMITS;
+    const db = new DatabaseSync(app.config.appDbPath);
+    try {
+        db.exec("BEGIN");
+        db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run("2026-12-01T00:00:00Z", sourceId);
+        const insert = db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)");
+        for (let n = 0; n < maxSessions; n++) insert.run(`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, "Archived", "chat", "2026-10-01T00:00:00Z", "local");
+        db.exec("COMMIT");
+    } finally { db.close(); }
+    const hidden = await settle(app);
+    assert.equal(hidden.calls.get("call-1").copilotFacts, undefined, "archived chats are off: its calls aren't shown, so they aren't read");
+    await app.collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5, archivedChats: true });
+    const { state, calls } = await settle(app);
+    assert.deepEqual(state.importCoverage.dynamic.archivedBeyondLimit, [sourceId]);
+    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
+    assert.deepEqual(calls.get("call-2").copilotFacts.failure, { category: "server_error", stage: "invoke" });
+    assert.equal(state.evidence[0].chatSetup.copilotVersion, "1.0.200");
+});
+
 test("a period's reading counts saved-to-file calls, failure types, versions and effort, with not kept apart from not recorded", async t => {
     const app = await installation(t, chat());
     const { state } = await settle(app);
@@ -169,4 +194,13 @@ test("a period's reading names each list's five largest entries and counts the r
     assert.deepEqual(facts.savedToFile.byTool.at(-1), { tool: "3 other tools", count: 3, of: 8, text: "37.5% (3)" });
     assert.deepEqual(facts.chats.effortByModel.at(-1), { model: "3 other models", interactions: 3, notKept: { count: 0, of: 3, text: "0% (0)" },
         effort: [{ label: "High effort", count: 3, of: 3, text: "100% (3)" }] });
+});
+
+test("a completion larger than one read page still gives its call's facts when they're read again from the chat", async t => {
+    const app = await installation(t, chat({ payload: "x".repeat(5 * 1024 * 1024) }));
+    const first = await settle(app);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(({ copilotFacts: _facts, ...call }) => call) })), importCoverage: first.state.importCoverage }));
+    const { calls } = await settle(app);
+    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
 });

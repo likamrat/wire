@@ -137,6 +137,13 @@ test("a shared folder gives the CLI only chats the app doesn't list and the CLI 
     const incomplete = await discoverCliRoster("cli-windows", { sessionRoot: root, paused: false }, { ...app, counts: { skippedByLimit: 1 } }, { appSessionRoot: root });
     assert.equal(incomplete.state, "app-list-incomplete");
     assert.equal(incomplete.roster.length, 0);
+    // Past the app's bounded list its chats are named by ID only: with every one named (an ID no folder can carry aside), the list
+    // is complete, and a named chat stays the app's even when the CLI wrote it.
+    const beyond = { ...app, archivedBeyondLimit: [ids[1]], roster: [], counts: { skippedByLimit: 2, skippedInvalidIds: 1 } };
+    const named = await discoverCliRoster("cli-windows", { sessionRoot: root, paused: false }, beyond, { appSessionRoot: root });
+    assert.deepEqual(named.roster.map(row => row.sessionId), [qualifiedSessionId("cli-windows", ids[0])]);
+    const unnamed = await discoverCliRoster("cli-windows", { sessionRoot: root, paused: false }, { ...beyond, counts: { skippedByLimit: 3, skippedInvalidIds: 1 } }, { appSessionRoot: root });
+    assert.equal(unnamed.state, "app-list-incomplete");
     // A separate home without the app also owns older CLI chats that recorded no client name.
     const own = await discoverCliRoster("cli-wsl", { sessionRoot: root, paused: false }, app, { appSessionRoot: path.join(os.tmpdir(), "elsewhere", "session-state") });
     assert.deepEqual(own.roster.map(row => rawSessionId(row.sessionId)), [ids[0], ids[1], ids[3]]);

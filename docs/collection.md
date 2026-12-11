@@ -171,7 +171,9 @@ other CLI's.
 - **Ownership.** The app writes to the same Windows `session-state` folder.
   A chat there belongs to the Windows CLI only when the app's complete chat
   list doesn't include it and its own `workspace.yaml` names the
-  `github/cli` client. If the app's list can't be read completely, WIRE
+  `github/cli` client. The app's list is complete when every chat past its
+  bounded full list is named by ID; an ID no chat folder can carry doesn't
+  count. If the app's list can't be read completely, WIRE
   attributes nothing in that folder to the CLI. In a home without the app's
   `data.db`, chats with no recorded client also belong to the CLI; another
   named client never does.
@@ -531,16 +533,19 @@ A missing fact is never zero:
 
 - **Not recorded**: the completion has no such facts; Copilot didn't record
   them.
-- **Not kept**: WIRE saved the call before it kept these facts, and the chat's
-  history is gone.
+- **Not kept**: WIRE has no history to read them from: the chat's history
+  file is gone, or its completion is too large to read.
 
-Calls and chats WIRE saved before it kept these facts are filled in by
-ordinary collection (`COPILOT_FACTS_READ_VERSION`). It reads each collected
-chat that has such a call or interaction again from its start, once, in
-bounded pages across cycles. Between cycles it keeps only its read position.
-It adds only these facts, and only to calls whose completion ID, time and
-outcome match. A chat over the read limits, or whose history is gone, keeps
-what was saved. No Check or Confirm is needed.
+Every call WIRE shows takes these facts from its chat's history file, in
+ordinary collection: the same chats whose calls WIRE shows, including, with
+archived chats included, archived chats past the app's bounded list that WIRE
+holds activity from. A call saved without them is read again from its chat's
+start (`COPILOT_FACTS_READ_VERSION`), in bounded pages across cycles, keeping
+only the read position between cycles. A completion larger than a page is
+read in pieces within the cycle's budget; one that didn't fit is read again in
+a later cycle, at most three times. Only these facts are added, and only to
+calls whose completion ID, time and outcome match. No Check or Confirm is
+needed.
 
 ### Event reading and committed progress
 
