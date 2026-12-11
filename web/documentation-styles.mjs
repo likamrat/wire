@@ -70,7 +70,6 @@ export const documentationStyles = `
 .docs-source-status:has([role=status]:empty){display:none}
 .docs-source-status button{white-space:nowrap}
 @container docs (max-width:480px){.docs-library{gap:var(--space-xs)}.docs-library-title{font-size:var(--type-body)}.docs-library-trigger{margin-inline-start:auto}}
-@media(prefers-reduced-motion:no-preference){.docs-library-menu:popover-open{animation:docs-picker-appear 120ms ease-out}@keyframes docs-picker-appear{from{opacity:0}to{opacity:1}}}
 .docs-text-button,.docs-asset-link{display:inline-flex;align-items:center;gap:var(--pill-gap)}
 #documentationView :is(.docs-text-button,.docs-image-dialog button:not(.icon-only)):focus-visible{outline:none}
 #documentationView :is(.docs-text-button,.docs-image-dialog button:not(.icon-only)):focus-visible::before{outline:2px solid var(--focus);outline-offset:2px}

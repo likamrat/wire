@@ -76,8 +76,6 @@ export const selectStyles = `
  font:var(--type-control)/var(--leading-control) var(--font);scrollbar-width:thin;scrollbar-color:var(--control) transparent;
 }
 .select-popup::backdrop {background:transparent}
-.select-popup:popover-open {animation:select-reveal var(--control-reveal-duration) ease-out}
-@keyframes select-reveal {from {opacity:0} to {opacity:1}}
 .select-option {
  display:grid;grid-template-columns:minmax(0,1fr) 20px;align-items:center;column-gap:10px;
  min-height:44px;padding:var(--space-sm) var(--choice-row-inset);border-radius:var(--radius-field);cursor:pointer;overflow-wrap:anywhere;
@@ -213,6 +211,5 @@ export const selectStyles = `
 }
 @media(prefers-reduced-motion:reduce) {
  .select-trigger::before,.select-trigger .select-chevron {transition:none}
- .select-popup:popover-open {animation:none}
 }
 `;

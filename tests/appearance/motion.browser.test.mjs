@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chromium, expect } from "@playwright/test";
+import { createExportController } from "../../lib/export.mjs";
+import { startServer } from "../../lib/server.mjs";
+import { privateFixture, chooseTheme } from "../support/helpers.mjs";
+import { frontendRecords } from "../support/frontend-fixture.mjs";
+
+// Records what the page actually runs: each transition's timing and starting keyframe, and each list-row entrance.
+function recordMotion() {
+    window.__transitions = []; window.__entrances = [];
+    document.addEventListener("transitionrun", event => {
+        const animation = event.target.getAnimations?.().find(item => item.transitionProperty === event.propertyName);
+        if (!animation || !event.target.matches?.(".select-popup")) return;
+        const { duration } = animation.effect.getTiming(), [from] = animation.effect.getKeyframes();
+        window.__transitions.push({ property: event.propertyName, duration, from: from?.[event.propertyName] });
+    }, true);
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+        if (this.matches?.("#activityList article")) window.__entrances.push({ key: this.dataset.viewKey, delay: options?.delay ?? 0, duration: options?.duration });
+        return animate.call(this, keyframes, options);
+    };
+}
+
+for (const frontend of [undefined, "react"]) {
+    test(`motion: menus open from their control, presses give way, new rows enter in turn, and reduced motion only fades (${frontend ?? "standalone"})`, async t => {
+        const { context } = await privateFixture(t, frontendRecords(60));
+        const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, frontend });
+        t.after(() => runtime.close());
+        const browser = await chromium.launch(); t.after(() => browser.close());
+        const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, timezoneId: "UTC", reducedMotion: "no-preference" });
+        page.setDefaultTimeout(7500);
+        const errors = []; page.on("pageerror", error => errors.push(error.message));
+        t.after(() => assert.deepEqual(errors, []));
+        await page.addInitScript(recordMotion);
+        await page.goto(runtime.url);
+        await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+        const rows = page.locator("#activityList article[data-view-key]");
+        await expect(rows.first()).toBeVisible();
+
+        // The first rows enter one after another from the shared tokens, at most eight of them.
+        const first = await page.evaluate(() => window.__entrances);
+        assert.equal(first.length, Math.min(8, await rows.count()));
+        assert.deepEqual(first.map(entry => [entry.delay, entry.duration]), first.map((_, index) => [index * 50, 280]));
+        // Another page is a new set of rows; coming back to rows already shown doesn't replay them.
+        await page.evaluate(() => { window.__entrances = []; });
+        await page.locator("#activityView").getByRole("button", { name: "Next", exact: true }).first().click();
+        await expect.poll(() => page.evaluate(() => window.__entrances.length)).toBeGreaterThan(1);
+        await page.evaluate(() => { window.__entrances = []; });
+        await page.locator('a[href^="/reports"]:visible').first().click();
+        await page.goBack();
+        await expect(rows.first()).toBeVisible();
+        await page.waitForTimeout(300);
+        assert.deepEqual(await page.evaluate(() => window.__entrances), []);
+
+        const trigger = page.locator("#activityUsageSort-control"), popup = page.locator(".select-popup");
+        for (const theme of ["light", "dark"]) {
+            await chooseTheme(page, theme);
+            // Light opens below the trigger, Dark above it, so both placements are checked.
+            await trigger.evaluate((node, block) => node.scrollIntoView({ block }), theme === "light" ? "center" : "end");
+            await page.evaluate(() => { window.__transitions = []; });
+            await trigger.focus(); await page.keyboard.press("Enter");
+            await page.waitForFunction(() => document.querySelector(".select-popup:popover-open")?.getAnimations().length === 0);
+            const opened = await page.evaluate(() => window.__transitions);
+            const transform = opened.find(entry => entry.property === "transform"), opacity = opened.find(entry => entry.property === "opacity");
+            assert.ok(transform && opacity, JSON.stringify(opened));
+            assert.deepEqual([transform.duration, opacity.duration], [280, 260], theme);
+            // It grows from a point just past the trigger edge (an 8px drop plus the scale), on whichever side it was placed.
+            const side = await popup.evaluate(node => node.dataset.side);
+            assert.equal(side, theme === "light" ? "bottom" : "top");
+            assert.equal(transform.from, "scale(0.95)", theme);
+            const [originY, height] = await popup.evaluate(node => [parseFloat(getComputedStyle(node).transformOrigin.split(" ")[1]), node.offsetHeight]);
+            assert.ok(Math.abs(side === "top" ? originY - height - 160 : originY + 160) < 1, `${theme} origin ${originY} of ${height}`);
+            // Placement uses layout sizes, so the settled menu sits its 6px gap from the trigger.
+            const [box, menu] = await Promise.all([trigger.boundingBox(), popup.boundingBox()]);
+            const gap = side === "top" ? box.y - (menu.y + menu.height) : menu.y - (box.y + box.height);
+            assert.ok(Math.abs(gap - 6) < 1, `${theme} gap ${gap}`);
+            assert.deepEqual(await popup.evaluate(node => [getComputedStyle(node).opacity, getComputedStyle(node).transform]), ["1", "none"]);
+            // Escape returns keyboard focus to the trigger, still visibly focused.
+            await page.keyboard.press("Escape");
+            await expect(trigger).toBeFocused();
+            assert.ok(await trigger.evaluate(node => node.matches(":focus-visible")));
+        }
+
+        // A held button gives way without moving anything around it; releasing elsewhere doesn't activate it.
+        const button = page.locator("#analyzeToolbar button").filter({ hasText: /^\s*Filters\s*$/ });
+        await button.scrollIntoViewIfNeeded();
+        const layout = () => button.evaluate(node => [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight,
+            node.nextElementSibling?.offsetLeft ?? null, node.previousElementSibling?.offsetLeft ?? null]);
+        const before = await layout(), area = await button.boundingBox();
+        await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2); await page.mouse.down();
+        await expect.poll(() => button.evaluate(node => getComputedStyle(node).transform)).toBe("matrix(0.95, 0, 0, 0.95, 0, 0)");
+        assert.deepEqual(await layout(), before);
+        await page.mouse.move(5, 5); await page.mouse.up();
+        await expect.poll(() => button.evaluate(node => getComputedStyle(node).transform)).toBe("none");
+        await expect(page.locator("#analyzeFilterDialog[open]")).toHaveCount(0);
+
+        // Reduced motion: the menu only fades, a held button keeps its place and new rows appear at once.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.evaluate(() => { window.__transitions = []; window.__entrances = []; });
+        await trigger.scrollIntoViewIfNeeded();
+        await trigger.click();
+        await expect(page.locator(".select-popup:popover-open")).toHaveCount(1);
+        await page.waitForFunction(() => document.querySelector(".select-popup:popover-open")?.getAnimations().length === 0);
+        assert.deepEqual((await page.evaluate(() => window.__transitions)).map(entry => [entry.property, entry.duration]), [["opacity", 120]]);
+        assert.equal(await popup.evaluate(node => getComputedStyle(node).transform), "none");
+        await page.keyboard.press("Escape");
+        await button.scrollIntoViewIfNeeded();
+        const held = await button.boundingBox();
+        await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2); await page.mouse.down();
+        assert.equal(await button.evaluate(node => getComputedStyle(node).transform), "none");
+        await page.mouse.move(5, 5); await page.mouse.up();
+        await page.locator("#activityView").getByRole("button", { name: "Next", exact: true }).first().click();
+        await page.waitForTimeout(200);
+        assert.deepEqual(await page.evaluate(() => window.__entrances), []);
+    });
+}

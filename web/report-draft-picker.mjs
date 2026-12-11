@@ -176,6 +176,7 @@ export function createReportDraftPicker({ api, ux, searchFields, normalize, bloc
             panel.style.maxWidth = `${w - 16}px`;
             panel.style.left = `${Math.max(8, Math.min(r.left, w - panel.offsetWidth - 8))}px`;
             const up = r.bottom + panel.offsetHeight + 8 > h && r.top > h - r.bottom;
+            panel.dataset.side = up ? "top" : "bottom";
             panel.style.top = `${Math.max(8, Math.min(up ? r.top - panel.offsetHeight - 4 : r.bottom + 4, h - panel.offsetHeight - 8))}px`;
         }
         function filter() {

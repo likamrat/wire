@@ -14,12 +14,12 @@ export const accountSettingsStyles = `
 .wire-account-copy>span {font-size:var(--type-control);line-height:1.3}
 .wire-account-copy>small {font-size:var(--type-caption);line-height:1.4;color:var(--muted)}
 .wire-account-trigger .wire-account-avatar {width:28px;height:28px}
-.wire-account-menu {--paper:var(--floating-paper);--pill-fill:var(--paper);--account-ease:cubic-bezier(.16,1,.3,1);position:fixed;inset:auto;margin:0;width:min(304px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:8px;border:1px solid var(--rule);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:var(--surface-shadow);opacity:0;transform:translateY(6px) scale(.97);transform-origin:24px 100%;transition:opacity 140ms ease-out,transform 140ms ease-out,overlay 140ms allow-discrete,display 140ms allow-discrete}
-.wire-account-menu:popover-open {opacity:1;transform:none;transition:opacity 200ms var(--account-ease),transform 240ms var(--account-ease),overlay 240ms allow-discrete,display 240ms allow-discrete}
-@starting-style {.wire-account-menu:popover-open {opacity:0;transform:translateY(6px) scale(.97)}}
-.wire-account-submenu {width:min(240px,calc(100vw - 24px));transform:translateX(-4px);transform-origin:0 0}
-.wire-account-submenu:popover-open {transition:opacity 160ms var(--account-ease),transform 180ms var(--account-ease),overlay 180ms allow-discrete,display 180ms allow-discrete}
-@starting-style {.wire-account-submenu:popover-open {opacity:0;transform:translateX(-4px)}}
+.wire-account-menu {--paper:var(--floating-paper);--pill-fill:var(--paper);position:fixed;inset:auto;margin:0;width:min(304px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:8px;border:1px solid var(--rule);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:var(--surface-shadow);opacity:0;transform-origin:24px 100%;transition:opacity var(--motion-exit) ease-in,overlay var(--motion-exit) allow-discrete,display var(--motion-exit) allow-discrete}
+.wire-account-menu:popover-open {opacity:1;transform:none;transition:opacity var(--motion-menu-in) var(--motion-ease-out),transform var(--motion-menu-move) var(--motion-ease-out),overlay var(--motion-menu-move) allow-discrete,display var(--motion-menu-move) allow-discrete}
+@starting-style {.wire-account-menu:popover-open {opacity:0;transform:translateY(var(--motion-menu-shift)) scale(var(--motion-menu-scale))}}
+.wire-account-submenu {width:min(240px,calc(100vw - 24px));transform-origin:0 0}
+.wire-account-submenu:popover-open {transition:opacity var(--motion-submenu-in) var(--motion-ease-out),transform var(--motion-submenu-in) var(--motion-ease-out),overlay var(--motion-submenu-in) allow-discrete,display var(--motion-submenu-in) allow-discrete}
+@starting-style {.wire-account-submenu:popover-open {opacity:0;transform:translateX(calc(-1 * var(--motion-submenu-shift)))}}
 .wire-account-identity {display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 14px}
 .wire-account-identity .wire-account-avatar {width:40px;height:40px}
 .wire-account-identity>div {min-width:0}
@@ -66,7 +66,8 @@ export const accountSettingsStyles = `
 }
 @media(prefers-reduced-motion:reduce) {
  .wire-account-trigger {animation:none!important;transition:none!important}
- .wire-account-menu,.wire-account-menu:popover-open {transform:none;transition-property:opacity,overlay,display;transition-duration:120ms}
+ /* A short fade moves nothing; like the notices, it outranks the page-wide reset. */
+ .wire-account-menu,.wire-account-menu:popover-open {transform:none;transition:opacity var(--motion-reduced-fade) ease-out,overlay var(--motion-reduced-fade) allow-discrete,display var(--motion-reduced-fade) allow-discrete!important}
  @starting-style {.wire-account-menu:popover-open {transform:none}}
 }
 @media(forced-colors:active) {

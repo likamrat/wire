@@ -65,6 +65,7 @@ import { createAnalyzeScope } from "./analyze-scope.mjs";
 import { createAnalyzeTrendsEntry } from "./analyze-trends-entry.mjs";
 import { mountAnalyzeReferenceEntry } from "./analyze-reference-entry.mjs";
 import { mountScrollJump } from "./scroll-jump.mjs";
+import { mountListEntrance } from "./list-entrance.mjs";
 import { mountChartReference, chartReferenceFacts } from "./chart-reference.mjs";
 import { createChartReferenceState } from "./chart-reference-state.mjs";
 import { mountAnalyzeControls } from "./analyze-controls.mjs";
@@ -109,7 +110,7 @@ function factories() {
         createReportSaveIdentity, reportWorkspacePresentation, reportFileChoices, createDateRangeCalendar,
         mountTrends: options => mountTrends({ ...options, createCalendar: createDateRangeCalendar, mountChart: mountTrendsChart, createTrendPairModel, mountTrendPair }),
         createReportExperience: options => createReportExperience({ ...options, createCalendar: createDateRangeCalendar }),
-        createReportSaveWarning, decoratePreparedReport, enhanceReportReading, mountSavedReportBrief, mountAnalyzeReferenceEntry, mountScrollJump,
+        createReportSaveWarning, decoratePreparedReport, enhanceReportReading, mountSavedReportBrief, mountAnalyzeReferenceEntry, mountScrollJump, mountListEntrance,
         chartReference: { facts: chartReferenceFacts, mount: options => mountChartReference({ ...options, createState: createChartReferenceState }) },
         liveSearch: { presentHit: searchHitPresentation,
             mount: options => mountLiveSearch({ ...options, contract: searchContract, presentHit: searchHitPresentation }),

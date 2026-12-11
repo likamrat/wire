@@ -841,6 +841,8 @@ test("report menus keep the native choice inside its paint and aligned with the 
     await page.keyboard.press("Escape");
     await expect(formats).toBeFocused();
     async function inspectRows(selector) {
+        // Measure the settled menu, not its opening motion.
+        await page.waitForFunction(() => [...document.querySelectorAll(":popover-open")].every(node => node.getAnimations().length === 0));
         const rows = page.locator(selector);
         const boxes = await rows.evaluateAll(nodes => nodes.map(node => {
             const input = node.querySelector("input").getBoundingClientRect(), row = node.getBoundingClientRect();

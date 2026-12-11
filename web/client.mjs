@@ -653,6 +653,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         host: $("analyzeReferenceEntry"), trigger: $("openChartReference"), openReference: openChartReference,
     });
     const scrollJump = assessmentFactories.mountScrollJump({ host: $("workspace"), icon: name => ux.icon(name), focusTop: () => $("pageTitle") });
+    assessmentFactories.mountListEntrance({ hosts: [$("activityList"), $("bundleList")] });
     const analyzeControls = assessmentFactories.mountAnalyzeControls(ux, {
         api, motionTiming: sidebar.timing,
         closeSelect: () => selectControls?.close(), closeNavigation: () => sidebar.close(false),
@@ -8831,9 +8832,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         } catch (error) { if (error instanceof RangeError) return null; throw error; }
     }
     function positionSavedMenu(menu, trigger) {
-        const box = trigger.getBoundingClientRect(), bounds = menu.getBoundingClientRect();
-        menu.style.left = Math.max(12, Math.min(innerWidth - bounds.width - 12, box.right - bounds.width)) + "px";
-        menu.style.top = (box.bottom + bounds.height + 8 <= innerHeight ? box.bottom + 8 : Math.max(12, box.top - bounds.height - 8)) + "px";
+        // Layout sizes, not painted boxes: the opening motion scales the menu while it's placed.
+        const box = trigger.getBoundingClientRect(), width = menu.offsetWidth, height = menu.offsetHeight;
+        const below = box.bottom + height + 8 <= innerHeight;
+        menu.dataset.side = below ? "bottom" : "top";
+        menu.style.left = Math.max(12, Math.min(innerWidth - width - 12, box.right - width)) + "px";
+        menu.style.top = (below ? box.bottom + 8 : Math.max(12, box.top - height - 8)) + "px";
     }
     function savedReportMenu(trigger, entries, host, current, listeners) {
         const menu = el("div", "saved-report-menu");

@@ -198,6 +198,7 @@ export function createEvidenceUX(icons, operations) {
             const availableBelow = Math.min(innerHeight-pad*2, innerHeight - box.bottom - gap - pad);
             const availableAbove = Math.min(innerHeight-pad*2, box.top - gap - pad);
             const above = availableBelow < panel.scrollHeight && availableAbove > availableBelow;
+            panel.dataset.side = above ? "top" : "bottom";
             panel.style.maxHeight = Math.max(64, above ? availableAbove : availableBelow) + "px";
             panel.style.left = Math.max(pad, Math.min(box.left, width - panel.offsetWidth - pad)) + "px";
             panel.style.top = Math.max(pad, Math.min(innerHeight - pad - panel.offsetHeight,

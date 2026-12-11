@@ -117,10 +117,11 @@ export function createSelectControls(ux, { decorateOption = () => {}, onClose = 
         const above = availableBelow < wanted && availableAbove > availableBelow;
         const available = Math.max(0, above ? availableAbove : availableBelow);
         popup.style.maxHeight = Math.min(limit, available, height - edge * 2) + "px";
-        const popupWidth = popup.getBoundingClientRect().width;
+        // Layout sizes, not painted boxes: the opening motion scales the popup while it's placed.
+        const popupWidth = parseFloat(getComputedStyle(popup).width);
         const anchorLeft = getComputedStyle(active.wrapper).justifySelf === "end" ? box.right - popupWidth : box.left;
         popup.style.left = Math.max(left + edge, Math.min(anchorLeft, left + width - popupWidth - edge)) + "px";
-        const popupHeight = popup.getBoundingClientRect().height;
+        const popupHeight = parseFloat(getComputedStyle(popup).height);
         const anchorTop = above ? box.top - popupHeight - gap : box.bottom + gap;
         popup.style.top = Math.max(top + edge, Math.min(anchorTop, top + height - popupHeight - edge)) + "px";
         popup.dataset.side = above ? "top" : "bottom";
