@@ -1364,7 +1364,21 @@ test("compiled Trends keeps the reading anchor across refinements, compare, empt
         await page.route("**/api/trends", route => route.fulfill({ status:503,json:{error:"Invented read failure"} }), {times:1});
         await applyService("Mail"); await expect(view.locator(".notice")).toContainText("Invented read failure");
     }, {scene:true});
-    await watch("retry original filter", async () => { await choose(view,"Read stored activity"); await expect(panel.locator(".trends-index-scope")).toContainText("2 dated calls"); });
+    // A person clicks the visible part of the retry button, which sits partly below the window. A real pointer click there,
+    // not locator.click(): Playwright scrolls a target fully into view when it retries a click, which moves the page itself.
+    await watch("retry original filter", async () => {
+        const button = view.getByRole("button", { name: "Read stored activity", exact: true });
+        // Its notice can still be settling into place; read the position once it holds still across two frames.
+        let retry = null;
+        await expect.poll(async () => {
+            const before = await button.boundingBox();
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            retry = await button.boundingBox();
+            return JSON.stringify(before) === JSON.stringify(retry);
+        }).toBe(true);
+        const viewport = page.viewportSize(), y = (retry.y + Math.min(retry.y + retry.height, viewport.height)) / 2;
+        assert.ok(retry.y < viewport.height - 4, "The retry button is reachable without scrolling.");
+        await page.mouse.click(retry.x + retry.width / 2, y); await expect(panel.locator(".trends-index-scope")).toContainText("2 dated calls"); });
     let release, arrived;
     const gate = new Promise(resolve => { release = resolve; }), held = new Promise(resolve => { arrived = resolve; });
     t.after(() => release());

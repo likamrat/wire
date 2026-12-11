@@ -1758,12 +1758,15 @@ function shortenNativePolling(t) {
 async function waitForNativeRecords(app, expected) {
     // Automatic scheduling drains its backlog in bounded steps. Allow 5 s without durable progress, not 5 s in total.
     let until = performance.now() + 5000, lowestBacklog = Infinity, mostCommitted = -1;
+    const steps = [], started = performance.now();
     while (true) {
         const status = await app.collector.status(), state = await loadBoardState(app.context);
         assert.doesNotMatch(status.error ?? "", /wire_access_reentrant_call/, "A native timer must not run in a lifecycle callback's context.");
         const ids = (state.evidence ?? []).flatMap(record => record.toolCalls.map(call => call.toolCallId)).sort();
         assert.equal(ids.filter(id => !expected.includes(id)).length, 0, "Native scheduling committed a record that was not in the source.");
         const backlog = status.metrics.backlogBytes;
+        if (steps.at(-1)?.cycles !== status.metrics.cycles) steps.push({ at: Math.round(performance.now() - started),
+            cycles: status.metrics.cycles, stepMs: status.metrics.lastDurationMs ?? null, backlog });
         if (backlog < lowestBacklog || ids.length > mostCommitted) {
             lowestBacklog = Math.min(lowestBacklog, backlog); mostCommitted = Math.max(mostCommitted, ids.length);
             until = performance.now() + 5000;
@@ -1792,7 +1795,12 @@ async function waitForNativeRecords(app, expected) {
             assert.fail("Native scheduling made no durable progress for 5 s before committing the expected records. Collector: "
                 + JSON.stringify({ state: known.includes(status.state) ? status.state : "other",
                     backlogBytes: status.metrics?.backlogBytes ?? null, visitedSources: status.backfill?.visitedSources ?? null,
-                    committed: ids.length, expected: expected.length }));
+                    committed: ids.length, expected: expected.length,
+                    // Whether steps were slow, failing or not scheduled at all: completed steps, the last one's duration, the last failure.
+                    recentSteps: steps.slice(-6), waitedMs: Math.round(performance.now() - started),
+                    // Fixed codes only, never source text: what stopped the last step from advancing.
+                    lastFailure: status.lastFailure ? { code: status.lastFailure.code ?? null, stage: status.lastFailure.stage ?? null,
+                        sourceChange: status.lastFailure.sourceChange ?? null, causeCodes: status.lastFailure.causeCodes ?? null } : null }));
         }
         await nativeWait(5);
     }
