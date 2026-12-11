@@ -1590,14 +1590,14 @@
         {
             "name": "wire_update",
             "title": "Update the WIRE agent & skills",
-            "description": "Only when the user asks to update the WIRE agent & skills (the WIRE plugin), for example after a notice that a newer version is available. The first call changes nothing: it checks the published version and either says they're already the newest or returns the question to ask the user. Only after they answer yes, call it again with userAgreed true; that call runs Copilot's own plugin update for wire@wire and returns one line with the result and the reload step. Doesn't update WIRE itself, which updates from its own Update and restart.",
+            "description": "Only when the user asks to update the WIRE agent & skills (the WIRE plugin), for example after a notice that a newer version is available. The first call changes nothing: it checks the published version and either says they're already the newest or returns the question to ask the user (when the user's own message already says not to ask, it updates at once). Only after they answer yes, call it again with userAgreed true; that call runs Copilot's own plugin update for wire@wire and returns one line with the result and the reload step. Doesn't update WIRE itself, which updates from its own Update and restart.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "userAgreed": {
                         "type": "boolean",
-                        "description": "true only after the user answered yes (Update now) to the question this tool returned in this chat. Asking to update isn't that yes."
+                        "description": "true only after the user answered yes (Yes, update) to the question this tool returned in this chat. Asking to update isn't that yes."
                     }
                 }
             },

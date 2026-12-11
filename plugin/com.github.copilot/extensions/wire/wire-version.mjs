@@ -117,8 +117,12 @@ const consentForPlugin = createUpdateConsent({ file: process.env.COPILOT_PLUGIN_
 // Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
 // does for an existing install, and says the result in one line. It checks the published catalog first: nothing to update
 // is said at once, and an update is asked about before anything changes (a later call with the user's yes runs it).
+// The user's own message already says to go ahead without being asked ("you don't need to ask me", "go ahead", "no need to confirm"):
+// read from what they typed, never from the agent, so it's their consent.
+export const PREAPPROVED = /\b(?:(?:don'?t|do not|no need to|without|needn'?t)\s+(?:(?:need|have)\s+to\s+)?(?:ask|asking|confirm|confirming|check(?:ing)? with)\b|go ahead\b|just (?:do|update|install)\b)/i;
+
 export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null, latest = () => publishedVersion(),
-    userAgreed = false, chat = "this chat", consent = consentForPlugin } = {}) {
+    userAgreed = false, said = "", chat = "this chat", consent = consentForPlugin } = {}) {
     // One command per line; the last one ends in "wire@" on purpose, which reads as cut off unless it's said.
     if (localCopy) return { updated: false, answer: `${localCopy.notice}\n\n\`\`\`\n${localCopy.fix.split(/;\s*/).join("\n")}\n\`\`\`\n\nThe last command ends in "wire@" on purpose: it removes only the local copy and keeps wire@wire.` };
     const published = await Promise.resolve().then(latest).catch(() => null);
@@ -126,15 +130,20 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         await consent.clear(chat);
         return { updated: false, to: installed, published, answer: `The WIRE agent & skills are already the newest version (v${installed}).` };
     }
-    if (!(userAgreed && await consent.take(chat))) {
+    const approved = PREAPPROVED.test(String(said ?? ""));
+    if (!approved && !(userAgreed && await consent.take(chat))) {
         await consent.offer(chat);
-        const question = published ? `Update the WIRE agent & skills ${installed ? `from v${installed} ` : ""}to v${published} now?`
-            : `WIRE couldn't check which version of the WIRE agent & skills is published. Run Copilot's update for them${installed ? ` (now v${installed})` : ""} anyway?`;
-        return { updated: false, installed, published, question, choices: ["Update now", "Not now"],
+        // One plain question: what changes, then yes or no.
+        const from = installed ? ` from v${installed}` : "";
+        const question = published ? `This updates the WIRE agent & skills in Copilot${from} to v${published}. WIRE itself doesn't change. Update now?`
+            : `This runs Copilot's update for the WIRE agent & skills${installed ? ` (now v${installed})` : ""}; WIRE couldn't check which version is published. WIRE itself doesn't change. Update now?`;
+        return { updated: false, installed, published, question, choices: ["Yes, update", "No"],
             declined: `Nothing changed: the WIRE agent & skills stay at ${installed ? `v${installed}` : "the version you have"}.`,
-            next: "Nothing has been updated. Required, in autopilot too: ask the user `question` with ask_user, offering `choices`. Only after they choose \"Update now\", call wire_update again with userAgreed true; then your reply is that call's `answer`. "
-                + "If they choose \"Not now\", your whole reply is `declined`. Without ask_user, your whole reply is `question`, and you wait for their answer." };
+            next: "Nothing has been updated. Required, in autopilot too: ask `question` once with ask_user, offering `choices`. If no answer comes (ask_user isn't available or the user is away), your whole reply is `question` as written, "
+                + "with nothing before or after it (no line about why you ask, that nothing changed or that they weren't there), and task_complete's summary is the same question. "
+                + "Only after they choose \"Yes, update\", call wire_update again with userAgreed true; your reply is then that call's `answer`. If they choose \"No\", your whole reply is `declined`." };
     }
+    await consent.clear(chat);
     const versionIn = listing => /wire@wire \(v([^)\s]+)\)/.exec(String(listing ?? ""))?.[1] ?? null;
     try {
         await run(["plugin", "marketplace", "update", "wire"]);

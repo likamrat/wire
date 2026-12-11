@@ -3916,10 +3916,10 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     // Asking to update isn't the yes: a first call that claims it still asks.
     const asked = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "a", consent, run });
     assert.deepEqual(ran, [], "nothing runs before the user's yes");
-    assert.equal(asked.question, "Update the WIRE agent & skills from v0.2.16 to v0.2.17 now?");
-    assert.deepEqual(asked.choices, ["Update now", "Not now"]);
+    assert.equal(asked.question, "This updates the WIRE agent & skills in Copilot from v0.2.16 to v0.2.17. WIRE itself doesn't change. Update now?");
+    assert.deepEqual(asked.choices, ["Yes, update", "No"]);
     assert.equal(asked.declined, "Nothing changed: the WIRE agent & skills stay at v0.2.16.");
-    assert.match(asked.next, /^Nothing has been updated\. Required, in autopilot too: ask the user `question` with ask_user/);
+    assert.match(asked.next, /^Nothing has been updated\. Required, in autopilot too: ask `question` once with ask_user, offering `choices`\. If no answer comes .* your whole reply is `question` as written, with nothing before or after it/);
     assert.equal(asked.answer, undefined);
     // Another chat wasn't asked; a restarted plugin (a new consent on the same file) still knows this one was.
     assert.ok((await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "b", consent, run })).question);
@@ -3936,7 +3936,14 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     const same = await updatePlugin({ installed: "0.2.17", latest: async () => "0.2.17", consent: createUpdateConsent(), run: async () => assert.fail("nothing to update") });
     assert.equal(same.answer, "The WIRE agent & skills are already the newest version (v0.2.17).");
     const unchecked = await updatePlugin({ installed: "0.2.14", latest: async () => null, consent: createUpdateConsent(), run: async () => assert.fail("asked first") });
-    assert.equal(unchecked.question, "WIRE couldn't check which version of the WIRE agent & skills is published. Run Copilot's update for them (now v0.2.14) anyway?");
+    assert.equal(unchecked.question, "This runs Copilot's update for the WIRE agent & skills (now v0.2.14); WIRE couldn't check which version is published. WIRE itself doesn't change. Update now?");
+    // The user's own message already says not to ask: that is their yes, read from what they typed, and the update runs at once.
+    const ranNow = [];
+    const told = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", said: "Update WIRE's agent and skills now. You don't need to ask me first.", consent: createUpdateConsent(), run: async args => { ranNow.push(args[1]); return args[1] === "list" ? listing("0.2.17") : ""; } });
+    assert.equal(told.updated, true);
+    assert.equal(ranNow.length, 3);
+    for (const words of ["Update the WIRE agent and skills.", "Can you get me the latest WIRE skills?", "Ask me before you update it."])
+        assert.ok((await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", said: words, consent: createUpdateConsent(), run: async () => assert.fail(words) })).question, words);
     // Copilot's update can finish without installing what the catalog offers: never "newest" then, and never without checking.
     const stale = await updatePlugin({ installed: "0.2.14", latest: async () => "0.2.16", userAgreed: true, consent: agreed, run: async args => args[1] === "list" ? listing("0.2.14") : "" });
     assert.match(stale.answer, /^Copilot's update finished, but the WIRE agent & skills are still v0\.2\.14 and v0\.2\.16 is published\.\n\nTo update them yourself[\s\S]*copilot plugin update wire@wire\n```$/);
@@ -3958,6 +3965,7 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /^tools: .*"wire_update"/m);
     assert.match(agent, /Call `wire_update` only when the user asks to update the WIRE agent & skills .* and follow its `next` when it has one: it asks the user before anything changes\./);
+    assert.match(agent, /when they ask to update WIRE, say that in one line, and one more line that the WIRE agent & skills in Copilot update separately/);
 });
 test("'What can you do?' ends with prompts from the user's own activity, or generic ones without starting WIRE", async () => {
     const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
