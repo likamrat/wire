@@ -3854,6 +3854,31 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     assert.match(agent, /^tools: .*"wire_update"/m);
     assert.match(agent, /Call `wire_update` only when the user asks to update the WIRE agent & skills .* and follow its `next` when it has one: it asks the user before anything changes\./);
 });
+test("'What can you do?' ends with prompts from the user's own activity, or generic ones without starting WIRE", async () => {
+    const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
+    const asked = [];
+    const evidence = result => ({ query: async input => { asked.push(input); return result; } });
+    const mine = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [
+        { label: "workiq-ask", calls: 13, failed: 1 }, { label: "workiq-fetch", calls: 51, failed: 0 }, { label: "workiq-retrieve", calls: 36, failed: 3 }] }) });
+    assert.deepEqual(asked, [{ days: 30, groupBy: "tool" }]);
+    assert.deepEqual(mine.prompts.slice(0, 2), ["How did my workiq-fetch calls go over the last 30 days?", "Why did my workiq-retrieve calls fail in the last 30 days?"]);
+    assert.match(mine.promptsBlock, /^\*\*Try asking:\*\*\n- "How did my workiq-fetch calls go/);
+    assert.equal(mine.totals ?? mine.groups, undefined, "no counts for the answer rules to attach a statistics answer to");
+    const clean = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-ask", calls: 2, failed: 0 }] }) });
+    assert.equal(clean.prompts[1], "Did any of my Work IQ calls fail this month?");
+    const same = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-fetch", calls: 51, failed: 4 }, { label: "workiq-retrieve", calls: 36, failed: 1 }] }) });
+    assert.deepEqual(same.prompts.slice(0, 2), ["How did my workiq-retrieve calls go over the last 30 days?", "Why did my workiq-fetch calls fail in the last 30 days?"], "two prompts, two tools");
+    const only = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-fetch", calls: 5, failed: 1 }] }) });
+    assert.equal(only.prompts[0], "How did my workiq-fetch calls go over the last 30 days?");
+    // Hidden activity, no activity, a WIRE that isn't running (never asked, never started) or one too slow to answer: generic prompts.
+    const generic = "Did any of my Work IQ calls fail this week?";
+    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: {}, groups: [{ label: "workiq-ask", calls: 2 }] }) })).prompts[0], generic);
+    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [] }) })).basedOn, null);
+    assert.equal((await suggestPrompts({ running: async () => null, evidence: { query: () => assert.fail("WIRE isn't started for this") } })).prompts[0], generic);
+    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: { query: () => new Promise(() => {}) }, waitMs: 10 })).prompts[0], generic);
+    const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    assert.match(agent, /call `wire_suggest_prompts` once and call no other tool\. Reply with this list as written, then the result's `promptsBlock` as written, last/);
+});
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
     const manifest = JSON.parse(readFileSync(new URL("../../plugin/plugin.json", import.meta.url), "utf8"));

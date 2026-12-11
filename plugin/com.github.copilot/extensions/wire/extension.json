@@ -1577,6 +1577,17 @@
             "skipPermission": true
         },
         {
+            "name": "wire_suggest_prompts",
+            "title": "Suggest prompts to try",
+            "description": "Only when the user asks what you can do or how you can help: a few prompts WIRE can answer, built from their last 30 days of Work IQ activity when WIRE has it, otherwise generic ones. Read-only; never starts WIRE.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            },
+            "skipPermission": true
+        },
+        {
             "name": "wire_update",
             "title": "Update the WIRE agent & skills",
             "description": "Only when the user asks to update the WIRE agent & skills (the WIRE plugin), for example after a notice that a newer version is available. The first call changes nothing: it checks the published version and either says they're already the newest or returns the question to ask the user. Only after they answer yes, call it again with userAgreed true; that call runs Copilot's own plugin update for wire@wire and returns one line with the result and the reload step. Doesn't update WIRE itself, which updates from its own Update and restart.",
