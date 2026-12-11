@@ -96,7 +96,7 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
     // A period the question doesn't name: WIRE may widen a short default window that holds too few matching calls to answer.
-    if (["wire_query", "wire_trends"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
+    if (["wire_query", "wire_trends", "wire_find_failures"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
     // A breakdown by model keeps the question's words, so a model it names leads the answer.
     if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
@@ -715,16 +715,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }    // A short default window (the question named no period) with too few matching calls to answer is read again over the last 30 days:
     // the calls a question about results saved to a file needs are those saved to a file, otherwise any calls. `widened` keeps what the
     // short window had, for the reading line.
-    async function widened(input, result, again) {
-        if (!input.unnamedPeriod || result?.asked || !result?.period?.from) return result;
+    async function widened(input, result, again, { failures = false } = {}) {
+        if (!input.unnamedPeriod || result?.asked || result?.lastSevenDays || !result?.period?.from) return result;
         const matching = value => input.copilotAsked?.includes("file") ? value?.copilotFacts?.savedToFile?.count ?? null
+            : failures ? value?.totals?.failed ?? null
             : value?.totals?.calls ?? value?.visibleOnly?.totals?.calls ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.calls ?? 0), 0) : null);
         const had = matching(result);
-        if (had === null || had >= (input.copilotAsked?.includes("file") ? 1 : TOO_FEW_CALLS)) return result;
+        if (had === null || had >= (input.copilotAsked?.includes("file") || failures ? 1 : TOO_FEW_CALLS)) return result;
         const { from: _from, to: _to, ...filters } = input.filters ?? {};
         const wide = await again({ ...input, from: undefined, to: undefined, days: 30, filters });
         if ((matching(wide) ?? 0) <= had) return result;
-        return { ...wide, widened: { period: result.period, calls: had, unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : "Work IQ tool calls" } };
+        return { ...wide, widened: { period: result.period, calls: had, unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : failures ? "failed Work IQ tool calls" : "Work IQ tool calls" } };
     }
     // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
@@ -990,7 +991,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false };
         },
 
-        async findFailures({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false } = {}) {
+        // Failed calls over the period asked; with none in a short default window the question didn't name, the last 30 days instead.
+        async findFailures(input = {}) {
+            return widened(input, await this.findFailuresPeriod(input), next => this.findFailuresPeriod(next), { failures: true });
+        },
+        async findFailuresPeriod({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false } = {}) {
             const context = timeContext();
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };

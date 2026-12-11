@@ -1136,7 +1136,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {}, byPeriod = false, firstFailure = "2026-12-02T10:00:00Z" } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {}, byPeriod = false, firstFailure = "2026-12-02T10:00:00Z", now = "2026-12-03T12:00:00Z" } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", firstFailure, "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -1170,7 +1170,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
                 outcomeReadings: { success: { label: "Succeeded" }, failure: { label: "Failed" } } },
         }));
     });
-    const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date(now),
         timeContext: () => ({ timeZone, locale: "en-US" }), hiddenCards: hidden });
     return { evidence, seen, response, close: server.close, origin: server.origin };
 }
@@ -4402,4 +4402,20 @@ test("an answer leads with what was asked: a named model first, each retry outco
     assert.match(wide.reading.interpretation, /, UTC \(the last 7 days, Dec 5 to Dec 11, had only 2 Work IQ tool calls, so this reads the last 30 days\)\.$/);
     const empty = guide("wire_query", { from: "2025-12-15", to: "2026-01-15" }, { period: { from: "2025-12-15", to: "2026-01-15", timeZone: "UTC" }, totals: { calls: 0, succeeded: 0, failed: 0 }, groups: [] });
     assert.doesNotMatch(empty.answerBlock, /correct answer/, "an empty period is said plainly, with no caveat");
+});
+test("a failures question that names no period, whose short default window has no failed calls, reads the last 30 days and says so", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    // Two failed calls on Dec 2 and Dec 3; today is Dec 20, so the last 7 days hold none.
+    const wire = await fakeWire({ byPeriod: true, now: "2026-12-20T12:00:00Z" });
+    try {
+        const input = calendarWeek("wire_find_failures", {}, "Why do my Work IQ calls keep failing?");
+        assert.equal(input.unnamedPeriod, true);
+        const result = await wire.evidence.findFailures(input);
+        assert.deepEqual([result.period.from, result.period.to, result.totals.failed], ["2026-11-21", "2026-12-20", 2], "the last 30 days, with their failed calls");
+        assert.deepEqual([result.widened.period.from, result.widened.calls], ["2026-12-14", 0]);
+        assert.match(guide("wire_find_failures", input, result).reading.interpretation, /\(the last 7 days, Dec 14 to Dec 20, had no failed Work IQ tool calls, so this reads the last 30 days\)\./);
+        const named = await wire.evidence.findFailures(calendarWeek("wire_find_failures", { days: 7 }, "Did any of my Work IQ calls fail in the last 7 days?"));
+        assert.deepEqual([named.period.from, named.totals.failed, named.widened], ["2026-12-14", 0, undefined], "a period the question names is answered as named");
+    } finally { await wire.close(); }
 });
