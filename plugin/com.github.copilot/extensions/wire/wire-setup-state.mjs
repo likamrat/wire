@@ -7,10 +7,16 @@ import path from "node:path";
 
 export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-${randomBytes(6).toString("hex")}`, staleMs = 60000, beatMs = 10000 }) {
     const stateFile = path.join(dir, "state.json"), lockFile = path.join(dir, "setup.lock"), cancelFile = path.join(dir, "cancel.json");
-    let beat = null, current = null, writes = 0;
+    let beat = null, current = null, writes = 0, queue = Promise.resolve();
 
     const readJson = async file => { try { return JSON.parse(await readFile(file, "utf8")); } catch { return null; } };
-    async function write(state) {
+    // One write at a time, in order: a heartbeat still waiting on a held file must never land after the setup's end.
+    function write(state) {
+        const done = queue.then(() => replace(state));
+        queue = done.catch(() => {});
+        return done;
+    }
+    async function replace(state) {
         await mkdir(dir, { recursive: true });
         const temporary = `${stateFile}.${owner}.${++writes}.tmp`;
         await writeFile(temporary, JSON.stringify(state) + "\n");
@@ -71,6 +77,7 @@ export function createSetupState({ dir, now = Date.now, owner = `${process.pid}-
         },
         async finish() {
             await release();
+            await queue;
             await rm(stateFile, { force: true });
         },
         async fail(message) {

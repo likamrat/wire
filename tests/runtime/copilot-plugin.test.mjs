@@ -700,6 +700,30 @@ test("a setup's end is recorded even while another chat holds the shared state o
     }
 });
 
+test("a heartbeat still waiting on a held state file never lands after the setup ends", { skip: process.platform !== "win32" }, async () => {
+    const { createSetupState } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-state.mjs");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "wire-setup-beat-"));
+    try {
+        for (const end of ["finish", "fail"]) {
+            const working = createSetupState({ dir, owner: "working", beatMs: 20 }), reader = createSetupState({ dir, owner: "reader" });
+            assert.equal(await working.claim("windows"), true);
+            // Another chat holds state.json open, so heartbeats wait to replace it; then the setup ends.
+            const held = await open(path.join(dir, "state.json"), "r");
+            await new Promise(resolve => setTimeout(resolve, 300));
+            const ending = end === "finish" ? working.finish() : working.fail("Setup couldn't reach github.com.");
+            await new Promise(resolve => setTimeout(resolve, 300));
+            await held.close();
+            await ending;
+            await new Promise(resolve => setTimeout(resolve, 500));
+            const after = await reader.read();
+            assert.deepEqual(after && { stage: after.stage, message: after.message }, end === "finish" ? null : { stage: "failed", message: "Setup couldn't reach github.com." }, end);
+            await reader.clear();
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 test("opening WIRE starts setup once; Cancel and switching to WSL stop it cleanly, even from another chat", async () => {
     const { createSetupState } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-state.mjs");
     const { createSetupFlow, CANCELLED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
