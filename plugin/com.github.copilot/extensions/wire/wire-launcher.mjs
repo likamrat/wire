@@ -126,6 +126,20 @@ export async function hostOwned(home) {
     }
 }
 
+// True while this host's WIRE is starting, running or stopping: WIRE.exe holds its owner file, and the hidden Node.js
+// launcher (background.mjs) holds its pipe.
+export async function hostRunning(host, { pipeMs = 500 } = {}) {
+    if (host.exe && await hostOwned(host.home)) return true;
+    if (!host.background) return false;
+    return new Promise(resolve => {
+        const socket = net.connect(`\\\\.\\pipe\\WIRE-host-${path.basename(host.home)}`);
+        const done = found => { socket.destroy(); resolve(found); };
+        socket.setTimeout(pipeMs, () => done(false));
+        socket.once("connect", () => done(true));
+        socket.once("error", () => done(false));
+    });
+}
+
 async function lastError(home, since) {
     try {
         const file = path.join(home, "last-error.txt");
@@ -285,6 +299,20 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
             const { kind } = await identify(port);
             if (kind === "other") return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
             if (kind === "incompatible") return set({ stage: "failed", reason: "incompatible", message: portIncompatible(port) });
+            // A program that accepts connections on WIRE's port but never answers looks like a WIRE still starting. When
+            // this computer's WIRE for the port isn't running at all, it's another program: say so within seconds.
+            if (kind === "silent" && source !== "wsl") {
+                const own = await findWindowsHost({ port, appData: await appData() }).catch(() => null);
+                // A WIRE started some other way can be busy for a moment, so it gets 15 seconds to answer.
+                if (own && !await hostRunning(own)) {
+                    let answered = false;
+                    for (let tries = 0, until = now() + 15000; tries < 3 || now() < until; tries++) {
+                        if (await findWire() || await hostRunning(own)) { answered = true; break; }
+                        await sleep(pollMs);
+                    }
+                    if (!answered) return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
+                }
+            }
         }
         let host = running || source === "wsl" ? null : await findWindowsHost({ port, appData: await appData() });
         const inWsl = !running && !host && await wsl();

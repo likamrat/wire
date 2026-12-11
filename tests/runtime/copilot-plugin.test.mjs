@@ -379,6 +379,27 @@ test("another program on WIRE's port is named within seconds, not after the 3-mi
         assert.match(result.message, words);
         assert.equal(probes, 0);
     }
+    // A program that takes WIRE's port and never answers, while this computer's WIRE isn't running: named, not waited on.
+    const host = await fakeHost(4000, { background: false, binding: { quietStart: true } });
+    try {
+        let clock = 0, waited = 0;
+        const squatted = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, wsl: async () => false,
+            findWire: async () => null, launch: async () => assert.fail("launched"), now: () => clock, sleep: async ms => { waited++; clock += 1000; } });
+        const result = await squatted.ensure();
+        assert.deepEqual([result.stage, result.reason], ["failed", "port-taken"]);
+        assert.match(result.message, /Another program is using port 4000/);
+        assert.ok(clock >= 15000 && clock <= 16000, `named after about 15 seconds, not 3 minutes (${clock} ms)`);
+        // The same silence while this computer's WIRE runs is that WIRE starting: it's waited for.
+        const running = await open(path.join(host.home, "owner"), "w");
+        try {
+            let probes = 0;
+            const starting = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, wsl: async () => false, pollMs: 1, sleep: async () => {},
+                findWire: async () => ++probes > 3 ? { origin: "http://127.0.0.1:4000" } : null, launch: async () => assert.fail("launched") });
+            assert.equal((await starting.ensure()).stage, "ready");
+        } finally { await running.close(); }
+    } finally {
+        await host.close();
+    }
 });
 
 test("finding a WIRE set up in WSL never starts WSL", async () => {
