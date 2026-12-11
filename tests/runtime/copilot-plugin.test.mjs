@@ -2229,7 +2229,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(first?.permissionDecision, undefined, "never a refusal");
     // The one-line reply also left out each side's line, so the whole ready answer comes first, then the chart's title (its rows are in those lines).
-    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\nNov 23 to Nov 29 against Nov 30 to Dec 6, Los Angeles time.\n\n"
+    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\nNov 23 to Nov 29 against Nov 30 to Dec 6, Los Angeles time; your calls succeeded less often from Nov 30 to Dec 6.\n\n"
         + "Call volume dropped sharply: 20 Work IQ tool calls from Nov 30 to Dec 6 against 76 from Nov 23 to Nov 29 (73.7% fewer).\n\n"
         + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, the sharp drop in calls said, then the title");
     // A pointer summary is led by the chart's finding instead of the pointer.
@@ -4132,7 +4132,7 @@ test("answers say each fact once: requests asked again name their own words and 
     const monday = shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
     if (monday !== today) {
         const weeks = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(shift(monday, -7), shift(monday, -1), 40, 36), later: side(monday, today, 30, 21) });
-        assert.match(weeks.reading.interpretation, /^This week so far \(.*\) against last week \(.*\), UTC; the other reading is the last 7 days \(.*\) against the 7 days before \(.*\)\./);
+        assert.match(weeks.reading.interpretation, /^This week so far \(.*\) against last week \(.*\), UTC; the other reading is the last 7 days \(.*\) against the 7 days before \(.*\)[;.]/);
     }
 
     // Nothing failed: one ready line, and none of a failure answer's sections to fill.
@@ -4196,9 +4196,11 @@ test("a comparison's first line names the other reading for every period kind: c
     const read = (a, b, c, d) => guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(a, b), later: side(c, d) }).reading;
     const month = `${today.slice(0, 8)}01`, lastMonth = `${sh(month, -1).slice(0, 8)}01`;
     const calendar = read(lastMonth, sh(month, -1), month, today);
-    assert.match(calendar.interpretation, /^This month so far \(.*\) against last month \(.*\), UTC; the other reading is the last 30 days \(.*\) against the 30 days before \(.*\)\./);
+    assert.match(calendar.interpretation, /^This month so far \(.*\) against last month \(.*\), UTC; the other reading is the last 30 days \(.*\) against the 30 days before \(.*\); your calls succeeded at the same rate in both\./);
+    const fell = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(lastMonth, sh(month, -1)), later: { from: month, to: today, totals: { calls: 25, succeeded: 19, failed: 6 } } });
+    assert.match(fell.reading.interpretation, /; your calls succeeded less often (on|from) [^.]*\./, "the answer to \"did it go better?\" is in the reading line, so nothing comes before it");
     assert.match(calendar.alternatives[0].prompt, /^Compare my Work IQ reliability from /, "and offers it as a prompt WIRE can answer");
-    assert.match(read(sh(today, -59), sh(today, -30), sh(today, -29), today).interpretation, /^The last 30 days .*; the other reading is the calendar months .* \(last month\) and .* \(this month so far\)\./);
+    assert.match(read(sh(today, -59), sh(today, -30), sh(today, -29), today).interpretation, /^The last 30 days .*; the other reading is the calendar months .* \(last month\) and .* \(this month so far\)[;.]/);
     assert.match(read(sh(today, -179), sh(today, -90), sh(today, -89), today).interpretation, /; the other reading is the calendar quarters /);
     const year = `${today.slice(0, 4)}-01-01`;
     assert.match(read(`${Number(today.slice(0, 4)) - 1}-01-01`, sh(year, -1), year, today).interpretation, /^This year so far .*; the other reading is the last 365 days /);

@@ -651,13 +651,16 @@ const guides = {
             ? `Call volume ${y < x ? "dropped" : "rose"} sharply: ${after} Work IQ tool call${after === 1 ? "" : "s"} ${at(later)} against ${before} ${at(baseline)}`
                 + (perDay ? ` (${tenth(y)} against ${tenth(x)} a day).` : ` (${tenth(Math.abs(after - before) / before * 100)}% ${y < x ? "fewer" : "more"}).`) : null;
         const thin = tooFew([[side(baseline), baseline], [side(later), later]]);
+        // The answer to "did it go better?" rides in the reading line, so the reply's first line is both: never a verdict line above it.
+        const rates = [baseline, later].map(period => period?.totals?.calls ? period.totals.successPercent ?? pct(period.totals.succeeded ?? 0, period.totals.calls) : null);
+        const verdict = thin || rates.includes(null) ? "" : rates[1] === rates[0] ? "; your calls succeeded at the same rate in both" : `; your calls succeeded ${rates[1] > rates[0] ? "more" : "less"} often ${at(later)}`;
         // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
         const asked = result.asked ? ` This week so far (${range(result.asked.period)}) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, too few to compare.` : "";
         return {
             present: `${thin ? NO_VERDICT : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
             groupLines: [sideLine(side(baseline), baseline), sideLine(side(later), later)].join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}.${asked}${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
+            reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${asked}${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ ${at(later)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,
