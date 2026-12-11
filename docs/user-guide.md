@@ -450,6 +450,34 @@ original, unmasked. An attachment appears as its label, such as `notes.md`;
 WIRE doesn't open it. A saved reply is Copilot's text, not a tool result, and
 turning on reply saving doesn't restore replies already omitted.
 
+### What Copilot recorded about a call
+
+Copilot keeps a few facts of its own about each call and chat. The reader shows
+them beside WIRE's reading, never in its place.
+
+- **Result too large for the chat:** the call's row adds a **Result** line,
+  such as **Large (32 KB) · the AI got it as a file instead of reading it in
+  the chat**. **Why the AI got a file** in **Call details** explains that
+  Copilot puts large results in a file, and that the AI sometimes fetches the
+  same data again.
+- **How full the chat was:** for example **19.1% (38,211 of 200,000 tokens)
+  when this call finished**.
+- **Copilot's failure record:** for a failed call, Copilot's own failure type
+  and the step it failed at, such as **Server error (server_error), during the
+  call (invoke)**. The failure's kind line adds it too: **Service error ·
+  Copilot recorded a server error during the call**.
+- **Effort and Copilot version:** in **Source details**, the model line adds
+  the effort setting the chat started with, such as **Claude Opus 5.5 · High
+  effort**, and **Copilot version** follows on its own row.
+
+A missing fact is never zero:
+
+- **Not recorded** or **Effort not recorded**: Copilot didn't record it.
+- **Not kept**: WIRE saved the call or chat before it kept these facts. WIRE
+  adds them from the chat's history while it's still on this computer.
+
+The WIRE agent uses the same sentences in its answers.
+
 ### Tokens and returned text
 
 Choose **Tokens** in the reader. **Token usage** starts with the prompt's
