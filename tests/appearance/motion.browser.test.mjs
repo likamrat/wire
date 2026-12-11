@@ -46,6 +46,9 @@ for (const frontend of [undefined, "react"]) {
         await page.evaluate(() => { window.__entrances = []; });
         await page.locator("#activityView").getByRole("button", { name: "Next", exact: true }).first().click();
         await expect.poll(() => page.evaluate(() => window.__entrances.length)).toBeGreaterThan(1);
+        // Input wins over the entrance: moving focus settles every row at its real place at once.
+        await rows.first().locator("a,button").first().focus();
+        assert.equal(await page.evaluate(() => [...document.querySelectorAll("#activityList article")].some(row => row.getAnimations().length)), false);
         await page.evaluate(() => { window.__entrances = []; });
         await page.locator('a[href^="/reports"]:visible').first().click();
         await page.goBack();
