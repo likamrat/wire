@@ -234,7 +234,8 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
         const source = page.locator('[data-reader-section="source"]');
         await source.getByRole("button", { name: "Source details", exact: true }).click();
         const fact = name => source.getByText(name, { exact: true }).and(source.locator("dt")).locator("..").locator("dd");
-        await expect(fact(label)).toHaveText(value);
+        // These invented interactions were saved without the chat's start setup, so the effort reads as not kept.
+        await expect(fact(label)).toHaveText(value + " · Effort not kept");
         if (id === "multiple") {
             await expect(fact("Prompt to final response").locator("data")).toHaveAttribute("value", "3000");
             await expect(page.locator('[data-tool-call-id="multiple-2"] data.call-duration')).toHaveAttribute("value", "1200");

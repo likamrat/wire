@@ -427,6 +427,8 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-failure-guide {display:grid;gap:4px;margin:8px 0 0;max-width:84ch}
 #requestContent .reader-failure-guide>p {margin:0;color:var(--ink);font:var(--weight-regular) var(--type-small)/1.5 var(--font)}
 #requestContent .reader-failure-guide>.reader-failure-kind {color:var(--tool-negative);font-weight:var(--weight-medium)}
+#requestContent .reader-failure-kind>.reader-failure-copilot {color:var(--muted);font-weight:var(--weight-regular)}
+#requestContent .reader-result-file {color:var(--ink)}
 #requestContent .reader-operation-context {margin:0 0 16px;color:var(--muted);font:var(--weight-regular) var(--type-small)/1.5 var(--font);max-width:none}
 #requestContent .reader-call-toggle {display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;font:inherit;min-height:44px;padding:0;border:0;background:transparent;text-align:start;color:var(--ink);user-select:text}
 #requestContent .reader-call-identity-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0;font-size:var(--type-body)}
@@ -467,9 +469,9 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .expanded-call .reader-call-disclosure {align-self:center;margin:0}
 #requestContent .expanded-call>.result-cause {display:grid;gap:4px;margin:0;padding:0;max-width:80ch}
 #requestContent .expanded-call .reader-issue-note {margin:0;padding:3px 0 3px 10px;font:var(--type-body)/1.5 var(--font)}
-#requestContent .reader-call-row:has(.expanded-call)>.reader-interpretation {display:grid;gap:4px;margin:8px 0 0;padding:0;max-width:84ch;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
-#requestContent .reader-call-row:has(.expanded-call)>.reader-interpretation>.call-reason-item {display:block;margin:0;padding:0}
-#requestContent .reader-call-row:has(.expanded-call)>.reader-interpretation>.call-reason-item::before {content:none}
+#requestContent .reader-call-row>.reader-interpretation {display:grid;gap:4px;margin:8px 0 0;padding:0;max-width:84ch;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
+#requestContent .reader-call-row>.reader-interpretation>.call-reason-item {display:block;margin:0;padding:0}
+#requestContent .reader-call-row>.reader-interpretation>.call-reason-item::before {content:none}
 #requestContent .reader-call-row:has(.expanded-call) .card-identity-field:first-child[hidden]+.card-identity-field {margin-top:0}
 #requestContent .request-context-timeline>.reader-call-row:has(.expanded-call) {padding-block:9px;border-bottom:0}
 @container tool-call (max-width:20rem) {

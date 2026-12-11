@@ -12,7 +12,7 @@ export {
     LuChartNoAxesCombined, LuCheck, LuChevronDown, LuChevronLeft, LuChevronRight, LuChevronUp,
     LuCircleCheck, LuCircleDashed, LuCircleHelp, LuCircleX, LuClipboardCheck, LuClipboardList,
     LuClipboardMinus, LuClipboardPlus, LuClock, LuCodeXml,
-    LuColumns2, LuCopy, LuDatabase, LuDownload, LuEllipsis, LuEye, LuEyeOff, LuFileCode, LuFileOutput,
+    LuColumns2, LuCopy, LuDatabase, LuDownload, LuEllipsis, LuEye, LuEyeOff, LuFileCode, LuFileDown, LuFileOutput,
     LuFileSearch, LuFileText, LuFiles, LuFilter, LuFoldVertical, LuFolder, LuGlobe, LuGrid2X2,
     LuHistory, LuHouse, LuInfo, LuLayers, LuLayoutGrid, LuListTodo, LuListTree, LuLoaderCircle, LuMail,
     LuMaximize2, LuMenu, LuMessageCircle, LuMessageCircleHeart, LuMessageSquare, LuMessageSquareOff, LuMessageSquareReply,

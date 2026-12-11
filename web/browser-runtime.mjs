@@ -92,6 +92,7 @@ import { modelDisplayName } from "../lib/model-names.mjs";
 import { renderDailyTokenChart } from "./daily-token-chart.mjs";
 import { mountDocumentation } from "./documentation.mjs";
 import * as usage from "../lib/interaction-usage.mjs";
+import { createCopilotFacts } from "./copilot-facts.mjs";
 
 function factories() {
     const timing = createTimingPresentation(createActivityProjection(null, null, ["unknown"]).summarize, { compact: true });
@@ -124,6 +125,7 @@ function factories() {
         createReportComparison: () => createReportComparison(wording, timing.duration),
         createArtifactDeletion: options => createSavedArtifactDeletion({ ...options, createEligibilityState: createArtifactEligibilityState }),
         mountRecollection, describeRecollection,
+        copilotFacts: createCopilotFacts(),
     };
 }
 

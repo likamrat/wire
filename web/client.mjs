@@ -7721,6 +7721,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const modelFact = el("dl", "reader-fields interaction-model-fact"), model = originalModelFact(scenario);
         model.firstElementChild.textContent = model.firstElementChild.textContent.replace(/:$/, "");
         modelFact.append(model);
+        // The effort setting the chat started with sits beside the model; the Copilot version is its own quiet fact.
+        const setup = scenario.toolCalls?.length || scenario.graphActivities?.length ? assessmentFactories.copilotFacts?.chat(scenario) : null;
+        if (setup) {
+            model.querySelector("dd")?.append(el("span", "reader-model-effort", ` · ${setup.effort}`));
+        }
         const readerFacts = el("div", "reader-facts");
         const sourceFacts = el("dl", "reader-fields reader-source");
         const identity = filterState.sourceIdentity(rows);
@@ -7738,6 +7743,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const stateNote = isSelected && chatStateCopy(scenario.chatState, scenario.chatArchivedAt, scenario.sourceOrigin)?.note;
         if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
+        if (setup) readerFacts.append(fields([["Copilot version", setup.kept ? setup.copilotVersion ?? "Not recorded" : "Not kept"]]));
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
             : sourceProject.sessionId || sourceProject.sourceSessionId ? "No project associated" : "Not recorded"]]));
         (isSelected ? sourceSection.body : requestText).append(readerFacts);
@@ -7889,6 +7895,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             for (const list of heading.querySelectorAll(".call-reason-list:empty")) list.remove();
             const serviceValues = activityIdentities(row ? [{ ...row, tool: tool.tool }] : undefined, "tool", { includeTools: false });
             serviceValues.classList.add("reader-call-services");
+            // Copilot's own facts about this call, in the same plain words the WIRE agent uses.
+            const copilotCall = tool.tool?.startsWith("workiq-") ? assessmentFactories.copilotFacts?.call(tool) : null;
+            if (copilotCall?.savedToFile) {
+                const line = el("div", "card-identity-field reader-large-result"), value = el("dd", "card-identity-values");
+                const cue = el("span", "semantic-cue reader-result-file");
+                cue.append(ux.icon("result-file"), el("span", "", copilotCall.plain.largeResult));
+                value.append(cue); line.append(el("dt", "", "Result"), value);
+                serviceValues.append(line);
+            }
             if (serviceValues.childElementCount) heading.querySelector(".reader-call-secondary").prepend(serviceValues);
             if (attribution && attribution.kind !== "operation") {
                 const context = el("p", "reader-call-evidence reader-attribution-context", attribution.text);
@@ -7945,7 +7960,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (guide) {
                 const note = el("div", "reader-call-evidence reader-failure-guide");
                 // The card's row names what happened; the reader leads with the same words before the full explanation.
-                note.append(el("p", "reader-failure-kind", guide.title));
+                const kind = el("p", "reader-failure-kind", guide.title);
+                // Copilot's own failure type sits beside WIRE's kind; it never replaces it.
+                if (copilotCall?.plain?.copilotFailure) kind.append(el("span", "reader-failure-copilot", ` · ${copilotCall.plain.copilotFailure}`));
+                note.append(kind);
                 if (!results.interpretation(tool, "failure").items.some(value => value.channel === "call")) {
                     const meaning = el("p", "reader-failure-meaning");
                     meaning.append(el("strong", "", "What this means:"), " ", guide.meaning);
@@ -7971,6 +7989,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             expert.append(fields([["Recorded start", moment(tool.startedAt)],
                 ["Recorded end", tool.completedAt == null ? null : moment(tool.completedAt)],
                 ...(tool.tool?.startsWith("workiq-") ? assessmentFactories.toolTokenFields(tool) : [])]));
+            const words = assessmentFactories.copilotFacts?.words;
+            if (copilotCall && words && tool.completionEventId) {
+                const details = fields(!copilotCall.kept ? [["Copilot's details", words.notKept]]
+                    : !copilotCall.recorded ? [["Copilot's details", words.notRecorded]]
+                    : [["Why the AI got a file", copilotCall.plain.whyFile], ["How full the chat was", copilotCall.plain.chatFullness ?? "Not recorded"],
+                        ["Copilot's failure record", copilotCall.copilotFailure ? words.failureRecord(copilotCall.copilotFailure) : null]]);
+                details.classList.add("reader-copilot-details");
+                expert.append(details);
+            }
             const input = recordedInput(tool, visibility);
             if (!input.targets) {
                 const targets = actionFields(tool, row, { includeTool: false, includeService: false, includePurpose: false, includeMissing: false });

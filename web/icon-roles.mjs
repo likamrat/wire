@@ -2,7 +2,7 @@ import { createOperationIcons } from "./operation-icons.mjs";
 
 export const uxIconSources = Object.freeze({
     ...createOperationIcons().sources,
-    copy: "copy", check: "check", warning: "triangle-alert", unobserved: "circle-question-mark", info: "info", "reason-help": "circle-question-mark", account: "user-round",
+    copy: "copy", check: "check", "result-file": "file-down", warning: "triangle-alert", unobserved: "circle-question-mark", info: "info", "reason-help": "circle-question-mark", account: "user-round",
     "result-success": "circle-check", "result-failure": "circle-x", "result-partial": "circle-dashed", "result-other": "info", "result-transport": "unplug",
     "result-success-compact": "circle-check", "result-failure-compact": "circle-x", "unobserved-compact": "circle-question-mark",
     "result-partial-compact": "circle-dashed", "result-other-compact": "info", "result-transport-compact": "unplug",
