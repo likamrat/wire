@@ -886,7 +886,12 @@ test("asking the WIRE agent is first use: the app starts setup in the canvas, th
         { stage: "failed", reason: "setup", message: "WIRE's data folder is already in use. Nothing was changed." }]) };
     await assert.rejects(setupFromTool({ flow: refusing, inApp: true, notSetUp: "-", sleep: async () => {} }),
         { message: TOOL_SETUP.failed("WIRE's data folder is already in use. Nothing was changed.") });
-    assert.match(TOOL_SETUP.started, /Open the WIRE canvas so the user can follow it \(it also lets them choose WSL instead\)/);
+    // Written to the user, so a copy passed on as it is still reads right; Copilot's routing still recognizes it.
+    const { SETTING_UP } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    assert.match(TOOL_SETUP.started, SETTING_UP);
+    for (const text of [TOOL_SETUP.started, TOOL_SETUP.cancelled, TOOL_SETUP.failed("x"), TOOL_SETUP.notNow, TOOL_SETUP.cliFailed("x")])
+        assert.doesNotMatch(text, /\bthe user\b|\bthem\b|\bcanvas\b(?! picker)/i, text);
+    assert.match(TOOL_SETUP.started, /follow it in the WIRE panel beside the chat, where you can also choose WSL instead/);
     const cli = fake(), said = [];
     await setupFromTool({ flow: cli, inApp: false, ask: async () => "wsl", log: message => said.push(message), notSetUp: "-", sleep: async () => {} });
     assert.deepEqual(cli.installed, ["wsl"]);

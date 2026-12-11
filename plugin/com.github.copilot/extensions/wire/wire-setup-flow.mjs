@@ -87,12 +87,13 @@ export function createSetupFlow({ state, setups, launcher, onDone = () => {}, po
 // What a WIRE tool says or does when WIRE isn't on this computer. Asking the WIRE agent is first use, like opening WIRE:
 // in the app, setup starts and the WIRE canvas shows it (with the WSL choice); in the CLI, which has no canvas, the user
 // picks where WIRE runs from cliChoices and the tool waits for setup, then answers. Returns once WIRE is set up and started.
+// Each message is written to the user, so a copy passed on as it is still reads right.
 export const TOOL_SETUP = {
-    started: "WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it "
-        + "(it also lets them choose WSL instead), then ask again once WIRE shows there.",
-    cancelled: "WIRE setup was cancelled. Open the WIRE canvas when the user wants to set it up.",
-    failed: reason => `WIRE couldn't be set up. ${reason} Open the WIRE canvas and choose Try again.`,
-    notNow: "WIRE isn't set up on this computer yet; the user didn't choose to set it up now. Ask again whenever they want to.",
+    started: "WIRE is being set up on this computer; the first setup takes a few minutes. You can follow it in the WIRE panel beside the chat, "
+        + "where you can also choose WSL instead. Ask again once WIRE shows there.",
+    cancelled: "WIRE setup was cancelled. To set it up, open WIRE from the Canvas picker.",
+    failed: reason => `WIRE couldn't be set up. ${reason} Open WIRE from the Canvas picker and choose Try again.`,
+    notNow: "WIRE isn't set up on this computer yet; you didn't choose to set it up now. Ask again whenever you want to.",
     cliFailed: reason => `WIRE couldn't be set up. ${reason} Ask again to try once more.`,
 };
 
