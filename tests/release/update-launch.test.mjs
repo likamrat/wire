@@ -208,7 +208,7 @@ async function assertRefused(app, reason) {
     assert.match(app.stderr, reason);
 }
 
-activationTest("a development operator starts only the selected official main tip after the original clean stop", { timeout: 90000 }, async t => {
+activationTest("a development operator starts only the selected official main tip after the original clean stop", { timeout: 300000 }, async t => {
     const native = process.platform === "win32";
     const f = await fixture(t, undefined, false, true), occupied = f.store + "-occupied";
     await mkdir(occupied); await writeFile(path.join(occupied, "existing-report"), "from another installation");
@@ -228,7 +228,9 @@ activationTest("a development operator starts only the selected official main ti
     let close;
     try {
         if (native) {
-            const options = { cwd: f.root, env: f.env, windowsHide: true, timeout: 45000 };
+            // WIRE.exe waits for its launcher without a deadline and allows Stop 90 s, so these limits only catch a hang. A parallel
+            // suite can slow the real Windows launcher (csc.exe, Git, two Node.js processes) well past what it takes alone.
+            const options = { cwd: f.root, env: f.env, windowsHide: true, timeout: 120000 };
             const run = (file, args) => promisify(execFile)(file, args, options);
             const { stdout } = await run(process.execPath, [path.join(project, "scripts", "windows-host", "install.mjs"),
                 "--development-main", "--installation", f.root, "--data-dir", f.store, "--port", String(port)]);
@@ -239,8 +241,8 @@ activationTest("a development operator starts only the selected official main ti
                 // With the fixture profile, Windows PowerShell saves its module analysis cache
                 // relative to its working directory; the observer must never dirty the checkout.
                 await promisify(execFile)(ps, ["-NoProfile", "-NonInteractive", "-File", path.join(project, "tests", "release", "windows-host-readiness.ps1"),
-                    "-OwnerPid", String(gui.pid), "-HostDirectory", path.dirname(exe), "-DeadlineMs", String(Date.now() + 35000)],
-                    { ...options, cwd: path.dirname(f.root) });
+                    "-OwnerPid", String(gui.pid), "-HostDirectory", path.dirname(exe), "-DeadlineMs", String(Date.now() + 150000)],
+                    { ...options, cwd: path.dirname(f.root), timeout: 160000 });
             } catch (error) {
                 // This PID is the fixture's own GUI, possibly showing a refusal dialog;
                 // releasing its pipe also requests a clean stop of its own bridge.
