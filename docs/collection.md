@@ -322,7 +322,7 @@ The adapter checks the consumed ordinary `sessions`, `workspaces` and
 
 | Read boundary | Limit |
 | --- | --- |
-| Discovery | 250 mappings/page; at most 10,000 chats and 20,000 workspaces |
+| Discovery | 250 mappings/page. Every chat's ID and archived state first (up to 100,000), then full details for at most 10,000 chats, active ones first, and 20,000 workspaces. Archived chats past 10,000 are known by ID only, so their activity stays hidden while **Include archived chats** is off |
 | Reconciliation | Every 30 seconds and on an approved manual check |
 | Approved history window | 7, 30, 90 or 120 days for GitHub Copilot sources; changing it does not prune older retained evidence |
 | Initial log region | Last 64 MiB, read in 4 MiB chunks |
