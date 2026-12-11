@@ -34,10 +34,11 @@ const summarize = records => {
         returnedEntries: activity["reported-api"].length };
 };
 async function sourceManifest(directory) {
-    const files = [];
+    const names = [];
     for (const folder of ["lib", "web", "scripts"]) for (const name of (await readdir(path.join(root, folder))).sort()) {
-        if (name.endsWith(".mjs")) files.push({ path: path.join(folder, name), sha256: hash(await readFile(path.join(root, folder, name))) });
+        if (name.endsWith(".mjs")) names.push(path.join(folder, name));
     }
+    const files = await Promise.all(names.map(async name => ({ path: name, sha256: hash(await readFile(path.join(root, name))) })));
     const sourceIdentity = digest(files), file = path.join(directory, "source.json");
     await writeFile(file, JSON.stringify({ root, files, sourceIdentity }));
     return { sourceManifestFile: file, sourceIdentity };
@@ -384,6 +385,19 @@ test("abrupt process exits leave a fenced same-journal recovery, including sourc
             await assertResumedRepair(f);
         });
     }
+});
+
+test("maintenance refuses a WIRE source whose bytes differ from its pinned manifest, before any write", async t => {
+    const f = await fixture(t, { formats: [] }), manifest = await readJson(f.options.sourceManifestFile);
+    // The last file is checked last, so this also proves every file is checked, not only the first few.
+    manifest.files.at(-1).sha256 = "0".repeat(64);
+    manifest.sourceIdentity = digest(manifest.files);
+    await writeFile(f.options.sourceManifestFile, JSON.stringify(manifest));
+    const before = await loadBoardState(f.context), index = await readFile(f.indexFile);
+    await assert.rejects(runRetainedErrorRepair({ ...f.options, sourceIdentity: manifest.sourceIdentity, mode: "prepare" }), /Pinned source bytes changed/);
+    assert.deepEqual(await loadBoardState(f.context), before);
+    assert.deepEqual(await readFile(f.indexFile), index);
+    await assert.rejects(readFile(f.options.journalFile), { code: "ENOENT" });
 });
 
 test("reference resolution rejects wrong ownership, missing facts, conflicting aliases and untrusted markers", async t => {

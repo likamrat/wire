@@ -37,10 +37,11 @@ async function manifest(root) {
 // rest of the checkout (builds, test output, other tests' temporary links)
 // isn't the composed source and changes while other test files run.
 async function sourceManifest(root) {
-    const files = [];
+    const names = [];
     for (const folder of ["lib", "scripts", "web"]) for (const name of (await readdir(path.join(root, folder))).sort()) {
-        if (name.endsWith(".mjs")) files.push({ path: path.join(folder, name), sha256: hash(await readFile(path.join(root, folder, name))) });
+        if (name.endsWith(".mjs")) names.push(path.join(folder, name));
     }
+    const files = await Promise.all(names.map(async name => ({ path: name, sha256: hash(await readFile(path.join(root, name))) })));
     return { root, files, sourceIdentity: digest(files) };
 }
 async function setup(t, variant = "direct", { checkpointCompanion = false, absentTargetEvent = false, batchOrigins = 1, originalFields } = {}) {
