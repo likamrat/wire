@@ -2555,6 +2555,26 @@ test("skills point to their reference pages by name through wire_reference, whic
     await assert.rejects(readReference({ name: "../../etc/passwd" }), { code: "reference_not_found" });
 });
 
+test("every plugin agent and skill has frontmatter a real YAML parser reads, so Copilot can load it", async () => {
+    const { parse } = await import("yaml");
+    const plugin = new URL("../../plugin/", import.meta.url);
+    const agents = (await readdir(new URL("com.github.copilot/agents/", plugin))).filter(name => name.endsWith(".agent.md")).map(name => `com.github.copilot/agents/${name}`);
+    const skills = (await readdir(new URL("skills/", plugin), { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => `skills/${entry.name}/SKILL.md`);
+    assert.ok(agents.length >= 1 && skills.length >= 9);
+    // An unquoted ": " inside a description makes the whole file fail to load ("Custom agent 'wire:wire' not found").
+    const frontOf = text => /^---\n([\s\S]*?)\n---\n/.exec(text.replaceAll("\r\n", "\n"))?.[1];
+    assert.throws(() => parse("name: x\ndescription: shown to the user as the answer: after it returns", { strict: true }), "the parser rejects what Copilot rejects");
+    for (const file of [...agents, ...skills]) {
+        const front = frontOf(readFileSync(new URL(file, plugin), "utf8"));
+        assert.ok(front, `${file} has frontmatter`);
+        let fields;
+        assert.doesNotThrow(() => { fields = parse(front, { strict: true, uniqueKeys: true }); }, `${file}'s frontmatter is valid YAML`);
+        assert.ok(typeof fields?.name === "string" && fields.name && typeof fields.description === "string" && fields.description.length > 20, `${file} has a name and description`);
+        if (file.startsWith("skills/")) assert.equal(fields.name, file.split("/")[1]);
+        else assert.ok(Array.isArray(fields.tools) && fields.tools.every(tool => typeof tool === "string"), `${file} lists its tools`);
+    }
+});
+
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
     const root = new URL("../../plugin/skills/", import.meta.url);
     const names = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
