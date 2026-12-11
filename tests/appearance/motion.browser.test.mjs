@@ -82,6 +82,50 @@ for (const frontend of [undefined, "react"]) {
             assert.ok(await trigger.evaluate(node => node.matches(":focus-visible")));
         }
 
+        // Closing fades out over 140 ms, but the menu takes no input from the moment it closes: the next key and wheel land
+        // at once. The fade is slowed here only so each check happens inside it.
+        await trigger.evaluate(node => node.scrollIntoView({ block: "center" }));
+        await trigger.click();
+        await page.waitForFunction(() => document.querySelector(".select-popup:popover-open")?.getAnimations().length === 0);
+        const shown = await popup.boundingBox();
+        await page.evaluate(() => {
+            window.__transitions = [];
+            document.addEventListener("transitionrun", event => {
+                if (event.target.matches(".select-popup,.wire-local-choices")) for (const animation of event.target.getAnimations()) animation.playbackRate = .05;
+            }, true);
+        });
+        const fading = () => popup.evaluate(node => !node.matches(":popover-open") && node.getAnimations().some(a => a.playState === "running")
+            && Number(getComputedStyle(node).opacity) > 0);
+        await page.keyboard.press("Escape");
+        assert.ok(await fading(), "the menu fades out");
+        assert.deepEqual((await page.evaluate(() => window.__transitions)).filter(entry => entry.property === "opacity").map(entry => entry.duration), [140]);
+        await expect(trigger).toBeFocused();
+        assert.equal(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest(".select-popup")),
+            { x: shown.x + shown.width / 2, y: shown.y + shown.height / 2 }), false, "pointers pass through the closing menu");
+        await page.keyboard.press("Tab");
+        assert.equal(await trigger.evaluate(node => node === document.activeElement), false, "the next key moves on at once");
+        const scrolled = await page.evaluate(() => scrollY);
+        await page.mouse.move(shown.x + shown.width / 2, shown.y + shown.height / 2); await page.mouse.wheel(0, 240);
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrolled);
+        assert.ok(await fading(), "both landed while the menu was still fading");
+        await page.evaluate(() => { for (const animation of document.getAnimations()) animation.finish(); });
+        await expect(page.locator(".select-popup:visible")).toHaveCount(0);
+
+        // Focus inside a menu that closes (as with Apply in a date panel) leaves it at once, so PageDown scrolls the page.
+        await page.locator('a[href^="/trends"]:visible').first().click();
+        await page.locator("#trendsView button.filter-entry").click();
+        const panel = page.locator(".wire-local-choices:popover-open");
+        await page.waitForFunction(() => document.querySelector(".wire-local-choices:popover-open")?.getAnimations().length === 0);
+        await panel.locator("button").first().focus();
+        await page.evaluate(() => { window.scrollTo({ top: 0, behavior: "instant" }); window.__closing = document.querySelector(".wire-local-choices:popover-open"); window.__closing.hidePopover(); });
+        assert.ok(await page.evaluate(() => window.__closing.getAnimations().some(a => a.playState === "running")), "the panel fades out");
+        assert.equal(await page.evaluate(() => window.__closing.contains(document.activeElement)), false, "focus leaves the closing panel");
+        await page.keyboard.press("PageDown");
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+        assert.ok(await page.evaluate(() => window.__closing.getAnimations().some(a => a.playState === "running")), "PageDown landed during the fade");
+        await page.evaluate(() => { for (const animation of document.getAnimations()) animation.finish(); });
+        await page.locator(".primary-navigation a:visible").filter({ hasText: "Analyze" }).first().click();
+        await expect(rows.first()).toBeVisible();
         // A held button tints quickly and keeps its exact geometry; releasing elsewhere doesn't activate it.
         const button = page.locator("#analyzeToolbar button").filter({ hasText: /^\s*Filters\s*$/ });
         await button.scrollIntoViewIfNeeded();
@@ -107,6 +151,8 @@ for (const frontend of [undefined, "react"]) {
         assert.deepEqual((await page.evaluate(() => window.__transitions)).map(entry => [entry.property, entry.duration]), [["opacity", 120]]);
         assert.equal(await popup.evaluate(node => getComputedStyle(node).transform), "none");
         await page.keyboard.press("Escape");
+        // Under reduced motion it closes at once.
+        assert.equal(await page.locator(".select-popup:visible").count(), 0);
         await button.scrollIntoViewIfNeeded();
         const held = await button.boundingBox();
         await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2); await page.mouse.down();

@@ -514,7 +514,8 @@ test("real long metadata lists retain typeahead, keyboard scrolling, touch targe
         await page.locator("#chatFilter-control").tap(); await page.keyboard.press("Tab");
         await expect(page.getByRole("combobox", { name: "Find a chat" })).toBeFocused();
         await page.keyboard.press("Tab");
-        assert.equal(await page.locator(".select-popup:visible").count(), 0);
+        // The closing list fades out without taking input.
+        await expect(page.locator(".select-popup:visible")).toHaveCount(0);
         assert.equal(await page.locator("#chatFilter").inputValue(), "all");
         if (proofDir) {
             await page.locator("#projectFilter-control").tap(); await page.keyboard.press("End");
