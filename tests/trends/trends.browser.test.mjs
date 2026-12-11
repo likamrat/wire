@@ -55,8 +55,11 @@ function boundary(options) {
     const tokens = new WeakMap(), control = {};
     const publicationToken = () => { if (!active) return null; const token = {}; tokens.set(token, epoch); return token; };
     const api = Object.assign(async (...args) => {
+        // Hold the next read started after hold(), not whichever earlier read happens to return next on a busy machine.
+        const hold = held && args[0] === "/api/trends";
+        if (hold) held = false;
         const value = await options.api(...args);
-        if (held && args[0] === "/api/trends") { held = false; return new Promise(resolve => { control.release = () => resolve(value); }); }
+        if (hold) return new Promise(resolve => { control.release = () => resolve(value); });
         return value;
     }, { publicationToken, isCurrent: token => active && tokens.get(token) === epoch });
     const owner = assessmentFactories.mountTrends({ ...options, api, getContext: () => ({ ...options.getContext(), publication: publicationToken() }) });
