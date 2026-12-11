@@ -10,7 +10,7 @@ import { readSourceModelCatalog, readSourceProfileProjection, unavailableSourceP
 import { readSourceMetadata } from "../../lib/source-reader.mjs";
 import { metadataReadVersion, SOURCE_METADATA_READER_VERSION } from "../../lib/source-metadata.mjs";
 import { createGitHubProfile } from "../../lib/github-profile.mjs";
-import { createProfileSource, profilePNG } from "./source-profile-fixture.mjs";
+import { createProfileSource, profilePNG, profileWorkspaceId } from "./source-profile-fixture.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 
 async function fixture(t) {
@@ -20,23 +20,34 @@ async function fixture(t) {
     return { ...source, root, context };
 }
 
-test("model names use only the selected account's bounded exact pairs; conflicting and nontext names stay absent", async t => {
+test("model names come from every recorded model list, selected account first; conflicting and nontext names stay absent", async t => {
     const {db,appDbPath}=await fixture(t), key="copilot-available-models-v2";
-    const set=value=>db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)").run(key,JSON.stringify(value));
+    const set=(value,name=key)=>db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)").run(name,JSON.stringify(value));
     const rows=()=>Object.fromEntries(readSourceModelCatalog(appDbPath).entries);
     const root=[{id:"a",name:"Root name"}], scoped=[{id:"a",name:"Workspace name"},{id:"dup",name:"First"},
         {id:"dup",name:"Rival"},{id:"bad",name:{extra:"Do not publish"}},{id:"bad-control",name:"split\nline"}];
-    set({accountId:"default",models:root,scopedModels:{workspace:scoped,default:[{id:"a",name:"Other account"}]}});
-    assert.deepEqual(rows(),{a:"Workspace name"});
-    set({accountId:"default",models:root});assert.deepEqual(rows(),{});
+    set({accountId:"default",models:root,scopedModels:{workspace:scoped,default:[{id:"a",name:"Other account"},{id:"b",name:"Only elsewhere"}]}});
+    assert.deepEqual(rows(),{a:"Workspace name",b:"Only elsewhere"});
+    // The open workspace's account lists few models: the default account's list still names the rest.
+    set({accountId:"default",models:[...root,{id:"c",name:"Default only"}],scopedModels:{workspace:[{id:"a",name:"Workspace name"}]}});
+    assert.deepEqual(rows(),{a:"Workspace name",c:"Default only"});
+    db.prepare("UPDATE app_state SET value=? WHERE key='activeWorkspaceId'").run("unknown-workspace");
+    db.exec("UPDATE accounts SET is_default=1 WHERE kind='github'");
+    assert.deepEqual(rows(),{a:"Workspace name",c:"Default only"},"An unresolved selection still names every model.");
+    db.prepare("UPDATE app_state SET value=? WHERE key='activeWorkspaceId'").run(profileWorkspaceId);
+    db.exec("UPDATE accounts SET is_default=(id='default')");
     set({accountId:"workspace",models:root});assert.deepEqual(rows(),{a:"Root name"});
+    set([{id:"retired",name:"Retired model"},{id:"a",name:"Older name"}],"copilot-available-models");
+    set([{id:"cloud",name:"Cloud model"}],"copilot-cloud-available-models-v2");
+    assert.deepEqual(rows(),{a:"Root name",cloud:"Cloud model",retired:"Retired model"});
+    db.exec("DELETE FROM app_state WHERE key IN ('copilot-available-models','copilot-cloud-available-models-v2')");
     if (process.platform === "win32") {
         const helper=fileURLToPath(new URL("../../scripts/read-copilot-metadata.mjs",import.meta.url));
         const {stdout}=await promisify(execFile)(process.execPath,[helper,appDbPath,"--model-catalog"],{windowsHide:true});
         assert.deepEqual(JSON.parse(stdout).projection,readSourceModelCatalog(appDbPath));
         assert.doesNotMatch(stdout,/settings_json|access_token|avatarUrl|DO-NOT-READ/);
     }
-    set({accountId:"workspace",models:root,scopedModels:{workspace:[]}});assert.deepEqual(rows(),{});
+    set({accountId:"workspace",models:root,scopedModels:{workspace:[]}});assert.deepEqual(rows(),{a:"Root name"});
     set({accountId:"workspace",models:Array.from({length:257},(_,i)=>({id:String(i),name:"Excess"}))});assert.deepEqual(rows(),{});
     db.prepare("UPDATE app_state SET value='{' WHERE key=?").run(key);assert.deepEqual(rows(),{});
     db.exec("PRAGMA user_version=156");assert.deepEqual(rows(),{});
