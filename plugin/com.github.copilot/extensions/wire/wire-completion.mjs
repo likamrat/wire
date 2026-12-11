@@ -165,6 +165,8 @@ export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
+    // Whether a WIRE tool answered in this question: a closing summary in any other turn is the plugin's closing-summary hook's to check.
+    let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
     let prompted = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
@@ -202,7 +204,7 @@ export function createCompletionGuard() {
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
             skillsTried = new Set(); skillsPointed = new Set();
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = false; handedText = ""; rates = new Map();
+            evals = saved = null; counted = askedUser = wireTurn = false; handedText = ""; rates = new Map();
         },
         // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
         // post it again, and the closing summary adds nothing it already said.
@@ -227,7 +229,7 @@ export function createCompletionGuard() {
         // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
         words() { return question; },
         toolResult(text, toolName) {
-            used = true;
+            used = wireTurn = true;
             if (toolName && !SIDE.has(toolName)) looked = true;
             for (const [url] of String(text ?? "").matchAll(RECORD)) links.add(url);
             // WIRE's own sentences with a rate, by their count, for a reply that retyped one wrong.
@@ -279,6 +281,7 @@ export function createCompletionGuard() {
             // The deck is open: what's left is the reply.
             if (toolName === "open_canvas" && pending === DECK_TURN) pending = REPLY_TURN;
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) wireTurn = true;
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${String(toolResult?.textResultForLlm ?? "").trim()}\n\n${HANDED_TURN}` };
             // Only WIRE's own steps carry WIRE's guidance: any other tool's result (a file edit, a shell command, another plugin's
             // lookup) never does, even while a WIRE answer waits to be posted. The plugin's stop hook still asks for that answer once.
@@ -289,7 +292,7 @@ export function createCompletionGuard() {
         },
         preToolUse({ toolName, toolArgs }) {
             if (toolName === "ask_user") askedUser = true;
-            if (toolName !== "task_complete") return undefined;
+            if (toolName !== "task_complete" || !wireTurn) return undefined;
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : "";
             const pointer = POINTER.test(summary);
             const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
