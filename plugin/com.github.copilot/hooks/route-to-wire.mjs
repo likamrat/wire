@@ -17,7 +17,7 @@ export function routedPrompt(input) {
     const prompt = typeof input?.prompt === "string" ? input.prompt : "";
     const content = typeof input?.transformedPrompt === "string" ? input.transformedPrompt : "";
     if (!typedByUser(input)) return {};
-    const route = routes.find(item => new RegExp(item.pattern, "i").test(prompt));
+    const route = routes.find(item => new RegExp(item.pattern, "i").test(prompt) && !(item.unless && new RegExp(item.unless, "i").test(prompt)));
     return route && content ? { modifiedTransformedPrompt: `${content}\n\n${route.note}` } : {};
 }
 

@@ -1,0 +1,50 @@
+# The WIRE plugin's stop hook on Windows: a turn that ends with no message the user can see (the answer only in task_complete's
+# summary, which the chat doesn't show as a reply, or a WIRE lookup with no reply) is continued once to post it (agentStop).
+# Never a turn that changed files or ran a shell command, and never twice. Same rules as post-answer.mjs, from routes.json.
+# Run as a script block with the hook's input, so no script policy applies.
+param([string]$Raw, [string]$Folder = $PSScriptRoot)
+$output = '{}'
+try {
+    $file = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $Folder 'routes.json') | ConvertFrom-Json
+    $given = $Raw | ConvertFrom-Json
+    $path = [string]$given.transcriptPath
+    if (-not ($given.stopHookActive -or $given.stop_hook_active) -and $path -and (Test-Path -LiteralPath $path)) {
+        # The transcript's last 4 MB, read while Copilot keeps writing it.
+        $stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+            $start = [Math]::Max(0, $stream.Length - 4MB)
+            $null = $stream.Seek($start, 'Begin')
+            $text = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false)).ReadToEnd()
+        } finally { $stream.Dispose() }
+        $lines = $text -split "`n"
+        if ($start -gt 0) { $lines = $lines | Select-Object -Skip 1 }
+        $visible = $false; $completed = $false; $wire = $false; $changed = $false
+        # The current turn's events, newest first, back to the question the user typed.
+        for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+            $line = $lines[$i]
+            if ($line -notmatch '^\{"type":"(user\.message|assistant\.message|tool\.execution_start)"') { continue }
+            try { $event = $line | ConvertFrom-Json } catch { continue }
+            $main = -not $event.agentId
+            $data = $event.data
+            if ($event.type -eq 'user.message' -and $main) {
+                $content = ([string]$data.content).Trim()
+                if ($content -and -not $data.isAutopilotContinuation -and $content -ne $file.unposted -and -not [regex]::IsMatch($content, $file.notTyped)) { break }
+            } elseif ($event.type -eq 'assistant.message') {
+                if (([string]$data.content).Trim()) { $visible = $true }
+            } else {
+                $name = [string]$data.toolName
+                if ($name -match '^wire_') { $wire = $true }
+                if ($main -and $name -eq 'task_complete') { $completed = $true }
+                if ($main -and $name -match '^(edit|create|write|apply_patch|str_replace\w*|powershell|bash|shell|write_\w+)$') { $changed = $true }
+            }
+        }
+        if (-not $visible -and -not $changed -and ($completed -or $wire)) {
+            $output = @{ decision = 'block'; reason = $file.unposted } | ConvertTo-Json -Compress
+        }
+    }
+} catch { $output = '{}' }
+# UTF-8 bytes straight to stdout: the console's code page (437 on a fresh machine) would garble anything outside ASCII.
+$bytes = [Text.UTF8Encoding]::new($false).GetBytes($output)
+$stdout = [Console]::OpenStandardOutput()
+$stdout.Write($bytes, 0, $bytes.Length)
+$stdout.Flush()

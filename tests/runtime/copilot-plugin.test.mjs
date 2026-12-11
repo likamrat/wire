@@ -2036,6 +2036,7 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         const answer = after(tool, { reply: "Write the answer.", ...shape });
         assert.match(answer.additionalContext, /no tool calls/i, tool);
         assert.deepEqual(after("wire_reference", { text: "Reference" }), answer);
+        assert.equal(after("create", { text: "Created file notes.txt" }), undefined, "another tool's result carries no WIRE guidance");
         guard.assistantMessage("The answer.");
         assert.equal(after("wire_reference", { text: "Reference" }), undefined);
     }
@@ -2046,24 +2047,49 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     const lined = after("wire_find_failures", { reply: "Write the answer.", parts: [{ line: "- a" }, { line: "- b" }] });
     assert.ok(lined.additionalContext.endsWith(PARTS_WHOLE));
     assert.match(PARTS_WHOLE, /copy each one into the reply whole.*never replace it with a shorter bullet of your own/);
-    // An answer written only into the closing summary: when the agent stops, it is continued once to post it as a reply, with
-    // nothing refused; a posted reply, or the continued stop itself, ends the turn as usual.
+    // An answer written only into the closing summary: the plugin's stop hook continues the turn once to post it as a reply, with
+    // nothing refused; a posted reply, a turn that changed files, or the continued stop itself ends the turn as usual.
     const { UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { stopDecision } = await import("../../plugin/com.github.copilot/hooks/post-answer.mjs");
+    const { spawnSync } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const hooksJson = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/hooks/hooks.json", import.meta.url), "utf8"));
+    const stopShells = process.platform === "win32" ? ["pwsh", "powershell"].filter(shell => !spawnSync(shell, ["-NoProfile", "-Command", "exit 0"]).error) : [];
+    const pluginRoot = fileURLToPath(new URL("../../plugin/", import.meta.url)).replace(/[\\/]$/, "");
+    const transcripts = await mkdtemp(path.join(os.tmpdir(), "wire-stop-"));
+    const ev = (type, data, extra = {}) => JSON.stringify({ type, data, ...extra });
+    const asked = ev("user.message", { content: "What's the difference between git merge and git rebase?" });
+    const stop = async (name, events, input = {}) => {
+        const transcriptPath = path.join(transcripts, `${name}.jsonl`);
+        await writeFile(transcriptPath, events.join("\n") + "\n");
+        const given = { stopReason: "end_turn", stop_hook_active: false, transcriptPath, ...input };
+        const decision = stopDecision(given);
+        for (const shell of stopShells) assert.deepEqual(JSON.parse(spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", hooksJson.hooks.agentStop[0].powershell],
+            { input: Buffer.from(JSON.stringify(given), "utf8"), env: { ...process.env, PLUGIN_ROOT: pluginRoot } }).stdout.toString("utf8")), decision, `${shell}: ${name}`);
+        return decision;
+    };
+    const completed = ev("tool.execution_start", { toolName: "task_complete" });
+    try {
+        assert.deepEqual(await stop("summary-only", [ev("user.message", { content: "" }), asked, completed]), { decision: "block", reason: UNPOSTED }, "any question, WIRE's or not");
+        assert.deepEqual(await stop("wire-no-reply", [asked, ev("tool.execution_start", { toolName: "wire_find_failures" })]), { decision: "block", reason: UNPOSTED });
+        assert.deepEqual(await stop("again", [asked, completed], { stop_hook_active: true }), {}, "never twice");
+        assert.deepEqual(await stop("replied", [asked, ev("assistant.message", { content: "Merge keeps history; rebase rewrites it." }), completed, ev("user.message", { content: "", isAutopilotContinuation: true })]), {},
+            "an answer already in the chat is never asked for again, after autopilot's own nudge too");
+        assert.deepEqual(await stop("handed", [asked, ev("tool.execution_start", { toolName: "task" }), ev("assistant.message", { content: "WIRE's answer." }, { agentId: "a1" }), completed]), {},
+            "the WIRE agent's message is shown in the chat");
+        assert.deepEqual(await stop("edited", [asked, ev("tool.execution_start", { toolName: "edit" }), completed]), {}, "a task's summary may stand alone");
+        assert.deepEqual(await stop("earlier-reply", [ev("user.message", { content: "First question" }), ev("assistant.message", { content: "First answer." }), asked, completed]), { decision: "block", reason: UNPOSTED },
+            "only the current question's turn counts");
+        assert.deepEqual(await stop("follow-up", [asked, completed, ev("user.message", { content: UNPOSTED }), ev("assistant.message", { content: "The answer." })]), {});
+        assert.deepEqual(await stop("plain", [asked, ev("assistant.message", { content: "The answer." })]), {}, "an ordinary reply stops as usual");
+    } finally {
+        await rm(transcripts, { recursive: true, force: true });
+    }
     const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
     summaryOnly.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ reply: "Write the answer.", parts: [{ line: "a" }, { line: "b" }] }) } });
     assert.equal(summaryOnly.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 30% (6 of 20) failed." } })?.permissionDecision, undefined, "never a refusal");
-    assert.deepEqual(summaryOnly.agentStop({ stopReason: "end_turn", stop_hook_active: false }), { decision: "block", reason: UNPOSTED });
     summaryOnly.userMessage({ content: UNPOSTED });
     assert.equal(summaryOnly.words(), "Did any of my Work IQ calls fail this month?", "the follow-up continues the same question");
-    summaryOnly.assistantMessage("Yes: 30% (6 of 20) failed.");
-    assert.equal(summaryOnly.agentStop({ stopReason: "end_turn", stop_hook_active: true }), undefined);
-    assert.equal(summaryOnly.agentStop({ stopReason: "end_turn" }), undefined, "once posted, the turn ends");
-    const replied = createCompletionGuard(); replied.userMessage({ content: "What failed this week?" });
-    replied.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ reply: "Write the answer.", parts: [{ line: "a" }, { line: "b" }] }) } });
-    replied.assistantMessage("The answer.");
-    replied.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One finding." } });
-    assert.equal(replied.agentStop({ stopReason: "end_turn" }), undefined, "an answer already in the chat is never asked for again");
-    assert.equal(createCompletionGuard().agentStop({ stopReason: "end_turn" }), undefined, "a chat WIRE didn't answer stops as usual");
     // A result with nothing ready yet (an empty period, before the next lookup) gets no progress line to the user.
     const { NO_PROGRESS } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const quiet = createCompletionGuard(); quiet.userMessage({ content: "What failed this week?" });
@@ -2161,7 +2187,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.deepEqual(guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-search" }, toolResult: { textResultForLlm: "" } }), { additionalContext: SILENT });
     assert.equal(guard.postToolUse({ toolName: "skill", toolArgs: { skill: "other" }, toolResult: { textResultForLlm: "" } }), undefined);
     assert.deepEqual(after("wire_compare_periods", result), { additionalContext: POST_FIRST });
-    assert.deepEqual(after("run_program", { content: "references" }), { additionalContext: POST_FIRST }, "it follows the last tool until a reply is posted");
+    assert.equal(after("run_program", { content: "references" }), undefined, "another tool's result carries no WIRE guidance");
+    assert.deepEqual(after("wire_reference", { name: "x", text: "y" }), { additionalContext: POST_FIRST }, "it follows each WIRE step until a reply is posted");
     guard.assistantMessage("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(after("wire_reference", { name: "x", text: "y" }), undefined, "a posted reply ends it");
     // The summary adds nothing the reply didn't give: a reply that answered keeps its summary as written, even when it left a part out.
@@ -3668,13 +3695,14 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     const hooks = JSON.parse(readFileSync(new URL("com.github.copilot/hooks/hooks.json", root), "utf8"));
     assert.equal(hooks.version, 1);
     const [entry] = hooks.hooks.userPromptTransformed;
-    assert.deepEqual(Object.keys(hooks.hooks), ["userPromptTransformed"], "only the model's copy of a prompt is touched, never what the user sees");
+    assert.deepEqual(Object.keys(hooks.hooks), ["userPromptTransformed", "agentStop"], "only the model's copy of a prompt is touched, never what the user sees");
     assert.ok(entry.type === "command" && entry.powershell && entry.bash && entry.timeoutSec <= 10);
     const { routedPrompt } = await import("../../plugin/com.github.copilot/hooks/route-to-wire.mjs");
     const { routeOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const prompts = ["Where have I seen \"transcript\"?", "Did any of my Work IQ calls fail this month?", "How did my WorkIQ requests go last week?",
         "Fix the failing test in my repo.", "Use Work IQ to find my emails from Kelly.", "Où ont échoué my Work IQ calls cette semaine? — 😀",
-        "Where did I see the setting to change display scaling in Windows?", "Where was \"quarterly plan\" mentioned?"];
+        "Where did I see the setting to change display scaling in Windows?", "Where was \"quarterly plan\" mentioned?",
+        "Where did I see the \"Scale\" setting in Windows?", "Where have I seen \"Scale\" in my Work IQ settings errors?"];
     const marks = await mkdtemp(path.join(os.tmpdir(), "wire-hook-marks-"));
     const env = { ...process.env, PLUGIN_ROOT: fileURLToPath(root).replace(/[\\/]$/, ""), COPILOT_PLUGIN_DATA: marks };
     const hook = (shell, input) => JSON.parse((shell === "node" ? spawnSync(process.execPath, [fileURLToPath(new URL("com.github.copilot/hooks/route-to-wire.mjs", root))], { input: Buffer.from(JSON.stringify(input), "utf8"), env })
@@ -3691,6 +3719,9 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     }
     assert.ok(routeOf(prompts[0]) && routeOf(prompts[1]) && !routeOf(prompts[3]) && !routeOf(prompts[4]), "Work IQ activity and where-have-I-seen questions only");
     assert.ok(!routeOf(prompts[6]) && routeOf(prompts[7]), "a how-to about something else isn't sent to WIRE; a quoted phrase to find is");
+    assert.ok(!routeOf(prompts[8]) && routeOf(prompts[9]), "a quoted Windows setting stays with Copilot unless the question names Work IQ or WIRE");
+    assert.match(routeOf(prompts[1]), /^This question is about the user's recorded Work IQ activity: WIRE answers it\. Hand it to the WIRE agent first/, "no agent picked: WIRE's agent answers");
+    assert.match(routeOf(prompts[1]), /Never ask the user to log, file or report a WIRE bug\./);
     assert.deepEqual(routedPrompt({ prompt: "Where have I seen \"x\"?" }), {}, "nothing to add to when the model's copy is missing");
     // Only the user's own first question in a chat: never a later one, a sub-agent's prompt, or another session's or a system message.
     const asked = { sessionId: "later", timestamp: 1, cwd: ".", prompt: prompts[1], transformedPrompt: prompts[1] };
@@ -3701,6 +3732,9 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
         assert.deepEqual(hook(shell, { ...asked, sessionId: `agent-${shell}`, agentId: "a1", agentType: "wire:wire" }), {}, `${shell}: a sub-agent's prompt isn't`);
         const relayed = `<cross_session_message>\n${prompts[1]}\n</cross_session_message>`;
         assert.deepEqual(hook(shell, { ...asked, sessionId: `relay-${shell}`, prompt: relayed, transformedPrompt: relayed }), {}, `${shell}: another session's message isn't`);
+        // The Copilot app adds its own tags after the question the user typed: still their question.
+        const inApp = `${prompts[1]}\n\n<system_notification>\n<copilot_pr_assessment_preference>\nOff.\n</copilot_pr_assessment_preference>\n</system_notification>`;
+        assert.ok(hook(shell, { ...asked, sessionId: `app-${shell}`, prompt: inApp, transformedPrompt: inApp }).modifiedTransformedPrompt, `${shell}: a question typed in the app is routed`);
     }
     await rm(marks, { recursive: true, force: true });
 });

@@ -22,8 +22,9 @@ try {
             Get-ChildItem -LiteralPath $marks -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
         }
         if ($first) {
+            $ignore = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
             foreach ($route in $file.routes) {
-                if ([regex]::IsMatch($prompt, $route.pattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+                if ([regex]::IsMatch($prompt, $route.pattern, $ignore) -and -not ($route.unless -and [regex]::IsMatch($prompt, $route.unless, $ignore))) {
                     $output = @{ modifiedTransformedPrompt = "$content`n`n$($route.note)" } | ConvertTo-Json -Compress
                     break
                 }

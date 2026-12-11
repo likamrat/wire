@@ -56,9 +56,9 @@ export const DECK_TURN = "If open_canvas is one of your tools, first open the sa
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's line: copy each one into the reply whole, exactly as given, one bullet per line, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
     + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, when the calls failed, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included.";
-// The turn ended with WIRE's answer only in the closing summary, which the chat doesn't show as a reply. Sent once as the agent
-// stops (agentStop), so the agent continues and posts it; nothing is refused.
-export const UNPOSTED = "The answer isn't in the chat yet: a closing summary isn't shown as a reply. Post the whole answer now as your reply message, as written, with its links and any chart block, and no tool call in that response. Then finish with one sentence, the main finding.";
+// A turn that ended with no message the user can see (the answer only in the closing summary): the plugin's stop hook
+// (hooks/post-answer.*) sends this once, so the agent continues and posts it; nothing is refused. It arrives as a user message.
+export const UNPOSTED = routesFile.unposted;
 // Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). The
 // extension starts on its first tool request (extension.json), so this reaches later turns only; the first question relies on the
 // same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
@@ -74,10 +74,10 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
 // their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
 // The same routes the plugin's prompt hook adds to a chat's first question (plugin/com.github.copilot/hooks/routes.json), so both read alike.
-const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i") }));
+const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i"), off: route.unless ? new RegExp(route.unless, "i") : null }));
 export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
 export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
-export const routeOf = prompt => ROUTES.find(route => route.test.test(String(prompt ?? "")))?.note ?? null;
+export const routeOf = prompt => ROUTES.find(route => route.test.test(String(prompt ?? "")) && !route.off?.test(String(prompt ?? "")))?.note ?? null;
 // A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
 const NOT_TYPED = new RegExp(routesFile.notTyped);
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
@@ -131,7 +131,8 @@ const filled = asked => {
 };
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own turn, never shown to the user. The app shows the
 // WIRE agent's message in the conversation, so it is the answer: posting it again would show the user the same answer twice.
-export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again, summarize or restate it, and send no message of your own about it (no lead-in, recap, counts, causes or next steps). ";
+export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again, summarize or restate it: "
+    + "outside autopilot your own message is one sentence only, the main finding as one WIRE figure states it (no lead-in, recap, causes or next steps); in autopilot send no message. ";
 // For a WIRE agent that answered without a message of its own: then Copilot posts the answer it got back, as written.
 export const HANDED_CHART = "The WIRE agent sent no message the user can see, so post its answer as your reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
@@ -168,7 +169,6 @@ export function createCompletionGuard() {
     let prompted = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
     let skillsTried = new Set(), skillsPointed = new Set();
-    let unposted = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -198,11 +198,11 @@ export function createCompletionGuard() {
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            // The follow-up agentStop sends continues the same question.
+            // The follow-up the plugin's stop hook sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
             skillsTried = new Set(); skillsPointed = new Set();
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = unposted = false; handedText = ""; rates = new Map();
+            evals = saved = null; counted = askedUser = false; handedText = ""; rates = new Map();
         },
         // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
         // post it again, and the closing summary adds nothing it already said.
@@ -259,8 +259,8 @@ export function createCompletionGuard() {
                 }
             } catch {}
         },
-        // After any tool, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows the last tool
-        // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
+        // After a WIRE step, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows each later
+        // WIRE step (a reference read, a skill, the WIRE canvas) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolArgs, toolResult }) {
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             if (/^wire_/.test(toolName ?? "")) {
@@ -280,16 +280,16 @@ export function createCompletionGuard() {
             if (toolName === "open_canvas" && pending === DECK_TURN) pending = REPLY_TURN;
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${String(toolResult?.textResultForLlm ?? "").trim()}\n\n${HANDED_TURN}` };
-            if (toolName === "task_complete") return undefined;
-            // A reference or a WIRE skill is read just before the next WIRE call, where an announcement ("I'll search…") would go.
+            // Only WIRE's own steps carry WIRE's guidance: any other tool's result (a file edit, a shell command, another plugin's
+            // lookup) never does, even while a WIRE answer waits to be posted. The plugin's stop hook still asks for that answer once.
             const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
+            const wireCanvas = toolName === "open_canvas" && toolArgs?.canvasId === "wire";
+            if (!wireStep && !wireCanvas) return undefined;
             return pending ? { additionalContext: pending } : wireStep && !replies.trim() ? { additionalContext: NO_PROGRESS } : undefined;
         },
         preToolUse({ toolName, toolArgs }) {
             if (toolName === "ask_user") askedUser = true;
             if (toolName !== "task_complete") return undefined;
-            // WIRE handed over an answer and no reply has been posted: the agent is continued once when it stops (agentStop).
-            unposted = Boolean(pending) && !replies.trim();
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : "";
             const pointer = POINTER.test(summary);
             const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
@@ -349,15 +349,6 @@ export function createCompletionGuard() {
             const takeaway = voice(!pointer ? (narrated ? told : summary.trim()) : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" "));
             if (!extra.length && takeaway === summary.trim()) return undefined;
             return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra.filter(part => !takeaway.includes(part))].filter(Boolean).join("\n\n") } };
-        },
-        // The turn is ending with WIRE's answer never posted as a reply (only in the closing summary, or nowhere): the agent is
-        // continued once to post it. A continue, not a refusal: no step shows as denied or failed.
-        agentStop(input = {}) {
-            const again = input.stopHookActive ?? input.stop_hook_active;
-            const missing = unposted || (Boolean(pending) && !replies.trim());
-            unposted = false;
-            if (again || !missing || replies.trim()) return undefined;
-            return { decision: "block", reason: UNPOSTED };
         },
     };
 }

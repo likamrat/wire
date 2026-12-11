@@ -184,8 +184,8 @@ const handlers = {
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
     wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
-    // Only when the user asked; Copilot asks them to approve it first (no skipPermission).
-    wire_update: async () => ({ responseType: "value", ...(await updatePlugin({ localCopy })) }),
+    // Asks first (wire-version.mjs): the first call returns the question; a later call with the user's yes runs the update.
+    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, userAgreed: input?.userAgreed === true, chat: session?.sessionId ?? "this chat" })) }),
 };
 // Whether a newer WIRE agent & skills is published, or WIRE and they are out of step: checked once in the background, said once.
 const versionNotice = createVersionNotice({
@@ -218,7 +218,7 @@ session = await joinSession({
     // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs); in a WIRE conversation the
     // user's turn says where the answer goes.
     hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input), onPostToolUse: input => completion.postToolUse(input),
-        onUserPromptSubmitted: input => completion.userPrompt(input), onAgentStop: input => completion.agentStop(input) } },
+        onUserPromptSubmitted: input => completion.userPrompt(input) } },
     canvases: {
         definitions: [createCanvas({
             ...declaration,
