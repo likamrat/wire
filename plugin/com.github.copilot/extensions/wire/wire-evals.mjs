@@ -271,8 +271,8 @@ function severity(pattern) {
     if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: Work IQ refused the item or asked for sign-in, which is low by WIRE's rule` };
     // Whether it was called again at all, said apart from whether a later call completed: never a retry that didn't happen.
     const again = pattern.retried?.interactions ?? 0;
-    if (!interactions) return { severity: "high", severityWhy: !again ? `the same tool and operation wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
-        : `the same tool and operation was called again${of > 1 ? ` in ${again} of its ${of} interactions` : ""}, and no later call completed` };
+    if (!interactions) return { severity: "high", severityWhy: !again ? `no later call to the same tool and operation completed; it wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
+        : `no later call to the same tool and operation completed; it was called again${of > 1 ? ` in ${again} of its ${of} interactions` : ""}` };
     return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${interactions} of ${of} interactions` : ""}` };
 }
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case

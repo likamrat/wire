@@ -72,6 +72,7 @@ const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|la
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
+const TOO_FEW_CALLS = 5;
 const COPILOT_WORDS = { limits: /\bcontext (window|size|limit)s?\b|\b(large[- ]?result|result[- ]size|file) (limit|threshold)s?\b|\blimits?\b[^.?]*\b(context|large|file)\b/i, file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
     failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of (the )?copilot\b|\b(cli|app) versions?\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i };
 export function calendarWeek(name, input, words, evidence) {
@@ -90,6 +91,8 @@ export function calendarWeek(name, input, words, evidence) {
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    // A period the question doesn't name: WIRE may widen a short default window that holds too few matching calls to answer.
+    if (["wire_query", "wire_trends"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
     // A breakdown by model keeps the question's words, so a model it names leads the answer.
     if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
@@ -702,7 +705,21 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const failedIn = value => value?.totals?.failed ?? value?.visibleOnly?.totals?.failed
             ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.points ?? []).reduce((s, point) => s + (point.failed ?? 0), 0), 0) : 0);
         return { ...wide, asked: { period: named, calls: count(result), failed: failedIn(result), wireUrl: result.wireUrl } };
-    }    // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
+    }    // A short default window (the question named no period) with too few matching calls to answer is read again over the last 30 days:
+    // the calls a question about results saved to a file needs are those saved to a file, otherwise any calls. `widened` keeps what the
+    // short window had, for the reading line.
+    async function widened(input, result, again) {
+        if (!input.unnamedPeriod || result?.asked || !result?.period?.from) return result;
+        const matching = value => input.copilotAsked?.includes("file") ? value?.copilotFacts?.savedToFile?.count ?? null
+            : value?.totals?.calls ?? value?.visibleOnly?.totals?.calls ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.calls ?? 0), 0) : null);
+        const had = matching(result);
+        if (had === null || had >= (input.copilotAsked?.includes("file") ? 1 : TOO_FEW_CALLS)) return result;
+        const { from: _from, to: _to, ...filters } = input.filters ?? {};
+        const wide = await again({ ...input, from: undefined, to: undefined, days: 30, filters });
+        if ((matching(wide) ?? 0) <= had) return result;
+        return { ...wide, widened: { period: result.period, calls: had, unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : "Work IQ tool calls" } };
+    }
+    // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
     function whyFailed(data, session, hidden, filters) {
         const snapshot = { data, context: session.context, origin: session.origin };
@@ -1269,7 +1286,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
         async query(input = {}) {
-            const result = await nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next));
+            const result = await widened(input, await nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next)), next => this.queryPeriod(next));
             // A breakdown of failed calls only: each group's calls of every outcome too, and over time each period's calls, so its
             // failures can be read against them as a rate.
             const outcomes = input.filters?.outcomes;
@@ -1284,7 +1301,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
         async trends(input = {}) {
             if (input.outcomesAsked) throw new WireToolError("outcomes_not_trend", "How calls went over a period is WIRE's Analyze breakdown (each tool's share, success rate and the failures behind them), not a trend over time.");
-            return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next));
+            return widened(input, await nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)), next => this.trendsPeriod(next));
         },
 
         async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about } = {}) {

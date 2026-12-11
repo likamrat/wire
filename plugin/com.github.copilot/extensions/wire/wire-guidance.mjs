@@ -102,7 +102,8 @@ const calendarName = period => {
     return "";
 };
 // A rolling period names the calendar one as its other reading, in the same line.
-const rolling = (input, period) => {
+const rolling = (input, period, result = null) => {
+    if (result?.widened) { const w = result.widened; return ` (the last 7 days, ${range(w.period)}, had ${w.calls ? `only ${w.calls}` : "no"} ${w.calls === 1 ? w.unit.replace(/^calls\b/, "call").replace(/calls$/, "call") : w.unit}, so this reads the last 30 days)`; }
     if (input.from || input.to) return calendarName(period);
     const other = calendarWeek(input, period, () => "");
     return ` ("last ${input.days ?? 7} days" counts today as one of them${other ? `; the other reading is ${other.reading}` : ""})`;
@@ -408,7 +409,7 @@ function periodsReading(baseline, later, today) {
 // said apart, never as zero. Only the parts the question asked about.
 function copilotAnswer(input, result) {
     const period = result.period, f = result.copilotFacts;
-    const reading = `Work IQ tool calls${scopeOf(input, result)} and the chats they ran in, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`;
+    const reading = `Work IQ tool calls${scopeOf(input, result)} and the chats they ran in, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`;
     const base = { countsOnly: true, noChart: true, reading: { interpretation: reading, alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
         suggestions: take([`How did my Work IQ calls go ${when(period.from, period.to)}?`]),
         answer: "Required: the reply is answerBlock as written, then `nextBlock`: WIRE's own reading of what Copilot recorded about these calls and chats. Never say WIRE doesn't record these facts; no chart and nothing about one." };
@@ -478,13 +479,13 @@ const guides = {
         if (noneLine) return {
             noneLine,
             present: "Required: nothing failed, so the reply is the reading line, `noneLine` as written and `nextBlock`, and nothing else: no failure or report sections, JSON, or lines about what WIRE didn't record or can't establish.",
-            reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
+            reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
             suggestions: take([n && `Compare ${wide ? `the reliability of my ${calls}` : "my Work IQ reliability"} ${n === 1 ? `on ${label(shift(asked.from, -1))} with ${label(asked.from)}` : `from ${periodLabel(shift(asked.from, -n), shift(asked.from, -1))} with ${periodLabel(asked.from, asked.to)}`}.`,
                 `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`]).filter(prompt => prompt !== failures),
         };
         return {
             present: `Open with say.phrases.failed; a failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.copilotNotes ? `${COPILOT_NOTES} ` : ""}${result.otherGroups ? "The smaller groups come as `otherParts`: each one's line written whole, under a short heading, with the same parts as the others; never an unnamed \"Other\"." : ""}${weekLine}`,
-            reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.${input.errorsAsked ? " This counts failed calls; the other reading is interactions with any problem." : ""}`, alternatives },
+            reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.${input.errorsAsked ? " This counts failed calls; the other reading is interactions with any problem." : ""}`, alternatives },
             suggestions: take([
                 weekPrompt,
                 // A one-day answer already explains that day's failures in full, so asking why one of them failed that day repeats the question.
@@ -564,7 +565,7 @@ const guides = {
             countsOnly: true,
             present: `Required: write the ready answer's lines as written: the busiest ${result.timeSeries.bucket ?? "day"}, the ${result.timeSeries.bucket ?? "day"}s without calls, then every ${result.timeSeries.bucket ?? "day"} the chart shows, partial and empty ones included, each with its calls; no breakdown or failure list the user didn't ask for.`,
             groupLines: countLines,
-            reading: { interpretation: `Work IQ tool calls per ${result.timeSeries.bucket ?? "day"}${result.timeSeries.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.`,
+            reading: { interpretation: `Work IQ tool calls per ${result.timeSeries.bucket ?? "day"}${result.timeSeries.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period, result)}.`,
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([failing && `What failed in Work IQ ${when(period.from, period.to)}?`]),
         };
@@ -573,7 +574,7 @@ const guides = {
             ...(timeLines && { timeLines }),
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result)} Last 7 days, ${range(period)}:`
-                : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`
+                : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([
@@ -624,8 +625,8 @@ const guides = {
                         : `Required: the text covers every series and every ${result.bucket} the chart shows, not only the largest: write \`seriesLines\` as written (each one's failure rate, percentage first, then each ${result.bucket}'s), and never mention filters that weren't applied.` }),
                 // The reading describes the chart drawn: for calls by result, that's the success rate per bucket, one line.
                 reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1 && !counted
-                    ? `Success rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period)}, as one line; ${result.bucket}s without calls are left out.`
-                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period)}${result.series?.length ? `: one series per ${result.splitBy}, ${seriesCount(result)}` : ""}.`)
+                    ? `Success rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}, as one line; ${result.bucket}s without calls are left out.`
+                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}${result.series?.length ? `: one series per ${result.splitBy}, ${seriesCount(result)}` : ""}.`)
                     + instead(result),
                     // An empty period has no other reading worth asking for: per day or per week, it's still empty.
                     alternatives: !result.series?.length ? [] : [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
@@ -646,7 +647,7 @@ const guides = {
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
         const direction = trendOf(result), sizeTrend = sizeTrendOf(result);
         // A period that is a calendar week or month names it, and the other reading when the user's words had one ("last month").
-        const named = result.asked ? "" : rolling(input, period);
+        const named = result.asked ? "" : rolling(input, period, result);
         const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result, named, Boolean(input.costAsked)) : null;
         // Grouped token totals and the largest prompts in words, so neither is only in the chart.
         const nf = value => value.toLocaleString("en-US");
@@ -851,7 +852,7 @@ const guides = {
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
         return {
             ...(kindLines && { kindLines }),
-            reading: { interpretation: `Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period)}.`,
+            reading: { interpretation: `Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
                 alternatives: [{ reading: "only the calls Work IQ recorded as failed, with each call's details", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] },
             suggestions: take([
                 // A pattern names its own dates only sometimes; without them the question covers the period it came from.

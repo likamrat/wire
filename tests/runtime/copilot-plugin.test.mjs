@@ -3305,7 +3305,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         // Each line names the request by its words, so nothing else (a details result's request line) is added under it.
         assert.match(asked[0], /^- Dec 2, .* · "please summarize every message from the quarterly planning thread with the finance team" · workiq-(ask|retrieve) · Timed out · written by you · model not recorded.* · \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
-        assert.deepEqual([full.severity, full.severityWhy], ["high", "the same tool and operation was called again in 1 of its 2 interactions, and no later call completed"]);
+        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed; it was called again in 1 of its 2 interactions"]);
         assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
 
         const guided = guide("wire_eval_patterns", { days: 7 }, result);
@@ -4304,7 +4304,16 @@ test("an answer leads with what was asked: a named model first, each retry outco
     const summary = evalSummary(evalAnalysis({ snapshot: { scenarios, analytics: { calls: [] } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" }), { retry: true });
     assert.match(summary.overall, /Of those interactions, 50% \(1 of 2 interactions\) had the same tool and operation called again, /);
     assert.match(summary.retryLines, /- workiq-ask · Timed out \(no message recorded\), Dec 2: not called again\n- workiq-retrieve · Not delivered \(no message recorded\), Dec 1: called again and a later call completed/);
-    assert.ok(summary.patterns.some(pattern => pattern.severityWhy === "the same tool and operation wasn't called again"), "never read as a retry that failed");
+    assert.ok(summary.patterns.some(pattern => pattern.severityWhy === "no later call to the same tool and operation completed; it wasn't called again"), "never read as a retry that failed");
+    // A findings deck finds the patterns that never recovered by the reason's opening words.
+    assert.ok(summary.patterns.filter(pattern => pattern.severity === "high").every(pattern => /^no later call/i.test(pattern.severityWhy)));
+    // A question that names no period, read over a short default window with too few calls, is read over the last 30 days and says so.
+    const { calendarWeek: flags } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.equal(flags("wire_query", {}, "How long do my Work IQ calls take, tool by tool?").unnamedPeriod, true);
+    assert.equal(flags("wire_query", { days: 7 }, "How long did my Work IQ calls take last week?").unnamedPeriod, undefined, "a period the question names stays");
+    const wide = guide("wire_query", { days: 30, unnamedPeriod: true }, { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 40, succeeded: 38, failed: 2 },
+        groups: [{ label: "workiq-fetch", calls: 40, succeeded: 38, failed: 2 }], widened: { period: { from: "2026-12-05", to: "2026-12-11" }, calls: 2, unit: "Work IQ tool calls" } });
+    assert.match(wide.reading.interpretation, /, UTC \(the last 7 days, Dec 5 to Dec 11, had only 2 Work IQ tool calls, so this reads the last 30 days\)\.$/);
     const empty = guide("wire_query", { from: "2025-12-15", to: "2026-01-15" }, { period: { from: "2025-12-15", to: "2026-01-15", timeZone: "UTC" }, totals: { calls: 0, succeeded: 0, failed: 0 }, groups: [] });
     assert.doesNotMatch(empty.answerBlock, /correct answer/, "an empty period is said plainly, with no caveat");
 });
