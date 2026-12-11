@@ -53,7 +53,7 @@
         {
             "name": "wire_query",
             "title": "Query WIRE activity",
-            "description": "First load the wire-analyze skill, without a message about it. Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view, plus `copilotFacts`, Copilot's own recorded facts over the period: results saved to a file instead of shown in the chat (and why), how full the chats were, Copilot's failure type and step, and the Copilot version and effort setting chats started with (by chat and by model). Defaults to the last 7 days. Read-only.",
+            "description": "First load the wire-analyze skill, without a message about it. Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view, plus `copilotFacts`, Copilot's own recorded facts over the period: results too large to show in the chat and saved to a file instead (and why), the large-result size limit and the context window size, how full the chats were, Copilot's failure type and step, and the Copilot app or CLI version and effort setting chats ran with (by chat and by model). Yes-or-no questions about these (\"were results too big?\") are answered from it too. Defaults to the last 7 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
