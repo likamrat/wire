@@ -63,10 +63,54 @@ export async function findWindowsHost({ port, appData, wsl = isWsl() }) {
             const legacy = exe && !quiet && !background ? exe : null;
             if (!quiet && !background && !legacy) continue;
             const used = await stat(path.join(home, "owner")).catch(() => stat(path.join(home, "binding.json")));
-            hosts.push({ home, exe, quiet, background, legacy, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs });
+            hosts.push({ home, exe, quiet, background, legacy, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs,
+                binding, installed: binding.installed === true });
         } catch {}
     }
-    return hosts.sort((a, b) => b.used - a.used)[0] ?? null;
+    // A host that starts through the installed release's launcher comes first; the plugin only makes one when that
+    // launcher is newer than the installation's own (releaseInstaller below). The latest other host stays as its fallback.
+    hosts.sort((a, b) => b.installed - a.installed || b.used - a.used);
+    const [chosen] = hosts;
+    return chosen ? { ...chosen, fallback: chosen.installed ? hosts.find(other => !other.installed) ?? null : null } : null;
+}
+
+// WIRE reopens on its own after a restart or crash since v0.2.16, but only through a launcher that has that check. A host
+// starts the launcher of the installation's original download, and WIRE's updates replace WIRE, not that launcher, so an
+// installation first set up before v0.2.16 still refuses after every restart. Returns the newest installed update's
+// install.mjs when the installation's own launcher lacks the check and an installed update has it, otherwise null.
+export async function releaseInstaller(binding, { list = readdir, read = readFile, info = stat } = {}) {
+    if (binding?.installed || binding?.developmentMain || typeof binding?.root !== "string") return null;
+    const recovers = async root => (await read(path.join(root, "lib", "update-launch-state.mjs"), "utf8").catch(() => "")).includes("export function interruptedChild(");
+    if (await recovers(binding.root)) return null;
+    const updates = path.join(binding.root, ".git", "wire-updates");
+    let newest = null;
+    for (const name of await list(updates).catch(() => [])) {
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name)) continue;
+        const slot = path.join(updates, name), installer = path.join(slot, "scripts", "windows-host", "install.mjs");
+        if (!await recovers(slot) || !await info(installer).then(found => found.isFile(), () => false)) continue;
+        const made = (await info(slot)).mtimeMs;
+        if (!newest || made > newest.made) newest = { installer, made };
+    }
+    return newest?.installer ?? null;
+}
+
+// Registers the host again with the installed release's own installer, starting through that release's launcher
+// (--start-installed). Same installation, data folder, port, Git and Node.js; the old host is kept as the fallback.
+export async function upgradeHost(binding, installer, { exec = run } = {}) {
+    const { stdout } = await exec(binding.node, [installer, "--installation", binding.root, "--data-dir", binding.store, "--port", String(binding.port),
+        "--git", binding.git, "--start-installed", ...(binding.copilot ? ["--copilot"] : [])], { windowsHide: true, timeout: 180000 });
+    return stdout.trim().split(/\r?\n/).at(-1);
+}
+
+// The installed release's launcher refused before starting anything: there's no settled installed release to start.
+const RELEASE_LAUNCHER_REFUSED = /No settled installed release|does not support starting its own launcher|requires the original clean official main installation|did not confirm a clean stop/i;
+
+// Points the existing Start WIRE and Stop WIRE entries at this host. A WIRE without them gets none.
+async function relinkStartMenu(host) {
+    const folder = process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "WIRE") : null;
+    if (!folder || !existsSync(path.join(folder, "Start WIRE.lnk"))) return false;
+    const { addStartMenu } = await import("./wire-setup.mjs");
+    return addStartMenu({ host: path.join(host.home, "WIRE.exe"), port: host.binding.port, folder });
 }
 
 // True while a host holds its owner file: WIRE is starting, running or stopping.
@@ -224,7 +268,7 @@ export const portTaken = port => `Another program is using port ${port}, so WIRE
 export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (run copilot plugin update wire@wire), then open WIRE again.`;
 
 export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
-    startInWsl = () => startWsl(),
+    startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = relinkStartMenu,
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
     identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null;
@@ -242,14 +286,24 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
             if (kind === "other") return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
             if (kind === "incompatible") return set({ stage: "failed", reason: "incompatible", message: portIncompatible(port) });
         }
-        const host = running || source === "wsl" ? null : await findWindowsHost({ port, appData: await appData() });
+        let host = running || source === "wsl" ? null : await findWindowsHost({ port, appData: await appData() });
         const inWsl = !running && !host && await wsl();
         if (!running && !host && !inWsl) return set({ stage: "missing" });
         const started = now();
-        let notice = host?.notice ?? null;
+        let notice = host?.notice ?? null, moved = false;
         if (running || host?.exe && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
             set({ stage: "starting", ...(notice && { message: notice }) });
+            // An installation set up before v0.2.16 gets a host that starts its installed release's launcher, so it reopens
+            // after a restart. If registering it fails, the old host starts as before.
+            const installer = host && !isWsl() ? await findInstaller(host.binding).catch(() => null) : null;
+            if (installer) {
+                try {
+                    await upgrade(host.binding, installer);
+                    const upgraded = await findWindowsHost({ port, appData: await appData() });
+                    if (upgraded?.installed) { host = upgraded; moved = true; }
+                } catch {}
+            }
             // Every start the plugin makes is hidden and can't show a dialog, including WSL's.
             if (!host) {
                 const result = await startInWsl();
@@ -266,8 +320,19 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         set({ stage: "waiting", ...(notice && { message: notice }) });
         while (now() - started < timeoutMs) {
             const wire = await findWire();
-            if (wire) return set({ stage: "ready", url: `${wire.origin}/` });
+            if (wire) {
+                // Start WIRE and Stop WIRE in the Start menu follow the host that started it.
+                if (moved && host.installed && host.exe) await relink(host).catch(() => {});
+                return set({ stage: "ready", url: `${wire.origin}/` });
+            }
             const error = host ? await lastError(host.home, started) : null;
+            // The installed release's launcher refused before starting anything: start the host it was made from instead.
+            if (error && host.installed && host.fallback && RELEASE_LAUNCHER_REFUSED.test(error)) {
+                host = host.fallback;
+                try { await launch(host.quiet ?? host.background ?? host.legacy, { hidden: true }); }
+                catch (second) { return set({ stage: "failed", message: second.message }); }
+                continue;
+            }
             if (error) return set({ stage: "failed", ...plainStartFailure(error) });
             await sleep(pollMs);
         }

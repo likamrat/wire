@@ -797,6 +797,68 @@ test("after a reboot, WIRE's refusal to reopen reads as one plain line with the 
     assert.deepEqual(plainStartFailure(own), { message: own });
 });
 
+test("an installation first set up before v0.2.16 starts through its updated release's launcher, so it reopens after a restart", async () => {
+    const { releaseInstaller } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const installation = await mkdtemp(path.join(os.tmpdir(), "wire-installation-"));
+    const slot = path.join(installation, ".git", "wire-updates", "2a78f172-0000-4000-8000-000000000001");
+    await mkdir(path.join(installation, "lib"), { recursive: true });
+    await mkdir(path.join(slot, "lib"), { recursive: true });
+    await mkdir(path.join(slot, "scripts", "windows-host"), { recursive: true });
+    // The original download's launcher can't tell a restart from an unconfirmed close; the installed update's can.
+    await writeFile(path.join(installation, "lib", "update-launch-state.mjs"), "export function assertChildClosed() {}");
+    await writeFile(path.join(slot, "lib", "update-launch-state.mjs"), "export function interruptedChild(directory) {}");
+    await writeFile(path.join(slot, "scripts", "windows-host", "install.mjs"), "");
+    const installer = path.join(slot, "scripts", "windows-host", "install.mjs");
+    const host = await fakeHost(4000, { background: false, binding: { installed: false, root: installation, git: "C:\\Git\\git.exe" } });
+    const upgraded = path.join(path.dirname(host.home), "def");
+    const start = ({ refuse = false } = {}) => {
+        let up = false;
+        const launches = [], upgrades = [], relinks = [];
+        const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+            findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
+            upgrade: async (binding, chosen) => {
+                upgrades.push([binding.root, chosen]);
+                await mkdir(upgraded, { recursive: true });
+                await writeFile(path.join(upgraded, "WIRE.exe"), "");
+                await writeFile(path.join(upgraded, "binding.json"), JSON.stringify({ ...binding, installed: true, quietStart: true }));
+            },
+            relink: async chosen => { relinks.push(chosen.home); },
+            launch: async command => {
+                launches.push(command);
+                if (refuse && command.includes("\\def\\")) {
+                    const file = path.join(upgraded, "last-error.txt");
+                    await writeFile(file, "No settled installed release with existing update preferences was found. Nothing was started.");
+                    const after = new Date(Date.now() + 1000);
+                    await utimes(file, after, after);
+                    return;
+                }
+                setTimeout(() => { up = true; }, 5);
+            } });
+        return { launcher, launches, upgrades, relinks };
+    };
+    try {
+        assert.equal(await releaseInstaller(JSON.parse(readFileSync(path.join(host.home, "binding.json"), "utf8"))), installer);
+        const first = start();
+        assert.equal((await first.launcher.ensure()).stage, "ready");
+        assert.deepEqual(first.upgrades, [[installation, installer]], "the host is registered again with the update's own installer");
+        assert.deepEqual(first.launches, ["\"C:\\Local\\WIRE\\WindowsHost\\def\\WIRE.exe\" start-quiet"], "and started quietly; the old WIRE.exe isn't run");
+        assert.deepEqual(first.relinks, [upgraded], "Start WIRE in the Start menu follows it");
+        const next = start();
+        assert.equal((await next.launcher.ensure()).stage, "ready");
+        assert.deepEqual([next.upgrades, next.launches], [[], ["\"C:\\Local\\WIRE\\WindowsHost\\def\\WIRE.exe\" start-quiet"]], "once is enough");
+        // An installation without a settled installed release: its launcher refuses before starting, and the original host starts.
+        const refused = start({ refuse: true });
+        assert.equal((await refused.launcher.ensure()).stage, "ready");
+        assert.deepEqual(refused.launches, ["\"C:\\Local\\WIRE\\WindowsHost\\def\\WIRE.exe\" start-quiet", "\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\""]);
+        // A launcher that already reopens after a restart needs nothing.
+        await writeFile(path.join(installation, "lib", "update-launch-state.mjs"), "export function interruptedChild(directory) {}");
+        assert.equal(await releaseInstaller({ root: installation, installed: false }), null);
+    } finally {
+        await host.close();
+        await rm(installation, { recursive: true, force: true });
+    }
+});
+
 test("the CLI's setup question gives up after a minute with nobody to answer, instead of hanging the chat", async () => {
     const { setupFromTool, TOOL_SETUP } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
     let installed = false;
