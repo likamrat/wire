@@ -158,4 +158,5 @@ test("a period's reading counts saved-to-file calls, failure types, versions and
     assert.deepEqual(facts.chats.effort.map(group => [group.label, group.text]), [["High effort", "100% (1)"]]);
     assert.deepEqual(facts.chats.copilotVersions.map(group => [group.label, group.text]), [["1.0.200", "100% (1)"]]);
     assert.equal(facts.chatFullness.median, "25.6%");
+    assert.deepEqual([facts.limits.largeResult, facts.limits.contextWindow, facts.limits.recorded.text], [["20 KB"], ["200,000 tokens"], "66.7% (2)"]);
 });

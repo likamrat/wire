@@ -154,6 +154,7 @@ export function createCopilotFacts() {
         const saved = kept.filter(row => row.copilotFacts.savedToFile);
         const sizes = saved.map(row => row.copilotFacts.originalBytes).filter(Number.isSafeInteger);
         const limits = [...new Set(kept.map(row => row.copilotFacts.largeResultLimitBytes).filter(Number.isSafeInteger))].sort((a, b) => a - b);
+        const contextLimits = [...new Set(kept.map(row => row.copilotFacts.contextTokenLimit).filter(Number.isSafeInteger))].sort((a, b) => a - b);
         const fullness = kept.filter(row => Number.isSafeInteger(row.copilotFacts.contextTokens) && row.copilotFacts.contextTokenLimit > 0)
             .map(row => row.copilotFacts.contextTokens / row.copilotFacts.contextTokenLimit * 100);
         const pct = value => value === null ? null : `${value.toFixed(1)}%`;
@@ -197,6 +198,9 @@ export function createCopilotFacts() {
                 sizes: sizes.length ? { smallest: sizeText(Math.min(...sizes)), median: sizeText(median(sizes)), largest: sizeText(Math.max(...sizes)),
                     withSize: share(sizes.length, saved.length) } : null,
                 limits: limits.map(sizeText), meaning: copilotFacts.whyFile({ largeResultLimitBytes: limits.length === 1 ? limits[0] : null }) },
+            // The limits Copilot recorded on these calls: the size over which a result goes to a file, and the context window.
+            limits: { largeResult: limits.map(sizeText), contextWindow: contextLimits.map(n => `${n.toLocaleString("en-US")} tokens`),
+                recorded: share(kept.filter(row => Number.isSafeInteger(row.copilotFacts.largeResultLimitBytes) || Number.isSafeInteger(row.copilotFacts.contextTokenLimit)).length, kept.length) },
             chatFullness: { measured: share(fullness.length, kept.length), median: pct(median(fullness)), highest: pct(fullness.length ? Math.max(...fullness) : null),
                 overHalf: share(fullness.filter(value => value > 50).length, fullness.length) },
             failures: { calls: failed.length, kept: share(failedKept.length, failed.length),
