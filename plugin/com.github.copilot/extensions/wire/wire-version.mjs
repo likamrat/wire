@@ -93,11 +93,48 @@ export function copilotCli({ env = process.env, platform = process.platform } = 
 const runCli = (cli, args) => new Promise((resolve, reject) => execFile(cli, args, { windowsHide: true, timeout: 120000 },
     (error, stdout, stderr) => error ? reject(Object.assign(error, { said: `${stderr ?? ""}\n${stdout ?? ""}`.trim() })) : resolve(`${stdout ?? ""}${stderr ?? ""}`)));
 
+// The user's yes to an update: `userAgreed` from the agent counts only after this plugin asked in the same chat (the first call
+// returns the question) within the last half hour, and it's spent by the update it starts. Kept in a file, by chat, so a resumed
+// chat or a restarted plugin still knows it asked. Copilot's own approval isn't the consent: autopilot with every permission
+// allowed never shows it.
+const OFFER_MS = 30 * 60 * 1000;
+export function createUpdateConsent({ file = null, now = () => Date.now() } = {}) {
+    const memory = new Map();
+    const read = async () => { if (!file) return memory; try { return new Map(Object.entries(JSON.parse(await readFile(file, "utf8")))); } catch { return new Map(); } };
+    const write = async offers => {
+        for (const [chat, at] of offers) if (!(now() - at <= OFFER_MS)) offers.delete(chat);
+        if (!file) return;
+        try { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, JSON.stringify(Object.fromEntries(offers))); } catch {}
+    };
+    return {
+        async offer(chat) { const offers = await read(); offers.set(String(chat), now()); await write(offers); },
+        async take(chat) { const offers = await read(), at = offers.get(String(chat)); offers.delete(String(chat)); await write(offers); return Number.isFinite(at) && now() - at <= OFFER_MS && now() >= at; },
+        async clear(chat) { const offers = await read(); if (offers.delete(String(chat))) await write(offers); },
+    };
+}
+const consentForPlugin = createUpdateConsent({ file: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "update-offers.json") : null });
+
 // Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
-// does for an existing install, and says the result in one line. Copilot asks the user before this tool runs.
-export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null, latest = () => publishedVersion() } = {}) {
+// does for an existing install, and says the result in one line. It checks the published catalog first: nothing to update
+// is said at once, and an update is asked about before anything changes (a later call with the user's yes runs it).
+export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null, latest = () => publishedVersion(),
+    userAgreed = false, chat = "this chat", consent = consentForPlugin } = {}) {
     // One command per line; the last one ends in "wire@" on purpose, which reads as cut off unless it's said.
     if (localCopy) return { updated: false, answer: `${localCopy.notice}\n\n\`\`\`\n${localCopy.fix.split(/;\s*/).join("\n")}\n\`\`\`\n\nThe last command ends in "wire@" on purpose: it removes only the local copy and keeps wire@wire.` };
+    const published = await Promise.resolve().then(latest).catch(() => null);
+    if (installed && published && compareVersions(installed, published) >= 0) {
+        await consent.clear(chat);
+        return { updated: false, to: installed, published, answer: `The WIRE agent & skills are already the newest version (v${installed}).` };
+    }
+    if (!(userAgreed && await consent.take(chat))) {
+        await consent.offer(chat);
+        const question = published ? `Update the WIRE agent & skills ${installed ? `from v${installed} ` : ""}to v${published} now?`
+            : `WIRE couldn't check which version of the WIRE agent & skills is published. Run Copilot's update for them${installed ? ` (now v${installed})` : ""} anyway?`;
+        return { updated: false, installed, published, question, choices: ["Update now", "Not now"],
+            declined: `Nothing changed: the WIRE agent & skills stay at ${installed ? `v${installed}` : "the version you have"}.`,
+            next: "Nothing has been updated. Required, in autopilot too: ask the user `question` with ask_user, offering `choices`. Only after they choose \"Update now\", call wire_update again with userAgreed true; then your reply is that call's `answer`. "
+                + "If they choose \"Not now\", your whole reply is `declined`. Without ask_user, your whole reply is `question`, and you wait for their answer." };
+    }
     const versionIn = listing => /wire@wire \(v([^)\s]+)\)/.exec(String(listing ?? ""))?.[1] ?? null;
     try {
         await run(["plugin", "marketplace", "update", "wire"]);
@@ -106,7 +143,6 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         if (now && installed && compareVersions(now, installed) === 1)
             return { updated: true, from: installed, to: now, answer: `Updated the WIRE agent & skills from v${installed} to v${now}. To use it, reload extensions in the Copilot app or start a new chat (in the CLI, a new session).` };
         // "Newest" only when the published catalog says so: Copilot's update can finish without installing the version it offers.
-        const published = await Promise.resolve().then(latest).catch(() => null);
         const manual = `\n\nTo update them yourself, run this in a terminal, then reload extensions in the Copilot app or start a new chat:\n\n\`\`\`\n${UPDATE_COMMAND}\n\`\`\``;
         if (now && published && compareVersions(now, published) === -1)
             return { updated: false, to: now, published, answer: `Copilot's update finished, but the WIRE agent & skills are still v${now} and v${published} is published.${manual}` };

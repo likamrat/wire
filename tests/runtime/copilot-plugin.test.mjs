@@ -3795,37 +3795,62 @@ test("a newer WIRE agent & skills, or WIRE out of step with them, is said once i
     assert.equal(quiet.pending(), null);
 });
 
-test("the WIRE agent updates its agent & skills only when asked and approved, and says the result or the manual route in one line", async () => {
-    const { updatePlugin } = await import("../../plugin/com.github.copilot/extensions/wire/wire-version.mjs");
+test("the WIRE agent updates its agent & skills only after asking the user, and says the result or the manual route in one line", async () => {
+    const { updatePlugin, createUpdateConsent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-version.mjs");
     const ran = [];
     const listing = version => `Installed plugins:\n  • wire@wire (v${version})\n`;
-    const done = await updatePlugin({ installed: "0.2.16", run: async args => { ran.push(args.join(" ")); return args[1] === "list" ? listing("0.2.17") : ""; } });
+    const agreed = { take: async () => true, offer: async () => {}, clear: async () => {} };
+    // The first call changes nothing: it checks the catalog and hands back the question; only a later call with the user's yes runs it.
+    let clock = 0;
+    const offersDir = await mkdtemp(path.join(os.tmpdir(), "wire-update-offers-"));
+    const offers = path.join(offersDir, "offers.json");
+    const consent = createUpdateConsent({ file: offers, now: () => clock });
+    const run = async args => { ran.push(args.join(" ")); return args[1] === "list" ? listing("0.2.17") : ""; };
+    // Asking to update isn't the yes: a first call that claims it still asks.
+    const asked = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "a", consent, run });
+    assert.deepEqual(ran, [], "nothing runs before the user's yes");
+    assert.equal(asked.question, "Update the WIRE agent & skills from v0.2.16 to v0.2.17 now?");
+    assert.deepEqual(asked.choices, ["Update now", "Not now"]);
+    assert.equal(asked.declined, "Nothing changed: the WIRE agent & skills stay at v0.2.16.");
+    assert.match(asked.next, /^Nothing has been updated\. Required, in autopilot too: ask the user `question` with ask_user/);
+    assert.equal(asked.answer, undefined);
+    // Another chat wasn't asked; a restarted plugin (a new consent on the same file) still knows this one was.
+    assert.ok((await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "b", consent, run })).question);
+    const done = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "a", consent: createUpdateConsent({ file: offers, now: () => clock }), run });
     assert.deepEqual(ran, ["plugin marketplace update wire", "plugin update wire@wire", "plugin list"], "Copilot's own update, the catalog first");
     assert.deepEqual([done.updated, done.from, done.to], [true, "0.2.16", "0.2.17"]);
     assert.match(done.answer, /^Updated the WIRE agent & skills from v0\.2\.16 to v0\.2\.17\. To use it, reload extensions in the Copilot app or start a new chat/);
-    const same = await updatePlugin({ installed: "0.2.17", latest: async () => "0.2.17", run: async args => args[1] === "list" ? listing("0.2.17") : "" });
+    // The yes is spent by the update it started, and an old question doesn't stand in for a new one.
+    assert.ok((await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "a", consent, run: async () => assert.fail("asked again first") })).question);
+    clock += 31 * 60 * 1000;
+    assert.ok((await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "a", consent, run: async () => assert.fail("a stale question isn't a yes") })).question);
+    await rm(offersDir, { recursive: true, force: true });
+    // Already the newest by the published catalog: said at once, with nothing asked and nothing run.
+    const same = await updatePlugin({ installed: "0.2.17", latest: async () => "0.2.17", consent: createUpdateConsent(), run: async () => assert.fail("nothing to update") });
     assert.equal(same.answer, "The WIRE agent & skills are already the newest version (v0.2.17).");
+    const unchecked = await updatePlugin({ installed: "0.2.14", latest: async () => null, consent: createUpdateConsent(), run: async () => assert.fail("asked first") });
+    assert.equal(unchecked.question, "WIRE couldn't check which version of the WIRE agent & skills is published. Run Copilot's update for them (now v0.2.14) anyway?");
     // Copilot's update can finish without installing what the catalog offers: never "newest" then, and never without checking.
-    const stale = await updatePlugin({ installed: "0.2.14", latest: async () => "0.2.16", run: async args => args[1] === "list" ? listing("0.2.14") : "" });
+    const stale = await updatePlugin({ installed: "0.2.14", latest: async () => "0.2.16", userAgreed: true, consent: agreed, run: async args => args[1] === "list" ? listing("0.2.14") : "" });
     assert.match(stale.answer, /^Copilot's update finished, but the WIRE agent & skills are still v0\.2\.14 and v0\.2\.16 is published\.\n\nTo update them yourself[\s\S]*copilot plugin update wire@wire\n```$/);
-    const unread = await updatePlugin({ installed: "0.2.14", latest: async () => null, run: async args => args[1] === "list" ? listing("0.2.14") : "" });
+    const unread = await updatePlugin({ installed: "0.2.14", latest: async () => null, userAgreed: true, consent: agreed, run: async args => args[1] === "list" ? listing("0.2.14") : "" });
     assert.match(unread.answer, /^Copilot's update finished and the WIRE agent & skills are v0\.2\.14\. WIRE couldn't read the published version/);
-    const failed = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("Command failed"), { said: "Error: could not reach github.com" }); } });
+    const failed = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, consent: agreed, run: async () => { throw Object.assign(new Error("Command failed"), { said: "Error: could not reach github.com" }); } });
     assert.equal(failed.updated, false);
     assert.equal(failed.answer, "Couldn't update the WIRE agent & skills: Error: could not reach github.com.\n\nTo update them yourself, run this in a terminal, then reload extensions in the Copilot app or start a new chat:\n\n```\ncopilot plugin update wire@wire\n```");
     // The CLI's error, not the progress line it printed on its other stream.
-    const progress = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("Command failed"), { said: "Failed to update marketplace \"wire\": Local marketplace path does not exist: C:\\\\m\nUpdating marketplace \"wire\"..." }); } });
+    const progress = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, consent: agreed, run: async () => { throw Object.assign(new Error("Command failed"), { said: "Failed to update marketplace \"wire\": Local marketplace path does not exist: C:\\\\m\nUpdating marketplace \"wire\"..." }); } });
     assert.match(progress.answer, /^Couldn't update the WIRE agent & skills: Failed to update marketplace "wire": Local marketplace path does not exist: C:\\\\m\.\n/);
-    const missing = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("spawn copilot ENOENT"), { code: "ENOENT" }); } });
+    const missing = await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, consent: agreed, run: async () => { throw Object.assign(new Error("spawn copilot ENOENT"), { code: "ENOENT" }); } });
     assert.match(missing.answer, /: the Copilot CLI wasn't found on this computer\.\n\nTo update them yourself, run this in a terminal[\s\S]*copilot plugin update wire@wire\n```$/);
     const local = await updatePlugin({ installed: "0.2.16", localCopy: { notice: "This WIRE plugin is a local copy…", fix: "copilot plugin install wire@wire" }, run: async () => assert.fail("a local copy isn't updated by Update") });
     assert.equal(local.answer, "This WIRE plugin is a local copy…\n\n```\ncopilot plugin install wire@wire\n```\n\nThe last command ends in \"wire@\" on purpose: it removes only the local copy and keeps wire@wire.");
-    // Declined: Copilot asks before the tool runs (no skipPermission), and the agent calls it only when the user asked.
+    // The plugin's own question is the consent, so Copilot's approval (skipped in autopilot) isn't asked on top of it.
     const tool = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(item => item.name === "wire_update");
-    assert.ok(tool && !tool.skipPermission, "the user approves each update");
+    assert.ok(tool?.skipPermission && /The first call changes nothing/.test(tool.description));
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /^tools: .*"wire_update"/m);
-    assert.match(agent, /call `wire_update`: Copilot asks them to approve it, and if they decline, nothing changes and you say so in one line\. Your reply is its `answer`, whole and as written, with its command block: add no reason, step or command of your own, and don't quote it\. Never call it unless they asked\./);
+    assert.match(agent, /Call `wire_update` only when the user asks to update the WIRE agent & skills .* and follow its `next` when it has one: it asks the user before anything changes\./);
 });
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
