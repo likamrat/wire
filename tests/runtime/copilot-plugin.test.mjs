@@ -3938,8 +3938,12 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     assert.ok(routeOf(prompts[0]) && routeOf(prompts[1]) && !routeOf(prompts[3]) && !routeOf(prompts[4]), "Work IQ activity and where-have-I-seen questions only");
     assert.ok(!routeOf(prompts[6]) && routeOf(prompts[7]), "a how-to about something else isn't sent to WIRE; a quoted phrase to find is");
     assert.ok(!routeOf(prompts[8]) && routeOf(prompts[9]), "a quoted Windows setting stays with Copilot unless the question names Work IQ or WIRE");
-    assert.ok(["What is wire fraud?", "What can a wire transfer do?", "How do I wire up a React form?", "What did Work IQ find in my email this week?"].every(prompt => !routeOf(prompt)),
-        "WIRE's capability route needs WIRE itself; Work IQ's own results stay Copilot's");
+    assert.ok(["What is wire fraud?", "What can a wire transfer do?", "How do I wire up a React form?"].every(prompt => !routeOf(prompt)), "WIRE's capability route needs WIRE itself");
+    // What Work IQ found in the user's own content is Work IQ's to answer: its note keeps WIRE out, with none of WIRE's answer guidance.
+    for (const prompt of ["What did Work IQ find in my email this week?", "What has Work IQ surfaced from my Teams chats?"]) assert.match(routeOf(prompt), /^This question asks what Work IQ found in the user's own content.*Don't load a wire- skill, call a wire_ tool or hand it to the WIRE agent/, prompt);
+    assert.match(routeOf("How did my Work IQ calls to Mail go this week?"), /^This question is about the user's recorded Work IQ activity/, "a question about the calls themselves stays WIRE's");
+    const { createCompletionGuard: contentGuard, ANSWER_IN_REPLY: guidance } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    assert.ok(!contentGuard().userPrompt({ prompt: "What did Work IQ find in my email this week?" }).additionalContext.includes(guidance), "no WIRE answer guidance on a question kept away from WIRE");
     assert.match(routeOf("What can WIRE do for me?"), /^This question is about WIRE itself.*Hand it to the WIRE agent first/);
     assert.match(routeOf(prompts[1]), /^This question is about the user's recorded Work IQ activity: WIRE answers it\. Hand it to the WIRE agent first/, "no agent picked: WIRE's agent answers");
     assert.match(routeOf(prompts[1]), /Never ask the user to log, file or report a WIRE bug\./);

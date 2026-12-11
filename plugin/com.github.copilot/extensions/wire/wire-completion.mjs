@@ -80,7 +80,8 @@ export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
 export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
 // Only the user's words: what the app appends after them (a system notification) never decides a route.
 const APPENDED = new RegExp(routesFile.appended);
-export const routeOf = prompt => { const asked = String(prompt ?? "").replace(APPENDED, ""); return ROUTES.find(route => route.test.test(asked) && !route.off?.test(asked))?.note ?? null; };
+const routeFor = prompt => { const asked = String(prompt ?? "").replace(APPENDED, ""); return ROUTES.find(route => route.test.test(asked) && !route.off?.test(asked)) ?? null; };
+export const routeOf = prompt => routeFor(prompt)?.note ?? null;
 // A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
 const NOT_TYPED = new RegExp(routesFile.notTyped);
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
@@ -212,8 +213,9 @@ export function createCompletionGuard() {
             prompted = true;
             if (selected || used) return { additionalContext: ANSWER_IN_REPLY };
             // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
-            const route = first ? routeOf(input.prompt) : null;
-            return route ? { additionalContext: `${route} ${ANSWER_IN_REPLY}` } : undefined;
+            const route = first ? routeFor(input.prompt) : null;
+            // A question kept away from WIRE (what Work IQ found in the user's content) gets its note and none of WIRE's answer guidance.
+            return route ? { additionalContext: route.offWire ? route.note : `${route.note} ${ANSWER_IN_REPLY}` } : undefined;
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
