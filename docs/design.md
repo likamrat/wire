@@ -819,16 +819,16 @@ never shifts the layout. The shared rules live in `web/motion-styles.mjs`.
 
 | Motion | Treatment |
 | --- | --- |
-| Menus | Dropdowns, Trends **Filters** and **Charts**, the saved-report **Files** menu, **Add to report**, the Documentation picker, **Feedback** and the account menu fade in over 260ms and grow from 95% over 280ms. They grow from a point just past the trigger's edge, which reads as a short 8px drop from it; a menu placed above its trigger grows upward. They fade out in place over 180ms. The account menu's **Theme** slides out from its row over 200ms. |
-| Press | Pill and icon buttons shrink slightly while held (95%, icons 90%) and spring back over 200ms. Wide rows (sidebar links, Search results, saved rows, reader headings), joined segments and toggles keep only their pressed color. |
+| Menus | Dropdowns, Trends **Filters** and **Charts**, the saved-report **Files** menu, **Add to report**, the Documentation picker, **Feedback** and the account menu fade in over 260ms and grow from 95% over 280ms. They grow from a point just past the trigger's edge, which reads as a short 8px drop from it; a menu placed above its trigger grows upward. They close at once, so the next key or scroll is never held by a menu that's still fading; the account menu keeps its own short close. The account menu's **Theme** slides out from its row over 200ms. |
+| Press | A press tints the control's existing face in 100ms and eases off over 200ms. The control's size and position never change (see [Text actions and hover paint](#text-actions-and-hover-paint)). |
 | Lists | Interaction cards and **Saved library** rows fade in with a 12px rise, 50ms apart, the first eight only. They enter on first view, another page or a changed filter. Rows already shown never replay: not after a refresh, an Undo after Hide or a return to the same list. Search results stay instant because they change as you type. |
 | Hover and paint | Color, border and shadow changes take 200ms on the same curve. |
 
 - Selected navigation and open selects may have a faint top sheen. Don't apply it
   to data marks, resting panels or frozen reports.
-- Reduced motion: menus only fade, over 120ms, and like the notices this
-  outranks the page-wide reset. Lists appear at once, and presses change color
-  only. Other added movement is removed.
+- Reduced motion: menus only fade in, over 120ms, and like the notices this
+  outranks the page-wide reset. Lists appear at once. Other added movement is
+  removed.
 - Focus rings never animate.
 - Don't animate an exit at the expense of immediate private-content clearance.
 
