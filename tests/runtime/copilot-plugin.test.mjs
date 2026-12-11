@@ -4035,7 +4035,8 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     assert.equal(asked.question, "This updates the WIRE agent & skills in Copilot from v0.2.16 to v0.2.17. WIRE itself doesn't change. Update now?");
     assert.deepEqual(asked.choices, ["Yes, update", "No"]);
     assert.equal(asked.declined, "Nothing changed: the WIRE agent & skills stay at v0.2.16.");
-    assert.match(asked.next, /^Nothing has been updated\. Required, in autopilot too: ask `question` once with ask_user, offering `choices`\. If no answer comes .* your whole reply is `question` as written, with nothing before or after it/);
+    assert.match(asked.next, /^Nothing has been updated\. Required, in autopilot too: ask `question` once with ask_user, offering `choices`\. If no answer comes .* your whole reply is `question` as written, with nothing before or after it.*task_complete's summary is `closingSentence`, never the question again/);
+    assert.equal(asked.closingSentence, "Waiting for your yes to update the WIRE agent & skills from v0.2.16 to v0.2.17.");
     assert.equal(asked.answer, undefined);
     // Another chat wasn't asked; a restarted plugin (a new consent on the same file) still knows this one was.
     assert.ok((await updatePlugin({ installed: "0.2.16", latest: async () => "0.2.17", userAgreed: true, chat: "b", consent, run })).question);

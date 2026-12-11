@@ -138,9 +138,10 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         const question = published ? `This updates the WIRE agent & skills in Copilot${from} to v${published}. WIRE itself doesn't change. Update now?`
             : `This runs Copilot's update for the WIRE agent & skills${installed ? ` (now v${installed})` : ""}; WIRE couldn't check which version is published. WIRE itself doesn't change. Update now?`;
         return { updated: false, installed, published, question, choices: ["Yes, update", "No"],
+            closingSentence: `Waiting for your yes to update the WIRE agent & skills${installed ? ` from v${installed}` : ""}${published ? ` to v${published}` : ""}.`,
             declined: `Nothing changed: the WIRE agent & skills stay at ${installed ? `v${installed}` : "the version you have"}.`,
             next: "Nothing has been updated. Required, in autopilot too: ask `question` once with ask_user, offering `choices`. If no answer comes (ask_user isn't available or the user is away), your whole reply is `question` as written, "
-                + "with nothing before or after it (no line about why you ask, that nothing changed or that they weren't there), and task_complete's summary is the same question. "
+                + "with nothing before or after it (no line about why you ask, that nothing changed or that they weren't there), and task_complete's summary is `closingSentence`, never the question again. "
                 + "Only after they choose \"Yes, update\", call wire_update again with userAgreed true; your reply is then that call's `answer`. If they choose \"No\", your whole reply is `declined`." };
     }
     await consent.clear(chat);
