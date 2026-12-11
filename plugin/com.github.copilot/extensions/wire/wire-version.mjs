@@ -95,7 +95,7 @@ const runCli = (cli, args) => new Promise((resolve, reject) => execFile(cli, arg
 
 // Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
 // does for an existing install, and says the result in one line. Copilot asks the user before this tool runs.
-export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null } = {}) {
+export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null, latest = () => publishedVersion() } = {}) {
     // One command per line; the last one ends in "wire@" on purpose, which reads as cut off unless it's said.
     if (localCopy) return { updated: false, answer: `${localCopy.notice}\n\n\`\`\`\n${localCopy.fix.split(/;\s*/).join("\n")}\n\`\`\`\n\nThe last command ends in "wire@" on purpose: it removes only the local copy and keeps wire@wire.` };
     const versionIn = listing => /wire@wire \(v([^)\s]+)\)/.exec(String(listing ?? ""))?.[1] ?? null;
@@ -105,7 +105,13 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         const now = versionIn(await run(["plugin", "list"])) ?? installed;
         if (now && installed && compareVersions(now, installed) === 1)
             return { updated: true, from: installed, to: now, answer: `Updated the WIRE agent & skills from v${installed} to v${now}. To use it, reload extensions in the Copilot app or start a new chat (in the CLI, a new session).` };
-        return { updated: false, to: now, answer: `The WIRE agent & skills are already the newest version${now ? ` (v${now})` : ""}.` };
+        // "Newest" only when the published catalog says so: Copilot's update can finish without installing the version it offers.
+        const published = await Promise.resolve().then(latest).catch(() => null);
+        const manual = `\n\nTo update them yourself, run this in a terminal, then reload extensions in the Copilot app or start a new chat:\n\n\`\`\`\n${UPDATE_COMMAND}\n\`\`\``;
+        if (now && published && compareVersions(now, published) === -1)
+            return { updated: false, to: now, published, answer: `Copilot's update finished, but the WIRE agent & skills are still v${now} and v${published} is published.${manual}` };
+        if (!published) return { updated: false, to: now, answer: `Copilot's update finished${now ? ` and the WIRE agent & skills are v${now}` : ""}. WIRE couldn't read the published version to check for a newer one.${manual}` };
+        return { updated: false, to: now, published, answer: `The WIRE agent & skills are already the newest version${now ? ` (v${now})` : ""}.` };
     } catch (error) {
         // The CLI's own error, never a progress line ("Updating marketplace "wire"...") or a warning printed before it.
         const lines = String(error?.said || error?.message || "").split(/\r?\n/).map(text => text.trim()).filter(text => text && !/(\.\.\.|…)$/.test(text) && !/^warning\b/i.test(text));

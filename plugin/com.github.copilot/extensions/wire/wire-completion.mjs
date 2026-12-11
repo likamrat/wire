@@ -166,6 +166,8 @@ export function createCompletionGuard() {
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
     let prompted = false;
+    // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
+    let skillsTried = new Set(), skillsPointed = new Set();
     let unposted = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
@@ -198,6 +200,7 @@ export function createCompletionGuard() {
             if (data && !String(data.content ?? "").trim()) return;
             // The follow-up agentStop sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
+            skillsTried = new Set(); skillsPointed = new Set();
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
             evals = saved = null; counted = askedUser = unposted = false; handedText = ""; rates = new Map();
         },
@@ -213,6 +216,13 @@ export function createCompletionGuard() {
         },
         // The JSON a WIRE tool returned to the model; the newest chart or list a result asked for is the one that counts.
         // Collection status looked up after another WIRE result in the same question only supports that answer.
+        // A skill's instructions come from wire_reference only once the skill tool was tried for it, or on a second ask in the same turn
+        // (a host with no skill tool): the first ask without a try is pointed to the skill tool.
+        skillFirst(name) {
+            if (skillsTried.has(name) || skillsPointed.has(name)) return false;
+            skillsPointed.add(name);
+            return true;
+        },
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
         // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
         words() { return question; },
@@ -252,6 +262,7 @@ export function createCompletionGuard() {
         // After any tool, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows the last tool
         // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolArgs, toolResult }) {
+            if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
                 if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {

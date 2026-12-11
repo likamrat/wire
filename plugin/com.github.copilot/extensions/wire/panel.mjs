@@ -6,7 +6,7 @@ import { WHERE } from "./wire-where.mjs";
 
 const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
 // A findings deck's own file name, as wire_save_findings_deck writes it: never a path.
-export const DECK_NAME = /^wire-findings-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}(-dark)?-\d{8}-\d{6}\.html$/;
+export const DECK_NAME = /^wire-findings-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}(-dark)?-\d{8}-\d{6}(-\d{1,2})?\.html$/;
 
 // WIRE's own update screen (#appUpdateFence, drawn with WIRE's styles in setup-styles.css) showing setup or start:
 // the mark fills one step at a time, one status line rotates, and the step row follows. setupScreen decides what it says.

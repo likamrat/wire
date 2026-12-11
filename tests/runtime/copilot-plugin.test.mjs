@@ -3337,8 +3337,13 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         const { DECK_NAME } = await import("../../plugin/com.github.copilot/extensions/wire/panel.mjs");
         assert.deepEqual(resultData(sent.textResultForLlm).canvasInput, { deck: path.basename(result.file) });
         assert.match(path.basename(result.file), DECK_NAME);
+        // A second deck saved in the same second gets a numbered name, never a failed save, and the canvas still opens it.
+        const again = await saveFindingsDeck(wire.evidence, { days: 30 }, { directory: () => directory, now: () => new Date("2026-12-03T12:00:00Z") });
+        assert.equal(path.basename(again.file), path.basename(result.file).replace(/\.html$/, "-2.html"));
+        assert.match(path.basename(again.file), DECK_NAME);
         const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
         assert.match(path.basename(result.file), new RegExp(manifest.canvases[0].inputSchema.properties.deck.pattern), "the canvas accepts the saved deck's name");
+        assert.match(path.basename(again.file), new RegExp(manifest.canvases[0].inputSchema.properties.deck.pattern));
         assert.match(result.answer, /^Required when open_canvas is one of your tools: first call open_canvas with canvasId "wire", instanceId "wire-deck" and input `canvasInput`.*Without open_canvas, skip this step\. `canvasInput` is for that call only: never write it, or any canvas input, into a reply/);
         assert.match(guard.postToolUse({ toolName: "wire_save_findings_deck", toolArgs: {}, toolResult: sent }).additionalContext, /^If open_canvas is one of your tools, first open the saved deck/);
         assert.doesNotMatch(guard.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire", input: result.canvasInput }, toolResult: { textResultForLlm: "{}" } }).additionalContext, /open_canvas/, "once open, only the reply is left");
@@ -3723,8 +3728,13 @@ test("the WIRE agent updates its agent & skills only when asked and approved, an
     assert.deepEqual(ran, ["plugin marketplace update wire", "plugin update wire@wire", "plugin list"], "Copilot's own update, the catalog first");
     assert.deepEqual([done.updated, done.from, done.to], [true, "0.2.16", "0.2.17"]);
     assert.match(done.answer, /^Updated the WIRE agent & skills from v0\.2\.16 to v0\.2\.17\. To use it, reload extensions in the Copilot app or start a new chat/);
-    const same = await updatePlugin({ installed: "0.2.17", run: async args => args[1] === "list" ? listing("0.2.17") : "" });
+    const same = await updatePlugin({ installed: "0.2.17", latest: async () => "0.2.17", run: async args => args[1] === "list" ? listing("0.2.17") : "" });
     assert.equal(same.answer, "The WIRE agent & skills are already the newest version (v0.2.17).");
+    // Copilot's update can finish without installing what the catalog offers: never "newest" then, and never without checking.
+    const stale = await updatePlugin({ installed: "0.2.14", latest: async () => "0.2.16", run: async args => args[1] === "list" ? listing("0.2.14") : "" });
+    assert.match(stale.answer, /^Copilot's update finished, but the WIRE agent & skills are still v0\.2\.14 and v0\.2\.16 is published\.\n\nTo update them yourself[\s\S]*copilot plugin update wire@wire\n```$/);
+    const unread = await updatePlugin({ installed: "0.2.14", latest: async () => null, run: async args => args[1] === "list" ? listing("0.2.14") : "" });
+    assert.match(unread.answer, /^Copilot's update finished and the WIRE agent & skills are v0\.2\.14\. WIRE couldn't read the published version/);
     const failed = await updatePlugin({ installed: "0.2.16", run: async () => { throw Object.assign(new Error("Command failed"), { said: "Error: could not reach github.com" }); } });
     assert.equal(failed.updated, false);
     assert.equal(failed.answer, "Couldn't update the WIRE agent & skills: Error: could not reach github.com.\n\nTo update them yourself, run this in a terminal, then reload extensions in the Copilot app or start a new chat:\n\n```\ncopilot plugin update wire@wire\n```");
@@ -3795,4 +3805,27 @@ test("a local copy of the plugin is found and replaced only through wire@wire", 
         }
     }
     assert.match(documents[1], /\r?\n## Remove WIRE\r?\n[\s\S]*copilot plugin uninstall wire@wire\r?\n/);
+});
+
+test("answers name a failure day by its share, say nothing about an absent chart, link a view by its own dates, and read a skill from wire_reference only after the skill tool", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { readReference } = await import("../../plugin/com.github.copilot/extensions/wire/wire-reference.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const day = (date, count, eligible, failedCalls) => ({ date, values: [{ count, eligible, failedCalls }] });
+    const trend = guide("wire_trends", { days: 30, measures: ["problems"] }, { period: { from: "2026-11-11", to: "2026-12-10", timeZone: "UTC" }, totals: { calls: 105, interactions: 34 },
+        measures: { problems: { overall: [{ count: 4, eligible: 34, failedCalls: 7 }], daily: [day("2026-11-23", 1, 8, 1), day("2026-12-01", 2, 4, 5), day("2026-12-03", 1, 2, 1)] } } });
+    assert.equal(trend.say.phrases["most failed calls"], "Dec 1 had the most failed calls: 71.4% (5 of 7 failed Work IQ tool calls)");
+    assert.match(trend.present, /never as a count such as "5 failed calls" or "5 in total"/);
+    const one = guide("wire_query", { days: 1 }, { period: { from: "2026-12-10", to: "2026-12-10", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 },
+        groups: [{ label: "workiq-ask", calls: 1, succeeded: 1, failed: 0 }], wireUrl: "http://127.0.0.1:4000/analyze?from=2026-11-30&to=2026-12-06" });
+    assert.match(one.chart, /^No chart for this answer: say nothing about a chart/);
+    assert.equal(one.wireLink, "[Open Nov 30 to Dec 6 in WIRE](http://127.0.0.1:4000/analyze?from=2026-11-30&to=2026-12-06)", "the label names the dates the link opens");
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "What failed in Work IQ this week?" });
+    const read = name => readReference({ name }, undefined, { skillFirst: skill => guard.skillFirst(skill) });
+    assert.equal((await read("wire-diagnostic")).loadWithSkillTool, true, "a skill never tried with the skill tool is pointed there first");
+    assert.match((await read("wire-diagnostic")).text, /^# WIRE Diagnostic/, "asked again (no skill tool), it is served");
+    guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-trends" }, toolResult: { textResultForLlm: "" } });
+    assert.match((await read("wire-trends")).text, /^# WIRE Trends/, "after the skill tool was tried, it is served at once");
+    assert.match((await readReference({ name: "chart-format" }, undefined, { skillFirst: () => true })).text, /\S/, "reference pages are never held back");
 });

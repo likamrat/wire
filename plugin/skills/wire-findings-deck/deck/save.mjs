@@ -24,8 +24,14 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
         hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now()).map(part => [part.type, part.value]));
     const folder = directory();
     await mkdir(folder, { recursive: true });
-    const file = path.join(folder, `wire-findings-${findings.period.from}-to-${findings.period.to}${theme === "dark" ? "-dark" : ""}-${stamp.year}${stamp.month}${stamp.day}-${stamp.hour}${stamp.minute}${stamp.second}.html`);
-    await writeFile(file, deck.html, { encoding: "utf8", flag: "wx" });
+    const stem = path.join(folder, `wire-findings-${findings.period.from}-to-${findings.period.to}${theme === "dark" ? "-dark" : ""}-${stamp.year}${stamp.month}${stamp.day}-${stamp.hour}${stamp.minute}${stamp.second}`);
+    // Never overwrites: a second deck saved in the same second gets a numbered name.
+    let file;
+    for (let attempt = 1; ; attempt++) {
+        file = `${stem}${attempt > 1 ? `-${attempt}` : ""}.html`;
+        try { await writeFile(file, deck.html, { encoding: "utf8", flag: "wx" }); break; }
+        catch (error) { if (error.code !== "EEXIST" || attempt >= 50) throw error; }
+    }
     const headline = [...new Set(deck.titles.slice(1).map(title => `- ${title.replace(/^[^:]+: /, "")}`))];
     const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`, "", ...headline,
         ...(findings.totals.failed ? [] : [`- No Work IQ call failed, so the deck has no failure slides${nextSteps ? " and no What you can do slide" : ""}`]), "", "Nothing was saved in WIRE."].join("\n");

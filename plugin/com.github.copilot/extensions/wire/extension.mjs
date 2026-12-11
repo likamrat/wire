@@ -180,7 +180,7 @@ const handlers = {
     wire_report_drafts: () => evidence.reportDrafts(),
     wire_edit_report_draft: input => evidence.editReportDraft(input),
     wire_get_prompt_text: input => evidence.promptText(input),
-    wire_reference: input => readReference(input),
+    wire_reference: input => readReference(input, undefined, { skillFirst: name => completion.skillFirst(name) }),
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
     wire_save_findings_deck: input => saveFindingsDeck(evidence, input),

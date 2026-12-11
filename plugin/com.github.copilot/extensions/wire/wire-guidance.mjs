@@ -126,8 +126,9 @@ const MODEL_RESULTS = "Required: the reading line already says which model a cal
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Add once that it isn't answer quality.";
 const SAMPLE = "Give the counts; don't call a sample small, unstable or unreliable unless the user asks. ";
+const NO_CHART = "No chart for this answer: say nothing about a chart, never that or why there isn't one (\"no breakdown to chart\", \"no chart because…\").";
 const NO_CAUSE = "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
-    + "say plainly that the comparison shows the difference but not its cause. End with `nextBlock` as written.";
+    + "say so once, in one sentence (\"This shows the difference, not its cause.\"), and no other sentence about causes. End with `nextBlock` as written.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. " + SAMPLE + NO_CAUSE;
 // Each compared side in one ready line: how its calls went, percentage first both ways, and its call times when WIRE gives them.
 const sideLine = (name, side) => {
@@ -213,7 +214,7 @@ function trendOf(result) {
     if (a.eligible < 10 || b.eligible < 10) return `Required: don't call the trend better or worse; each half of the period had too few interactions to tell (${a.eligible} and ${b.eligible}). Describe the days as the counts show them.${dayLine}`;
     const points = Math.round((b.percent - a.percent) * 10) / 10;
     return `Required: say whether it got better or worse only from this comparison of the period's two halves, never from your impression of the daily counts: ${phrase(a)}; ${phrase(b)}; `
-        + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + ` Say it's a difference between the halves, not why.${dayLine}`;
+        + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + ` Say once, in one sentence, that it's a difference between the halves, not why, and no other sentence about causes.${dayLine}`;
 }
 
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
@@ -554,7 +555,8 @@ const guides = {
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "")
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
                 + (largestLines ? " Required: for the largest prompts, write their lines in `groupLines` as written, under their heading, which says whose prompts they are: never \"your\" prompts when an agent wrote them." : "") }),
-            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing")) && { present: [chosen.includes("timing") && TIMING, direction].filter(Boolean).join(" ") }),
+            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing") || chosen.includes("problems")) && { present: [chosen.includes("timing") && TIMING, direction,
+                chosen.includes("problems") && "Required: a day's failed calls are named only with WIRE's phrase as written (say.phrases \"most failed calls\"), never as a count such as \"5 failed calls\" or \"5 in total\"."].filter(Boolean).join(" ") }),
             ...(dayLines && { groupLines: dayLines, present: ["Required: write `groupLines` as written: the busiest day, the days without calls and every day, with dates as given, never as numbers such as 2026-11-27; the chart only supports it.", direction].filter(Boolean).join(" ") }),
             reading: { interpretation: `${chosen.length ? sentenceCase(chosen.map(measure => units[measure] ?? PLAIN_MEASURES[measure] ?? measure).join("; ")) : "Calls, failed calls and interactions per day"}, ${range(period)}${named}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
@@ -1449,6 +1451,8 @@ export function guide(tool, input, result) {
     // A token question about input and output gets that split as its chart; any other token question, tokens per day.
     if (tool === "wire_trends" && input?.tokenSplit && extra.splitBlock) chartBlock = extra.splitBlock;
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    // A counts answer that comes with no chart (one pattern, one group, one request): nothing is said about a chart at all.
+    const noChart = responseType === "value" && !laterPage && !chart && ["wire_query", "wire_trends", "wire_find_failures", "wire_compare", "wire_compare_periods", "wire_eval_patterns"].includes(tool) ? NO_CHART : null;
     // Failed calls by model, ready, for a question about which model was behind them.
     const models = responseType === "value" && tool === "wire_find_failures" && result.byModel?.length > 1 && result.totals?.failed ? result.byModel : null;
     const modelBlock = models && block({ rows: models.map(m => ({ k: m.label, n: m.count })), category: "Response model", measure: "Failed Work IQ tool calls", order: models.map(m => m.label), stacked: false,
@@ -1491,9 +1495,12 @@ export function guide(tool, input, result) {
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
     const whereLine = failed && byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
+    // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
+    const viewDates = typeof result.wireUrl === "string" ? (() => { try { const query = new URL(result.wireUrl).searchParams; return DAY.test(query.get("from") ?? "") && DAY.test(query.get("to") ?? "") ? periodLabel(query.get("from"), query.get("to")) : null; } catch { return null; } })() : null;
+    const wireLink = viewDates ? `[Open ${viewDates} in WIRE](${result.wireUrl})` : null;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
-        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
+        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
@@ -1577,6 +1584,10 @@ function rates(result) {
     if (problems?.eligible) lines.push(["problems", of(problems.count, problems.eligible, "interactions", "had a problem")]);
     // The failed calls behind those interactions, as a rate of all calls: never a bare count beside the interactions' rate.
     if (Number.isSafeInteger(problems?.failedCalls) && problems.failedCalls > 0 && result.totals?.calls) lines.push(["failed calls", of(problems.failedCalls, result.totals.calls, "Work IQ tool calls", "failed")]);
+    // The day with the most failed calls, as its share of the period's failed calls: the one day an answer names, never as a bare count.
+    const failedDays = (result.measures?.problems?.daily ?? []).map(day => ({ date: day.date, failed: day.values?.[0]?.failedCalls ?? 0 })).filter(day => day.failed > 0).sort((p, q) => q.failed - p.failed);
+    if (failedDays.length > 1 && problems?.failedCalls && failedDays[0].failed > failedDays[1].failed)
+        lines.push(["most failed calls", `${dayLabel(failedDays[0].date)} had the most failed calls: ${of(failedDays[0].failed, problems.failedCalls, "failed Work IQ tool calls", "").trim()}`]);
     if (Array.isArray(result.groups) && result.totals?.failed && result.groups[0]?.tool) {
         // Every bar the failures chart draws gets its share, failures from later parts and Other too, so none is left without one.
         for (const group of failureBars(result)) lines.push([group.label, of(group.count, result.totals.failed, "failed Work IQ tool calls", "")?.trim()]);

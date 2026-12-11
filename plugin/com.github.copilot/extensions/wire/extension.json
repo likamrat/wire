@@ -20,7 +20,7 @@
                     "deck": {
                         "type": "string",
                         "maxLength": 120,
-                        "pattern": "^wire-findings-[0-9]{4}-[0-9]{2}-[0-9]{2}-to-[0-9]{4}-[0-9]{2}-[0-9]{2}(-dark)?-[0-9]{8}-[0-9]{6}\\.html$",
+                        "pattern": "^wire-findings-[0-9]{4}-[0-9]{2}-[0-9]{2}-to-[0-9]{4}-[0-9]{2}-[0-9]{2}(-dark)?-[0-9]{8}-[0-9]{6}(-[0-9]{1,2})?\\.html$",
                         "description": "A findings deck's file name, from the save result, used only in this call: never shown to the user."
                     }
                 }
