@@ -133,8 +133,8 @@ const filled = asked => {
 };
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own turn, never shown to the user. The app shows the
 // WIRE agent's message in the conversation, so it is the answer: posting it again would show the user the same answer twice.
-export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again, summarize or restate it: "
-    + "outside autopilot your own message is exactly \"Answered by the WIRE agent.\" and nothing else (an empty message makes Copilot ask again, and the answer then shows twice); in autopilot send no message. ";
+export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again or re-list it. "
+    + "Your one sentence (your message, or in autopilot task_complete's summary, with no message) is that answer's main finding with its figure: never empty or \"Done.\", never a pointer to the answer and never the answer re-listed. ";
 // For a WIRE agent that answered without a message of its own: then Copilot posts the answer it got back, as written.
 export const HANDED_CHART = "The WIRE agent sent no message the user can see, so post its answer as your reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "

@@ -2368,7 +2368,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
     assert.equal(hint.additionalContext, HANDED_BACK + HANDED_TURN, "the WIRE agent's answer is shown once: Copilot doesn't repeat it");
-    assert.match(HANDED_BACK, /already shown to the user.*Don't post it again, summarize or restate it/);
+    assert.match(HANDED_BACK, /already shown to the user.*Don't post it again or re-list it.*main finding with its figure: never empty or "Done.", never a pointer/);
     assert.match(HANDED_TURN, /^Run no other tool about the answer: a file a WIRE tool reports as saved .* never check, open or list it with a shell, file or other tool\./, "a saved path is trusted, never checked with a shell");
     // A WIRE agent that sent no visible message: Copilot posts what came back, as written.
     const unseen = createCompletionGuard();
@@ -3858,6 +3858,9 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     assert.ok(routeOf(prompts[0]) && routeOf(prompts[1]) && !routeOf(prompts[3]) && !routeOf(prompts[4]), "Work IQ activity and where-have-I-seen questions only");
     assert.ok(!routeOf(prompts[6]) && routeOf(prompts[7]), "a how-to about something else isn't sent to WIRE; a quoted phrase to find is");
     assert.ok(!routeOf(prompts[8]) && routeOf(prompts[9]), "a quoted Windows setting stays with Copilot unless the question names Work IQ or WIRE");
+    assert.ok(["What is wire fraud?", "What can a wire transfer do?", "How do I wire up a React form?", "What did Work IQ find in my email this week?"].every(prompt => !routeOf(prompt)),
+        "WIRE's capability route needs WIRE itself; Work IQ's own results stay Copilot's");
+    assert.match(routeOf("What can WIRE do for me?"), /^This question is about WIRE itself.*Hand it to the WIRE agent first/);
     assert.match(routeOf(prompts[1]), /^This question is about the user's recorded Work IQ activity: WIRE answers it\. Hand it to the WIRE agent first/, "no agent picked: WIRE's agent answers");
     assert.match(routeOf(prompts[1]), /Never ask the user to log, file or report a WIRE bug\./);
     assert.deepEqual(routedPrompt({ prompt: "Where have I seen \"x\"?" }), {}, "nothing to add to when the model's copy is missing");
@@ -3875,7 +3878,8 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
         assert.ok(hook(shell, { ...asked, sessionId: `app-${shell}`, prompt: inApp, transformedPrompt: inApp }).modifiedTransformedPrompt, `${shell}: a question typed in the app is routed`);
         // The app's own text after the question never decides the route: its "setting" isn't a Windows setting.
         const notice = "\n\n<system_notification>\n<copilot_pr_assessment_preference>\nThe Agent assessment setting is turned off.\n</copilot_pr_assessment_preference>\n</system_notification>";
-        for (const [i, typed] of ["Where have I seen \"transcript\"?", "How has my Work IQ success rate changed over the last 30 days?"].entries())
+        for (const [i, typed] of ["Where have I seen \"transcript\"?", "How has my Work IQ success rate changed over the last 30 days?", "Find \"PolicyUnavailable\" in my Work IQ history.",
+            "How has Work IQ been working for me lately?", "What can WIRE do for me?"].entries())
             assert.ok(hook(shell, { ...asked, sessionId: `notice-${i}-${shell}`, prompt: typed + notice, transformedPrompt: typed + notice }).modifiedTransformedPrompt, `${shell}: ${typed}`);
     }
     await rm(marks, { recursive: true, force: true });
