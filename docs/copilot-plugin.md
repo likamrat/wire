@@ -40,6 +40,16 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
 
 <a id="install-and-turn-on"></a>
 
+Copilot needs Git to add a plugin marketplace. Check that it's installed:
+
+```sh
+git --version
+```
+
+If that fails, install Git from <https://git-scm.com/downloads>, then open a
+new terminal or restart the Copilot app. A Copilot that was already open
+doesn't see Git until it starts again.
+
 1. In a terminal, add the WIRE marketplace:
 
    ```sh
@@ -87,7 +97,8 @@ WIRE offers to add its agent to GitHub Copilot until it's added:
 Paste this prompt into a chat in the GitHub Copilot CLI or the Copilot app. The
 agent installs the plugin from the WIRE marketplace, or updates it if it's
 already there, turns on the CLI's experimental features and checks the result.
-It installs nothing else.
+It installs nothing else. If Git is missing, it stops and tells you where to
+get it.
 
 ```text
 Install the WIRE plugin for GitHub Copilot on this computer, then check it.
@@ -103,20 +114,24 @@ Rules:
 Step 1. Run copilot --version. If the GitHub Copilot CLI is missing, stop and point me to
 https://docs.github.com/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli
 
-Step 2. Run copilot plugin list.
-- If wire@wire is listed, run copilot plugin update wire@wire and go to Step 4.
+Step 2. Run git --version. Copilot needs Git to install plugins. If Git is missing,
+stop and tell me to install it from https://git-scm.com/downloads, then restart
+Copilot and paste this prompt again.
+
+Step 3. Run copilot plugin list.
+- If wire@wire is listed, run copilot plugin update wire@wire and go to Step 5.
   "Already up to date" counts as success.
 - If wire is listed in any other form, stop and tell me exactly what you see.
 
-Step 3. Run:
+Step 4. Run:
   copilot plugin marketplace add likamrat/wire
   copilot plugin install wire@wire
 
-Step 4. Run copilot config experimental on. WIRE's tools need it in the Copilot CLI.
+Step 5. Run copilot config experimental on. WIRE's tools need it in the Copilot CLI.
 
-Step 5. Run copilot plugin list again. Check that wire@wire is listed and note its version.
+Step 6. Run copilot plugin list again. Check that wire@wire is listed and note its version.
 
-Step 6. Reply with the wire@wire version from Step 5, or what failed.
+Step 7. Reply with the wire@wire version from Step 6, or what failed.
 ```
 
 In WSL, run the prompt in the WSL CLI too.

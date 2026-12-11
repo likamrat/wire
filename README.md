@@ -79,6 +79,16 @@ also opens in your browser.
 WIRE's agent, skills and panel for Copilot work in both the Copilot app and the
 CLI.
 
+Copilot needs Git to add a plugin marketplace. Check that it's installed:
+
+```sh
+git --version
+```
+
+If that fails, install Git from <https://git-scm.com/downloads>, then open a
+new terminal or restart the Copilot app. A Copilot that was already open
+doesn't see Git until it starts again.
+
 1. In a terminal, add the WIRE marketplace:
 
    ```sh
