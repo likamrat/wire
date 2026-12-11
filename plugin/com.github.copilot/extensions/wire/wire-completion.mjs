@@ -1,5 +1,6 @@
 import { isWireAgent } from "./wire-handoff.mjs";
 import { ANSWER_LEAD, resultData } from "./wire-guidance.mjs";
+import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
 
 // Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
@@ -135,12 +136,19 @@ const filled = asked => {
 // WIRE agent's message in the conversation, so it is the answer: posting it again would show the user the same answer twice.
 export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again or re-list it. "
     + "Your one sentence (your message, or in autopilot task_complete's summary, with no message) is that answer's main finding with its figure: never empty or \"Done.\", never a pointer to the answer and never the answer re-listed. ";
-// The WIRE agent's lookup started WIRE's first setup on this computer (wire-setup-flow.mjs TOOL_SETUP.started) and handed back
-// a note meant for Copilot, not the user: Copilot opens the WIRE panel where it can, then tells the user in one plain line.
+// WIRE's first setup started under the WIRE agent (wire-setup-flow.mjs TOOL_SETUP.started, the one setup line). The WIRE agent
+// opens the WIRE panel and tells the user that line itself: then Copilot adds nothing, and in autopilot its closing summary is the
+// line's first sentence. Only a raw hand-back that told the user nothing (an empty reply, or a note written to Copilot) gets the
+// line from Copilot, once, after opening the panel.
 export const SETTING_UP = /WIRE is being set up on this computer/;
-export const SETUP_LINE = "WIRE is being set up on this computer (a few minutes); you can follow it in the WIRE panel, then ask again.";
-export const SETUP_TURN = `Now reply to the user with exactly this one line and nothing else, with no tool call in that response: "${SETUP_LINE}" In autopilot, task_complete's summary is that same line.`;
-export const SETUP_HANDED = "The WIRE agent's note was for you, not the user, who hasn't been told anything yet: never pass it on. If open_canvas is one of your tools, first open the WIRE panel: open_canvas with canvasId \"wire\" and instanceId \"wire\", with no text in that response. " + SETUP_TURN;// For a WIRE agent that answered without a message of its own: then Copilot posts the answer it got back, as written.
+const SETUP_FIRST = String(TOOL_SETUP.started).split(/(?<=[.!?])\s/)[0];
+export const SETUP_TOLD = "The WIRE agent has already told the user that WIRE is being set up and opened the WIRE panel: write no message of your own, open nothing and run no other tool. "
+    + `In autopilot, task_complete's summary is exactly: "${SETUP_FIRST}"`;
+export const SETUP_TURN = `Now reply to the user with exactly this line and nothing else, with no tool call in that response: "${TOOL_SETUP.started}" In autopilot, task_complete's summary is exactly: "${SETUP_FIRST}"`;
+export const SETUP_HANDED = "The WIRE agent's note was written to you, not the user, who hasn't been told anything yet: never pass it on. If open_canvas is one of your tools, first open the WIRE panel: open_canvas with canvasId \"wire\" and instanceId \"wire\", with no text in that response. " + SETUP_TURN;
+// A note that speaks of "the user" or tells its reader to act was written to Copilot, not the user.
+const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
+// For a WIRE agent that answered without a message of its own: then Copilot posts the answer it got back, as written.
 export const HANDED_CHART = "The WIRE agent sent no message the user can see, so post its answer as your reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
     + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
@@ -289,9 +297,10 @@ export function createCompletionGuard() {
             if (toolName === "open_canvas" && pending === DECK_TURN) pending = REPLY_TURN;
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) wireTurn = true;
-            // The WIRE agent's tools started WIRE's first setup and handed back a note meant for Copilot: the user hasn't been told
-            // anything yet, so Copilot opens the WIRE panel where it can, then says so in one plain line.
+            // The WIRE agent's lookup started WIRE's first setup: when the agent told the user (the one setup line), Copilot adds
+            // nothing; a raw hand-back that told the user nothing gets the line from Copilot once, after opening the panel.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type }) && SETTING_UP.test(`${handedText}\n${toolResult?.textResultForLlm ?? ""}`)) {
+                if (SETTING_UP.test(handedText) && !TO_COPILOT.test(handedText)) return { additionalContext: SETUP_TOLD };
                 pending = SETUP_TURN;
                 return { additionalContext: SETUP_HANDED };
             }

@@ -2415,15 +2415,19 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(unseen.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: `The full answer…\n\n${top}` } }).additionalContext,
         `${HANDED_CHART}\n\nThe full answer…\n\n${top}\n\n${HANDED_TURN}`);
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
-    // WIRE's first setup started under the WIRE agent: its note was for Copilot, so Copilot opens the panel and tells the user in one line.
-    const { SETUP_HANDED, SETUP_TURN, SETUP_LINE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
-    const setup = createCompletionGuard(); setup.userMessage({ content: "Did any of my Work IQ calls fail today?" });
-    setup.assistantMessage("WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it, then ask again.", { agentId: "wire-sub-agent" });
-    assert.equal(setup.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "WIRE is being set up on this computer now…" } }).additionalContext, SETUP_HANDED);
-    assert.match(SETUP_HANDED, /open_canvas with canvasId "wire".*exactly this one line/);
-    assert.equal(setup.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire" }, toolResult: { textResultForLlm: "{}" } }).additionalContext, SETUP_TURN, "once the panel is open, the line is what's left");
-    assert.ok(SETUP_TURN.includes(SETUP_LINE) && SETUP_LINE === "WIRE is being set up on this computer (a few minutes); you can follow it in the WIRE panel, then ask again.");
-    assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
+    // WIRE's first setup started under the WIRE agent: the one setup line reaches the user once.
+    const { SETUP_HANDED, SETUP_TURN, SETUP_TOLD } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { TOOL_SETUP } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
+    const told = createCompletionGuard(); told.userMessage({ content: "Did any of my Work IQ calls fail today?" });
+    told.assistantMessage("WIRE is being set up on this computer; the first setup takes a few minutes. You can follow it in the WIRE panel beside the chat, where you can also choose WSL instead. Ask again once WIRE shows there.", { agentId: "wire-sub-agent" });
+    assert.equal(told.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "WIRE is being set up on this computer; …" } }).additionalContext, SETUP_TOLD,
+        "the WIRE agent told the user: Copilot adds no line and opens nothing");
+    assert.match(SETUP_TOLD, /write no message of your own, open nothing/);
+    const raw = createCompletionGuard(); raw.userMessage({ content: "Did any of my Work IQ calls fail today?" });
+    raw.assistantMessage("WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it, then ask again.", { agentId: "wire-sub-agent" });
+    assert.equal(raw.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_HANDED, "a note written to Copilot isn't passed on");
+    assert.equal(raw.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire" }, toolResult: { textResultForLlm: "{}" } }).additionalContext, SETUP_TURN, "once the panel is open, the line is what's left");
+    assert.ok(SETUP_TURN.includes(TOOL_SETUP.started), "one source for the setup line");    assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
         /^87% \(152 of 174 Work IQ tool calls\) succeeded\./);
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 6 of 20 Work IQ tool calls this month (30%) failed, on Dec 1 and Dec 3." } }).modifiedArgs.summary,
         /^Yes: 30% \(6 of 20 Work IQ tool calls this month\) failed, on Dec 1 and Dec 3\./, "percentage first wherever the count's percentage sits");
