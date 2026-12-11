@@ -143,21 +143,45 @@ In the Copilot app, **wire** is listed under **Customize > Installed**. Plugin
 updates can also come between WIRE releases; they change only the plugin.
 
 - **The agent tells you.** When a newer WIRE agent & skills is published, or
-  your WIRE and its agent & skills are out of step, one WIRE answer per chat
-  ends with a one-line note and the step to take. The plugin checks at most
-  once a day and says nothing when it can't check. A WIRE from before v0.2.16
-  doesn't report its plugin version and counts as in step.
+  your WIRE and its agent & skills are out of step, the first WIRE answer in a
+  chat ends with a one-line note and the step to take. The plugin checks at
+  most once a day and says nothing when it can't check. A WIRE from before
+  v0.2.16 doesn't report its plugin version and counts as in step.
 - **Or ask it to update.** Say "update the WIRE agent" and approve the step
   Copilot asks about. The agent runs Copilot's own plugin update and tells you
-  the new version. Then reload extensions or start a new chat.
+  the new version, or Copilot's error and the command to run if it couldn't
+  update. Then reload extensions or start a new chat.
 - **WIRE itself** updates from its own **Update and restart**, so the agent
   points you there instead of updating WIRE.
 
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
-running on Windows. If updating doesn't change **wire**'s version, it was
-installed from a folder, and the WIRE panel says so above WIRE with the command
-that fixes it. Or run `copilot plugin uninstall wire@` (this removes
-only that copy), then the install commands, and turn **wire** on.
+running on Windows.
+
+#### A local copy can't update
+
+If the plugin was installed from a folder, updating can't reach it. The WIRE
+panel says so above WIRE, and the agent says so when you ask it to update. To
+switch to the WIRE marketplace, run these in a terminal (PowerShell or WSL),
+then reload extensions in the Copilot app:
+
+```sh
+copilot plugin marketplace add likamrat/wire
+```
+
+```sh
+copilot plugin install wire@wire
+```
+
+```sh
+copilot plugin enable wire@wire
+```
+
+```sh
+copilot plugin uninstall wire@
+```
+
+The last command ends in `wire@` on purpose: it removes only the local copy
+and keeps `wire@wire`.
 
 ## Open WIRE in Copilot
 
@@ -200,11 +224,12 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 - **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
   In the CLI, run `/agent` and choose **WIRE**.
-- **Or just ask.** With no agent picked, a question about your Work IQ calls,
-  requests or failures ("my Work IQ calls", "where have I seen …") still goes to
-  WIRE first. The plugin adds a short routing note to Copilot's copy of that
-  question only; you see your question as you typed it, and other questions are
-  left alone.
+- **Or just ask.** With no agent picked, the first question you type in a chat
+  goes to WIRE first when it's about your Work IQ calls, requests or failures
+  ("my Work IQ calls"), or asks where you've seen a phrase you put in quotes.
+  The plugin adds a short routing note to Copilot's copy of that question only;
+  you see your question as you typed it. Later and unrelated questions are left
+  alone.
 - **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
   row's outcome. On a row with failed calls, it asks about all of them.
 
