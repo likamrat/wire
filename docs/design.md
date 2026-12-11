@@ -812,12 +812,24 @@ share a reversible 320ms glide.
 - Other controls and reader folding keep their own reduced-motion behavior.
 - Don't change operating-system preferences.
 
-Menus enter with a short opacity fade, and controls use restrained paint
-transitions.
+Menus open from their control, and controls answer a press. One set of
+`--motion-*` tokens in `web/tokens.mjs` times all screen motion on one ease-out
+curve, `cubic-bezier(.16,1,.3,1)`. Only opacity and transform move, so motion
+never shifts the layout. The shared rules live in `web/motion-styles.mjs`.
+
+| Motion | Treatment |
+| --- | --- |
+| Menus | Dropdowns, Trends **Filters** and **Charts**, the saved-report **Files** menu, **Add to report**, the Documentation picker, **Feedback** and the account menu fade in over 260ms and grow from 95% over 280ms. They grow from a point just past the trigger's edge, which reads as a short 8px drop from it; a menu placed above its trigger grows upward. They fade out in place over 180ms. The account menu's **Theme** slides out from its row over 200ms. |
+| Press | Pill and icon buttons shrink slightly while held (95%, icons 90%) and spring back over 200ms. Wide rows (sidebar links, Search results, saved rows, reader headings), joined segments and toggles keep only their pressed color. |
+| Lists | Interaction cards and **Saved library** rows fade in with a 12px rise, 50ms apart, the first eight only. They enter on first view, another page or a changed filter. Rows already shown never replay: not after a refresh, an Undo after Hide or a return to the same list. Search results stay instant because they change as you type. |
+| Hover and paint | Color, border and shadow changes take 200ms on the same curve. |
 
 - Selected navigation and open selects may have a faint top sheen. Don't apply it
   to data marks, resting panels or frozen reports.
-- Added decorative motion is removed under reduced motion.
+- Reduced motion: menus only fade, over 120ms, and like the notices this
+  outranks the page-wide reset. Lists appear at once, and presses change color
+  only. Other added movement is removed.
+- Focus rings never animate.
 - Don't animate an exit at the expense of immediate private-content clearance.
 
 Docked motion changes actual main-column geometry on the same clock, including

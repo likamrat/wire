@@ -1478,9 +1478,9 @@ Keyboard and motion:
 - Enter or Space opens the menu on its first row (Sign in, when signed out).
   Arrows move between rows, Right and Left open and close Theme, and Escape steps
   back one level before returning focus to the account.
-- The menu fades in and rises a few pixels from the account in about 200 ms and
-  fades out in about 150 ms. Theme slides out from its row. With reduced motion,
-  both only fade.
+- The menu opens from the account with the shared menu motion (see
+  [Motion, focus and text](design.md#motion-focus-and-text)). Theme slides out
+  from its row. With reduced motion, both only fade.
 
 #### Setting search
 
