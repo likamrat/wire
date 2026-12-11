@@ -1325,7 +1325,9 @@ test("compiled Trends keeps the reading anchor across refinements, compare, empt
         const trace = await page.evaluate(() => { const t = window.trendsMotionTest; t.alive = false; return t; });
         frames.push({ label, ...trace });
         const displacement = Math.max(...trace.frames.flatMap(frame => frame.pos.map((v,i)=>Math.abs(v-trace.ref[i]))));
-        assert(trace.frames.length >= 2 && displacement <= 1, `${label}: ${displacement}px movement of unrelated controls`);
+        const moved = trace.frames.findIndex(frame => frame.pos.some((v,i)=>Math.abs(v-trace.ref[i]) > 1));
+        assert(trace.frames.length >= 2 && displacement <= 1, `${label}: ${displacement}px movement of unrelated controls`
+            + ` ([scrollY, tab, toolbar] from ${JSON.stringify(trace.ref)} to ${JSON.stringify(trace.frames[moved]?.pos)} on frame ${moved} of ${trace.frames.length}, focus ${trace.frames[moved]?.focus})`);
         assert(trace.frames.every(frame => frame.joined && (!scene || frame.scene)), `${label}: replaced retained content`);
     }
     async function applyService(value) {

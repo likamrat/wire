@@ -6109,9 +6109,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!target) return;
         const find = () => { const node = typeof target === "function" ? target() : target; return typeof node === "string" ? document.querySelector(node) : node; };
         const node = find();
-        if (node) { node.focus({ preventScroll: true }); return; }
+        // Focus WIRE moves for the person is restored focus: it never opens the new control's tooltip over the Undo toast.
+        if (node) { ux.restoreFocus(node); return; }
         // The list may still be committing its staged rows; look once more before falling back to the list heading.
-        setTimeout(() => (find() ?? $("activityListSummary"))?.focus({ preventScroll: true }), 120);
+        setTimeout(() => { const later = find() ?? $("activityListSummary"); if (later) ux.restoreFocus(later); }, 120);
     }
     function visibilityButton(label, role, onClick, cls = "quiet") {
         // A background refresh replaces the publication; the action re-checks access itself, so a still-shown control keeps working.

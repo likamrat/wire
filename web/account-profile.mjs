@@ -19,7 +19,9 @@ export function createAccountProfile({ api, present, visible = () => true }) {
         const owner = token, version = revision;
         if (!current(owner, version)) return Promise.resolve(false);
         if (pending) {
-            again ||= pending.owner !== owner || pending.version !== version;
+            // A read asked for after the current one started (window focus, Read profile again) may need newer facts:
+            // read once more when it finishes instead of answering with what was requested earlier.
+            again = true;
             return pending.promise;
         }
         clearTimeout(timer);

@@ -278,6 +278,9 @@ test("Hidden tab and Restore stay reachable and match their peers across widths,
         await expect(rows).toHaveCount(total - 1);
         const next = list.locator("[data-hide-action]:focus");
         await expect(next).toHaveCount(1);
+        // Focus WIRE moved for the person opens no tooltip: one would cover Undo on narrow screens.
+        await page.waitForTimeout(400);
+        await expect(page.locator("#evidence-tooltip")).toBeHidden();
         await reachable(next, "eye-off");
         const after = await next.boundingBox();
         assert.ok(Math.abs(after.x - before.x) <= 1 && Math.abs(after.width - before.width) <= 1, `Focus left Hide's column: ${JSON.stringify([before, after])}`);

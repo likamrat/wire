@@ -333,6 +333,8 @@ test("moving the pointer tints just its stationary interaction in every appearan
         await page.goto(new URL("/settings?section=themes",url).href);
         await page.locator(`label:has(#palette-${palette})`).click();
         await page.goto(url);
+        // The resting paint is compared card for card, so every card must be listed before it is read.
+        await expect(cards).toHaveCount(8);
         for (const mode of ["light","dark"]) {
             await chooseTheme(page,mode); await expect(page.locator("html")).toHaveAttribute("data-evidence-palette",palette);
             await page.mouse.move(0,0); const rest=await styles();

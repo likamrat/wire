@@ -177,6 +177,21 @@ test("unbound, unavailable, asynchronous and truthy grants cannot read or publis
     }
 });
 
+test("a refresh asked for during a read reads once more, so a later failure or change is never answered by the earlier read", async () => {
+    const state = fixture(), held = Promise.withResolvers();
+    try {
+        state.read = () => held.promise;
+        const first = state.profile.receiveAccess();
+        state.read = () => { throw new Error("Later failure"); };
+        const focused = state.profile.refresh();
+        held.resolve({ identity: { state: "verified", login: "earlier", expiresAt: Date.now() + 15000 } });
+        await Promise.all([first, focused]);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(state.calls.length, 2);
+        assert.equal(state.deliveries.at(-1).github.phase, "error");
+    } finally { held.resolve(null); state.profile.dispose(); }
+});
+
 test("read failures have a safe retry state and no automatic retry or raw error publication", async t => {
     t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
     const state = fixture();

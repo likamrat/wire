@@ -441,9 +441,10 @@ test("pending Trends ranges visibly name the request and leave accepted facts in
     await expect(page.locator(".trends-pending")).toBeEmpty();
     assert.deepEqual(await page.locator(".trends-period-label").allTextContents(), applied);
     await page.unroute("**/api/trends");
+    let ending = false;
     await page.route("**/api/trends", async route => {
         const response = await route.fetch();
-        await new Promise(resolve => { held.push({ release: resolve }); });
+        await new Promise(resolve => { if (ending) resolve(); else held.push({ release: resolve }); });
         await route.fulfill({ response });
     });
     await openDatePicker(page, "trends", "Last 7 days");
@@ -453,6 +454,9 @@ test("pending Trends ranges visibly name the request and leave accepted facts in
     held[2].release();
     await expect(page.locator("#trendsView")).toHaveAttribute("aria-busy", "false");
     assert.deepEqual(await page.locator(".trends-period-label").allTextContents(), applied);
+    // A later read can still be inside the route when the test ends; let it finish before the browser closes.
+    ending = true; held.forEach(read => read.release());
+    await page.unrouteAll({ behavior: "wait" });
 });
 
 test("withdrawal scrubs selected context and evidence return while a built Trends range is pending", { timeout: 30000 }, async t => {
