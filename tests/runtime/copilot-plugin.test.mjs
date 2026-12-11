@@ -2178,21 +2178,25 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         return decision;
     };
     const completed = ev("tool.execution_start", { toolName: "task_complete" });
+    const lookup = ev("tool.execution_start", { toolName: "wire_find_failures" });
+    const block = { decision: "block", reason: UNPOSTED };
     try {
-        assert.deepEqual(await stop("summary-only", [ev("user.message", { content: "" }), asked, completed]), { decision: "block", reason: UNPOSTED }, "any question, WIRE's or not");
-        assert.deepEqual(await stop("terminal", [asked, completed], {}, ""), {}, "a terminal's CLI prints the summary: asking would show the answer twice");
-        assert.deepEqual(await stop("wire-no-reply", [asked, ev("tool.execution_start", { toolName: "wire_find_failures" })]), { decision: "block", reason: UNPOSTED });
-        assert.deepEqual(await stop("again", [asked, completed], { stop_hook_active: true }), {}, "never twice");
-        assert.deepEqual(await stop("replied", [asked, ev("assistant.message", { content: "Merge keeps history; rebase rewrites it." }), completed, ev("user.message", { content: "", isAutopilotContinuation: true })]), {},
+        assert.deepEqual(await stop("summary-only", [ev("user.message", { content: "" }), asked, lookup, completed]), block, "WIRE's answer only in the summary is posted");
+        assert.deepEqual(await stop("not-wire", [asked, completed]), {}, "a turn WIRE took no part in is left alone");
+        assert.deepEqual(await stop("terminal", [asked, lookup, completed], {}, ""), {}, "a terminal's CLI prints the summary: asking would show the answer twice");
+        assert.deepEqual(await stop("wire-no-reply", [asked, lookup]), block);
+        assert.deepEqual(await stop("handed-silent", [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire" } }), completed]), block,
+            "a question handed to the WIRE agent counts as WIRE's");
+        assert.deepEqual(await stop("other-agent", [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "explore" } }), completed]), {});
+        assert.deepEqual(await stop("again", [asked, lookup, completed], { stop_hook_active: true }), {}, "never twice");
+        assert.deepEqual(await stop("replied", [asked, lookup, ev("assistant.message", { content: "No failures." }), completed, ev("user.message", { content: "", isAutopilotContinuation: true })]), {},
             "an answer already in the chat is never asked for again, after autopilot's own nudge too");
-        assert.deepEqual(await stop("handed", [asked, ev("tool.execution_start", { toolName: "task" }), ev("assistant.message", { content: "WIRE's answer." }, { agentId: "a1" }), completed]), {},
+        assert.deepEqual(await stop("handed", [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire" } }), ev("assistant.message", { content: "WIRE's answer." }, { agentId: "a1" }), completed]), {},
             "the WIRE agent's message is shown in the chat");
-        assert.deepEqual(await stop("edited", [asked, ev("tool.execution_start", { toolName: "edit" }), completed]), {}, "a task's summary may stand alone");
-        assert.deepEqual(await stop("earlier-reply", [ev("user.message", { content: "First question" }), ev("assistant.message", { content: "First answer." }), asked, completed]), { decision: "block", reason: UNPOSTED },
+        assert.deepEqual(await stop("edited", [asked, lookup, ev("tool.execution_start", { toolName: "edit" }), completed]), {}, "a task's summary may stand alone");
+        assert.deepEqual(await stop("earlier-wire", [ev("user.message", { content: "First question" }), lookup, ev("assistant.message", { content: "First answer." }), asked, completed]), {},
             "only the current question's turn counts");
-        assert.deepEqual(await stop("follow-up", [asked, completed, ev("user.message", { content: UNPOSTED }), ev("assistant.message", { content: "The answer." })]), {});
-        assert.deepEqual(await stop("plain", [asked, ev("assistant.message", { content: "The answer." })]), {}, "an ordinary reply stops as usual");
-    } finally {
+        assert.deepEqual(await stop("follow-up", [asked, lookup, completed, ev("user.message", { content: UNPOSTED }), ev("assistant.message", { content: "The answer." })]), {});    } finally {
         await rm(transcripts, { recursive: true, force: true });
     }
     const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });

@@ -16,5 +16,5 @@
         }
     ],
     "unposted": "Your answer isn't in the chat yet: a task_complete summary isn't shown as a reply. Post the whole answer now as an ordinary message, exactly as your summary had it, with its links and any chart block: no tool call and nothing added.",
-    "unpostedNote": "Sent once when a turn ends with no message the user can see (the answer only in task_complete's summary, or a WIRE lookup with no reply), by the plugin's stop hook (post-answer.ps1, post-answer.mjs), only in the Copilot app (AI_AGENT names it), where that summary isn't shown as a reply. Never in a terminal's CLI, which prints it, and never after a turn that changed files or ran a shell command."
+    "unpostedNote": "Sent once when a turn WIRE answered (a WIRE tool ran, or the question went to the WIRE agent) ends with no message the user can see (WIRE's answer only in task_complete's summary, or nowhere), by the plugin's stop hook (post-answer.ps1, post-answer.mjs), only in the Copilot app (AI_AGENT names it), where that summary isn't shown as a reply. Never in a turn WIRE took no part in, never in a terminal's CLI, which prints it, and never after a turn that changed files or ran a shell command."
 }

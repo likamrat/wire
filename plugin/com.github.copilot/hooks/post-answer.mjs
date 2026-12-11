@@ -1,7 +1,7 @@
-// The WIRE plugin's stop hook where PowerShell isn't the shell (macOS, Linux): in the Copilot app, a turn that ends with no message
-// the user can see (the answer only in task_complete's summary, which the app doesn't show as a reply, or a WIRE lookup with no reply)
-// is continued once to post it (agentStop). Never in a terminal's CLI, which prints the summary, never a turn that changed files or
-// ran a shell command, and never twice. Same rules as post-answer.ps1.
+// The WIRE plugin's stop hook where PowerShell isn't the shell (macOS, Linux): in the Copilot app, a turn WIRE answered (a WIRE tool
+// ran, or the question went to the WIRE agent) that ends with no message the user can see (WIRE's answer only in task_complete's
+// summary, or nowhere) is continued once to post it (agentStop). Any other turn is left alone, and so is a terminal's CLI, which
+// prints the summary, a turn that changed files or ran a shell command, and a second stop. Same rules as post-answer.ps1.
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -10,11 +10,13 @@ const { notTyped, unposted } = JSON.parse(readFileSync(new URL("./routes.json", 
 // Tools whose work is itself the outcome: a turn with one of them is a task, not a question, and its summary may stand alone.
 const CHANGES = /^(edit|create|write|apply_patch|str_replace\w*|powershell|bash|shell|write_\w+)$/;
 const TAIL = 4 * 1024 * 1024;
+// The WIRE agent, however the app names it ("wire", "wire:wire").
+const WIRE_AGENT = /(^|:)wire$/i;
 
 // The current turn's events, newest first, back to the question the user typed (a sub-agent's prompt, an empty or system
 // message, or this hook's own follow-up isn't one).
 export function unanswered(lines) {
-    let visible = false, completed = false, wire = false, changed = false;
+    let visible = false, wire = false, changed = false;
     for (let i = lines.length - 1; i >= 0; i--) {
         let event;
         try { event = JSON.parse(lines[i]); } catch { continue; }
@@ -27,12 +29,11 @@ export function unanswered(lines) {
             if (String(data.content ?? "").trim()) visible = true;
         } else if (event?.type === "tool.execution_start") {
             const name = String(data.toolName ?? "");
-            if (/^wire_/.test(name)) wire = true;
-            if (main && name === "task_complete") completed = true;
+            if (/^wire_/.test(name) || (name === "task" && WIRE_AGENT.test(String(data.arguments?.agent_type ?? "")))) wire = true;
             if (main && CHANGES.test(name)) changed = true;
         }
     }
-    return !visible && !changed && (completed || wire);
+    return wire && !visible && !changed;
 }
 
 function tail(file) {

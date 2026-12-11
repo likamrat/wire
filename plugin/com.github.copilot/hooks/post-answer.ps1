@@ -1,7 +1,7 @@
-# The WIRE plugin's stop hook on Windows: in the Copilot app, a turn that ends with no message the user can see (the answer only in
-# task_complete's summary, which the app doesn't show as a reply, or a WIRE lookup with no reply) is continued once to post it
-# (agentStop). Never in a terminal's CLI, which prints the summary, never a turn that changed files or ran a shell command, and never
-# twice. Same rules as post-answer.mjs, from routes.json.
+# The WIRE plugin's stop hook on Windows: in the Copilot app, a turn WIRE answered (a WIRE tool ran, or the question went to the WIRE
+# agent) that ends with no message the user can see (WIRE's answer only in task_complete's summary, or nowhere) is continued once to
+# post it (agentStop). Any other turn is left alone, and so is a terminal's CLI, which prints the summary, a turn that changed files or
+# ran a shell command, and a second stop. Same rules as post-answer.mjs, from routes.json.
 # Run as a script block with the hook's input, so no script policy applies.
 param([string]$Raw, [string]$Folder = $PSScriptRoot)
 $output = '{}'
@@ -22,7 +22,7 @@ try {
         } finally { $stream.Dispose() }
         $lines = $text -split "`n"
         if ($start -gt 0) { $lines = $lines | Select-Object -Skip 1 }
-        $visible = $false; $completed = $false; $wire = $false; $changed = $false
+        $visible = $false; $wire = $false; $changed = $false
         # The current turn's events, newest first, back to the question the user typed.
         for ($i = $lines.Count - 1; $i -ge 0; $i--) {
             $line = $lines[$i]
@@ -37,12 +37,12 @@ try {
                 if (([string]$data.content).Trim()) { $visible = $true }
             } else {
                 $name = [string]$data.toolName
-                if ($name -match '^wire_') { $wire = $true }
-                if ($main -and $name -eq 'task_complete') { $completed = $true }
+                # A WIRE tool, or a question handed to the WIRE agent ("wire", "wire:wire").
+                if ($name -match '^wire_' -or ($name -eq 'task' -and [string]$data.arguments.agent_type -match '(^|:)wire$')) { $wire = $true }
                 if ($main -and $name -match '^(edit|create|write|apply_patch|str_replace\w*|powershell|bash|shell|write_\w+)$') { $changed = $true }
             }
         }
-        if (-not $visible -and -not $changed -and ($completed -or $wire)) {
+        if ($wire -and -not $visible -and -not $changed) {
             $output = @{ decision = 'block'; reason = $file.unposted } | ConvertTo-Json -Compress
         }
     }
