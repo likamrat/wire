@@ -165,7 +165,7 @@ export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
-    // Whether a WIRE tool answered in this question: a closing summary in any other turn is the plugin's closing-summary hook's to check.
+    // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
     let prompted = false;

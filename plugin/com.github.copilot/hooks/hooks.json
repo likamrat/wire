@@ -16,15 +16,6 @@
                 "bash": "if command -v node >/dev/null 2>&1; then node \"$PLUGIN_ROOT/com.github.copilot/hooks/post-answer.mjs\"; else cat >/dev/null; printf '{}'; fi",
                 "timeoutSec": 10
             }
-        ],
-        "preToolUse": [
-            {
-                "type": "command",
-                "matcher": "^task_complete$",
-                "powershell": "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); $in = [Console]::In.ReadToEnd(); $hooks = Join-Path $env:PLUGIN_ROOT 'com.github.copilot/hooks'; & ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $hooks 'closing-summary.ps1')))) $in $hooks",
-                "bash": "if command -v node >/dev/null 2>&1; then node \"$PLUGIN_ROOT/com.github.copilot/hooks/closing-summary.mjs\"; else cat >/dev/null; printf '{}'; fi",
-                "timeoutSec": 10
-            }
         ]
     }
 }

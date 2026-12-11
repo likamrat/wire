@@ -2192,38 +2192,17 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
             "only the current question's turn counts");
         assert.deepEqual(await stop("follow-up", [asked, completed, ev("user.message", { content: UNPOSTED }), ev("assistant.message", { content: "The answer." })]), {});
         assert.deepEqual(await stop("plain", [asked, ev("assistant.message", { content: "The answer." })]), {}, "an ordinary reply stops as usual");
-        // The closing summary of a turn WIRE didn't answer gives the reply's finding: never a pointer back at it, never a fact it didn't state.
-        const { summaryDecision } = await import("../../plugin/com.github.copilot/hooks/closing-summary.mjs");
-        const close = async (name, events, summary, extra = {}) => {
-            const transcriptPath = path.join(transcripts, `${name}.jsonl`);
-            await writeFile(transcriptPath, events.join("\n") + "\n");
-            const given = { sessionId: name, toolName: "task_complete", toolArgs: { summary }, transcriptPath, ...extra };
-            const decision = summaryDecision(given);
-            for (const shell of stopShells) assert.deepEqual(JSON.parse(spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", hooksJson.hooks.preToolUse[0].powershell],
-                { input: Buffer.from(JSON.stringify(given), "utf8"), env: { ...process.env, PLUGIN_ROOT: pluginRoot } }).stdout.toString("utf8")), decision, `${shell}: ${name}`);
-            return decision.modifiedArgs?.summary ?? null;
-        };
-        const git = ev("assistant.message", { content: "Both commands bring changes from one branch into another. The difference is what your history looks like afterward.\n\n**`git merge`**\n- Creates a merge commit." });
-        assert.equal(await close("pointer", [asked, git], "I explained git merge and git rebase above."),
-            "Both commands bring changes from one branch into another. The difference is what your history looks like afterward.", "a pointer back at the reply gives way to its finding");
-        const word = ev("assistant.message", { content: "In Word, go to **Home**, then click the small arrow in the bottom-right corner of the **Font** group (or press **Ctrl+D**). Pick the font and size you want, select **Set As Default**, then click **OK**." });
-        const wordAsked = ev("user.message", { content: "Where did I see the option to change the default font in Word?" });
-        assert.equal(await close("new-fact", [wordAsked, word], "On a Mac, the same Font window opens with Cmd+D."),
-            "In Word, go to Home, then click the small arrow in the bottom-right corner of the Font group (or press Ctrl+D).", "a fact the reply never stated is dropped");
-        assert.equal(await close("mixed", [asked, git], "The difference is what your history looks like afterward. See the reply above for details."),
-            "The difference is what your history looks like afterward.", "the reply's own finding stays; the pointer goes");
-        const lead = ev("assistant.message", { content: "In Word, the default font setting is in the **Font** dialog:\n\n1. Open **Home** > **Font**." });
-        assert.equal(await close("lead-in", [wordAsked, lead], "Answered where Word's default font setting is."), "In Word, the default font setting is in the Font dialog.",
-            "a one-sentence lead-in reads as a sentence");
-        assert.equal(await close("own", [asked, git], "Both commands bring changes from one branch into another."), null);
-        assert.equal(await close("wire-turn", [asked, ev("tool.execution_start", { toolName: "wire_query" }), git], "I explained it above."), null, "WIRE's turns are the extension's to check");
-        assert.equal(await close("task", [asked, ev("tool.execution_start", { toolName: "edit" }), git], "Updated notes.txt."), null, "a task's summary of its work stands");
-        assert.equal(await close("sub-agent", [asked, git], "I explained it above.", { agentId: "a1" }), null);
-        assert.equal(await close("no-reply", [asked], "Merge keeps history; rebase rewrites it."), null, "an answer only in the summary is the stop hook's to post");
     } finally {
         await rm(transcripts, { recursive: true, force: true });
     }
     const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
+    // A later question WIRE didn't answer, in a chat that used WIRE: its closing summary is the model's own, left as written.
+    const later = createCompletionGuard(); later.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
+    later.toolResult(JSON.stringify({ reply: "Write the answer.", reading: { interpretation: "Dec 1 to Dec 11" } }), "wire_find_failures");
+    later.assistantMessage("No failures.");
+    later.userMessage({ content: "What's the difference between git merge and git rebase?" });
+    later.assistantMessage("Merge keeps history; rebase rewrites it.");
+    assert.equal(later.preToolUse({ toolName: "task_complete", toolArgs: { summary: "I explained it above." } }), undefined, "WIRE checks only the turns it answered");
     summaryOnly.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ reply: "Write the answer.", parts: [{ line: "a" }, { line: "b" }] }) } });
     assert.equal(summaryOnly.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 30% (6 of 20) failed." } })?.permissionDecision, undefined, "never a refusal");
     summaryOnly.userMessage({ content: UNPOSTED });
@@ -3833,8 +3812,7 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     const hooks = JSON.parse(readFileSync(new URL("com.github.copilot/hooks/hooks.json", root), "utf8"));
     assert.equal(hooks.version, 1);
     const [entry] = hooks.hooks.userPromptTransformed;
-    assert.deepEqual(Object.keys(hooks.hooks), ["userPromptTransformed", "agentStop", "preToolUse"], "only the model's copy of a prompt is touched, never what the user sees");
-    assert.equal(hooks.hooks.preToolUse[0].matcher, "^task_complete$", "the closing-summary hook runs on task_complete only");
+    assert.deepEqual(Object.keys(hooks.hooks), ["userPromptTransformed", "agentStop"], "only the model's copy of a prompt is touched, never what the user sees");
     assert.ok(entry.type === "command" && entry.powershell && entry.bash && entry.timeoutSec <= 10);
     const { routedPrompt } = await import("../../plugin/com.github.copilot/hooks/route-to-wire.mjs");
     const { routeOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
