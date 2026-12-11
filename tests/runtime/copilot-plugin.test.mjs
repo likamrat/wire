@@ -2853,10 +2853,31 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
             const { requestId, query } = JSON.parse(body);
             if (query === "moving") {
                 // Collection changed the activity mid-search the first time; the second answer is current.
-                if (requestId === 1) return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "stale" }) + "\n");
+                if (requestId === 1) {
+                    streamResponse.write(JSON.stringify({ event: "status", requestId, state: "stale" }) + "\n");
+                    return streamResponse.write(JSON.stringify({ event: "heartbeat" }) + "\n");
+                }
                 streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 0, hits: [] } }) + "\n");
                 return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "complete" }) + "\n");
             }
+            if (query === "busy") {
+                // New activity retires the first search with only a fence; the second arrives while a change is being saved.
+                const line = event => streamResponse.write(JSON.stringify(event) + "\n");
+                if (requestId === 1) { line({ event: "fence", epoch: 1, reason: "collected" }); return line({ event: "heartbeat" }); }
+                if (requestId === 2) {
+                    line({ event: "status", requestId, state: "changing" });
+                    line({ event: "heartbeat" });
+                    line({ event: "fence", epoch: 2, reason: "changed" });
+                    return line({ event: "heartbeat" });
+                }
+                line({ event: "results", requestId, matches: { total: 0, hits: [] } });
+                return line({ event: "status", requestId, state: "ready" });
+            }
+            if (query === "endless") {
+                streamResponse.write(JSON.stringify({ event: "fence", epoch: requestId, reason: "collected" }) + "\n");
+                return streamResponse.write(JSON.stringify({ event: "heartbeat" }) + "\n");
+            }
+            if (query === "gone") return streamResponse.end();
             if (query === "atlas") {
                 // WIRE titles a retained reply by its first 120 characters, here stopping inside "meetings".
                 streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 2, hits: [{ type: "reply", category: "Retained replies", title: longTitle,
@@ -2898,6 +2919,13 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         const moving = await evidence.search({ query: "moving" });
         assert.deepEqual([moving.state, moving.total, moving.unsearched], ["complete", 0, undefined], "a stale search is asked again");
         assert.match(moving.note, /no match.*don't look for it outside WIRE/i);
+        const asked = text => seen.filter(item => item.url === "/api/search/query" && item.body.query === text).map(item => item.body.requestId);
+        const busy = await evidence.search({ query: "busy" });
+        assert.deepEqual([busy.state, asked("busy")], ["ready", [1, 2, 3]],
+            "a search retired by new activity, or asked while a change was being saved, is asked again once and answered");
+        await assert.rejects(evidence.search({ query: "endless" }), { code: "search_busy", message: /new activity kept arriving/ });
+        assert.equal(asked("endless").length, 10, "asking again is bounded");
+        await assert.rejects(evidence.search({ query: "gone" }), { code: "search_unavailable" }, "a search that stops isn't shown as no match");
         const atlas = await evidence.search({ query: "atlas" }), titled = atlas.matches[0];
         const whole = longTitle.slice(0, longTitle.lastIndexOf(" "));
         assert.ok(longTitle.endsWith(" meeting") && whole.endsWith("meetings"), "WIRE's title stops inside a word");

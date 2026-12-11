@@ -10,6 +10,8 @@ import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSumm
 const CAPABILITY = /^[a-f0-9]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SHOWN_MESSAGE = new Set(["recorded", "redacted"]);
+// How often, and for how long, a search retired by new activity is asked again before saying it couldn't finish.
+const SEARCH_ASKS = 10, SEARCH_RETRY_MS = 90000;
 
 export class WireToolError extends Error {
     constructor(code, message) { super(message); this.code = code; }
@@ -1467,20 +1469,36 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (typeof query !== "string" || !query.trim() || query.length > 500) throw new WireToolError("invalid_query", "Search for 1 to 500 characters of literal text.");
             const shown = Math.min(Math.max(limit, 1), 100);
             return withSession(async session => {
-                // "stale" means the activity changed while Search was reading it; asking again reads the new state.
-                let results = null, final = null, requestId = 0;
-                const ask = () => session.call("/api/search/query", { schemaVersion: 3, purpose: "navigation", query, requestId: ++requestId, ...(types?.length && { types }) },
-                    "WIRE couldn't start this search.");
+                // WIRE answers only over its current activity. New activity collected (or another change saved) while it
+                // searches retires the search with a fence and no answer, as "stale" does; like WIRE's Search box, the
+                // search is asked again, at the next heartbeat so one change costs one new search, and after a change
+                // being saved ("changing") has finished. Bounded; a search that doesn't finish is said, never shown as no match.
+                let results = null, final = null, requestId = 0, again = false;
+                const started = Date.now();
+                const ask = () => {
+                    if (requestId >= SEARCH_ASKS || requestId && Date.now() - started > SEARCH_RETRY_MS) throw new WireToolError("search_busy",
+                        "WIRE Search couldn't finish because new activity kept arriving while it searched. Ask again in a minute.");
+                    results = null; again = false;
+                    return session.call("/api/search/query", { schemaVersion: 3, purpose: "navigation", query, requestId: ++requestId, ...(types?.length && { types }) },
+                        "WIRE couldn't start this search.");
+                };
+                const stopped = () => new WireToolError("search_unavailable", "WIRE Search stopped before it finished, so it has no result. Ask again; if it keeps stopping, reopen WIRE.");
                 await session.stream("/api/search/events", { schemaVersion: 3 }, async event => {
                     if (event.event === "connected" && !requestId) await ask();
-                    if (event.event === "results" && event.requestId === requestId) results = event.matches;
-                    if (event.event === "status" && event.requestId === requestId && !["queued", "searching", "building", "changing"].includes(event.state)) {
-                        if (["stale", "superseded"].includes(event.state) && requestId < 3) { results = null; await ask(); return false; }
+                    else if (event.event === "heartbeat" && again) await ask();
+                    else if (event.event === "fence" && requestId) {
+                        if (["collected", "changed"].includes(event.reason)) again = true;
+                        else if (!["indexing", "changing"].includes(event.reason)) throw stopped();
+                    } else if (event.event === "results" && event.requestId === requestId) results = event.matches;
+                    else if (event.event === "status" && event.requestId === undefined && event.state === "unavailable") throw stopped();
+                    else if (event.event === "status" && event.requestId === requestId && !["queued", "searching", "building", "changing"].includes(event.state)) {
+                        if (["stale", "superseded"].includes(event.state)) { again = true; return false; }
                         final = event;
                         return true;
                     }
                     return false;
                 });
+                if (!final) throw stopped();
                 const hits = results?.hits ?? [];
                 const issues = final?.status?.corpus?.issues ?? [];
                 const unreadable = issues.reduce((counts, issue) => {
