@@ -17,6 +17,7 @@ import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
+import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
 import { createVersionNotice, publishedVersion, updatePlugin } from "./wire-version.mjs";
@@ -181,6 +182,8 @@ const handlers = {
     wire_edit_report_draft: input => evidence.editReportDraft(input),
     wire_get_prompt_text: input => evidence.promptText(input),
     wire_reference: input => readReference(input, undefined, { skillFirst: name => completion.skillFirst(name) }),
+    // Never starts WIRE: a capability question gets generic prompts when it isn't running.
+    wire_suggest_prompts: () => suggestPrompts({ running: () => findWire(), evidence }),
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
     wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
@@ -193,7 +196,7 @@ const versionNotice = createVersionNotice({
     health: async () => { const response = await fetchImpl(`${(await where()).origin}/health`, { redirect: "error", signal: AbortSignal.timeout(1500) }); return response.ok ? response.json() : null; },
 });
 // Lookups that don't answer on their own carry no notice.
-const NO_NOTICE = new Set(["wire_reference", "wire_current_view", "wire_update"]);
+const NO_NOTICE = new Set(["wire_reference", "wire_current_view", "wire_update", "wire_suggest_prompts"]);
 const NOTICE_WAIT_MS = 3000;
 
 function tool(definition) {
