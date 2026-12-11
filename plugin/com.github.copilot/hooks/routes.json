@@ -2,6 +2,8 @@
     "note": "Which questions with no agent picked go to WIRE first, and the note added to the model's copy of such a question. Shared by the plugin's prompt hook (route-to-wire.ps1, route-to-wire.mjs) and the WIRE extension (wire-completion.mjs). A route's `unless` keeps a question it would match with WIRE's routing off it. Patterns are case-insensitive and written for both JavaScript and .NET regular expressions.",
     "notTyped": "^\\s*<(cross_session_message|forwarded_user_message\\w*|system_notification|system_reminder|copilot_\\w+)\\b",
     "notTypedNote": "A message that wasn't typed by the user (another session's, a forwarded or a system message) opens with one of these tags and gets no routing note; nor does a sub-agent's prompt (agentId) or any message after a chat's first question. A typed question can carry the app's own tags after it (a system notification), and is still routed.",
+    "appended": "\\r?\\n\\s*<[A-Za-z_][\\w-]*>[\\s\\S]*$",
+    "appendedNote": "What the Copilot app adds after a typed question (a system notification or reminder, each on its own tagged line) is cut off before routing: a route reads only the user's words, so a word in the app's own text (\"setting\") never decides it.",
     "routes": [
         {
             "name": "search",
@@ -11,7 +13,7 @@
         },
         {
             "name": "workiq",
-            "pattern": "\\bmy work ?iq (tool )?(calls?|requests?|usage|failures?|errors?|activity|interactions?|reliability|findings|problems)\\b",
+            "pattern": "\\bmy work ?iq (tool )?(calls?|requests?|usage|failures?|errors?|activity|interactions?|reliability|findings|problems|success( rate)?|failure rate|results?|outcomes?|performance|trends?|history|timeouts?|latency)\\b",
             "note": "This question is about the user's recorded Work IQ activity: WIRE answers it. Hand it to the WIRE agent first: call the task tool with the WIRE agent's agent type (\"wire:wire\" or the one named WIRE) and the user's question as written, before any other tool or search and with no message before it. Its answer is shown to the user, so after it returns don't restate it. Only if no WIRE agent is available to you, load the matching wire- skill and call its WIRE tool first, before any chat or session history search, and send no message before the answer. When a WIRE result hands you a ready answer, your reply is that answer, whole and as written: every line, figure, link and recorded text, its reading line and other reading, the note on chats not fully read with its counts, and the next prompts. Never ask the user to log, file or report a WIRE bug. If no wire_ tool is available to you, your whole reply is this one line, as written, and nothing else (no other agent is asked, and nothing says it again in other words): \"WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions.\""
         }
     ],

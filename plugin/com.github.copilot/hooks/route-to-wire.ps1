@@ -22,9 +22,11 @@ try {
             Get-ChildItem -LiteralPath $marks -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
         }
         if ($first) {
+            # Only the user's words: what the app appends after them (a system notification) never decides a route.
+            $asked = [regex]::Replace($prompt, $file.appended, '')
             $ignore = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
             foreach ($route in $file.routes) {
-                if ([regex]::IsMatch($prompt, $route.pattern, $ignore) -and -not ($route.unless -and [regex]::IsMatch($prompt, $route.unless, $ignore))) {
+                if ([regex]::IsMatch($asked, $route.pattern, $ignore) -and -not ($route.unless -and [regex]::IsMatch($asked, $route.unless, $ignore))) {
                     $output = @{ modifiedTransformedPrompt = "$content`n`n$($route.note)" } | ConvertTo-Json -Compress
                     break
                 }

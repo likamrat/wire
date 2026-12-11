@@ -3873,6 +3873,10 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
         // The Copilot app adds its own tags after the question the user typed: still their question.
         const inApp = `${prompts[1]}\n\n<system_notification>\n<copilot_pr_assessment_preference>\nOff.\n</copilot_pr_assessment_preference>\n</system_notification>`;
         assert.ok(hook(shell, { ...asked, sessionId: `app-${shell}`, prompt: inApp, transformedPrompt: inApp }).modifiedTransformedPrompt, `${shell}: a question typed in the app is routed`);
+        // The app's own text after the question never decides the route: its "setting" isn't a Windows setting.
+        const notice = "\n\n<system_notification>\n<copilot_pr_assessment_preference>\nThe Agent assessment setting is turned off.\n</copilot_pr_assessment_preference>\n</system_notification>";
+        for (const [i, typed] of ["Where have I seen \"transcript\"?", "How has my Work IQ success rate changed over the last 30 days?"].entries())
+            assert.ok(hook(shell, { ...asked, sessionId: `notice-${i}-${shell}`, prompt: typed + notice, transformedPrompt: typed + notice }).modifiedTransformedPrompt, `${shell}: ${typed}`);
     }
     await rm(marks, { recursive: true, force: true });
 });

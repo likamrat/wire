@@ -77,7 +77,9 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
 const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i"), off: route.unless ? new RegExp(route.unless, "i") : null }));
 export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
 export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
-export const routeOf = prompt => ROUTES.find(route => route.test.test(String(prompt ?? "")) && !route.off?.test(String(prompt ?? "")))?.note ?? null;
+// Only the user's words: what the app appends after them (a system notification) never decides a route.
+const APPENDED = new RegExp(routesFile.appended);
+export const routeOf = prompt => { const asked = String(prompt ?? "").replace(APPENDED, ""); return ROUTES.find(route => route.test.test(asked) && !route.off?.test(asked))?.note ?? null; };
 // A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
 const NOT_TYPED = new RegExp(routesFile.notTyped);
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer

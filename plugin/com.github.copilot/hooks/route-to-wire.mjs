@@ -7,14 +7,15 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const { routes, notTyped } = JSON.parse(readFileSync(new URL("./routes.json", import.meta.url), "utf8"));
+const { routes, notTyped, appended } = JSON.parse(readFileSync(new URL("./routes.json", import.meta.url), "utf8"));
 
 // Whether this prompt is one the user typed: not a sub-agent's, and not another session's, a forwarded or a system message.
 export const typedByUser = input => !input?.agentId && !input?.agentType
     && !new RegExp(notTyped).test(`${input?.prompt ?? ""}\n${input?.transformedPrompt ?? ""}`);
 
 export function routedPrompt(input) {
-    const prompt = typeof input?.prompt === "string" ? input.prompt : "";
+    // Only the user's words: what the app appends after them (a system notification) never decides a route.
+    const prompt = typeof input?.prompt === "string" ? input.prompt.replace(new RegExp(appended), "") : "";
     const content = typeof input?.transformedPrompt === "string" ? input.transformedPrompt : "";
     if (!typedByUser(input)) return {};
     const route = routes.find(item => new RegExp(item.pattern, "i").test(prompt) && !(item.unless && new RegExp(item.unless, "i").test(prompt)));
