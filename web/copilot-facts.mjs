@@ -208,7 +208,8 @@ export function createCopilotFacts() {
                 effortByModel: [...models].map(([model, setups]) => {
                     const known = setups.filter(setup => setup.kept);
                     return { model, interactions: setups.length, notKept: share(setups.length - known.length, setups.length),
-                        effort: groupBy(known, setup => setup.reasoningEffort ?? null, effortLabel) };
+                        // Out of all the model's interactions, so its shares and "not kept" add up to 100%.
+                        effort: groupBy(known, setup => setup.reasoningEffort ?? null, effortLabel).map(group => ({ ...group, ...share(group.count, setups.length) })) };
                 }).sort((a, b) => b.interactions - a.interactions) },
         };
     }
