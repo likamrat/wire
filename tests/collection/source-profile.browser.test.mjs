@@ -176,7 +176,7 @@ test("ordinary approved-source profile inherits workspace/default avatars and cl
     for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         await page.locator("#wireAccountTrigger").click();
-        await expect(page.locator("#wireAccountGate")).toBeFocused();
+        await expect(page.locator("#wireAccountSources")).toBeFocused();
         if (process.env.WIRE_ACCOUNT_PRESENTATION_PROOFS) {
             await mkdir(process.env.WIRE_ACCOUNT_PRESENTATION_PROOFS, { recursive: true });
             await page.screenshot({ path: path.join(process.env.WIRE_ACCOUNT_PRESENTATION_PROOFS, `inherited-${theme}-desktop.png`) });
@@ -186,8 +186,8 @@ test("ordinary approved-source profile inherits workspace/default avatars and cl
         await page.setViewportSize({ width: 390, height: 1000 });
         await page.locator("#navigationToggle").click();
         await page.locator("#wireAccountTrigger").click();
-        await expect(page.locator(".wire-account-identity small")).toHaveText("GitHub profile: @riley_managed");
-        await expect(page.locator("#wireAccountGate")).toBeFocused();
+        await expect(page.locator(".wire-account-identity small")).toHaveText("@riley_managed");
+        await expect(page.locator("#wireAccountSources")).toBeFocused();
         const bounds = await page.locator("#wireAccountMenu").boundingBox();
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0);
         if (process.env.WIRE_ACCOUNT_PRESENTATION_PROOFS) {
@@ -202,6 +202,7 @@ test("ordinary approved-source profile inherits workspace/default avatars and cl
     const currentImage = await second.locator("#wireAccountTrigger img").getAttribute("src");
     await page.locator("#wireAccountTrigger").click();
     await page.locator("#wireAccountGate").click();
+    await page.locator("#wireAccountSignOutConfirm").click();
     await expect(second.locator("#message")).toContainText("signed out");
     await expect(second.locator("#wireAccountTrigger img")).toHaveCount(0);
     await expect(second.locator("#wireAccountTrigger")).not.toContainText("riley_managed");

@@ -161,6 +161,7 @@ test("background logout still clears the accepted view and return never signs in
     await visibility(page, true);
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(controller.locator("#message")).toContainText("signed out");
     await expect(page.locator("#message")).toContainText("signed out");
     assert.equal(await oldText.evaluate(node => node.data), "");
@@ -296,6 +297,7 @@ test("an interaction link opens its card after a restart and a new sign-in, incl
         if (await page.locator("#wireAccountTrigger").getAttribute("aria-expanded") !== "true") await page.locator("#wireAccountTrigger").click();
         await expect(page.locator("#wireAccountGate")).toHaveText(label);
         await page.locator("#wireAccountGate").click();
+        if (label === "Sign out") await page.locator("#wireAccountSignOutConfirm").click();
     };
     await page.goto(origin + "/");
     const card = page.locator('.card-glance-open[href*="record="]').first();
@@ -324,7 +326,7 @@ test("an interaction link opens its card after a restart and a new sign-in, incl
     await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
 
     await page.goto(origin + "/");
-    await gate("Sign out of this instance");
+    await gate("Sign out");
     await expect(page.locator("#message")).toContainText("signed out");
     for (const address of [link, before]) {
         await page.goto(origin + address);

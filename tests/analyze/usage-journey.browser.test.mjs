@@ -100,7 +100,7 @@ for (const frontend of ["react","bundled"]) test(`${frontend}: model readings fo
     await expect(raw("deployment-z9")).toHaveText("Restored display name");
     await expect(page.locator("#activityList article").filter({hasText:"Meeting outline"})).toHaveCount(1);
     const signOut=page.waitForResponse(r=>r.url().endsWith("/api/access/command")&&r.request().postDataJSON().action==="wire-sign-out");
-    await page.locator("#wireAccountTrigger").click();await page.locator("#wireAccountGate").click();
+    await page.locator("#wireAccountTrigger").click();await page.locator("#wireAccountGate").click();await page.locator("#wireAccountSignOutConfirm").click();
     assert.equal((await (await signOut).json()).outcome,"completed");
     await expect(page.getByText("Restored display name",{exact:true})).toHaveCount(0);
     const after=await loadBoardState(context);assert.equal(after.evidenceRevision,before.evidenceRevision);
@@ -905,8 +905,9 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await expect(home.locator("#analyzeUsageContent").getByRole("slider")).toHaveAccessibleDescription(/342,000 tokens/);
     if (!await home.locator("#wireAccountTrigger").isVisible()) await home.locator("#navigationToggle").click();
     await home.locator("#wireAccountTrigger").click();
-    await expect(home.locator("#wireAccountGate")).toHaveText("Sign out of this instance");
+    await expect(home.locator("#wireAccountGate")).toHaveText("Sign out");
     await home.locator("#wireAccountGate").click();
+    await home.locator("#wireAccountSignOutConfirm").click();
     await expect(home.locator("#analyzeUsageContent")).toBeEmpty();
     await expect(page.locator("#savedReportReader iframe")).toHaveCount(0);
     assert.deepEqual(errors,[]);

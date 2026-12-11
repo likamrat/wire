@@ -83,6 +83,8 @@ async function gate(page, label) {
     await expect(page.locator("#wireAccountGate")).toHaveText(label);
     await expect(page.locator("#wireAccountGate")).toBeEnabled();
     await page.locator("#wireAccountGate").click();
+    // Sign-out asks once before the gate runs its original guarded action.
+    if (label === "Sign out") await page.locator("#wireAccountSignOutConfirm").click();
 }
 async function capture(page, name) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), name);
@@ -110,7 +112,7 @@ test("the ordinary client delivers the qualified existing-host profile and withd
         while (walker.nextNode()) if (/Riley|synthetic-riley/.test(walker.currentNode.data)) profileNodes.push(walker.currentNode);
         window.profileImage = document.querySelector("#wireAccountTrigger img").getAttributeNode("src");
     });
-    await gate(first, "Sign out of this instance");
+    await gate(first, "Sign out");
     await expect(second.locator("#message")).toContainText("signed out");
     await expect(second.locator("#wireAccountTrigger")).not.toContainText("Riley");
     await expect(second.locator("#wireAccountTrigger img")).toHaveCount(0);
@@ -131,14 +133,17 @@ test("the ordinary account menu keeps a neutral fallback and action without a de
     const app = await setup(t, { qualified: false, copilotOnly: true }), page = await app.panel();
     await page.locator("#wireAccountTrigger").click();
     await expect(page.locator("#wireAccountProfileMessage")).toBeHidden();
-    await expect(page.locator("#wireAccountMenu > p:visible")).toHaveCount(1);
+    await expect(page.locator(".wire-account-list > p:visible")).toHaveCount(0);
     await expect(page.locator(".wire-account-identity")).toHaveText("Local WIRE access", { useInnerText: true });
     await expect(page.locator("#wireAccountTrigger")).toHaveText("Account");
     await expect(page.locator("#wireAccountTrigger")).toHaveAccessibleName("WIRE account: Local WIRE access, This instance");
-    await expect(page.locator("#wireAccountGate")).toHaveAccessibleDescription(
-        "Stops collection and hides saved activity. Does not delete data or sign out of GitHub or Copilot.");
     await expect(page.locator("#wireAccountProfileRetry")).toBeHidden();
     await expect(page.locator("#wireAccountGate")).toBeEnabled();
+    await page.locator("#wireAccountGate").click();
+    await expect(page.locator(".wire-account-confirm")).toHaveAccessibleName("Sign out? Nothing is deleted.");
+    await expect(page.locator("#wireAccountSignOutCancel")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#wireAccountGate")).toBeFocused();
     await expect(page.locator("#wireAccountTrigger [data-lucide-icon='user-round']")).toBeVisible();
     assert.equal(app.host.calls, 0); assert.deepEqual(app.host.publicCalls, []);
     await capture(page, "ordinary-unbound-profile");
@@ -149,7 +154,7 @@ test("Copilot-only sign-out is instance-local and reentry restores retained acce
     const independent = await setup(t, { qualified: false, copilotOnly: true });
     const first = await app.panel(), second = await app.panel(), other = await independent.panel();
     const before = await loadBoardState(app.context), otherBefore = await loadBoardState(independent.context);
-    await gate(first, "Sign out of this instance");
+    await gate(first, "Sign out");
     await expect(second.locator("#message")).toContainText("signed out");
     await expect(other.locator("#workspace")).toBeVisible();
     assert.equal((await app.access.status()).retained, false);
@@ -183,7 +188,6 @@ test("actual account presentation handles profile failure, replacement identity 
     await capture(page, "ordinary-profile-error");
     await page.unroute("**/api/profile/github");
     app.host.login = "synthetic-morgan"; app.host.name = "Morgan Alexandra Rivera Singh"; app.host.selected = "selection-two";
-    await page.keyboard.press("ArrowUp");
     await expect(page.locator("#wireAccountProfileRetry")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("#wireAccountTrigger")).toContainText("Morgan Alexandra Rivera Singh");
@@ -201,7 +205,7 @@ test("actual account presentation handles profile failure, replacement identity 
         await page.keyboard.press("Escape");
         await page.locator("#navigationCollapse").click();
         await page.locator("#wireAccountTrigger").click();
-        await expect(page.locator("#wireAccountGate")).toBeFocused();
+        await expect(page.locator("#wireAccountSources")).toBeFocused();
         await capture(page, `ordinary-account-${theme}-collapsed`);
         await page.keyboard.press("Escape");
         await page.locator("#navigationCollapse").click();
@@ -209,7 +213,7 @@ test("actual account presentation handles profile failure, replacement identity 
             await page.setViewportSize({ width, height: 1000 });
             if (width < 700) await page.locator("#navigationToggle").click();
             await page.locator("#wireAccountTrigger").click();
-            await expect(page.locator("#wireAccountGate")).toBeFocused();
+            await expect(page.locator("#wireAccountSources")).toBeFocused();
             await capture(page, `ordinary-account-${theme}-${width}`);
             await page.keyboard.press("Escape");
             await expect(page.locator("#wireAccountTrigger")).toBeFocused();
@@ -228,4 +232,68 @@ test("actual account presentation handles profile failure, replacement identity 
     await expect(page.locator("#wireAccountTrigger")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.locator("#navigationToggle")).toBeFocused();
+});
+
+test("the account menu opens WIRE's real destinations, live Collection state and Theme from the keyboard", { timeout: 60000 }, async t => {
+    const app = await setup(t), page = await app.panel();
+    const menu = page.locator("#wireAccountMenu"), themeMenu = page.locator("#wireAccountThemeMenu");
+    await expect(page.locator("#wireAccountTrigger")).toContainText("Riley Chen");
+    await expect(page.locator("#connectionStatus")).not.toHaveText("Checking connection");
+    const state = await page.locator("#connectionStatus").textContent();
+    // Rows fade and rise in from the account; reduced motion keeps only the fade.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.locator("#wireAccountTrigger").click();
+    const opening = await menu.evaluate(node => ({ opacity: Number(getComputedStyle(node).opacity), transform: getComputedStyle(node).transform,
+        running: node.getAnimations().map(animation => animation.transitionProperty) }));
+    assert.ok(opening.opacity < 1 && opening.transform !== "none" && opening.running.includes("transform"), JSON.stringify(opening));
+    await page.waitForFunction(() => document.getElementById("wireAccountMenu").getAnimations().length === 0);
+    assert.equal(await menu.evaluate(node => getComputedStyle(node).opacity), "1");
+    assert.deepEqual(await menu.locator("[role=menuitem]:visible").evaluateAll(items => items.map(item => item.getAttribute("aria-label") || item.textContent.trim())),
+        ["Sources", `Collection status: ${state}`, "Theme", "Privacy & saved data", "Settings", "Help", "Sign out"]);
+    await expect(page.locator(".wire-account-identity small")).toHaveText("@synthetic-riley");
+    await expect(page.locator("#wireAccountSources")).toBeFocused();
+    for (const theme of ["light", "dark"]) {
+        await page.keyboard.press("Escape");
+        await chooseTheme(page, theme);
+        await page.locator("#wireAccountTrigger").click();
+        await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown");
+        await expect(page.locator("#wireAccountTheme")).toBeFocused();
+        await page.keyboard.press("ArrowRight");
+        await expect(themeMenu).toBeVisible();
+        await expect(themeMenu.getByRole("menuitemradio", { name: theme === "light" ? "Light" : "Dark" })).toBeFocused();
+        await expect(themeMenu.getByRole("menuitemradio", { checked: true })).toHaveCount(2);
+        await capture(page, `account-menu-theme-${theme}`);
+        await page.keyboard.press("ArrowLeft");
+        await expect(themeMenu).toBeHidden();
+        await expect(page.locator("#wireAccountTheme")).toBeFocused();
+    }
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowUp");
+    await expect(themeMenu.getByRole("menuitemradio", { name: "Light" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("data-evidence-theme", "light");
+    await expect(themeMenu.getByRole("menuitemradio", { name: "Light" })).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(themeMenu).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(page.locator("#wireAccountTrigger")).toBeFocused();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.locator("#wireAccountTrigger").click();
+    assert.equal(await menu.evaluate(node => getComputedStyle(node).transform), "none");
+    await page.locator("#wireAccountCollection").click();
+    await expect(page).toHaveURL(/\/collection-status/);
+    await expect(menu).toBeHidden();
+    for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.locator("#navigationToggle").click();
+        await page.locator("#wireAccountTrigger").click();
+        await page.locator("#wireAccountTheme").click();
+        for (const box of [await menu.boundingBox(), await themeMenu.boundingBox()]) {
+            assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 900, `${width}: ${JSON.stringify(box)}`);
+        }
+        await capture(page, `account-menu-${width}`);
+        await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(app.calls.filter(call => call.path === "/api/access/command"), []);
 });

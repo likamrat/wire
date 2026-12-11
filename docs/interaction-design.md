@@ -1450,6 +1450,38 @@ Settings icons. The icons have accessible names and on-demand tooltips.
 - Keep static explanations of counts and recorded tool outcomes in Help. Coverage
   warnings belong with the affected activity and link to Collection status.
 
+#### Account menu
+
+Clicking the sidebar account opens one menu, modeled on the GitHub Copilot app's
+account menu: one icon and one short label per row, in groups separated by a
+rule.
+
+1. The Copilot app profile: avatar, display name and `@handle`.
+2. **Sources** and **Collection**. Collection shows WIRE's own collection word
+   from Settings › Sources (Running, Paused, Not connected, Connection issue,
+   Checking connection) with a small dot in the matching status color. Its
+   accessible name is "Collection status: <word>", so color is never alone.
+3. **Theme ›** opens Light, Dark and the palettes, applied at once.
+   **Privacy & saved data** and **Settings** follow.
+4. **What's new** appears only when WIRE knows the installed release, and adds
+   "Update available" when an update is offered. **Help** follows.
+5. **Sign out**, in the danger color. It asks once in one line, "Sign out?
+   Nothing is deleted.", with Cancel and Sign out. Signed out, the row reads
+   **Sign in to WIRE** and runs at once.
+
+Rows open WIRE's existing destinations in place; none leaves WIRE, so none shows
+an external arrow. Time zone, page defaults, Feedback and Documentation stay
+where they are.
+
+Keyboard and motion:
+
+- Enter or Space opens the menu on its first row (Sign in, when signed out).
+  Arrows move between rows, Right and Left open and close Theme, and Escape steps
+  back one level before returning focus to the account.
+- The menu fades in and rises a few pixels from the account in about 200 ms and
+  fades out in about 150 ms. Theme slides out from its row. With reduced motion,
+  both only fade.
+
 #### Setting search
 
 While a Settings query is present, replace the category list with grouped
@@ -1487,9 +1519,10 @@ selection tile.
 The supported source is local GitHub Copilot app history. Settings should expose
 only supported connections.
 
-Account keeps the local WIRE sign-in and sign-out action. Sign-out names this
-instance and explains that collection stops and saved activity is hidden, not
-deleted; GitHub and Copilot sign-ins are unchanged.
+Account keeps the local WIRE sign-in and sign-out action. Sign-out applies to
+this instance only: collection stops and saved activity is hidden, not deleted,
+and GitHub and Copilot sign-ins are unchanged. The menu's one-line confirm says
+the part people worry about: nothing is deleted.
 
 The profile inherits the approved Copilot app source's recorded account and
 cached avatar. It's display context, not authentication or ownership of

@@ -1151,6 +1151,7 @@ test("after sign-out a lost chat Save stays receipt-only even while browser stor
         const trigger = peer.locator("#wireAccountTrigger"), control = peer.locator("#wireAccountGate");
         if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
         await expect(control).toHaveText(label); await control.click();
+        if (label === "Sign out") await peer.locator("#wireAccountSignOutConfirm").click();
     };
     const open = async needle => {
         await navigateMain(page, "analyze");
@@ -1169,7 +1170,7 @@ test("after sign-out a lost chat Save stays receipt-only even while browser stor
     }, { times: 1 });
     await countDialog.getByRole("button", { name: "Save count", exact: true }).click();
     const saved = await committed.promise;
-    assert.equal(saved.phase, "complete"); await gate("Sign out of this instance");
+    assert.equal(saved.phase, "complete"); await gate("Sign out");
     await expect(page.locator("#accessShell")).toBeVisible(); await expect(countDialog).toBeHidden();
     release.resolve(); await delivered.promise;
     await page.evaluate(() => {
@@ -1332,6 +1333,7 @@ test("enforced React activity caps the home preview while keeping the full reque
     await expect(page.locator("#collectionEvidenceDetails")).toContainText("Evidence scope");
     await expect(page.locator("#coverageBody")).toContainText("2 interactions");
     await page.locator("#wireAccountTrigger").click(); await page.locator("#wireAccountGate").click();
+    await page.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#accessShell")).toBeVisible();
     assert.deepEqual(await page.evaluate(() => window.heldCard.map(n => n.nodeValue)), ["", ""]);
 });
@@ -1431,6 +1433,7 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
     await expect(page.locator("#activityList")).toContainText("Find the Cedar planning notes.");
     await page.locator("#wireAccountTrigger").click();
     await page.locator("#wireAccountGate").click();
+    await page.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#accessShell")).toBeVisible();
     await expect(page.locator("#firstConnectionWelcome")).toBeHidden();
     await expect(page.locator("#firstConnection")).toBeHidden();
@@ -1638,6 +1641,7 @@ test("unknown access, explicit Settings entry and unavailable preference storage
     assert.equal(await page.evaluate(() => window.sourceReviewText.length), 1, "The source path is painted before access is withdrawn");
     await page.locator("#wireAccountTrigger").click();
     await page.locator("#wireAccountGate").click();
+    await page.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#accessShell")).toBeVisible();
     assert.deepEqual(await page.evaluate(() => window.sourceReviewText.map(node => node.data)), [""]);
     await expect(page.locator("#sourceDatabase")).toHaveValue("");

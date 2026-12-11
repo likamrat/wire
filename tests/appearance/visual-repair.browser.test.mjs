@@ -379,6 +379,7 @@ test("large roster labels preserve every option, selected identity, source updat
     const held = await page.locator(`#chatFilter option[value="${selectedId}"]`).elementHandle();
     await page.locator("#wireAccountTrigger").click();
     await page.locator("#wireAccountGate").click();
+    await page.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     assert.equal(await held.evaluate(n => n.textContent), "");
     assert.equal((await catalog()).some(n => n.label.includes("Renamed source") || n.label.includes("Invented roster")), false);

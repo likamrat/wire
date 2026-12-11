@@ -84,7 +84,7 @@ test("unqualified real-shell presentation is neutral and all account operations 
     await expect(page.locator("#connectionSource > .settings-help:visible")).toHaveCount(0);
     await page.locator("#wireAccountTrigger").click();
     await expect(page.locator("#wireAccountGate")).toBeDisabled();
-    await expect(page.locator("#wireAccountMenu button")).toHaveCount(1);
+    await expect(page.locator("#wireAccountMenu [role=menuitem]")).toHaveCount(1);
     await capture(page, "unavailable-real-shell");
     await expect(page.locator("#workspace")).toBeVisible();
     assert.equal(await page.locator("#wireAccountEntry").evaluate(node => node.parentElement.id), "navigationFooter");
@@ -143,7 +143,7 @@ test("GitHub loading, read failure and provider sign-out never become WIRE sign-
     profile.fallback = { kind: "neutral", text: null, source: "unavailable" };
     await receive(page, snapshot);
     await page.locator("#wireAccountTrigger").click();
-    await expect(page.locator("#wireAccountGate")).toHaveText("Sign out of this instance");
+    await expect(page.locator("#wireAccountGate")).toHaveText("Sign out");
     await expect(page.locator("#wireAccountTrigger")).not.toContainText("riley");
     await expect(page.locator("#workspace")).toBeVisible();
     snapshot.lifecycle.wire = "signed-out";
@@ -520,6 +520,8 @@ test("account activation during expansion, collapse and reversal settles its rea
             await trigger.click();
         } else await trigger.press(activation);
         await expect(menu).toBeFocused();
+        // The menu fades and rises in from its account; measure the anchor once it settles.
+        await page.waitForFunction(() => document.getElementById("wireAccountMenu").getAnimations().every(animation => animation.playState !== "running"));
         const geometry = await page.evaluate(() => ({
             activation: window.footerActivationEvents.at(-1), moving: document.getElementById("sidebar").hasAttribute("data-navigation-moving"),
             mode: document.documentElement.dataset.navigation, scrollY,

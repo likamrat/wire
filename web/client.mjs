@@ -553,7 +553,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const requestContext = createRequestContext();
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
-    let collection, collectionSettings, firstConnection, recorderUI, accountUI, accountProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
+    let connectionState = "", collection, collectionSettings, firstConnection, recorderUI, accountUI, accountProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
     const privateObjectUrls = new Set();
     function privateObjectUrl(bytes) {
         const url = URL.createObjectURL(bytes instanceof Blob ? bytes : new Blob([bytes], { type: "application/octet-stream" }));
@@ -11271,6 +11271,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     $("checkActivity").addEventListener("click", checkActivity);
     $("settingsGeneralBack").onclick = () => { if (!$("settingsGeneralBack").hidden && !appUpdate?.locked()) history.back(); };
+    // The account menu opens the same routes as WIRE's Settings, Collection status, Help and release-notes links.
+    function openAccountDestination(name) {
+        if (name === "whats-new") {
+            $(!$("availableReleaseNotes").hidden ? "availableReleaseNotes" : "installedReleaseNotes").click();
+            return;
+        }
+        if (!api.publicationToken()) { navigateAccessShell(name === "help" ? "help" : "settings"); return; }
+        if (name === "help") navigate({ view: "help", section: "reports", analysisQuery: null });
+        else if (name === "collection-status") go("collection-status", { section: undefined, setting: undefined, issues: undefined });
+        else go("settings", { section: { sources: "connection", privacy: "privacy" }[name], setting: undefined, issues: undefined });
+    }
     // Open a Help topic in place, like the Help sidebar's own links; modified clicks keep the browser's behavior.
     function openHelpTopic(section, event) {
         if (event && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
@@ -11806,6 +11817,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     collectionSettings = mountCollectionSettings({
         api, ux, validBookmark: paths.validBookmark,
         sourceCollection,
+        onConnectionState: state => { connectionState = state; accountUI?.setCollectionState(state); },
         write: writeCollection,
         onCommitted: () => load({ background: true }),
         read: async () => {
@@ -12091,7 +12103,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         appUpdate?.observeAccess(value, api.publicationToken());
         if (value.mode === "enforced" && !accountUI) {
             accountUI = assessmentFactories.mountAccountSettings({ api, ux, accountSlot: $("wireAccountEntry"),
-                refreshProfile: () => accountProfile?.refresh() });
+                refreshProfile: () => accountProfile?.refresh(), theme,
+                palettes: [...document.querySelectorAll("input[name=screenPalette]")]
+                    .map(input => [input.value, input.getAttribute("aria-label").replace(/, default$/, "")]),
+                destinations: { open: openAccountDestination, whatsNew: () => $("installedReleaseNotes").hidden ? null
+                    : { update: !$("availableReleaseNotes").hidden } } });
+            accountUI.setCollectionState?.(connectionState);
             accountProfile = assessmentFactories.createAccountProfile({
                 api, visible: () => !document.hidden && !pageInactive,
                 present: (github, token) => accountUI.receive({ github, lifecycle: null }, token),

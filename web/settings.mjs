@@ -334,7 +334,7 @@ export function mountDisplayTimeSettings({ time, onChange }) {
 }
 
 // Serialized into the local shell. Polls update status, never the in-progress form.
-export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, sourceCollection, onCommitted, validBookmark }) {
+export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, sourceCollection, onCommitted, validBookmark, onConnectionState }) {
     if (typeof api?.publicationToken !== "function" || typeof api?.isCurrent !== "function") {
         throw new TypeError("Collection Settings requires the shared publication interface.");
     }
@@ -793,6 +793,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             : !latest.config.enabled || sourceCollection?.copilotOnly && sources?.status?.global.paused ? "Paused"
             : latest.connected ? "Running" : "Checking connection";
         setText("connectionStatus", readError ? latest ? `Last known: ${connectionState}` : "Status unavailable" : connectionState);
+        onConnectionState?.($("connectionStatus").textContent);
         setText("settingsConnectionError", readError ? "Collection settings could not be read." : "");
         $("settingsConnectionError").hidden = !readError || !inConfiguration();
         const recordsStopped = approved && latest.usageRecords === "approval-changed" && !next.usageRecords;

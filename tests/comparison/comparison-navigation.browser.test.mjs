@@ -504,6 +504,7 @@ test("access withdrawal scrubs comparison marks, inspection and held links witho
     await expect(controller.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     await expect(page.locator("#accessPageTitle")).toHaveText("Compare");
     assert.deepEqual(await page.evaluate(() => [window.heldComparisonText.data, window.heldComparisonHref.value,
@@ -719,6 +720,7 @@ test("withdrawal during a held comparison read retires every endpoint option and
     await expect(controller.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     try {
         assert.deepEqual(await page.evaluate(() => ({

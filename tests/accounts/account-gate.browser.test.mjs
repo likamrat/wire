@@ -123,13 +123,18 @@ async function gate(page, label) {
     await expect(page.locator("#wireAccountGate")).toBeEnabled();
     return page.locator("#wireAccountGate");
 }
+// Sign-out asks once; the confirm runs the gate's original guarded action.
+async function confirmSignOut(page) {
+    await expect(page.locator("#wireAccountGateScope")).toHaveText("Sign out? Nothing is deleted.");
+    await page.locator("#wireAccountSignOutConfirm").click();
+}
 
 test("the actual account button signs the real fixture gate in and out without Microsoft or profile calls", { timeout: 45000 }, async t => {
     const app = await setup(t), page = await app.panel();
     await (await gate(page, "Sign in to WIRE")).click();
     await expect.poll(async () => (await app.lifecycle.status()).wire).toBe("signed-in");
     await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     const statusReads = app.calls.filter(call => call.path === "/api/access/status").length;
     const watches = app.calls.filter(call => call.path === "/api/access/watch").length;
     await page.waitForTimeout(2200);
@@ -139,7 +144,8 @@ test("the actual account button signs the real fixture gate in and out without M
     const state = await page.evaluate(() => gateApi("/api/state"));
     assert.ok(state);
     await page.evaluate(() => { window.beforeSignOutPublication = gateApi.publicationToken(); });
-    await (await gate(page, "Sign out of this instance")).click();
+    await (await gate(page, "Sign out")).click();
+    await confirmSignOut(page);
     await expect.poll(async () => (await app.lifecycle.status()).wire).toBe("signed-out");
     await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(false);
     await assert.rejects(page.evaluate(() => gateApi("/api/state")), /unavailable|retired|revoked/i);
@@ -162,7 +168,7 @@ test("the real one-button gate remains keyboard operable in the native narrow na
     const signIn = await gate(page, "Sign in to WIRE");
     await signIn.focus(); await page.keyboard.press("Enter");
     await expect.poll(async () => (await app.lifecycle.status()).wire).toBe("signed-in");
-    const signOut = await gate(page, "Sign out of this instance");
+    const signOut = await gate(page, "Sign out");
     await signOut.focus();
     if (process.env.WIRE_ACCOUNT_GATE_PROOF) {
         await mkdir(process.env.WIRE_ACCOUNT_GATE_PROOF, { recursive: true });
@@ -172,6 +178,10 @@ test("the real one-button gate remains keyboard operable in the native narrow na
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 1000);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     await page.keyboard.press(" ");
+    await expect(page.locator("#wireAccountSignOutCancel")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#wireAccountSignOutConfirm")).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect.poll(async () => (await app.lifecycle.status()).wire).toBe("signed-out");
     await gate(page, "Sign in to WIRE");
     await page.keyboard.press("Escape");
@@ -197,7 +207,7 @@ test("a lost sign-out response recovers only its real original receipt and dupli
     t.after(() => held.resolve());
     const app = await setup(t), page = await app.panel();
     await (await gate(page, "Sign in to WIRE")).click();
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     await page.evaluate(() => { window.originalOwner = gateApi.controlToken(); });
     let original;
     await page.route("**/api/access/command", async route => {
@@ -209,6 +219,7 @@ test("a lost sign-out response recovers only its real original receipt and dupli
         await route.abort("failed");
     }, { times: 1 });
     await page.locator("#wireAccountGate").click();
+    await confirmSignOut(page);
     await admitted.promise;
     await page.locator("#wireAccountGate").evaluate(button => {
         button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -245,7 +256,7 @@ test("owner replacement leaves the original action unknown and sends no receipt 
     t.after(() => held.resolve());
     const app = await setup(t), page = await app.panel();
     await (await gate(page, "Sign in to WIRE")).click();
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     await page.evaluate(() => { window.originalOwner = gateApi.controlToken(); });
     await page.route("**/api/access/command", async route => {
         const response = await route.fetch();
@@ -254,6 +265,7 @@ test("owner replacement leaves the original action unknown and sends no receipt 
         await route.fulfill({ response });
     }, { times: 1 });
     await page.locator("#wireAccountGate").click();
+    await confirmSignOut(page);
     await admitted.promise;
     await page.evaluate(() => gateApi("/api/session/release", {}));
     await expect.poll(() => page.evaluate(() => gateApi.controlToken() !== null && !gateApi.isControlCurrent(originalOwner))).toBe(true);
@@ -274,7 +286,7 @@ test("an old Sign out click cannot turn into Sign in after another real panel ch
     t.after(() => held.resolve());
     const app = await setup(t), a = await app.panel(), b = await app.panel();
     await (await gate(a, "Sign in to WIRE")).click();
-    await gate(a, "Sign out of this instance"); await gate(b, "Sign out of this instance");
+    await gate(a, "Sign out"); await gate(b, "Sign out");
     await a.route("**/api/access/status", async route => {
         const response = await route.fetch();
         entered.resolve();
@@ -282,8 +294,10 @@ test("an old Sign out click cannot turn into Sign in after another real panel ch
         await route.fulfill({ response });
     }, { times: 1 });
     await a.locator("#wireAccountGate").click();
+    await confirmSignOut(a);
     await entered.promise;
     await b.locator("#wireAccountGate").click();
+    await confirmSignOut(b);
     await expect.poll(async () => (await app.lifecycle.status()).wire).toBe("signed-out");
     await expect.poll(() => a.evaluate(() => gateApi.accessState().state?.wire)).toBe("signed-out");
     held.resolve();
@@ -313,12 +327,13 @@ test("a malformed enforced status is not an unbound fallback and retry remains r
 test("missing or mismatched receipts stay unknown until the original real receipt is read", { timeout: 45000 }, async t => {
     const app = await setup(t), page = await app.panel();
     await (await gate(page, "Sign in to WIRE")).click();
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     await page.route("**/api/access/command", async route => {
         await route.fetch();
         await route.abort("failed");
     }, { times: 1 });
     await page.locator("#wireAccountGate").click();
+    await confirmSignOut(page);
     await gate(page, "Check sign-out");
     await page.route("**/api/access/receipt", route => route.fulfill({ json: null }), { times: 1 });
     await page.locator("#wireAccountGate").click();
@@ -370,24 +385,25 @@ test("backend-projected actions stay authoritative and Pause leaves the private 
     assert.equal(app.calls.some(call => call.path === "/api/access/command"), false);
     await app.lifecycle.updateCollection({ paused: false, windowDays: 30 });
     await (await gate(page, "Sign in to WIRE")).click();
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     await page.evaluate(() => { window.beforePause = gateApi.publicationToken(); window.ownerBeforePause = gateApi.controlToken(); });
     await app.lifecycle.updateCollection({ paused: true, windowDays: 30 });
     await expect.poll(() => page.evaluate(() => gateApi.accessState().state?.collection)).toBe("paused");
     assert.equal(await page.evaluate(() => gateApi.isCurrent(beforePause)), true);
     assert.equal(await page.evaluate(() => gateApi.isControlCurrent(ownerBeforePause)), true);
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     assert.equal(app.calls.filter(call => call.path === "/api/access/command").length, 1);
 });
 
 test("a gesture begun on Sign out cannot activate Sign in after an external gate change", { timeout: 45000 }, async t => {
     const app = await setup(t), a = await app.panel(), b = await app.panel();
     await (await gate(a, "Sign in to WIRE")).click();
-    await gate(a, "Sign out of this instance"); await gate(b, "Sign out of this instance");
+    await gate(a, "Sign out"); await gate(b, "Sign out");
     const box = await a.locator("#wireAccountGate").boundingBox();
     await a.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await a.mouse.down();
     await b.locator("#wireAccountGate").click();
+    await confirmSignOut(b);
     await expect.poll(() => a.evaluate(() => gateApi.accessState().state?.wire)).toBe("signed-out");
     await expect(a.locator("#wireAccountGate")).toHaveText("Sign in to WIRE");
     await expect(a.locator("#wireAccountGate")).toBeEnabled();
@@ -430,13 +446,13 @@ test("missing or partial shared API rejects before any host or DOM mutation", as
 test("missing and stale profile tokens paint nothing and request no image under a current grant", async t => {
     const app = await setup(t), page = await app.panel();
     await (await gate(page, "Sign in to WIRE")).click();
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     await page.evaluate(() => {
         window.staleProfileToken = gateApi.publicationToken();
         gateApi.suspendAccess(); gateApi.startAccess();
     });
     await expect.poll(() => page.evaluate(() => gateApi.publicationToken() !== null && !gateApi.isCurrent(staleProfileToken))).toBe(true);
-    await gate(page, "Sign out of this instance");
+    await gate(page, "Sign out");
     const result = await page.evaluate(() => {
         const forbidden = { github: { phase: "ready", profile: {
             schemaVersion: 1, provider: "github", generation: "forbidden-old-result",

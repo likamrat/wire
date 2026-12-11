@@ -240,7 +240,7 @@ test("onboarding, account access and the narrow drawer preserve their resize bou
     await dragOn(page,"first connection",page.locator("#firstConnectionTitle"));
     const account = page.locator("#wireAccountTrigger"), menu = page.locator("#wireAccountMenu");
     await account.click(); await dragOn(page,"account menu",menu,{dismisses:true});
-    await account.click(); await page.locator("#wireAccountGate").click();
+    await account.click(); await page.locator("#wireAccountGate").click(); await page.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#message")).toContainText("signed out");
     await dragOn(page,"signed-out access gate",page.locator("#accessShell"));
     await page.setViewportSize({width:390,height:800});

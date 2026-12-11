@@ -1281,6 +1281,7 @@ test("withdrawal clears a hidden cached report while an original file is being v
     await expect(controller.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     assert.deepEqual(await page.evaluate(() => [heldBrief.isConnected, heldBrief.textContent]), [false, ""]);
     await page.goto(runtime.url + "#reports");
@@ -1566,6 +1567,7 @@ test("access withdrawal erases held example editors and never resumes their old 
     await expect(controller.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     assert.equal(await page.evaluate(() => window.heldReportNote.value), "");
     assert.equal(await page.evaluate(() => window.heldReportTitle.data), "");
@@ -1837,6 +1839,7 @@ test("withdrawal scrubs retained saved-row titles and menu labels and blocks the
     await expect(controller.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     assert.deepEqual(await page.evaluate(() => [heldSavedTitle.data, heldSavedLabel.value, heldSavedMenuLabel.value]), ["", "", ""]);
     const before = requests.filter(request => /report-artifacts|\/api\/export/.test(request.path)).length;

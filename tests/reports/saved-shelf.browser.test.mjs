@@ -194,6 +194,7 @@ test("compact shelf reflows at doubled text, Search opens the full library, and 
     await expect(controller.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await controller.locator("#wireAccountTrigger").click();
     await controller.locator("#wireAccountGate").click();
+    await controller.locator("#wireAccountSignOutConfirm").click();
     await expect(page.locator("#workspace")).toBeHidden();
     const savedRequests = () => requests.filter(p => /report-artifacts|\/api\/(?:export|preview|artifact-deletion)/.test(p));
     const before = savedRequests();

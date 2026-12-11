@@ -1,5 +1,5 @@
 // Serialized by the shared mount. Source acquisition remains outside this owner.
-export function mountAccountSettingsPresentation({ api, ux, accountSlot, refreshProfile }) {
+export function mountAccountSettingsPresentation({ api, ux, accountSlot, refreshProfile, theme, palettes, destinations }) {
     if (typeof api !== "function"
         || ["accessState", "publicationToken", "isCurrent", "controlToken", "isControlCurrent"].some(name => typeof api[name] !== "function")) {
         throw new TypeError("WIRE account actions require the shared access and original-owner interfaces.");
@@ -70,18 +70,91 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
     profileMessage.id = "wireAccountProfileMessage"; profileMessage.hidden = true;
     const profileRetry = typeof refreshProfile === "function" ? button("wireAccountProfileRetry", "Read profile again") : null;
     if (profileRetry) { profileRetry.className = "wire-account-action"; profileRetry.setAttribute("role", "menuitem"); profileRetry.hidden = true; }
-    const gate = button("wireAccountGate", "Sign out of this instance");
-    gate.className = "wire-account-action";
+    const row = (id, role, text) => {
+        const element = button(id, "");
+        element.className = "wire-account-action"; element.setAttribute("role", "menuitem");
+        element.append(ux.icon(role), node("span", "wire-account-label", text));
+        return element;
+    };
+    const destinationRow = (id, role, text, name) => {
+        const element = row(id, role, text);
+        element.dataset.destination = name;
+        return element;
+    };
+    const rule = () => {
+        const element = node("hr", "wire-account-rule");
+        element.setAttribute("aria-hidden", "true");
+        return element;
+    };
+    const list = node("div", "wire-account-list");
+    list.append(identity, profileMessage);
+    if (profileRetry) list.append(profileRetry);
+    // Destinations, Theme and Collection state appear only when the host supplies their real owners.
+    const open = typeof destinations?.open === "function" ? destinations.open : null;
+    const collectionRow = open ? destinationRow("wireAccountCollection", "account-collection", "Collection", "collection-status") : null;
+    const collectionState = node("span", "wire-account-state"), collectionWord = node("span");
+    collectionState.setAttribute("aria-hidden", "true"); collectionState.hidden = true;
+    collectionState.append(node("span", "wire-account-dot"), collectionWord);
+    const themeAvailable = typeof theme?.setPreference === "function" && typeof theme.setPalette === "function"
+        && typeof theme.subscribe === "function" && Array.isArray(palettes) && palettes.length > 0;
+    const themeRow = themeAvailable ? row("wireAccountTheme", "account-theme", "Theme") : null;
+    const themeMenu = themeAvailable ? node("div", "wire-account-menu wire-account-submenu") : null;
+    const whatsNewRow = open ? destinationRow("wireAccountWhatsNew", "account-whats-new", "What's new", "whats-new") : null;
+    const updateHint = node("span", "wire-account-hint", "Update available");
+    if (open) {
+        collectionRow.append(collectionState);
+        list.append(rule(), destinationRow("wireAccountSources", "account-sources", "Sources", "sources"),
+            collectionRow);
+    }
+    if (themeAvailable) {
+        themeRow.setAttribute("aria-haspopup", "menu"); themeRow.setAttribute("aria-expanded", "false");
+        themeRow.setAttribute("aria-controls", "wireAccountThemeMenu");
+        const end = node("span", "wire-account-end"); end.append(ux.icon("account-submenu-compact"));
+        themeRow.append(end);
+        themeMenu.id = "wireAccountThemeMenu";
+        themeMenu.setAttribute("popover", "auto"); themeMenu.setAttribute("role", "menu"); themeMenu.setAttribute("aria-label", "Theme");
+        const radio = (key, value, text) => {
+            const element = node("button");
+            element.type = "button"; element.className = "wire-account-action"; element.setAttribute("role", "menuitemradio");
+            element.setAttribute("aria-checked", "false"); element.dataset[key] = value;
+            const check = node("span", "wire-account-check"); check.append(ux.icon("account-check-compact"));
+            element.append(check, node("span", "wire-account-label", text));
+            return element;
+        };
+        themeMenu.append(radio("mode", "light", "Light"), radio("mode", "dark", "Dark"), rule(),
+            ...palettes.map(([id, text]) => radio("palette", id, text)));
+        list.append(rule(), themeRow);
+    }
+    if (open) {
+        if (!themeAvailable) list.append(rule());
+        list.append(destinationRow("wireAccountPrivacy", "account-privacy", "Privacy & saved data", "privacy"),
+            destinationRow("wireAccountSettings", "account-settings", "Settings", "settings"),
+            rule(), whatsNewRow, destinationRow("wireAccountHelp", "account-help", "Help", "help"));
+        whatsNewRow.append(updateHint);
+    }
+    const gate = button("wireAccountGate", "");
+    gate.className = "wire-account-action wire-account-sign-out";
     gate.setAttribute("role", "menuitem"); gate.disabled = true;
-    const gateScope = node("p", "wire-connection-effect");
-    gateScope.id = "wireAccountGateScope";
+    const gateLabel = node("span", "wire-account-label", "Sign out");
+    gate.append(ux.icon("account-sign-out"), gateLabel);
     const gateMessage = node("p", "wire-account-error");
     gateMessage.id = "wireAccountGateMessage"; gateMessage.hidden = true;
     gateMessage.setAttribute("role", "status"); gateMessage.setAttribute("aria-live", "polite");
     gateMessage.setAttribute("aria-atomic", "true");
-    menu.append(identity, profileMessage);
-    if (profileRetry) menu.append(profileRetry);
-    menu.append(gate, gateScope, gateMessage);
+    list.append(rule(), gate, gateMessage);
+    // Sign-out asks once, in one line; the gate keeps owning the guarded command.
+    const confirm = node("div", "wire-account-confirm");
+    confirm.setAttribute("role", "group"); confirm.hidden = true;
+    const gateScope = node("p", "wire-account-confirm-title", "Sign out? Nothing is deleted.");
+    gateScope.id = "wireAccountGateScope"; confirm.setAttribute("aria-labelledby", gateScope.id);
+    const confirmCancel = button("wireAccountSignOutCancel", "Cancel");
+    const confirmSignOut = button("wireAccountSignOutConfirm", "Sign out");
+    confirmSignOut.className = "danger";
+    const confirmActions = node("div", "wire-account-confirm-actions");
+    confirmActions.append(confirmCancel, confirmSignOut);
+    confirm.append(gateScope, confirmActions);
+    menu.append(list, confirm);
+    if (themeMenu) menu.append(themeMenu);
     document.body.append(menu);
 
     accountSlot.hidden = true;
@@ -102,35 +175,91 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
         const box = trigger.getBoundingClientRect();
         menu.style.left = Math.max(12, Math.min(box.left, innerWidth - menu.offsetWidth - 12)) + "px";
         menu.style.top = Math.max(12, Math.min(box.top - menu.offsetHeight - 8, innerHeight - menu.offsetHeight - 12)) + "px";
+        if (themeMenu?.matches(":popover-open")) positionTheme();
+    }
+    const enabledItems = scope => [...scope.querySelectorAll('[role="menuitem"],[role="menuitemradio"]')]
+        .filter(item => !item.disabled && item.checkVisibility() && (scope === themeMenu || !themeMenu?.contains(item)));
+    function positionTheme() {
+        const panel = menu.getBoundingClientRect(), anchor = themeRow.getBoundingClientRect();
+        let left = panel.right + 4, top = anchor.top - 8;
+        if (left + themeMenu.offsetWidth > innerWidth - 12) left = panel.left - themeMenu.offsetWidth - 4;
+        // Without room beside the menu, the list drops below its row.
+        if (left < 12) { left = Math.min(panel.left + 32, innerWidth - themeMenu.offsetWidth - 12); top = anchor.bottom + 2; }
+        themeMenu.style.left = left + "px";
+        themeMenu.style.top = Math.max(12, Math.min(top, innerHeight - themeMenu.offsetHeight - 12)) + "px";
+    }
+    function openTheme(focus) {
+        if (!themeMenu || !themeRow.checkVisibility()) return;
+        if (!themeMenu.matches(":popover-open")) { themeMenu.showPopover(); positionTheme(); }
+        if (focus) (themeMenu.querySelector('[aria-checked="true"]') || enabledItems(themeMenu)[0])?.focus({ preventScroll: true });
+    }
+    function closeTheme(focusRow) {
+        if (!themeMenu?.matches(":popover-open")) return;
+        themeMenu.hidePopover();
+        if (focusRow) themeRow.focus({ preventScroll: true });
+    }
+    let confirming = null;
+    function showList(focusGate) {
+        confirming = null;
+        if (!confirm.hidden) { confirm.hidden = true; list.hidden = false; if (menu.matches(":popover-open")) position(); }
+        if (focusGate) gate.focus({ preventScroll: true });
+    }
+    function askSignOut(expected) {
+        closeTheme();
+        confirming = expected;
+        list.hidden = true; confirm.hidden = false;
+        position();
+        confirmCancel.focus({ preventScroll: true });
     }
     listen(menu, "beforetoggle", () => { changing = true; });
     listen(menu, "toggle", () => {
         changing = false;
-        trigger.setAttribute("aria-expanded", String(menu.matches(":popover-open")));
+        const isOpen = menu.matches(":popover-open");
+        trigger.setAttribute("aria-expanded", String(isOpen));
+        if (!isOpen) { closeTheme(); showList(); }
     });
     listen(trigger, "click", () => {
         if (!trigger.checkVisibility()) return;
         if (menu.matches(":popover-open")) { close(true); return; }
         const parent = trigger.closest("dialog[open]") || document.body;
         if (menu.parentElement !== parent) parent.append(menu);
+        if (whatsNewRow) {
+            const notes = destinations.whatsNew?.() ?? null;
+            whatsNewRow.hidden = !notes;
+            updateHint.hidden = notes?.update !== true;
+        }
         ux.hideTooltip(); menu.showPopover(); position();
         trigger.setAttribute("aria-expanded", "true");
-        (gate.disabled ? menu : gate).focus({ preventScroll: true });
+        // Signed out, Sign in is the menu's first task.
+        const signIn = !gate.disabled && gateLabel.textContent === "Sign in to WIRE";
+        (signIn ? gate : enabledItems(list)[0] || menu).focus({ preventScroll: true });
     });
     listen(window, "keydown", event => {
         if (!menu.matches(":popover-open")) return;
+        const inTheme = Boolean(themeMenu?.contains(document.activeElement));
         if (event.key === "Escape") {
-            event.preventDefault(); event.stopImmediatePropagation(); close(true);
+            event.preventDefault(); event.stopImmediatePropagation();
+            if (themeMenu?.matches(":popover-open")) closeTheme(true);
+            else if (!confirm.hidden) showList(true);
+            else close(true);
+        } else if (event.key === "Tab" && !confirm.hidden && confirm.contains(document.activeElement)) {
+            event.preventDefault();
+            (document.activeElement === confirmCancel ? confirmSignOut : confirmCancel).focus({ preventScroll: true });
         } else if (event.key === "Tab" && menu.contains(document.activeElement)) {
             // The popover is portaled out of the rail. Resume native tab order
             // from its trigger, even when no menu item is enabled.
             close(true);
-        } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        } else if (event.key === "ArrowRight" && document.activeElement === themeRow) {
+            event.preventDefault(); openTheme(true);
+        } else if (event.key === "ArrowLeft" && inTheme) {
+            event.preventDefault(); closeTheme(true);
+        } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && confirm.hidden) {
             event.preventDefault();
-            const items = [...menu.querySelectorAll('[role="menuitem"]')].filter(item => !item.disabled && item.checkVisibility());
+            const items = enabledItems(inTheme ? themeMenu : list);
             const index = items.indexOf(document.activeElement);
             const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
                 : (index + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+            if (!inTheme) closeTheme();
             (items[next] || menu).focus({ preventScroll: true });
         }
     }, { capture: true });
@@ -149,6 +278,53 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
     if (profileRetry) listen(profileRetry, "click", () => {
         if (!profileRetry.disabled && profileRetry.checkVisibility()) void refreshProfile();
     });
+    if (open) listen(list, "click", event => {
+        const item = event.target.closest("[data-destination]");
+        if (!item || !item.checkVisibility()) return;
+        close();
+        open(item.dataset.destination);
+    });
+    if (themeMenu) {
+        listen(themeRow, "click", () => { themeMenu.matches(":popover-open") ? closeTheme(true) : openTheme(true); });
+        listen(themeMenu, "toggle", () => themeRow.setAttribute("aria-expanded", String(themeMenu.matches(":popover-open"))));
+        let hover = 0;
+        listen(list, "pointerover", event => {
+            const item = event.target.closest(".wire-account-action");
+            if (!item || event.pointerType === "touch") return;
+            clearTimeout(hover);
+            hover = setTimeout(() => item === themeRow ? openTheme(false) : closeTheme(), item === themeRow ? 80 : 220);
+        });
+        listen(themeMenu, "click", event => {
+            const item = event.target.closest("[role=menuitemradio]");
+            if (!item) return;
+            if (item.dataset.mode) theme.setPreference(item.dataset.mode);
+            else theme.setPalette(item.dataset.palette);
+        });
+        theme.subscribe(state => {
+            if (disposed) return;
+            for (const item of themeMenu.querySelectorAll("[role=menuitemradio]")) {
+                item.setAttribute("aria-checked", String(item.dataset.mode ? item.dataset.mode === state.preference : item.dataset.palette === state.palette));
+            }
+        });
+    }
+    listen(confirmCancel, "click", () => showList(true));
+    listen(confirmSignOut, "click", event => {
+        const expected = confirming;
+        if (!expected || event.detail > 1) return;
+        showList(true);
+        void runGate(expected);
+    });
+    // WIRE's own Collection words (Settings › Sources); the dot only repeats what the word says.
+    const collectionTones = { Running: "running", Starting: "pending", "Checking connection": "pending",
+        Paused: "paused", "Collection paused": "paused", "Not connected": "paused" };
+    function setCollectionState(word) {
+        if (!collectionRow || disposed) return;
+        const text = typeof word === "string" ? word.trim() : "";
+        collectionWord.textContent = text; collectionState.hidden = !text;
+        collectionRow.dataset.tone = collectionTones[text] || "attention";
+        collectionRow.setAttribute("aria-label", text ? `Collection status: ${text}` : "Collection status");
+    }
+    setCollectionState("");
 
     function clearTimers() {
         for (const timer of timers) clearTimeout(timer);
@@ -201,7 +377,7 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
             detail = "Checking profile";
         }
         setText(triggerName, verified ? name : "Account"); setText(menuName, name);
-        setText(menuDetail, verified && appProfile ? "GitHub profile: " + detail : detail);
+        setText(menuDetail, detail);
         menuDetail.hidden = !verified && detail === "This instance";
         const failedAppRead = appProfile && profile?.identity.reason === "app-profile-read-failed";
         const needsRead = failedAppRead || github.phase === "error" || verified === false
@@ -303,7 +479,7 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
         if (disposed) return;
         const presentation = presentationRevision, view = accessView, value = controlStatus, operation = pendingGate;
         const available = view?.mode === "enforced";
-        let text = value?.wire === "signed-out" ? "Sign in to WIRE" : "Sign out of this instance";
+        let text = value?.wire === "signed-out" ? "Sign in to WIRE" : "Sign out";
         let disabled = true, feedback = gateError;
         if (operation) {
             const word = operation.action === "wire-sign-in" ? "sign-in" : "sign-out";
@@ -325,12 +501,8 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
         if (!controlCurrent(api.controlToken()) || !pendingGate && ["suspended", "clearance-failed"].includes(accessView?.reason)) disabled = true;
         if (!presentationActive(presentation) || view !== accessView || value !== controlStatus || operation !== pendingGate) return;
         accountSlot.hidden = !available;
-        gate.textContent = text; gate.disabled = disabled;
-        gateScope.hidden = value?.wire === "signed-out";
-        gateScope.textContent = gateScope.hidden ? ""
-            : "Stops collection and hides saved activity. Does not delete data or sign out of GitHub or Copilot.";
-        if (gateScope.hidden) gate.removeAttribute("aria-describedby");
-        else gate.setAttribute("aria-describedby", gateScope.id);
+        gateLabel.textContent = text; gate.disabled = disabled;
+        if (confirming && (disabled || text !== "Sign out")) showList();
         gateMessage.textContent = feedback; gateMessage.hidden = !feedback;
         gateMessage.dataset.tone = operation ? "unconfirmed" : "error";
         if (menu.matches(":popover-open")) position();
@@ -464,6 +636,9 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
         const expected = activation || captureAction();
         activation = null;
         if (event.detail > 1) return;
+        if (expected?.kind === "command" && expected.action === "wire-sign-out" && gateLabel.textContent === "Sign out") {
+            askSignOut(expected); return;
+        }
         void runGate(expected);
     });
     function withdrawAccess() {
@@ -534,7 +709,7 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, refresh
     listen(document, "visibilitychange", paintProfile);
     paintProfile(); paintGate();
     return {
-        receive, receiveAccess, withdrawAccess,
+        receive, receiveAccess, withdrawAccess, setCollectionState,
         hasUnfinishedChange: () => Boolean(actionBusy || pendingGate),
         dispose() {
             if (disposed) return;
