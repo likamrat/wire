@@ -976,8 +976,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return [...own].map(([id, rows]) => {
                     const group = hiding ? null : served.get(id), titles = new Set(rows.map(row => row.failureTitle));
                     const codes = Object.entries(rows.reduce((all, row) => row.failureCode ? { ...all, [row.failureCode]: (all[row.failureCode] ?? 0) + 1 } : all, {})).sort((a, b) => b[1] - a[1]).map(([code]) => code);
+                    // Calls that recorded a code, when not all did, so a listed code is never read as every call's.
+                    const coded = rows.filter(row => row.failureCode).length;
                     return { title: group?.title ?? (titles.size === 1 ? rows[0].failureTitle : rows[0].failureKindTitle ?? rows[0].failureTitle), count: rows.length,
-                        codes: group && group.calls === rows.length ? group.codes ?? codes : codes };
+                        codes: group && group.calls === rows.length ? group.codes ?? codes : codes, ...(coded && coded < rows.length && { codedCalls: coded }) };
                 }).filter(reason => reason.title).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
             };
             const failedByTool = Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))

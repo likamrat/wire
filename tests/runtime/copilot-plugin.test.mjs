@@ -4027,9 +4027,9 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
     const result = { period: { from: "2026-11-01", to: "2026-11-30", timeZone: "UTC" }, totals: { calls: 40, succeeded: 30, failed: 10 },
         groups: [{ tool: "workiq-fetch", count: 6, message: "Bad request" }, { tool: "workiq-ask", count: 4, message: "Timed out" }],
         failedByTool: [{ tool: "workiq-fetch", count: 6, reasons: [{ title: "Rejected as invalid", count: 4, codes: ["BadRequest", "HTTP 400"] }, { title: "Sign-in needed", count: 2, codes: [] }] },
-            { tool: "workiq-ask", count: 4, reasons: [{ title: "Timed out", count: 4, codes: [] }] }] };
+            { tool: "workiq-ask", count: 4, reasons: [{ title: "Service error", count: 4, codes: ["PolicyUnavailable"], codedCalls: 2 }] }] };
     const guided = guide("wire_find_failures", { from: "2026-11-01", to: "2026-11-30" }, result);
     assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls):\n"
-        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Timed out 40% (4)");
+        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 2 of 4 calls)", "a code only some calls recorded says how many");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
 });
