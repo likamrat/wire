@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, missingText, periodLabel, spanEnds, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, missingText, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -33,6 +33,10 @@ function shiftDay(day, delta) {
 }
 
 const monthDay = day => dayLabel(day);
+// A trend split per series steps through buckets of its own unit: a day, a Monday-start week or a calendar month.
+const nextBucket = (start, unit) => unit === "day" ? shiftDay(start, 1) : unit === "week" ? shiftDay(start, 7)
+    : new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 1)).toISOString().slice(0, 10);
+
 // A chart label for a time bucket: the days it actually covers inside the period, and whether it's a full bucket.
 // A week cut off by the period's start or end, or a bucket that runs through today, is partial and says so.
 // In a period of a year or more (`years`), month-days repeat, so each label carries its year.
@@ -139,7 +143,7 @@ export function calendarWeek(name, input, words, evidence) {
 
 // A success rate over time is WIRE's calls by result per day (or week), whatever measure the model picked for it: the problems
 // measure counts interactions with a problem, which isn't the rate asked for.
-const OVER_TIME = /\b(by|per|each|every)\s+(day|week)\b|\b(daily|weekly|over time|trend|day by day|week by week)\b/i;
+const OVER_TIME = /\b(by|per|each|every)\s+(day|week|month)\b|\b(daily|weekly|monthly|over time|trend|day by day|week by week|month by month)\b/i;
 // "How did my calls (to a service) go" over a period asks how they went, not how they changed: WIRE's Analyze answers it with each
 // tool's share, success rate and the failures behind it. A trend of calls by result for those words goes there instead.
 export function outcomesNotTrend(name, input, words) {
@@ -149,8 +153,11 @@ export function outcomesNotTrend(name, input, words) {
 export function successOverTime(name, input, words) {
     if (name !== "wire_trends" || input.splitBy || !/\bsuccess(ful)?\s+rates?\b|\bsucceed(ed)?\b/i.test(words ?? "") || !OVER_TIME.test(words ?? "")) return input;
     if ((input.measures ?? []).some(measure => !["problems", "rhythm"].includes(measure))) return input;
-    const { measures, ...rest } = input;
-    return { ...rest, splitBy: "outcome", bucket: /\b(week|weekly)\b/i.test(words) && !/\b(day|daily)\b/i.test(words) ? "week" : "day" };
+    const { measures, bucket: _bucket, ...rest } = input;
+    // The bucket the words name, if any; otherwise the period's length picks it.
+    const said = unit => new RegExp(`\\b(${unit}|${unit === "day" ? "daily" : `${unit}ly`})\\b`, "i").test(words);
+    const named = said("day") ? "day" : said("week") ? "week" : said("month") ? "month" : null;
+    return { ...rest, splitBy: "outcome", ...(named && { bucket: named }) };
 }
 
 export function evidenceUrl(origin, scenario) {
@@ -753,7 +760,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     async function splitTrends({ period, filters, splitBy, bucket }) {
         if (!SPLITS[splitBy]) throw new WireToolError("invalid_split", `Split by ${Object.keys(SPLITS).join(", ")}. For prompt authors or models, use the authors or models measure.`);
-        if (!["day", "week"].includes(bucket)) throw new WireToolError("invalid_split", "Use a day or week bucket.");
+        if (!["day", "week", "month"].includes(bucket)) throw new WireToolError("invalid_split", "Use a day, week or month bucket.");
         const scope = { from: period.from, to: period.to, ...(filters.tool && { tools: [filters.tool] }), ...(filters.service && { workloads: [filters.service] }),
             ...(filters.origins && { origins: filters.origins }), ...(filters.chatStates && { chatStates: filters.chatStates }) };
         return withSession(async session => {
@@ -764,6 +771,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const bucketOf = iso => {
                 const day = civil.format(new Date(iso));
                 if (bucket === "day") return day;
+                if (bucket === "month") return `${day.slice(0, 8)}01`;
                 const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
                 return shiftDay(day, -((weekday + 6) % 7));
             };
@@ -788,8 +796,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Every bucket in the period, oldest first, including empty ones, so a chart keeps the timeline whole.
             const today = civil.format(now());
             const buckets = new Map();
-            for (let start = bucketOf(`${period.from}T12:00:00Z`); start <= period.to; start = shiftDay(start, bucket === "day" ? 1 : 7)) {
-                const end = bucket === "day" ? start : shiftDay(start, 6);
+            for (let start = bucketOf(`${period.from}T12:00:00Z`); start <= period.to; start = nextBucket(start, bucket)) {
+                const end = shiftDay(nextBucket(start, bucket), -1);
                 buckets.set(start < period.from ? period.from : start, bucketLabel({ from: start < period.from ? period.from : start, to: end > period.to ? period.to : end,
                     full: start >= period.from && end <= period.to, today, years: yearLong(period.from, period.to) }));
             }
@@ -1367,12 +1375,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trendsPeriod({ days = 30, from, to, measures, filters: given = {}, splitBy, bucket = "day", usageBy } = {}) {
+        async trendsPeriod({ days = 30, from, to, measures, filters: given = {}, splitBy, bucket, usageBy } = {}) {
             // Dates in filters are the period (Trends itself takes only its supported filters).
             const { from: _from, to: _to, ...filters } = given;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
-            if (splitBy) return splitTrends({ period, filters, splitBy, bucket });
+            if (splitBy) {
+                const used = splitBucket(period, bucket);
+                return { ...await splitTrends({ period, filters, splitBy, bucket: used }), ...(bucket && bucket !== used && { bucketAsked: bucket }) };
+            }
             // Without named measures, the two that answer most questions; each other measure is one request away.
             const chosen = measures?.length ? measures : ["rhythm", "problems"];
             if (chosen.some(measure => !TREND_MEASURES.includes(measure))) {

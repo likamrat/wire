@@ -475,9 +475,10 @@
                     "bucket": {
                         "enum": [
                             "day",
-                            "week"
+                            "week",
+                            "month"
                         ],
-                        "description": "With splitBy: points per day (default) or per week starting Monday."
+                        "description": "With splitBy: points per day, per week starting Monday, or per calendar month. Leave it out unless the user names one: WIRE picks it from the period's length (days up to a month, weeks up to half a year, then months), and reads a bucket too fine for a long period at the finest that fits."
                     },
                     "usageBy": {
                         "enum": [

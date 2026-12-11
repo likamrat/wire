@@ -82,6 +82,21 @@ function calendarWeek(input, period, ask) {
     return { reading: `the previous calendar week ${range({ from: monday, to: sunday })}`, prompt: ask({ from: monday, to: sunday }) };
 }
 // Calls by result per bucket, as each bucket's calls and successes (buckets with no calls left out): the success rate over time.
+// A trend split per series has a chart row per series and bucket, so its bucket follows the period's length: days up to a month,
+// weeks up to half a year, then months. A finer bucket than the period allows is read at the finest that fits, and says so.
+const SPLIT_BUCKETS = [["day", 31], ["week", 26], ["month", Infinity]];
+const periodDays = period => Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86400000) + 1;
+export const splitBuckets = period => SPLIT_BUCKETS.filter(([unit, most]) => Math.ceil(periodDays(period) / { day: 1, week: 7, month: 30 }[unit]) <= most).map(([unit]) => unit);
+export function splitBucket(period, asked) {
+    const allowed = splitBuckets(period);
+    return allowed.includes(asked) ? asked : allowed[0];
+}
+const bucketName = unit => ({ week: "Week", month: "Month" })[unit] ?? "Day";
+// A stacked chart's rows without the zeros between bars: every bucket keeps one row, so the timeline stays whole.
+const stackedRows = rows => {
+    const busy = new Set(rows.filter(row => row.n).map(row => row.k)), kept = new Set();
+    return rows.filter(row => row.n || !busy.has(row.k) && !kept.has(row.k) && kept.add(row.k));
+};
 const bucketRates = result => result.splitBy !== "outcome" || !result.series?.length ? [] : (result.buckets ?? []).map(bucket => {
     const points = result.series.flatMap(series => series.points.filter(point => point.bucket === bucket.from));
     return { label: bucket.label, calls: points.reduce((s, p) => s + (p.calls ?? 0), 0), succeeded: points.reduce((s, p) => s + (p.succeeded ?? 0), 0) };
@@ -611,13 +626,21 @@ const guides = {
                 const n = total(series.points), of = series.calls ?? calls(series.points);
                 return `- ${series.label}: ${of ? `${Math.round(n / of * 1000) / 10}% (${n} of ${of} Work IQ tool call${of === 1 ? "" : "s"}) failed` : "no Work IQ tool calls"}`;
             }).join("\n"));
-            // Each bucket in words too (its failure rate and which series failed), so the weeks aren't only in the chart.
-            const bucketLines = result.splitBy === "outcome" ? null : (result.buckets ?? []).map(bucket => {
+            // Each bucket in words too (its failure rate and which series failed), so the weeks aren't only in the chart. A run of buckets
+            // without calls is one line.
+            const runs = [];
+            for (const bucket of result.splitBy === "outcome" ? [] : result.buckets ?? []) {
                 const points = result.series.map(series => ({ label: series.label, point: series.points.find(point => point.bucket === bucket.from) })).filter(item => item.point);
+                const last = runs.at(-1);
+                if (!points.length && last && !last.points.length) { last.to = bucket.to; last.merged = true; } else runs.push({ ...bucket, points });
+            }
+            const bucketLines = result.splitBy === "outcome" ? null : runs.map(bucket => {
+                const points = bucket.points;
                 const all = points.reduce((s, item) => s + item.point.calls, 0), bad = points.reduce((s, item) => s + item.point.failed, 0);
                 // Which series failed that week, each with its own failure rate that week, percentage first: never a bare count.
                 const which = points.filter(item => item.point.failed).sort((p, q) => q.point.failed - p.point.failed).map(item => `${item.label} ${pct(item.point.failed, item.point.calls)}% (${item.point.failed} of ${item.point.calls})`);
-                return `- ${bucket.label}: ${all ? `${pct(bad, all)}% (${bad} of ${all} Work IQ tool call${all === 1 ? "" : "s"}) failed${which.length ? `: ${which.join(", ")}` : ""}` : "no Work IQ tool calls"}`;
+                const name = bucket.merged ? periodLabel(bucket.from, bucket.to, yearLong(period.from, period.to)) : bucket.label;
+                return `- ${name}: ${all ? `${pct(bad, all)}% (${bad} of ${all} Work IQ tool call${all === 1 ? "" : "s"}) failed${which.length ? `: ${which.join(", ")}` : ""}` : "no Work IQ tool calls"}`;
             }).join("\n");
             return {
                 ...(seriesLines && { seriesLines: [seriesLines, bucketLines && `**By ${result.bucket}:**\n${bucketLines}`].filter(Boolean).join("\n\n"),
@@ -627,10 +650,11 @@ const guides = {
                 reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1 && !counted
                     ? `Success rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}, as one line; ${result.bucket}s without calls are left out.`
                     : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}${result.series?.length ? `: one series per ${result.splitBy}, ${seriesCount(result)}` : ""}.`)
+                    + (result.bucketAsked ? ` Shown per ${result.bucket}: per ${result.bucketAsked}, this period is too long for one answer.` : "")
                     + instead(result),
                     // An empty period has no other reading worth asking for: per day or per week, it's still empty.
                     alternatives: !result.series?.length ? [] : [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
-                        ...(period.from === period.to ? [] : [result.bucket === "day" ? "week" : "day"]).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` }))].filter(Boolean) },
+                        ...(period.from === period.to ? [] : splitBuckets(period).filter(other => other !== result.bucket)).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` }))].filter(Boolean) },
                 suggestions: take([
                     failed > 0 && result.splitBy === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
                     busiest && result.series.length > 1 && result.splitBy === "tool" && `Compare ${busiest.label} with ${result.series.find(series => series !== busiest && series.label !== "Other")?.label} ${when(period.from, period.to)}.`,
@@ -917,8 +941,10 @@ export function rejectionOf(error) {
 
 // The chat reads a tool result whole only up to about 20 KB; a longer one fails to read and the model splits the question.
 // So a result stays under this, by leaving out its bulkiest day-by-day series first (the ready answer and chart are already built),
-// then the lists in Copilot's own record of the period (any the question asked about are in the ready answer), then each group's
-// explanation and the figures the answer already gives in words, then Copilot's record shortened to its figures' text and, last, left out with a note.
+// then the lists in Copilot's own record of the period (any the question asked about are in the ready answer), for eval patterns
+// each kind's per-tool counts and the list for the other follow-up question, then each group's explanation and the figures the answer
+// already gives in words, then Copilot's record shortened to its figures' text and then left out with a note. Last, for any tool, the
+// data's largest list is halved until the result fits, saying how many it leaves out. Guidance and the ready answer are never cut.
 const RESULT_LIMIT = 18000;
 const SERIES = new Set(["daily", "points"]);
 const SERIES_OMITTED = "Left out so this result fits in one read; the answer above already uses it. Ask for a shorter period for the day-by-day values.";
@@ -930,52 +956,119 @@ const GROUP_PROSE_OMITTED = "Each group's description and next step were left ou
 const GROUP_REPEATS = ["medianMs", "p95Ms", "successPercent", "sharePercent"];
 const GROUP_ZEROS = ["noResultRecorded", "partial", "transport"];
 const COPILOT_OMITTED = "Copilot's own record of these calls and chats (results saved to a file, size limits, how full the chats were, Copilot's failure types, versions and effort) was left out so this result fits in one read. WIRE has it: a question about those facts gets it.";
-export function fitted(sent) {
+// Only for eval patterns: each kind's per-tool counts (kindLines carries each kind's share), and the list for the other of its two
+// follow-up questions (calls tried again, requests asked again).
+const EVAL_TOOLS_OMITTED = "Each kind's per-tool counts were left out so this result fits in one read; ask about one kind of problem for them.";
+const EVAL_OTHER_OMITTED = {
+    asked: "The requests asked again (askedAgain, its chart) were left out so this result fits in one read; a question about requests asked again gets them.",
+    retry: "Each pattern's outcome when its call was tried again (retryLines) was left out so this result fits in one read; a question about calls tried again gets it.",
+};
+// Last, for any tool: the data's largest list is halved, again until the result fits, never the guidance or the ready answer.
+const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock",
+    "nextBlock", "mustContain", "overall", "saveOffer", "ranking", "updateNote", "wireLink", "unreadChats", "evalAnswer", "rule"]);
+const LEFT_OUT = "Lists ending in a leftOut count are only their first part, so this result fits in one read; ask about a shorter period, one tool or one kind of problem for the rest.";
+function halveLargest(copy) {
+    let best = null;
+    const shown = text => [copy.answerBlock, copy.listBlock].some(block => typeof block === "string" && block.includes(text));
+    const walk = (holder, depth) => { for (const [key, value] of Object.entries(holder)) {
+        if (depth === 0 && NEVER_CUT.has(key) || key.endsWith("Omitted") || key.endsWith("LeftOut") || typeof value === "string" && shown(value)) continue;
+        const lines = typeof value === "string" ? value.split("\n").filter(line => line.startsWith("- ")) : null;
+        const size = Array.isArray(value) && value.length > 1 || lines?.length > 3 ? JSON.stringify(value).length : 0;
+        if (size > (best?.size ?? 600)) best = { holder, key, size };
+        if (value && typeof value === "object" && depth < 3) walk(value, depth + 1);
+    } };
+    walk(copy, 0);
+    if (!best) return false;
+    const { holder, key } = best, value = holder[key], before = holder[`${key}LeftOut`] ?? 0;
+    if (Array.isArray(value)) {
+        const keep = Math.ceil(value.length / 2);
+        holder[key] = value.slice(0, keep);
+        holder[`${key}LeftOut`] = before + value.length - keep;
+    } else {
+        const lines = value.split("\n"), items = lines.map((line, at) => line.startsWith("- ") ? at : -1).filter(at => at >= 0);
+        const cut = items[Math.ceil(items.length / 2)], gone = items.length - Math.ceil(items.length / 2);
+        holder[key] = `${lines.slice(0, cut).join("\n")}\n- ${before + gone} more not listed here, so this result fits in one read: ask about a shorter period or one tool for them.`;
+        holder[`${key}LeftOut`] = before + gone;
+    }
+    copy.leftOut = LEFT_OUT;
+    return true;
+}
+export function fitted(sent, { tool, input = {} } = {}) {
     const text = value => answerText(value) ?? JSON.stringify(value);
     let out = text(sent);
     if (Buffer.byteLength(out) <= RESULT_LIMIT || !sent || typeof sent !== "object") return out;
-    const copy = structuredClone(sent), found = [];
+    const copy = structuredClone(sent);
+    const fits = () => Buffer.byteLength(out = text(copy)) <= RESULT_LIMIT;
+    const groups = () => [...(Array.isArray(copy.groups) ? copy.groups : []), copy.otherGroup].filter(group => group && typeof group === "object");
+    const facts = () => copy.copilotFacts && typeof copy.copilotFacts === "object" ? copy.copilotFacts : null;
+    const steps = [];
+    // The bulkiest day-by-day series first, largest first.
+    const found = [];
     const walk = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value))
         SERIES.has(key) && Array.isArray(item) && item.length ? found.push({ holder: value, key, size: JSON.stringify(item).length }) : walk(item); };
     walk(copy);
-    const fits = () => Buffer.byteLength(out = text(copy)) <= RESULT_LIMIT;
-    for (const { holder, key } of found.sort((x, y) => y.size - x.size)) {
-        holder[key] = null; holder[`${key}Omitted`] = SERIES_OMITTED;
-        if (fits()) return out;
-    }
-    if (copy.copilotFacts && typeof copy.copilotFacts === "object") {
+    for (const { holder, key } of found.sort((x, y) => y.size - x.size)) steps.push(() => { holder[key] = null; holder[`${key}Omitted`] = SERIES_OMITTED; return true; });
+    steps.push(() => {
+        if (!facts()) return false;
         const drop = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) COPILOT_LISTS.has(key) ? delete value[key] : drop(item); };
         drop(copy.copilotFacts);
         copy.copilotFacts.listsOmitted = COPILOT_LISTS_OMITTED;
-        if (fits()) return out;
+        return true;
+    });
+    if (tool === "wire_eval_patterns") {
+        steps.push(() => {
+            const kinds = (Array.isArray(copy.byKind) ? copy.byKind : []).filter(kind => kind && Array.isArray(kind.tools));
+            if (!kinds.length) return false;
+            for (const kind of kinds) delete kind.tools;
+            copy.byKindToolsOmitted = EVAL_TOOLS_OMITTED;
+            return true;
+        });
+        steps.push(() => {
+            if (input.retryAsked) {
+                if (!copy.askedAgain && !copy.askedAgainBlock) return false;
+                delete copy.askedAgain; delete copy.askedAgainBlock;
+                copy.askedAgainOmitted = EVAL_OTHER_OMITTED.asked;
+            } else {
+                if (!copy.retryLines) return false;
+                delete copy.retryLines;
+                copy.retryLinesOmitted = EVAL_OTHER_OMITTED.retry;
+            }
+            return true;
+        });
     }
-    const groups = [...(Array.isArray(copy.groups) ? copy.groups : []), copy.otherGroup].filter(group => group && typeof group === "object");
-    if (groups.some(group => GROUP_PROSE.some(key => key in group))) {
-        for (const group of groups) for (const key of GROUP_PROSE) delete group[key];
+    steps.push(() => {
+        if (!groups().some(group => GROUP_PROSE.some(key => key in group))) return false;
+        for (const group of groups()) for (const key of GROUP_PROSE) delete group[key];
         copy.groupNotesOmitted = GROUP_PROSE_OMITTED;
-        if (fits()) return out;
-    }
-    if (groups.length) {
-        for (const group of groups) {
+        return true;
+    });
+    steps.push(() => {
+        if (!groups().length) return false;
+        for (const group of groups()) {
             for (const key of GROUP_REPEATS) delete group[key];
             for (const key of GROUP_ZEROS) if (group[key] === 0) delete group[key];
             // timeLines gives each group's typical and slowest-5% time.
             if (typeof copy.timeLines === "string" && copy.timeLines.includes(`- ${group.label}: `)) { delete group.typical; delete group.slowest5Percent; }
         }
-        if (fits()) return out;
-    }
-    if (copy.copilotFacts && typeof copy.copilotFacts === "object") {
+        return true;
+    });
+    steps.push(() => {
+        if (!facts()) return false;
         const isShare = value => value && typeof value === "object" && Object.keys(value).length === 3 && "count" in value && "of" in value && "text" in value;
         const collapse = value => { for (const [key, item] of Object.entries(value)) isShare(item) ? value[key] = item.text : item && typeof item === "object" && collapse(item); };
         collapse(copy.copilotFacts);
-        if (fits()) return out;
+        return true;
+    });
+    steps.push(() => {
+        if (!facts()) return false;
         delete copy.copilotFacts;
         copy.copilotFactsOmitted = COPILOT_OMITTED;
-        fits();
-    }
+        return true;
+    });
+    for (const step of steps) if (step() && fits()) return out;
+    for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
     return out;
 }
-
 // One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
 // word for word and what the user can do, instead of a generic error.
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
@@ -986,7 +1079,7 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         if (typeof note === "function") note = await note();
         if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
         const sent = forAgent(tool, guided);
-        const result = { textResultForLlm: fitted(sent), resultType: "success" };
+        const result = { textResultForLlm: fitted(sent, { tool, input: input ?? {} }), resultType: "success" };
         // The whole guided result for the completion check, which isn't sent to the app.
         Object.defineProperty(result, "guided", { value: guided, enumerable: false });
         return result;
@@ -1225,8 +1318,8 @@ function splitFailuresBlock(input, result) {
     const worst = [...perBucket].sort((p, q) => q.failed - p.failed)[0], top = ranked[0];
     const rows = perBucket.flatMap(bucket => ranked.map(series => ({ k: bucket.label, s: series.label, n: series.points.find(point => point.bucket === bucket.from)?.failed ?? 0 })));
     const category = { tool: "Tool", service: "Service", operation: "Operation", source: "Source" }[result.splitBy] ?? "Series";
-    const spec = { data: { values: rows }, semantic_types: { k: "Category", s: "Category", n: "Count" },
-        field_display_names: { k: result.bucket === "week" ? "Week" : "Day", s: category, n: "Failed Work IQ tool calls" },
+    const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", s: "Category", n: "Count" },
+        field_display_names: { k: bucketName(result.bucket), s: category, n: "Failed Work IQ tool calls" },
         chart_spec: { chartType: "Stacked Bar Chart",
             title: `${top.label}: ${pct(failedOf(top), failed)}% (${failedOf(top)} of ${failed}) of failed calls; most in ${worst.label} (${worst.failed} failed)`,
             subtitle: `Failed Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
@@ -1328,8 +1421,8 @@ const chartBlocks = {
             const totals = result.buckets.map(bucket => ({ label: bucket.label, calls: rows.filter(row => row.k === bucket.label).reduce((sum, row) => sum + row.n, 0) }));
             const busiest = [...totals].sort((p, q) => q.calls - p.calls)[0], all = totals.reduce((sum, bucket) => sum + bucket.calls, 0);
             if (!all) return null;
-            const spec = { data: { values: rows }, semantic_types: { k: "Category", n: "Count", result: "Category" },
-                field_display_names: { k: result.bucket === "week" ? "Week" : "Day", n: "Work IQ tool calls", result: "Result" },
+            const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", n: "Count", result: "Category" },
+                field_display_names: { k: bucketName(result.bucket), n: "Work IQ tool calls", result: "Result" },
                 chart_spec: { chartType: "Stacked Bar Chart", title: `${all} Work IQ tool calls; most in ${busiest.label}: ${pct(busiest.calls, all)}% (${busiest.calls} of ${all})`,
                     subtitle: `Work IQ tool calls by result, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
                     encodings: { x: { field: "k", sortBy: JSON.stringify(result.buckets.map(bucket => bucket.label)) }, y: { field: "n" }, color: { field: "result", sortBy: JSON.stringify(result.series.map(series => series.label)) } },
@@ -1341,7 +1434,7 @@ const chartBlocks = {
         const calls = days.reduce((s, d) => s + d.calls, 0), succeeded = days.reduce((s, d) => s + d.succeeded, 0);
         const lowest = [...days].sort((a, b) => a.succeeded / a.calls - b.succeeded / b.calls)[0];
         const spec = { data: { values: days.map(day => ({ k: day.label, n: pct(day.succeeded, day.calls) })) },
-            semantic_types: { k: "Category", n: "Percentage" }, field_display_names: { k: result.bucket === "week" ? "Week" : "Day", n: "Success rate (%)" },
+            semantic_types: { k: "Category", n: "Percentage" }, field_display_names: { k: bucketName(result.bucket), n: "Success rate (%)" },
             chart_spec: { chartType: "Line Chart", title: `${pct(succeeded, calls)}% (${succeeded} of ${calls}) of Work IQ tool calls succeeded; lowest ${lowest.label}: ${pct(lowest.succeeded, lowest.calls)}% (${lowest.succeeded} of ${lowest.calls})`,
                 subtitle: `Success rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out`,
                 encodings: { x: { field: "k", sortBy: JSON.stringify(days.map(day => day.label)) }, y: { field: "n" } } } };

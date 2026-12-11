@@ -44,7 +44,7 @@ When the user wants a trend broken down ("failures by tool over the weeks", "eac
 | app vs CLI, by surface or source | `source` | |
 | two dimensions (services × outcome) | the one to compare across | `filters` for the other, or `splitBy: "outcome"` with `filters.service` |
 
-`bucket: "week"` for periods over about a month. Each series has calls, failed calls and interactions per bucket; the busiest eight values come first, then Other. Don't merge series or add them up. Prompt authors and models are measures (`authors`, `models`), not splits.
+Leave `bucket` out unless the user names one: WIRE picks it from the period's length (days up to a month, weeks up to half a year, then calendar months) and says in the reading line when a bucket the user named was too fine for the period. Each series has calls, failed calls and interactions per bucket; the busiest eight values come first, then Other. Don't merge series or add them up. Prompt authors and models are measures (`authors`, `models`), not splits.
 
 ## Period
 

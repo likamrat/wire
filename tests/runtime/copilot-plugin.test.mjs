@@ -1361,7 +1361,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(enough.standout, undefined);
         assert.match(enough.chartBlock, /points lower/);
         // A result past the chat's read limit leaves out its bulkiest day-by-day series, never the ready answer.
-        const { fitted } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { fitted, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const days90 = Array.from({ length: 90 }, (_, index) => ({ date: `day ${index}`, values: [{ label: "Human", count: index, note: "x".repeat(200) }] }));
         const big = fitted({ reply: "Post it.", answerBlock: "The answer.", measures: { "prompt-size": { overall: [{ label: "Human" }], daily: days90 } } });
         assert.ok(Buffer.byteLength(big) < 18000 && big.includes("The answer.") && big.includes("\"daily\":null") && big.includes("dailyOmitted"));
@@ -1383,6 +1383,24 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.ok(Buffer.byteLength(omitted) <= 18000 && omitted.includes("x".repeat(15600)));
         assert.match(omitted, /"copilotFactsOmitted":"Copilot's own record .* WIRE has it: a question about those facts gets it\."/);
         assert.match(omitted, /\{"label":"workiq-tool-0","calls":50,"succeeded":45,"failed":5\}/, "a group keeps its counts; its times are in timeLines");
+        // Eval patterns keep the list their question needs and leave out the other's; any tool's largest list is halved last, saying so.
+        const evalResult = answer => ({ reply: "Post it.", answerBlock: answer, present: "Guidance.",
+            byKind: Array.from({ length: 8 }, (_, n) => ({ label: `Kind ${n}`, phrase: "1% (1 of 100)", tools: Array.from({ length: 4 }, (_, t) => ({ tool: `workiq-tool-${t}`, phrase: "x".repeat(60) })) })),
+            retryLines: Array.from({ length: 8 }, (_, n) => `- workiq-tool-${n} · Timed out: called again and a later call completed`).join("\n"),
+            askedAgain: ["All in the Copilot app:", ...Array.from({ length: 40 }, (_, n) => `- Nov ${n % 28 + 1} · request ${n} · ${"y".repeat(60)}`)].join("\n"),
+            patterns: Array.from({ length: 5 }, (_, n) => ({ id: `P${n}`, label: `workiq-tool-${n} · Timed out`, recorded: "z".repeat(200) })) });
+        const retried = fitted(evalResult("x".repeat(12000)), { tool: "wire_eval_patterns", input: { retryAsked: true } });
+        assert.ok(Buffer.byteLength(retried) <= 18000 && retried.includes("x".repeat(12000)));
+        assert.match(retried, /"retryLines":"- workiq-tool-0/, "a retry question keeps each pattern's retry outcome");
+        assert.match(retried, /"askedAgainOmitted":"The requests asked again .* a question about requests asked again gets them\."/);
+        assert.match(retried, /"byKindToolsOmitted"/);
+        const againAsked = fitted(evalResult("x".repeat(14000)), { tool: "wire_eval_patterns", input: {} });
+        assert.ok(Buffer.byteLength(againAsked) <= 18000 && againAsked.includes("x".repeat(14000)));
+        assert.match(againAsked, /"retryLinesOmitted"/);
+        const data = resultData(againAsked);
+        assert.ok(data.askedAgain.endsWith(`- ${data.askedAgainLeftOut} more not listed here, so this result fits in one read: ask about a shorter period or one tool for them.`),
+            "a halved list says how many it leaves out");
+        assert.match(data.leftOut, /^Lists ending in a leftOut count are only their first part/);
         // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
         const { createCompletionGuard: guardFor, questionFrom } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const history = [{ type: "user.message", data: { content: "" } }, { type: "user.message", data: { content: "What failed in Work IQ this week?" } }, { type: "user.message", agentId: "sub", data: { content: "User question: …" } }];
@@ -1925,10 +1943,26 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         const [bySeries, byWeek] = lines.seriesLines.split("\n\n");
         assert.equal(bySeries.split("\n").length, weekly.series.length);
         assert.match(bySeries, /^- workiq-fetch: \d+(\.\d)?% \(\d+ of \d+ Work IQ tool calls?\) failed/m);
-        assert.deepEqual(byWeek.split("\n").slice(1).map(line => line.split(":")[0]), weekly.buckets.map(item => `- ${item.label}`), "every week is said in words too");
+        assert.deepEqual(byWeek.split("\n").slice(1), ["- Nov 4 to Nov 29: no Work IQ tool calls", byWeek.split("\n").at(-1)],
+            "every week is said in words too, a run of weeks without calls as one line");
+        assert.match(byWeek.split("\n").at(-1), /^- Nov 30–Dec 3 \(so far\): /);
         assert.match(lines.present, /covers every series and every week the chart shows, not only the largest/);
         assert.doesNotMatch(lines.reading.interpretation, /busiest eight/, "the reading counts the series the chart shows");
         assert.ok(lines.reading.alternatives.some(item => /^the calendar month /.test(item.reading)), "a rolling 30 days also offers the calendar month");
+        // The bucket follows the period's length; one too fine for a long period is read at the finest that fits, and the reading says so.
+        const { splitBucket } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        assert.deepEqual([splitBucket({ from: "2026-11-01", to: "2026-12-01" }), splitBucket({ from: "2026-09-13", to: "2026-12-11" }),
+            splitBucket({ from: "2025-12-11", to: "2026-12-11" }), splitBucket({ from: "2025-12-11", to: "2026-12-11" }, "week"), splitBucket({ from: "2026-11-01", to: "2026-12-01" }, "week")],
+        ["day", "week", "month", "month", "week"]);
+        const coarser = await wire.evidence.trends({ from: "2026-09-15", to: "2026-12-03", splitBy: "tool", bucket: "day" });
+        assert.deepEqual([coarser.bucket, coarser.bucketAsked], ["week", "day"]);
+        const yearly = await wire.evidence.trends({ from: "2025-12-04", to: "2026-12-03", splitBy: "tool" });
+        assert.deepEqual([yearly.bucket, yearly.buckets.length, yearly.buckets[1].label], ["month", 13, "Jan 1–31, 2026"]);
+        const yearGuided = guide("wire_trends", { splitBy: "tool", bucket: "day" }, { ...yearly, bucketAsked: "day" });
+        assert.match(yearGuided.reading.interpretation, /per month, .* Shown per month: per day, this period is too long for one answer\./);
+        const rows = JSON.parse(/```chart\n(.*)\n```/s.exec(yearGuided.chartBlock)[1]).data.values;
+        assert.deepEqual(rows.filter(row => !row.n).map(row => row.k), yearly.buckets.filter(item => !rows.some(row => row.k === item.label && row.n)).map(item => item.label),
+            "a month without failures keeps one row, so the timeline stays whole; no other zeros");
     } finally {
         await wire.close();
     }
