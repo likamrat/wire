@@ -246,8 +246,8 @@ to narrow them.
 - **Dates.** Dates you name are answered as asked, even with no activity. For
   "last week" or "last month", the answer names the reading it used and the
   other one, such as the calendar month or the last 30 days. When "this week"
-  or "this month" has almost no calls yet, the answer uses the last 7 days and
-  says so. A period that crosses January 1 or lasts a year or more names its
+  or "this month" has almost no calls, the answer gives that period first, then
+  the last 7 days for context. A period that crosses January 1 or lasts a year or more names its
   years, such as Dec 15, 2025 to Jan 15, 2026.
 - **Failures.** For each kind of failure you get what was asked (who wrote it,
   the model and the chat), when its calls failed, the recorded error word for
@@ -260,7 +260,12 @@ to narrow them.
   on whole words, with "…" where WIRE shortened the text.
 - **Comparisons.** A side with fewer than 5 calls is too little data to judge,
   so the answer gives no verdict.
+- **Cost.** WIRE doesn't record prices, so a cost question gets the period's
+  tokens.
 - **Next questions** keep your question's filter, period and breakdown.
+
+If WIRE's tools aren't loaded in a chat, the agent says how to turn them on
+instead of answering from chat history.
 
 Ask "What can you do?" for a short list. Try:
 
@@ -274,15 +279,19 @@ Ask "What can you do?" for a short list. Try:
 
 > Make me a dark deck of my Work IQ findings since September.
 
-The deck is one HTML file in Documents\WIRE decks, for any period, light or dark:
-what held up, every kind of failure with its recorded error, when failures
-clustered and the weakest services. Ask for insights or recommendations and it
-ends with **What you can do**, WIRE's next step for each kind of failure. WIRE
-counts every figure, the same period always gives the same slides, and the
-file has no prompt text. In the Copilot app the deck opens beside your chat in
-the WIRE panel; in the CLI the answer gives where it was saved. Asking for
-slides, a presentation or a PowerPoint gives the same HTML deck, which also
-opens in a browser.
+The deck is one HTML file in `Documents\WIRE decks`, for any period, light or
+dark:
+
+- It covers what held up, every kind of failure with its recorded error, when
+  failures clustered and the weakest services.
+- Ask for insights or recommendations and it ends with **What you can do**,
+  WIRE's next step for each kind of failure.
+- WIRE counts every figure, the same period always gives the same slides, and
+  the file has no prompt text.
+- In the Copilot app the deck opens beside your chat in the WIRE panel. In the
+  CLI, the answer gives where it was saved.
+- Asking for slides, a presentation or a PowerPoint gives the same HTML deck,
+  which also opens in a browser.
 
 ## Skills
 

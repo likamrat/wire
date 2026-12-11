@@ -67,9 +67,9 @@ also opens in your browser.
 
 <!-- macos-support:start -->
 > [!NOTE]
-> WIRE doesn't fully support macOS yet. To run it on a Mac, use the
-> [install prompt](docs/development.md#install-with-a-coding-agent). It also lists
-> what doesn't work on a Mac yet.
+> WIRE doesn't fully support macOS. To run it on a Mac, use the
+> [install prompt](docs/development.md#install-with-a-coding-agent). The guide
+> beside it lists what doesn't work on a Mac.
 <!-- macos-support:end -->
 
 ### Add WIRE to GitHub Copilot

@@ -97,4 +97,4 @@ or a persistent bridge; see [source reading](collection.md#source-mapping-and-bo
 
 Source approval, withdrawal and uncertain operations follow
 [runtime access](runtime-access.md). For implementation entry points, use
-[the existing code map](development.md#find-the-owning-code).
+[the code map](development.md#find-the-owning-code).

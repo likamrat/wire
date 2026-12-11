@@ -693,7 +693,7 @@ Step 9. Final report.
 - Then tell me:
   1. Open http://127.0.0.1:PORT in a browser. In WIRE, approve the Copilot source myself. WIRE reads nothing until I do. Never approve it for me.
   2. Quit and reopen the GitHub Copilot app, then open the WIRE canvas.
-  3. On macOS, Linux and WSL: the WIRE panel can't set up or start WIRE yet. Start WIRE with the Step 6 command before opening the canvas.
+  3. On macOS, Linux and WSL: the WIRE panel can't start a WIRE installed this way. Start WIRE with the Step 6 command before opening the canvas.
   4. How to start WIRE again after a restart (the exact Step 6 command, with DATA filled in), and how to stop it.
      macOS, Linux and WSL: lsof -ti tcp:PORT gives the process ID; kill <that ID> stops WIRE cleanly.
      Windows: run the same WIRE.exe followed by stop.
@@ -702,9 +702,8 @@ Step 9. Final report.
 
 ### On macOS
 
-WIRE doesn't fully support macOS yet, and this prompt is the way to run it on
-a Mac for now. It has been tested on Windows and on Linux in WSL, not yet on a
-Mac.
+WIRE doesn't fully support macOS, so this prompt is the way to run it on a
+Mac. It has been tested on Windows and on Linux in WSL, not on a Mac.
 
 - Start WIRE with the start command from the agent's final report. It always
   names WIRE's data folder.
@@ -717,9 +716,8 @@ Mac.
   install folder, then run the start command again.
 - The plugin only finds WIRE on port 4000. On another port, WIRE works in a
   browser but not in the panel.
-- Reading your Copilot app history hasn't been checked on a Mac yet. WIRE
-  looks for it in `~/.copilot`; where the Copilot app keeps its database on a
-  Mac isn't confirmed.
+- WIRE looks for your Copilot app history in `~/.copilot`. Where the Copilot
+  app keeps its database on a Mac isn't confirmed, so check that WIRE finds it.
 - Copilot CLI chats are labelled **GitHub Copilot CLI (Windows)**, which is
   wrong.
 
@@ -937,8 +935,8 @@ To test a plugin candidate in the Copilot app, push a branch (never `main`)
 whose `plugin/plugin.json` and `.github/plugin/marketplace.json` give a test
 version such as `0.2.16-test.1` and pin `source.ref` to that branch, then run
 `node scripts/install-plugin.mjs --channel <branch>`. The plugin stays
-`wire@wire` with its data, and the next round is the same command after a
-push. Never merge that commit (the release-pin test fails on it). Run
+`wire@wire` with its data; after each push, run the same command again.
+Never merge that commit (the release-pin test fails on it). Run
 `node scripts/install-plugin.mjs` afterwards: until then, **Update** installs
 the branch instead of the release.
 

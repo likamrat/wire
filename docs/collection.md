@@ -52,7 +52,7 @@ The default data folder follows the environment running Node.js:
 WIRE uses `LOCALAPPDATA` when set; otherwise `~/Library/Application Support`
 on macOS and `.local/share` under the home directory on Linux and WSL. In WSL,
 that's the Linux user's home, not the Windows profile.
-WIRE doesn't fully support macOS yet.
+WIRE doesn't fully support macOS.
 
 <!-- macos-support:end -->
 
@@ -747,8 +747,8 @@ read-only for the same approved chat.
   disclosed in the reader. A matching turn number can't assign a model call
   to a prompt that was recorded later than the charge.
 - Journal receipts always take precedence. The index isn't copied, and no
-  prompt text is retained from it. WSL collection of a Windows-owned index isn't
-  yet supported.
+  prompt text is retained from it. WSL collection doesn't read a Windows-owned
+  index.
 
 These optional fields use the existing evidence snapshot; no store conversion
 is needed.
