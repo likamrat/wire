@@ -162,10 +162,12 @@ updates can also come between WIRE releases; they change only the plugin.
   chat ends with a one-line note and the step to take. The plugin checks at
   most once a day and says nothing when it can't check. A WIRE from before
   v0.2.16 doesn't report its plugin version and counts as in step.
-- **Or ask it to update.** Say "update the WIRE agent" and approve the step
-  Copilot asks about. The agent runs Copilot's own plugin update and tells you
-  the new version, or Copilot's error and the command to run if it couldn't
-  update. Then reload extensions or start a new chat.
+- **Or ask it to update.** Say "update the WIRE agent". It first checks the
+  published version. If you already have the newest, it says so. Otherwise it
+  asks "Update the WIRE agent & skills from vX to vY now?" and changes nothing
+  until you choose **Update now**. It then runs Copilot's own plugin update and
+  tells you the new version, or Copilot's error and the command to run if it
+  couldn't update. Then reload extensions or start a new chat.
 - **WIRE itself** updates from its own **Update and restart**, so the agent
   points you there instead of updating WIRE.
 
