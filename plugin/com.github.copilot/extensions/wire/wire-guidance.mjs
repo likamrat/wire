@@ -760,7 +760,7 @@ const guides = {
 
     wire_eval_patterns(input, result) {
         const period = result.period;
-        if (result.details) return { present: `${EVAL_ANSWER} Under each evidence link you name, add its \`request\` line as written ("Request: …"): what was asked, who wrote it, the model and the chat. It stays in the chat: never in the JSON or a case's fields (a saved file carries it without the prompt).` };
+        if (result.details) return { present: `${EVAL_ANSWER} Name each request once: under the first evidence link to it, its \`request\` line as written ("Request: …"), unless the reply's list of requests asked again already names it; any later link to it goes alone. It stays in the chat: never in the JSON or a case's fields (a saved file carries it without the prompt).` };
         if (!result.overall) return {
             reading: { interpretation: `Work IQ tool calls with a problem, ${range(period)}, ${timeZoneName(period.timeZone)}.`, alternatives: [] },
             suggestions: [`Which of my failed Work IQ interactions from the last 30 days would make good Work IQ eval cases?`],

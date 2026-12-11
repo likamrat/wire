@@ -3943,3 +3943,20 @@ test("answers say each fact once: requests asked again name their own words and 
     assert.equal(none.noneLine, "None failed: 0% (0 of 1 Work IQ tool call). The last 7 days (Dec 5 to Dec 11): none failed either, 0% (0 of 2 Work IQ tool calls).");
     assert.doesNotMatch(none.present, /when explaining why something failed/, "no failure-diagnosis rules when nothing failed");
 });
+test("called again for a failed call reads WIRE's own fact for that failure; other problems count a later batched call that named the operation", async () => {
+    const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    const base = { sourceSessionId: "chat-1", capturedAt: "2026-12-01T15:00:00Z", userPrompt: { sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored" } };
+    // WIRE says the failed fetch was called again later in the chat and completed, though this read holds no such later call.
+    const failed = { ...base, scenarioId: "s1", toolCalls: [{ toolCallId: "c1" }],
+        failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "workiq-fetch", operation: "/x", kind: "delivery", message: "HTTP 404", laterInChat: { calls: 2, repeats: 1, completed: 1 } }] } };
+    const fetch = { interactionId: "s1", toolCallId: "c1", tool: "workiq-fetch", operation: "/x", outcome: "failure", startedAt: "2026-12-01T15:01:00Z" };
+    const fromServer = evalAnalysis({ snapshot: { scenarios: [failed], analytics: { calls: [] } }, calls: [fetch], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+    assert.deepEqual([evalSummary(fromServer).afterProblems.sameCallLater, evalSummary(fromServer).afterProblems.sameCallCompletedLater], ["100% (1 of 1 interaction)", "100% (1 of 1 interaction)"]);
+    // No result recorded, then a batched call (no operation of its own) that named the same operation completed.
+    const empty = { ...base, scenarioId: "s2", toolCalls: [{ toolCallId: "c2" }, { toolCallId: "c3" }] };
+    const calls = [{ interactionId: "s2", toolCallId: "c2", tool: "workiq-fetch", operation: "/y", outcome: "unknown", startedAt: "2026-12-01T15:01:00Z" },
+        { interactionId: "s2", toolCallId: "c3", tool: "workiq-fetch", operation: null, outcome: "success", startedAt: "2026-12-01T15:02:00Z" }];
+    const batched = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [{ scenarioId: "s2", toolCallId: "c3", sourceSessionId: "chat-1", targets: [{ path: "/y" }] }] } },
+        calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+    assert.equal(evalSummary(batched).afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
+});

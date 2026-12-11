@@ -108,6 +108,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     const rows = new Map((snapshot.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
     const visible = calls.filter(call => byId.has(call.interactionId));
     const chatOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.sourceSessionId ?? byId.get(call.interactionId)?.sourceSessionId ?? null;
+    // The operations a batched call named (its own operation unrecorded), as WIRE recorded them.
+    const targetsOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.targets ?? [];
     const startOf = scenario => scenario.userPrompt?.sourceTimestamp ?? scenario.capturedAt ?? null;
 
     // Requests per chat in time order, for "did the user write again soon after?".
@@ -138,14 +140,28 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             const list = chats.get(scenario.sourceSessionId) ?? [];
             const next = list[list.indexOf(scenario) + 1];
             if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;
-            // The same tool and operation called again after its first problem call in this interaction (a later problem call
-            // included): measured from each target's first problem, so a narrower look (one kind) never finds more than the whole.
+            // The same tool and operation called again in the chat after this interaction's problem with it. For a failed call, WIRE's own fact
+            // for that failure (laterInChat, counted from its first failed call, its own repeats included), so this agrees with every other
+            // answer about that failure; for other problems (no result, incomplete, empty read), counted here from the target's first problem
+            // call. A batched call that named the operation counts as a call to it.
             const firstOf = new Map();
             for (const call of own) { const key = `${call.tool}\n${call.operation}`, at = ms(call.startedAt); if (Number.isFinite(at) && !(firstOf.get(key) <= at)) firstOf.set(key, at); }
-            const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => firstOf.has(`${call.tool}\n${call.operation}`)
-                && ms(call.startedAt) > firstOf.get(`${call.tool}\n${call.operation}`));
-            if (later.length) retried++;
-            if (later.some(call => call.outcome === "success")) completed++;
+            let again = false, done = false;
+            for (const [key, at] of firstOf) {
+                const [tool, operation] = key.split("\n"), op = operation === "null" || operation === "undefined" ? null : operation;
+                const facts = (scenario.failureFacts?.failures ?? []).filter(fact => fact.tool === tool && (fact.operation ?? null) === op && fact.laterInChat);
+                if (facts.length) {
+                    again ||= facts.some(fact => fact.laterInChat.calls > 0);
+                    done ||= facts.some(fact => fact.laterInChat.completed > 0);
+                    continue;
+                }
+                const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => call.tool === tool && ms(call.startedAt) > at
+                    && ((call.operation ?? null) === op || (op !== null && call.operation == null && targetsOf(call).some(target => target?.path === op))));
+                again ||= later.length > 0;
+                done ||= later.some(call => call.outcome === "success");
+            }
+            if (again) retried++;
+            if (done) completed++;
         }
         const interactions = byInteraction.size;
         const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
@@ -355,7 +371,10 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
     if (details?.length) {
         const wanted = new Set(details.slice(0, MAX_DETAILS));
         const found = analysis.patterns.filter(pattern => wanted.has(pattern.id));
-        return { ...base, details: found.map(pattern => detail(pattern, origin)), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
+        // A request is named once, under its first link: a later pattern's link to the same interaction comes without its request line.
+        const named = new Set();
+        const once = entry => entry.request && (named.has(entry.interactionId) || !named.add(entry.interactionId)) ? (({ request: _request, ...rest }) => rest)(entry) : entry;
+        return { ...base, details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, evidence: item.evidence.map(once) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
     for (const item of items) {
