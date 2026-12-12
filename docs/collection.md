@@ -259,9 +259,14 @@ record. A WSL home is read only while its distribution is already running.
   `mcpServers`) under `installed-plugins`. Files over 1 MiB (config) or
   256 KiB (plugin) aren't read. No chat history, account database,
   `mcp-config.json`, token store or other plugin is opened.
-- **What's kept.** Plugin ID, version, whether it's on, and per server its
-  name, transport, whether it's on and an address with only scheme, host,
-  port and a plain path. User info, query, fragment and a path segment that
+- **What's kept.** Plugin ID, version, whether it's on, and per MCP server
+  it declares its name, transport, an address with only scheme, host,
+  port and a plain path, and whether the home's `disabledMcpServers` turns it
+  off. A server's on/off is kept apart from its plugin's: an enabled plugin can
+  declare a server Copilot's MCP settings turn off. `mcpConfig` says whether the
+  plugin's MCP settings were read, not found or unreadable, so missing or
+  unreadable settings never read as "no server". None of this says a server was
+  reachable or which server handled a past call. User info, query, fragment and a path segment that
   could carry a key are dropped (`partsRemoved`). Credentials, client IDs,
   headers and local commands aren't kept.
 - **When.** A check's reading is saved only when that check commits; a
