@@ -118,6 +118,10 @@ try {
                 store: await getStoreIdentity(), port: Number(new URL(runtime.url).port || 80) };
             process.send({ type: "wire-update-ready", url: runtime.url, runtimeId: runtime.runtimeId,
                 build: runningBinding.build, clientEntry: runtime.clientEntry, store: runningBinding.store }, error => { if (error) void stop(); });
+            // Start menu and desktop entries made for a Windows host this release's installed-launcher host replaced start it
+            // from now on, also right after Update and restart. In the background; a failure leaves them as they were.
+            if (process.platform === "win32") void import("../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs")
+                .then(({ followRunningHost }) => followRunningHost({ port: runningBinding.port })).catch(() => {});
         }
         else console.log(`${PRODUCT_NAME} ready at ${runtime.url}`);
         if (options.contributor) console.log(`Contributor checkout (${options.frontend}); private store: ${context.dataDir}`);
