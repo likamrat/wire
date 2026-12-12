@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { constants, existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -218,6 +218,9 @@ test("the plugin's update mark is WIRE's own", async () => {
     assert.equal(copy.replaceAll("\r\n", "\n"), `${updateMark.trim()}\n`, "regenerate the copy from lib/branding.mjs");
 });
 
+// Holds a host's owner file the way WIRE.exe does, so no one else can open it: libuv's UV_FS_O_EXLOCK (Windows only).
+const holdOwner = home => open(path.join(home, "owner"), constants.O_RDWR | constants.O_CREAT | 0x10000000);
+
 async function fakeHost(port, { owned = false, exe = true, binding = {}, background = true } = {}) {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-host-"));
     const home = path.join(root, "WIRE", "WindowsHost", "abc");
@@ -341,7 +344,8 @@ test("a WIRE already on the port, started any way, is waited for and never start
         // Busy for two health checks, with a host error left by some other start; the tool still gets this WIRE.
         await writeFile(path.join(host.home, "last-error.txt"), "The owned WIRE runtime did not confirm the requested operation.");
         const launcher = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
-            findWire: async () => ++probes > 2 ? { origin: "http://127.0.0.1:4000" } : null, launch: async () => assert.fail("launched") });
+            identify: async () => ({ kind: ++probes > 2 ? "wire" : "silent" }),
+            findWire: async () => probes > 2 ? { origin: "http://127.0.0.1:4000" } : null, launch: async () => assert.fail("launched") });
         assert.deepEqual(await launcher.ensure(), { stage: "ready", url: "http://127.0.0.1:4000/", at: launcher.status().at });
     } finally {
         await host.close();
@@ -380,17 +384,38 @@ test("another program on WIRE's port is named within seconds, not after the 3-mi
         assert.equal(probes, 0);
     }
     // A program that takes WIRE's port and never answers, while this computer's WIRE isn't running: named, not waited on.
+    // Each look costs what it does for real: the quick health check 3 s, findWire's longer wait 21.5 s.
     const host = await fakeHost(4000, { background: false, binding: { quietStart: true } });
     try {
-        let clock = 0, waited = 0;
+        let clock = 0, longWaits = 0;
         const squatted = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, wsl: async () => false,
-            findWire: async () => null, launch: async () => assert.fail("launched"), now: () => clock, sleep: async ms => { waited++; clock += 1000; } });
+            identify: async () => { clock += 3000; return { kind: "silent" }; }, findWire: async () => { longWaits++; clock += 21500; return null; },
+            launch: async () => assert.fail("launched"), now: () => clock, sleep: async ms => { clock += ms; } });
         const result = await squatted.ensure();
         assert.deepEqual([result.stage, result.reason], ["failed", "port-taken"]);
         assert.match(result.message, /Another program is using port 4000/);
-        assert.ok(clock >= 15000 && clock <= 16000, `named after about 15 seconds, not 3 minutes (${clock} ms)`);
-        // The same silence while this computer's WIRE runs is that WIRE starting: it's waited for.
-        const running = await open(path.join(host.home, "owner"), "w");
+        assert.ok(clock >= 10000 && clock <= 15000, `named within about 15 seconds, not 90 (${clock} ms)`);
+        assert.equal(longWaits, 0, "never findWire's 20-second wait while this computer's WIRE isn't running");
+        // A WIRE started some other way that answers during the wait is that WIRE, busy for a moment.
+        let looks = 0;
+        const busy = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, wsl: async () => false, pollMs: 1, sleep: async () => {},
+            identify: async () => ({ kind: ++looks > 2 ? "wire" : "silent" }), findWire: async () => looks > 2 ? { origin: "http://127.0.0.1:4000" } : null,
+            launch: async () => assert.fail("launched") });
+        assert.equal((await busy.ensure()).stage, "ready");
+        // The tools' own look: one quick check, and the longer wait only for a WIRE of this computer's that is running.
+        const { createFindWire } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+        const waits = [];
+        const find = createFindWire({ where: async () => ({ origin: "http://127.0.0.1:4000", port: 4000, source: "registered" }), appData: async () => host.appData,
+            listening: async () => true, probe: async (origin, { timeoutMs = "quick" } = {}) => { waits.push(timeoutMs); return null; } });
+        assert.equal(await find(), null);
+        assert.deepEqual(waits.splice(0), ["quick"]);
+        const findRunning = createFindWire({ where: async () => ({ origin: "http://127.0.0.1:4000", port: 4000, source: "registered" }), appData: async () => host.appData,
+            listening: async () => true, running: async () => true, probe: async (origin, { timeoutMs = "quick" } = {}) => { waits.push(timeoutMs); return null; } });
+        assert.equal(await findRunning(), null);
+        assert.deepEqual(waits, ["quick", 20000], "a running WIRE of this computer's that is busy gets the longer wait");
+        // The same silence while this computer's WIRE runs (WIRE.exe holds its owner file, on Windows) is that WIRE starting: it's waited for.
+        if (process.platform !== "win32") return;
+        const running = await holdOwner(host.home);
         try {
             let probes = 0;
             const starting = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, wsl: async () => false, pollMs: 1, sleep: async () => {},
@@ -867,16 +892,86 @@ test("an installation first set up before v0.2.16 starts through its updated rel
         const next = start();
         assert.equal((await next.launcher.ensure()).stage, "ready");
         assert.deepEqual([next.upgrades, next.launches], [[], ["\"C:\\Local\\WIRE\\WindowsHost\\def\\WIRE.exe\" start-quiet"]], "once is enough");
+        assert.deepEqual(next.relinks, [upgraded], "entries the first start couldn't change follow it on a later start");
         // An installation without a settled installed release: its launcher refuses before starting, and the original host starts.
         const refused = start({ refuse: true });
         assert.equal((await refused.launcher.ensure()).stage, "ready");
         assert.deepEqual(refused.launches, ["\"C:\\Local\\WIRE\\WindowsHost\\def\\WIRE.exe\" start-quiet", "\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\""]);
+        assert.deepEqual(refused.relinks, [], "a start the original host took over moves no entry");
         // A launcher that already reopens after a restart needs nothing.
         await writeFile(path.join(installation, "lib", "update-launch-state.mjs"), "export function interruptedChild(directory) {}");
         assert.equal(await releaseInstaller({ root: installation, installed: false }), null);
     } finally {
         await host.close();
         await rm(installation, { recursive: true, force: true });
+    }
+});
+
+test("every Start menu and desktop entry for a replaced host starts the installed release's host, one writer at a time", { skip: process.platform !== "win32" && "Windows shortcuts" }, async () => {
+    const { relinkToInstalled } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const { execFileSync } = await import("node:child_process");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-entries-"));
+    const appData = { windows: root, local: root };
+    const programs = path.join(root, "Programs"), desktop = path.join(root, "Desktop");
+    const hostDir = name => path.join(root, "WIRE", "WindowsHost", name);
+    const binding = { root: "C:\\Local\\WorkIQEvidence\\installation-main-v0.2.10", store: "C:\\Local\\WorkIQEvidence\\data", port: 4000 };
+    for (const [name, extra] of [["old", { installed: false }], ["new", { installed: true, quietStart: true }], ["dev", { developmentMain: true }],
+        ["other", { installed: false, store: "C:\\Elsewhere\\data" }]]) {
+        await mkdir(hostDir(name), { recursive: true });
+        await writeFile(path.join(hostDir(name), "binding.json"), JSON.stringify({ ...binding, ...extra }));
+        await writeFile(path.join(hostDir(name), "WIRE.exe"), "");
+    }
+    const exe = name => path.join(hostDir(name), "WIRE.exe");
+    // Each layout a pre-v0.2.16 installation can have: by hand in Programs (WIRE, Stop WIRE) or on the desktop, and setup's WIRE folder.
+    const entries = [[path.join(programs, "WIRE.lnk"), "old", ""], [path.join(programs, "Stop WIRE.lnk"), "old", "stop"],
+        [path.join(programs, "WIRE", "Start WIRE.lnk"), "old", ""], [path.join(programs, "WIRE", "Stop WIRE.lnk"), "old", "stop"],
+        [path.join(desktop, "Start WIRE.lnk"), "old", ""], [path.join(programs, "Dev WIRE.lnk"), "dev", ""], [path.join(programs, "Other WIRE.lnk"), "other", ""]];
+    const shell = script => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$sh = New-Object -ComObject WScript.Shell; ${script}`], { encoding: "utf8" });
+    const quote = text => `'${text.replaceAll("'", "''")}'`;
+    await mkdir(path.join(programs, "WIRE"), { recursive: true });
+    await mkdir(desktop, { recursive: true });
+    shell(entries.map(([file, host, args]) => `$s = $sh.CreateShortcut(${quote(file)}); $s.TargetPath = ${quote(exe(host))}; $s.Arguments = ${quote(args)}; `
+        + `$s.WorkingDirectory = ${quote(hostDir(host))}; $s.Description = 'Mine'; $s.Save();`).join(" "));
+    const read = () => JSON.parse(shell(`@(${entries.map(([file]) => quote(file)).join(",")}) | % { $s = $sh.CreateShortcut($_); `
+        + "[pscustomobject]@{ target = $s.TargetPath; args = $s.Arguments; dir = $s.WorkingDirectory; description = $s.Description } } | ConvertTo-Json"));
+    const host = { home: hostDir("new"), exe: `"${exe("new")}"`, installed: true, binding: { ...binding, installed: true } };
+    const folders = [{ path: programs, depth: 2 }, { path: desktop, depth: 0 }];
+    try {
+        const before = read();
+        // Another chat is pointing the entries at this host now: this one changes nothing.
+        const lock = path.join(root, "WIRE", "entries.lock");
+        await writeFile(lock, "");
+        assert.equal(await relinkToInstalled(host, { appData, folders }), null);
+        assert.deepEqual(read(), before);
+        await rm(lock);
+        const changed = await relinkToInstalled(host, { appData, folders });
+        assert.deepEqual(changed.map(file => path.relative(root, file)).sort(), entries.slice(0, 5).map(([file]) => path.relative(root, file)).sort());
+        assert.deepEqual(read(), entries.map(([, name, args], index) => index < 5
+            ? { target: exe("new"), args, dir: hostDir("new"), description: "Mine" }
+            : { target: exe(name), args, dir: hostDir(name), description: "Mine" }), "names, places and stop arguments kept; a development or other installation's entry untouched");
+        assert.equal(existsSync(lock), false);
+        assert.deepEqual(await relinkToInstalled(host, { appData, folders }), [], "nothing left to change");
+        assert.deepEqual(await relinkToInstalled({ ...host, installed: false }, { appData, folders }), [], "only an installed-launcher host gets entries");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a WIRE already running through its installed-launcher host gets its entries once per plugin process", async () => {
+    const host = await fakeHost(4000, { background: false, binding: { installed: true, quietStart: true } });
+    const relinks = [];
+    const launcher = createLauncher({ port: 4000, appData: async () => host.appData, findWire: async () => null, relink: async chosen => { relinks.push(chosen.home); return []; } });
+    try {
+        assert.equal(await launcher.followRunning(), null, "not running: nothing to follow");
+        if (process.platform !== "win32") return;
+        const owner = await holdOwner(host.home);
+        try {
+            const again = createLauncher({ port: 4000, appData: async () => host.appData, findWire: async () => null, relink: async chosen => { relinks.push(chosen.home); return []; } });
+            await Promise.all([again.followRunning(), again.followRunning()]);
+            assert.deepEqual(relinks, [host.home]);
+        } finally { await owner.close(); }
+    } finally {
+        await host.close();
     }
 });
 

@@ -5,11 +5,12 @@
 // start is never repeated automatically.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { open, readdir, readFile, stat } from "node:fs/promises";
+import { open, readdir, readFile, rm, stat } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { isWsl } from "./wire-transport.mjs";
+import { probeWire } from "./wire-runtime.mjs";
 
 const run = promisify(execFile);
 const POWERSHELL = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
@@ -105,12 +106,73 @@ export async function upgradeHost(binding, installer, { exec = run } = {}) {
 // The installed release's launcher refused before starting anything: there's no settled installed release to start.
 const RELEASE_LAUNCHER_REFUSED = /No settled installed release|does not support starting its own launcher|requires the original clean official main installation|did not confirm a clean stop/i;
 
-// Points the existing Start WIRE and Stop WIRE entries at this host. A WIRE without them gets none.
-async function relinkStartMenu(host) {
-    const folder = process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "WIRE") : null;
-    if (!folder || !existsSync(path.join(folder, "Start WIRE.lnk"))) return false;
-    const { addStartMenu } = await import("./wire-setup.mjs");
-    return addStartMenu({ host: path.join(host.home, "WIRE.exe"), port: host.binding.port, folder });
+// The WIRE.exe files (Windows paths) of the hosts an installed-launcher host replaced: same installation, data folder and
+// port, starting the original download's launcher. A development host or another installation's host is never one of them.
+async function replacedHosts(host, appData) {
+    const base = path.join(appData.local, "WIRE", "WindowsHost"), own = path.basename(host.home);
+    const same = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+    const replaced = [];
+    for (const name of await readdir(base).catch(() => [])) {
+        if (name === own || name.startsWith("install-")) continue;
+        try {
+            const binding = JSON.parse(await readFile(path.join(base, name, "binding.json"), "utf8"));
+            if (binding.installed || binding.developmentMain || binding.port !== host.binding.port
+                || !same(binding.root, host.binding.root) || !same(binding.store, host.binding.store)) continue;
+            replaced.push(`${appData.windows}\\WIRE\\WindowsHost\\${name}\\WIRE.exe`);
+        } catch {}
+    }
+    return replaced;
+}
+
+// Rewrites every shortcut to a replaced host's WIRE.exe so it starts this host's instead, keeping its name, place, arguments
+// (none to start, stop to stop) and description. Looks wherever people open WIRE outside Copilot: the Start menu, with
+// setup's WIRE folder and the Startup folder, and the desktop, where WIRE's own instructions suggest making them by hand.
+const RELINK = `$ErrorActionPreference = 'Stop'
+$job = $env:WIRE_RELINK | ConvertFrom-Json
+$shell = New-Object -ComObject WScript.Shell
+$folders = if ($job.folders) { $job.folders } else { @(@{ path = [Environment]::GetFolderPath('Programs'); depth = 2 }, @{ path = [Environment]::GetFolderPath('Desktop'); depth = 0 }) }
+foreach ($folder in $folders) {
+    if (-not $folder.path -or -not (Test-Path -LiteralPath $folder.path)) { continue }
+    foreach ($file in Get-ChildItem -LiteralPath $folder.path -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction SilentlyContinue) {
+        try {
+            $s = $shell.CreateShortcut($file.FullName)
+            $old = @($job.from) | Where-Object { $_ -ieq $s.TargetPath } | Select-Object -First 1
+            if (-not $old) { continue }
+            $s.TargetPath = $job.to
+            if ($s.WorkingDirectory -ieq (Split-Path $old)) { $s.WorkingDirectory = Split-Path $job.to }
+            if ($s.IconLocation.StartsWith("$old,", [StringComparison]::OrdinalIgnoreCase)) { $s.IconLocation = $job.to + $s.IconLocation.Substring($old.Length) }
+            $s.Save()
+            "WIRE-RELINKED: $($file.FullName)"
+        } catch { "WIRE-RELINK-FAILED: $($file.FullName): $($_.Exception.Message)" }
+    }
+}`;
+
+// Points every Start menu and desktop entry for the hosts an installed-launcher host replaced at that host, so after a
+// restart each of them starts the installed release through the launcher that reopens it. Returns the entries changed, or
+// null when another chat is changing them now: one writer at a time.
+export async function relinkToInstalled(host, { appData, folders = null, exec = run, lockMs = 120000 } = {}) {
+    if (!host?.installed || !host.exe || host.binding?.developmentMain || isWsl() || !appData) return [];
+    const from = await replacedHosts(host, appData);
+    if (!from.length) return [];
+    const lock = path.join(appData.local, "WIRE", "entries.lock");
+    let held;
+    try { held = await open(lock, "wx"); }
+    catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        // A lock left by a chat that ended without removing it stops nobody for long.
+        if (Date.now() - (await stat(lock)).mtimeMs < lockMs) return null;
+        await rm(lock, { force: true });
+        held = await open(lock, "wx");
+    }
+    try {
+        const job = { from, to: `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(host.home)}\\WIRE.exe`, folders };
+        const { stdout } = await exec("powershell.exe", [...POWERSHELL, RELINK],
+            { windowsHide: true, timeout: 60000, env: { ...process.env, WIRE_RELINK: JSON.stringify(job) } });
+        return stdout.split(/\r?\n/).filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
+    } finally {
+        await held.close();
+        await rm(lock, { force: true });
+    }
 }
 
 // True while a host holds its owner file: WIRE is starting, running or stopping.
@@ -281,15 +343,36 @@ export async function wslInstalled({ exec = run, wsl = isWsl(), platform = proce
 export const portTaken = port => `Another program is using port ${port}, so WIRE can't start there. Close that program, then open WIRE again.`;
 export const portIncompatible = port => `The WIRE on port ${port} is a version this plugin can't read. Update WIRE (Settings > General > Update and restart) and the plugin (run copilot plugin update wire@wire), then open WIRE again.`;
 
+// Finds the user's WIRE (wire-runtime.mjs). A WIRE busy with another request can miss the quick health check while it still
+// holds its port, so it gets 20 seconds more to answer before anything calls it missing or starts another. Not when this
+// computer's WIRE for that port isn't running at all: the port is another program's then, and each wait would only delay
+// saying so.
+export function createFindWire({ where, fetchImpl, appData = () => localAppData(), listening = portListening, probe = probeWire, running = hostRunning }) {
+    return async () => {
+        const { origin, port, source } = await where();
+        const quick = await probe(origin, { fetchImpl });
+        if (quick || !await listening(port)) return quick ?? null;
+        if (source !== "wsl") {
+            const own = await findWindowsHost({ port, appData: await appData() }).catch(() => null);
+            if (own && !await running(own)) return null;
+        }
+        return probe(origin, { fetchImpl, timeoutMs: 20000 });
+    };
+}
+
 export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
-    startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = relinkStartMenu,
+    startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = null,
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
     identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-    let current = null;
+    let current = null, following = null;
     let status = { stage: "idle" };
     const set = next => { status = { ...next, at: now() }; return status; };
+    const relinkHost = relink ?? (async host => relinkToInstalled(host, { appData: await appData() }));
+    // Never holds up the start it follows; entries that can't be changed now are tried again next time.
+    const follow = host => { void (async () => relinkHost(host))().catch(() => {}); };
 
     async function attempt() {
+        const began = now();
         // The port the user's WIRE was set up on (wire-locate.mjs), WIRE's usual port when nothing is recorded.
         const { port, source } = await locate();
         // A WIRE already on the port, however it was started, is waited for and never started again.
@@ -300,17 +383,21 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
             if (kind === "other") return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
             if (kind === "incompatible") return set({ stage: "failed", reason: "incompatible", message: portIncompatible(port) });
             // A program that accepts connections on WIRE's port but never answers looks like a WIRE still starting. When
-            // this computer's WIRE for the port isn't running at all, it's another program: say so within seconds.
+            // this computer's WIRE for the port isn't running at all, it's another program: say so within about 15 seconds.
             if (kind === "silent" && source !== "wsl") {
                 const own = await findWindowsHost({ port, appData: await appData() }).catch(() => null);
-                // A WIRE started some other way can be busy for a moment, so it gets 15 seconds to answer.
+                // A WIRE started some other way can be busy for a moment, so it gets until 10 seconds after this start
+                // began to answer. Each look is one quick health check, never findWire's longer wait.
                 if (own && !await hostRunning(own)) {
-                    let answered = false;
-                    for (let tries = 0, until = now() + 15000; tries < 3 || now() < until; tries++) {
-                        if (await findWire() || await hostRunning(own)) { answered = true; break; }
+                    let answer = null;
+                    while (!answer && now() - began < 10000) {
                         await sleep(pollMs);
+                        const { kind: seen } = await identify(port);
+                        if (seen !== "silent") answer = seen;
+                        else if (await hostRunning(own)) answer = "starting";
                     }
-                    if (!answered) return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
+                    if (!answer || answer === "other") return set({ stage: "failed", reason: "port-taken", message: portTaken(port) });
+                    if (answer === "incompatible") return set({ stage: "failed", reason: "incompatible", message: portIncompatible(port) });
                 }
             }
         }
@@ -318,7 +405,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         const inWsl = !running && !host && await wsl();
         if (!running && !host && !inWsl) return set({ stage: "missing" });
         const started = now();
-        let notice = host?.notice ?? null, moved = false;
+        let notice = host?.notice ?? null, byExe = Boolean(host?.exe);
         if (running || host?.exe && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
             set({ stage: "starting", ...(notice && { message: notice }) });
@@ -329,7 +416,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
                 try {
                     await upgrade(host.binding, installer);
                     const upgraded = await findWindowsHost({ port, appData: await appData() });
-                    if (upgraded?.installed) { host = upgraded; moved = true; }
+                    if (upgraded?.installed) host = upgraded;
                 } catch {}
             }
             // Every start the plugin makes is hidden and can't show a dialog, including WSL's.
@@ -340,6 +427,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
             catch (error) {
                 if (!host.quiet || !host.background) return set({ stage: "failed", message: error.message });
                 // App control can refuse WIRE.exe after it was installed; the host's Node.js launcher needs no new executable.
+                byExe = false;
                 notice = `Windows refused to start WIRE.exe${error.windowsCode === undefined ? "" : ` (code ${error.windowsCode})`}; an app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.`;
                 try { await launch(host.background, { hidden: true }); }
                 catch (second) { return set({ stage: "failed", message: `Windows refused to start WIRE.exe and WIRE's Node.js launcher. ${second.message}` }); }
@@ -349,8 +437,8 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         while (now() - started < timeoutMs) {
             const wire = await findWire();
             if (wire) {
-                // Start WIRE and Stop WIRE in the Start menu follow the host that started it.
-                if (moved && host.installed && host.exe) await relink(host).catch(() => {});
+                // The Start menu and desktop entries follow the installed-launcher host that started it, never a host it fell back to.
+                if (host?.installed && byExe) follow(host);
                 return set({ stage: "ready", url: `${wire.origin}/` });
             }
             const error = host ? await lastError(host.home, started) : null;
@@ -373,6 +461,18 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         ensure() {
             if (!current) current = attempt().finally(() => { current = null; });
             return current;
+        },
+        // WIRE already running through an installed-launcher host when this plugin starts: the Start menu and desktop entries
+        // for the host it replaced follow it now, before a restart needs them. Once per plugin process.
+        followRunning() {
+            following ??= (async () => {
+                const { port, source } = await locate();
+                if (source === "wsl" || isWsl()) return null;
+                const host = await findWindowsHost({ port, appData: await appData() });
+                if (!host?.installed || !host.exe || !await hostOwned(host.home)) return null;
+                return relinkHost(host);
+            })().catch(() => null);
+            return following;
         },
     };
 }
