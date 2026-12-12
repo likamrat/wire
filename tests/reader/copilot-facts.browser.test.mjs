@@ -134,3 +134,51 @@ test("Settings and the reader show each source's Work IQ plugin as collection ch
     await expect(app.locator("#sourceWorkIqFacts")).toHaveText("PluginNone installed in this source's Copilot homeAddressNot on this device: a GitHub-managed Work IQ connection isn't defined locally");
     assert.deepEqual(errors, []);
 });
+
+test("the reader shows how a request ended, who ended it, its history trims, model switches and each call's agent, from Copilot's record", { timeout: 60000 }, async t => {
+    const cleanup = [];
+    let runtime, browser;
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    const [kept, older] = records();
+    kept.runFacts = { version: 1, seenFromPrompt: true, gaps: false, closedBy: null, closedAt: null, lastWorkAt: "2026-09-30T12:00:12.000Z", omittedEvents: 0, events: [
+        { eventId: "switch", at: "2026-09-30T12:00:00.500Z", kind: "model-switch", scope: "main", from: "invented-model-a", to: "invented-model-b", source: "model_picker" },
+        { eventId: "trim", at: "2026-09-30T12:00:07.000Z", kind: "compaction", scope: "main", trigger: "threshold", success: true, preTokens: 150000, postTokens: 40000 },
+        { eventId: "limit", at: "2026-09-30T12:00:13.000Z", kind: "error", scope: "main", errorType: "rate_limit", errorCode: "user_model_rate_limited", statusCode: 429,
+            serviceRequestId: "invented-service-request", message: { status: "recorded", text: "Invented rate limit." } },
+    ] };
+    kept.toolCalls = kept.toolCalls.map(call => ({ ...call, agentAttribution: call.toolCallId === "measured"
+        ? { version: 1, scope: "sub-agent", basis: "sub-agent-start", agentName: "explore", agentDisplayName: "Explore" }
+        : { version: 1, scope: "main", basis: "no-selection-recorded" } }));
+    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [kept, older]);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    const open = async id => {
+        await page.locator(`.request-row[data-view-key="request:${id}"] .card-glance-open`).press("Enter");
+        await page.locator("#requestContent [data-tool-call-id]").first().waitFor();
+    };
+    await open("facts-kept");
+    const reader = page.locator("#requestContent");
+    await expect(reader.locator(".reader-run-ending")).toHaveText("How it endedStopped by a Copilot limit: Rate limit (user_model_rate_limited, HTTP 429): Invented rate limit.Ended byCopilot");
+    const call = id => reader.locator(`[data-tool-call-id="${id}"]`);
+    await expect(call("measured").locator(".reader-call-agent")).toHaveText("AgentSub-agent Explore");
+    await expect(call("large").locator(".reader-call-agent")).toHaveCount(0);
+    for (const id of ["large", "failed"]) if (await call(id).locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call(id).locator(".reader-call-toggle").click();
+    await expect(call("large").locator(".reader-call-run")).toHaveText("AgentMain agent (Copilot recorded no agent selection in this chat)");
+    await expect(call("failed").locator(".reader-call-run")).toContainText("Ended byThe Work IQ server");
+    const source = reader.locator('[data-reader-section="source"]');
+    await source.getByRole("button", { name: "Source details", exact: true }).click();
+    const facts = source.locator(".reader-run-facts");
+    await expect(facts).toContainText("Copilot summarized the chat history because the chat was getting full (150,000 → 40,000 tokens)");
+    await expect(facts).toContainText("Model switched from invented-model-a to invented-model-b, by you");
+    await expect(facts).toContainText("(request ID invented-service-request)");
+    await page.locator("#closeContextSidebar").click();
+    await open("facts-older");
+    await expect(reader.locator(".reader-run-ending")).toHaveText("How it endedNot kept: WIRE read this request before it kept how runs end");
+    await reader.locator('[data-reader-section="source"]').getByRole("button", { name: "Source details", exact: true }).click();
+    await expect(reader.locator(".reader-run-facts")).toHaveText("History trimmedNot keptModel switchesNot kept");
+    assert.deepEqual(errors, []);
+});

@@ -7751,6 +7751,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : "Matching context unavailable. The retained interaction follows."));        // The card's badge counts the failures; the reader keeps WIRE's completion sentence, word for word as the WIRE agent reads it.
         const completion = isSelected ? results.runCompletion(scenario.failureFacts) : null;
         if (completion) intro.prepend(el("p", "reader-scope reader-failure-run", completion));
+        // How the request's run ended and who ended it, in the words the WIRE agent uses; a derived ending says so itself.
+        const requestRun = isSelected ? scenario.runFactsReading?.run : null;
+        if (requestRun) {
+            const ending = fields(requestRun.kept ? [["How it ended", requestRun.plain.ending], ["Ended by", requestRun.plain.endedBy]] : [["How it ended", requestRun.text]]);
+            ending.classList.add("reader-run-ending");
+            const anchor = intro.querySelector(".reader-failure-run");
+            if (anchor) anchor.after(ending); else intro.prepend(ending);
+        }
         const requestText = el("section", isSelected ? "request-original" : "request-context-prompt");
         requestText.append(readerText(scenario.userPrompt, {
             key: "request:" + scenario.scenarioId, mode: "complete", initialOpen: true, contentFirst: true, scenario,
@@ -7802,6 +7810,22 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (setup) readerFacts.append(fields([["Copilot version", setup.kept ? setup.copilotVersion ?? "Not recorded" : "Not kept"]]));
         const workIqFacts = isSelected ? workIqSourceFields(scenario, origin, selectedOrdinals) : null;
         if (workIqFacts) readerFacts.append(workIqFacts);
+        // What else Copilot recorded while this request ran: history trims, model switches, its errors with the IDs its
+        // server logs use, warnings and sub-agents that failed. "None" holds only when WIRE read the whole run.
+        const runFacts = isSelected ? scenario.runFactsReading?.run : null;
+        if (runFacts) {
+            const at = value => value ? `${time.formatTime(value, workspaceState.scope.timeContext)}: ` : "";
+            const timed = items => items.length ? items.map(item => at(item.at) + item.text).join("; ") : null;
+            const ids = error => [error.serviceRequestId && `request ID ${error.serviceRequestId}`, error.providerCallId && `provider call ID ${error.providerCallId}`].filter(Boolean).join(", ");
+            const details = fields(!runFacts.kept ? [["History trimmed", "Not kept"], ["Model switches", "Not kept"]] : [
+                ["History trimmed", runFacts.trims.length ? timed(runFacts.trims) : runFacts.plain.trims],
+                ["Model switches", runFacts.modelSwitches.length ? timed(runFacts.modelSwitches) : runFacts.plain.modelSwitches],
+                ["Copilot errors", runFacts.errors.length ? runFacts.errors.map(error => at(error.at) + error.text + (ids(error) ? ` (${ids(error)})` : "")).join("; ") : null],
+                ["Copilot warnings", timed(runFacts.warnings)],
+                ["Sub-agents that didn't finish", timed(runFacts.subAgents)]]);
+            details.classList.add("reader-run-facts");
+            readerFacts.append(details);
+        }
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
             : sourceProject.sessionId || sourceProject.sourceSessionId ? "No project associated" : "Not recorded"]]));
         (isSelected ? sourceSection.body : requestText).append(readerFacts);
@@ -7962,6 +7986,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 value.append(cue); line.append(el("dt", "", "Result"), value);
                 serviceValues.append(line);
             }
+            // Which agent made this call and who ended it, from Copilot's record of this call alone.
+            const callRun = scenario.runFactsReading?.calls?.[tool.toolCallId] ?? null;
+            if (callRun?.agent?.scope === "sub-agent") {
+                const line = el("div", "card-identity-field reader-call-agent");
+                line.append(el("dt", "", "Agent"), el("dd", "card-identity-values", callRun.agent.text));
+                serviceValues.append(line);
+            }
             if (serviceValues.childElementCount) heading.querySelector(".reader-call-secondary").prepend(serviceValues);
             if (attribution && attribution.kind !== "operation") {
                 const context = el("p", "reader-call-evidence reader-attribution-context", attribution.text);
@@ -8055,6 +8086,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         ["Copilot's failure record", copilotCall.copilotFailure ? words.failureRecord(copilotCall.copilotFailure) : null]]);
                 details.classList.add("reader-copilot-details");
                 expert.append(details);
+            }
+            if (callRun) {
+                const runFields = fields([["Agent", callRun.agent?.text], ["Ended by", callRun.endedBy?.text]]);
+                runFields.classList.add("reader-call-run");
+                if (runFields.childElementCount) expert.append(runFields);
             }
             const input = recordedInput(tool, visibility);
             if (!input.targets) {
