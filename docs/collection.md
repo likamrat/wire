@@ -547,6 +547,35 @@ a later cycle, at most three times. Only these facts are added, and only to
 calls whose completion ID, time and outcome match. No Check or Confirm is
 needed.
 
+#### Next-page markers and repeated fetches
+
+For each Work IQ call, WIRE keeps whether its result pointed to another page
+(`nextPage`, `web/fetch-patterns.mjs`). It checks only whether a next-page key
+such as `@odata.nextLink` exists in a successful entry's body. It never keeps
+the link, its token or any result content.
+
+- **Present** or **absent**: WIRE read the page information of every
+  successful entry.
+- **Unavailable**: WIRE couldn't read it. The result went to a file, has no
+  page structure, or was only partly readable. Unavailable is never absent.
+- **Not kept**: the call was saved before WIRE kept this. An older saved
+  call's recorded next-page marker still reads as present.
+
+Analyze reads each request's calls together, in time order. A later call to
+an operation that an earlier call already fetched is one of these:
+
+- **Next page**: the earlier result pointed to another page, and the later
+  call asked for one after the earlier call finished.
+- **Fetched again**: the same request or page again, or the same operation
+  started over without a page.
+- **Can't tell**: the later call asked for a page, but the earlier page
+  information wasn't available, or the earlier result had no next page.
+
+Request arguments are compared in memory only. WIRE also notes when a result
+saved to a file, or a main-chat history trim recorded between the two calls,
+came before a repeat. It states the order, never a cause. Trims WIRE didn't
+keep are never read as none.
+
 ### Event reading and committed progress
 
 The reader follows this order:
