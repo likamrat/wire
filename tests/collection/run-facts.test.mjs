@@ -1,0 +1,175 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { privateFixture } from "../support/helpers.mjs";
+import { createCollector } from "../../lib/collector.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { createRunFold, retainRunEvent } from "../../lib/run-facts.mjs";
+import { runReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts } from "../../web/run-facts.mjs";
+
+// Invented chat, in the persisted event shapes of the Copilot SDK's session-events schema.
+const sourceId = "55555555-5555-4555-8555-555555555555";
+const encoded = events => events.map(event => JSON.stringify(event) + "\n").join("");
+
+function chat() {
+    const now = Date.now() - 120000;
+    let n = 0;
+    const event = (id, type, data, extra = {}) => ({ id, type, timestamp: new Date(now + 100 * ++n).toISOString(), data, ...extra });
+    const call = (k, extra = {}, end = { success: true, result: { content: "{}" } }) => [
+        event(`start-${k}`, "tool.execution_start", { toolCallId: `call-${k}`, toolName: "workiq-fetch", mcpToolName: "fetch", mcpServerName: "workiq",
+            turnId: "turn", arguments: { entityUrls: [`/me/messages/invented-${k}`] } }, extra),
+        event(`end-${k}`, "tool.execution_complete", { toolCallId: `call-${k}`, turnId: "turn", ...end }, extra),
+    ];
+    const turn = (id, extra = {}, data = {}) => event(id, "assistant.turn_start", { turnId: "turn", ...data }, extra);
+    return [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString(), copilotVersion: "1.0.300" }),
+        // Request 1: a model switch, a history trim between two calls, then a Copilot rate limit.
+        event("p1", "user.message", { content: "Read my invented mail.", messageId: "m1" }),
+        event("switch", "session.model_change", { previousModel: "model-a", newModel: "model-b", source: "model_picker",
+            previousReasoningEffort: "high", reasoningEffort: "medium", providerRouting: { secret: "never kept" } }),
+        turn("t1"), ...call(1),
+        event("trim-start", "session.compaction_start", { compactionAttemptId: "a1", trigger: "threshold", currentTokens: 150000, tokenLimit: 200000 }),
+        event("trim-end", "session.compaction_complete", { compactionAttemptId: "a1", trigger: "threshold", success: true, preCompactionTokens: 150000,
+            postCompactionTokens: 30000, tokensRemoved: 120000, summaryContent: "Invented private summary.", customInstructions: "Invented instructions.",
+            checkpointPath: "C:\\invented\\path.md" }),
+        turn("t2"), ...call(2),
+        event("limit", "session.error", { errorType: "rate_limit", errorCode: "user_model_rate_limited", statusCode: 429, originatingMessageId: "m1",
+            serviceRequestId: "svc-1", message: "Invented rate limit message.", stack: "Error: at invented.js:1" }),
+        // Request 2: a sub-agent runs a call, and you stop the request.
+        event("p2", "user.message", { content: "Ask a helper.", messageId: "m2" }),
+        turn("t3"), ...call(6),
+        event("task-start", "tool.execution_start", { toolCallId: "task", toolName: "task", turnId: "turn", arguments: {} }),
+        event("sub-start", "subagent.started", { toolCallId: "task", agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented description." }, { agentId: "child" }),
+        turn("sub-turn", { agentId: "child" }, { parentToolCallId: "task" }),
+        ...call(3, { agentId: "child" }),
+        event("sub-trim", "session.truncation", { performedBy: "BasicTruncator", tokensRemovedDuringTruncation: 500, messagesRemovedDuringTruncation: 2,
+            tokenLimit: 100000, preTruncationMessagesLength: 9, postTruncationMessagesLength: 7, preTruncationTokensInMessages: 1, postTruncationTokensInMessages: 1 }, { agentId: "child" }),
+        event("stop", "abort", { reason: "user_initiated" }),
+        // Request 3: Copilot crashes after a call; the error text carries a credential, so it isn't kept.
+        event("p3", "user.message", { content: "One more.", messageId: "m3" }),
+        turn("t4"), ...call(4, {}, { success: false, error: { message: "Invented failure." } }),
+        event("crash", "session.shutdown", { shutdownType: "error", errorReason: "token=ghp_abcdefghijklmnopqrstuvwxyz0123456789", sessionStartTime: now,
+            codeChanges: {}, modelMetrics: {}, totalApiDurationMs: 0 }),
+        // Request 4: still running.
+        event("p4", "user.message", { content: "Last one.", messageId: "m4" }),
+        turn("t5"), ...call(5),
+    ];
+}
+
+async function installation(t, events) {
+    const { root, context } = await privateFixture(t, []);
+    const config = { appDbPath: path.join(root, "data.db"), sessionRoot: path.join(root, "session-state") };
+    const db = new DatabaseSync(config.appDbPath);
+    try {
+        db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
+        db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(sourceId, "Invented runs", "chat", null, "local");
+    } finally { db.close(); }
+    const file = path.join(config.sessionRoot, sourceId, "events.jsonl");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, encoded(events));
+    const collector = await createCollector(context, { timers: false });
+    t.after(() => collector.close());
+    await collector.configure({ ...config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    return { context, collector, file, config };
+}
+
+async function settle(app) {
+    for (let n = 0; n < 6; n++) {
+        const result = await app.collector.collectNow();
+        if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
+    }
+    const state = await loadBoardState(app.context);
+    const byPrompt = new Map(state.evidence.map(record => [record.userPrompt.sourceEventId, record]));
+    const calls = new Map(state.evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
+    return { state, byPrompt, calls };
+}
+
+test("collection keeps how each request ended, who ended it, trims, model switches and each call's agent", async t => {
+    const app = await installation(t, chat());
+    const { state, byPrompt, calls } = await settle(app);
+    const [one, two, three, four] = ["p1", "p2", "p3", "p4"].map(prompt => runReading(byPrompt.get(prompt)));
+
+    assert.deepEqual([one.ending.kind, one.endedBy.actor, one.ending.errorCode], ["limit", "copilot", "user_model_rate_limited"]);
+    assert.match(one.ending.text, /^Stopped by a Copilot limit: Rate limit \(user_model_rate_limited, HTTP 429\): Invented rate limit message\.$/);
+    assert.equal(one.errors[0].serviceRequestId, "svc-1");
+    assert.deepEqual(one.modelSwitches.map(change => [change.from, change.to, change.by]), [["model-a", "model-b", "you"]]);
+    assert.deepEqual(one.trims.map(trim => [trim.kind, trim.scope, trim.success]), [["compaction", "main", true]], "a start and its completion are one trim");
+    assert.deepEqual(historyTrims(byPrompt.get("p1")), { version: 1, complete: true,
+        events: [{ eventId: "trim-end", at: byPrompt.get("p1").runFacts.events.find(e => e.eventId === "trim-end").at, kind: "compaction", scope: "main" }] });
+    const trimAt = Date.parse(historyTrims(byPrompt.get("p1")).events[0].at);
+    assert.ok(Date.parse(calls.get("call-1").completedAt) < trimAt && trimAt < Date.parse(calls.get("call-2").startedAt), "the trim sits between the two calls by time");
+
+    assert.deepEqual([two.ending.kind, two.endedBy.actor], ["stopped", "you"]);
+    assert.deepEqual(two.trims.map(trim => [trim.kind, trim.scope]), [["truncation", "sub-agent"]]);
+    assert.deepEqual(historyTrims(byPrompt.get("p2")).events.map(trim => trim.scope), ["sub-agent"], "a sub-agent's trim isn't the main chat's");
+    assert.equal(callAgentReading(calls.get("call-3")).text, "Sub-agent Explore");
+    assert.equal(callAgentReading(calls.get("call-1")).text, "Main agent (Copilot recorded no agent selection in this chat)");
+
+    assert.deepEqual([three.ending.kind, three.endedBy.actor], ["crash", "copilot"]);
+    assert.equal(three.ending.text, "Copilot crashed (its reason hidden for privacy)");
+    assert.deepEqual([four.ending.kind, four.endedBy.actor], ["no-end-yet", null]);
+
+    // A period's reading: each request once, not kept apart, trims and switches out of requests read whole.
+    const rows = state.evidence.flatMap(record => record.toolCalls.map(call => ({ toolCallId: call.toolCallId, scenarioId: record.scenarioId,
+        runFacts: rowRunFacts(record), agent: callAgentReading(call) })));
+    const period = summarizeRunFacts(rows);
+    assert.deepEqual([period.interactions, period.notKept.text, period.trimmed.text, period.modelSwitched.text], [5, "20% (1)", "25% (1)", "25% (1)"]);
+    assert.deepEqual(period.endings.map(item => [item.label, item.text]).sort(), [["Copilot crashed", "25% (1)"], ["No end recorded yet", "25% (1)"],
+        ["Stopped by a Copilot limit", "25% (1)"], ["Stopped", "25% (1)"]]);
+    assert.deepEqual(period.agents.byAgent.map(item => [item.label, item.text]), [["Main agent", "83.3% (5)"], ["Sub-agent Explore", "16.7% (1)"]]);
+
+    // Only screened codes, counts, IDs and names are kept: no summary, instructions, path, routing, description or stack.
+    const saved = JSON.stringify(state.evidence);
+    for (const text of ["Invented private summary", "Invented instructions", "invented\\\\path", "never kept", "Invented description", "invented.js", "ghp_"]) {
+        assert.equal(saved.includes(text), false, text);
+    }
+});
+
+test("a request read partway before WIRE kept run facts says not kept, never none", async t => {
+    const events = chat();
+    const app = await installation(t, events.slice(0, events.findIndex(e => e.id === "end-1") + 1));
+    const first = await settle(app);
+    // An older WIRE saved this request without run facts or the chat's run state.
+    await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => ({ ...record,
+        toolCalls: record.toolCalls.map(({ agentAttribution: _a, ...call }) => call) })), importCoverage: first.state.importCoverage }));
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const index = JSON.parse(await fs.readFile(indexFile, "utf8").catch(() => "null"));
+    if (index?.sources?.[sourceId]) { delete index.sources[sourceId].runFactsState; await fs.writeFile(indexFile, JSON.stringify(index)); }
+    await fs.appendFile(app.file, encoded(events.slice(events.findIndex(e => e.id === "end-1") + 1)));
+    const { byPrompt } = await settle(app);
+    const one = runReading(byPrompt.get("p1"));
+    assert.equal(one.kept, true);
+    assert.equal(one.complete, false);
+    assert.equal(one.ending.kind, "limit", "what was read after is still kept");
+    assert.equal(historyTrims(byPrompt.get("p1")).complete, false, "the trim read after is kept, but none can't be claimed for the part before");
+    assert.equal(runReading(byPrompt.get("p4")).complete, true, "a request read after the upgrade is whole");
+});
+
+test("an ending that later work superseded isn't the ending, and a final reply is", () => {
+    const at = s => new Date(Date.UTC(2026, 11, 1, 0, 0, s)).toISOString();
+    const event = (id, type, data, s, extra = {}) => ({ id, type, timestamp: at(s), data, ...extra });
+    const fold = createRunFold();
+    fold.anchor(event("p", "user.message", { messageId: "m" }, 0));
+    for (const e of [event("t1", "assistant.turn_start", { turnId: "1" }, 1),
+        retainRunEvent(event("err", "session.error", { errorType: "query", message: "Invented.", originatingMessageId: "m" }, 2)),
+        event("t2", "assistant.turn_start", { turnId: "2" }, 3),
+        retainRunEvent(event("other", "session.error", { errorType: "quota", originatingMessageId: "someone-else" }, 4))]) fold.observe(e);
+    const record = { runFacts: fold.result().runs.get("p") };
+    assert.equal(runReading(record).ending.kind, "no-end-yet", "work continued after the error, and an error for another request doesn't end this one");
+    const finished = runReading({ ...record, responseTiming: { status: "measured", completedAt: at(5), completionEventId: "end" } });
+    assert.deepEqual([finished.ending.kind, finished.endedBy.actor, finished.errors.length], ["finished", "copilot", 2]);
+    fold.observe({ id: "bye", type: "session.shutdown", timestamp: at(6), data: { wireRunFact: { shutdownType: "routine" } } });
+    assert.equal(runReading({ runFacts: fold.result().runs.get("p"), responseTiming: { status: "measured", completedAt: at(5), completionEventId: "end" } }).ending.kind,
+        "finished", "closing Copilot after the reply isn't how the request ended");
+    assert.deepEqual(runReading({}), { kept: false, text: "Not kept: WIRE read this request before it kept how runs end" });
+    assert.equal(callEndedBy({ tool: "workiq-fetch", toolSucceeded: false, copilotFacts: { version: 1, status: "recorded", failure: { category: "server_error", stage: "invoke" } } }).actor, "work-iq-server");
+    assert.equal(callEndedBy({ tool: "workiq-fetch", toolSucceeded: false, copilotFacts: { version: 1, status: "recorded", failure: { category: "transport_failure" } } }).actor, "network");
+    // A later read that saw a compaction's completion replaces the start an earlier read kept.
+    const start = { version: 1, seenFromPrompt: true, gaps: false, closedBy: null, closedAt: null, lastWorkAt: null, omittedEvents: 0,
+        events: [{ eventId: "s", at: at(1), kind: "compaction", scope: "main", attemptId: "a" }] };
+    const merged = mergeRunFacts(start, { ...start, seenFromPrompt: false, events: [{ eventId: "c", at: at(2), kind: "compaction", scope: "main", attemptId: "a", success: true }] });
+    assert.deepEqual(merged.events.map(e => e.eventId), ["c"]);
+    assert.equal(merged.seenFromPrompt, true);
+});
