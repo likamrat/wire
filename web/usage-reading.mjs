@@ -45,7 +45,14 @@ function textSize(bytes) {
     const tokens = estimate === 0 ? "<1 token" : `~${number(estimate)} ${estimate === 1 ? "token" : "tokens"}`;
     return `${number(bytes)} ${bytes === 1 ? "byte" : "bytes"} (${tokens})`;
 }
-function toolTokenFields(call) {
+// What the call put in the chat. When Copilot sent the full result to a file instead, `fileNote` says so with Copilot's own
+// original size; that size is the file's, so it never stands in for the chat's text or its token estimate.
+function returnedText(call, fileNote = null) {
+    const measured = Number.isSafeInteger(call.returnedTextBytes) && call.returnedTextBytes >= 0 ? textSize(call.returnedTextBytes) : null;
+    if (!fileNote) return measured ?? "Size unavailable";
+    return `${measured ? `${measured} in the chat` : "Not measured in the chat"}; ${fileNote}`;
+}
+function toolTokenFields(call, fileNote = null) {
     const u = call.toolTokens, request = call.requestingModelCharge;
     const split = u && [u.input === null ? "input not recorded" : `${number(u.input)} input`,
         u.output === null ? "output not recorded" : `${number(u.output)} output`].join(", ");
@@ -54,8 +61,7 @@ function toolTokenFields(call) {
         : u.total === null ? split : `${number(u.total)} tokens (${split})`;
     const model = request && `${number(request.total)} ${request.total === 1 ? "token" : "tokens"} (${request.linkedCalls > 1
         ? `shared by ${number(request.linkedCalls)} Work IQ calls; counted once` : "included in the interaction total"})`;
-    return [["Tool operation tokens",usage], ...(request ? [["Requesting model call", model]] : []), ["Returned text", Number.isSafeInteger(call.returnedTextBytes) && call.returnedTextBytes >= 0
-        ? textSize(call.returnedTextBytes) : "Size unavailable"]];
+    return [["Tool operation tokens",usage], ...(request ? [["Requesting model call", model]] : []), ["Returned text", returnedText(call, fileNote)]];
 }
 // With no saved reason, say what the record itself shows and which possibilities that leaves open.
 function unrecordedReason(scenario, formatTime) {
@@ -64,7 +70,7 @@ function unrecordedReason(scenario, formatTime) {
     const saved = Number.isFinite(Date.parse(scenario.capturedAt)) ? ` on ${formatTime(scenario.capturedAt)}` : "";
     return `WIRE saved this interaction${saved} with no model token records and no reason. Either WIRE read it before it counted tokens, or the chat log had no per-request token records for it, as in older Copilot versions.`;
 }
-function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null, helpLink = null, explain = null) {
+function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null, helpLink = null, explain = null, fileNote = () => null) {
     // The reader passes the shared problem-message shape; other callers get the same parts as plain text.
     const limit = (parts, tone = "neutral") => problem ? problem({ ...parts, tone })
         : el("p", "usage-context", [parts.what, parts.why, parts.next].filter(Boolean).join(" "));
@@ -172,13 +178,17 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
     }
     host.classList.add("usage-reading");
     if (tools.length && (sized.length !== 1 || tools.length !== 1)) {
-        host.append(el("p", "usage-context", sized.length ? `Work IQ returned ${textSize(sized.reduce((n,c) => n + c.returnedTextBytes,0))} of text.${sized.length < tools.length ? ` Measured for ${sized.length} of ${tools.length} calls.` : ""}`
+        // A call Copilot sent to a file put only a short text in the chat; its full size isn't in the chat's figure.
+        const filed = tools.filter(c => fileNote(c)).length, sizedFiled = sized.some(c => fileNote(c));
+        const files = filed ? ` ${tools.length === 1 ? "Its full result" : filed === 1 ? "One call's full result" : `${number(filed)} calls' full results`} went to a file instead of the chat.` : "";
+        host.append(el("p", "usage-context", (sized.length ? `${sizedFiled ? "Work IQ calls put" : "Work IQ returned"} ${textSize(sized.reduce((n,c) => n + c.returnedTextBytes,0))} of text${sizedFiled ? " in the chat" : ""}.${sized.length < tools.length ? ` Measured for ${sized.length} of ${tools.length} calls.` : ""}`
             : tools.some(c=>Number.isSafeInteger(c.returnedTextBytes) && c.returnedTextBytes >= 0) ? "Returned-text sizes are available in Call details, but could not be linked to this prompt."
-            : "No returned-text size was saved for this interaction."));
+            : "No returned-text size was saved for this interaction.") + files));
     }
     if (!u && !sized.length) return;
     const steps = [...(u?.steps ?? []).map((s, i) => ({ at: s.at, label: s.model, model: true, answer: u.answer?.step === i, detail: tokenPair(el, s.total - s.tokens.output, s.tokens.output) })),
-        ...sized.map(c => ({ at: c.completedAt, label: `${callLabel(c)} · ${c.tool}`, detail: el("span", "", `${textSize(c.returnedTextBytes)} of returned text`) }))];
+        ...sized.map(c => ({ at: c.completedAt, label: `${callLabel(c)} · ${c.tool}`, detail: el("span", "", fileNote(c)
+            ? `${textSize(c.returnedTextBytes)} of returned text in the chat; ${fileNote(c)}` : `${textSize(c.returnedTextBytes)} of returned text`) }))];
     const timeline = el("ol", "usage-timeline");
     for (const step of steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const row = el("li"), label = step.model ? modelLabel(el, "strong", step.label, resolveName) : el("strong", "", step.label), detail = step.detail;

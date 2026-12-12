@@ -18,6 +18,10 @@ function records() {
             startedAt: "2026-09-30T12:00:06.000Z", toolSucceeded: false, reportedOutcome: "failed", apiResults: [],
             failureEvidence: { version: 1, reason: "error-code-recorded", code: "InternalServerError", messageStatus: "not-supplied", messageSignal: null },
             copilotFacts: { version: 1, status: "recorded", failure: { category: "server_error", stage: "invoke" } } },
+        // Copilot sent this result to a file too; WIRE measured only the text the call put in the chat.
+        { ...call, toolCallId: "measured", startEventId: "measured-start", completionEventId: "measured-end", completedAt: "2026-09-30T12:00:12.000Z",
+            startedAt: "2026-09-30T12:00:10.000Z", returnedTextBytes: 869, usageContextLinked: true,
+            copilotFacts: { version: 1, status: "recorded", savedToFile: { originalBytes: 1354617 }, largeResultLimitBytes: 20480 } },
     ];
     older.toolCalls = [{ ...older.toolCalls[0], completionEventId: "older-end", completedAt: "2026-09-30T12:00:05.000Z" }];
     older.capturedAt = "2026-09-29T12:00:00.000Z";
@@ -50,6 +54,18 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(large.locator(".reader-copilot-details")).toContainText("19.1% (38,211 of 200,000 tokens) when this call finished");
     await expect(failed.locator(".reader-copilot-details")).toContainText("Server error (server_error), during the call (invoke)");
     await expect(failed.locator(".reader-copilot-details")).toContainText("How full the chat wasNot recorded");
+    // The file's original size never reads as the chat's returned text, and a result sent to a file never reads as size unavailable.
+    const measured = reader.locator('[data-tool-call-id="measured"]');
+    if (await measured.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await measured.locator(".reader-call-toggle").click();
+    await expect(large.locator(".technical-detail")).toContainText("Returned textNot measured in the chat; the full result (32 KB) went to a file");
+    await expect(measured.locator(".technical-detail")).toContainText("Returned text869 bytes (~217 tokens) in the chat; the full result (1.3 MB) went to a file");
+    await expect(failed.locator(".technical-detail")).toContainText("Returned textSize unavailable");
+    const usage = reader.locator('[data-reader-section="usage"]');
+    const jump = page.locator(".reader-section-jumps").getByRole("button", { name: "Tokens", exact: true });
+    await jump.focus(); await jump.press("Enter");
+    await expect(usage.locator("h2")).toBeFocused();
+    await expect(usage).toContainText("Work IQ calls put 869 bytes (~217 tokens) of text in the chat. Measured for 1 of 3 calls. 2 calls' full results went to a file instead of the chat.");
+    await expect(usage.locator(".usage-timeline")).toContainText("869 bytes (~217 tokens) of returned text in the chat; the full result (1.3 MB) went to a file");
     const source = reader.locator('[data-reader-section="source"]');
     await source.getByRole("button", { name: "Source details", exact: true }).click();
     await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · High effort");

@@ -93,6 +93,8 @@ export function createCopilotFacts() {
     const copilotFacts = Object.freeze({
         // The call row: what happened, in a few words.
         largeResult: reading => `Large${sizeText(reading.originalBytes) ? ` (${sizeText(reading.originalBytes)})` : ""} · the AI got it as a file instead of reading it in the chat`,
+        // Beside the text the call put in the chat: the original size Copilot recorded belongs to the file, never the chat.
+        fileResult: reading => `the full result${sizeText(reading.originalBytes) ? ` (${sizeText(reading.originalBytes)})` : ""} went to a file`,
         // One level deeper: why, and why it matters.
         whyFile: reading => `Copilot puts results over ${sizeText(reading.largeResultLimitBytes) ?? "its size limit"} in a file instead of in the chat. When that happens, the AI sometimes fetches the same data again.`,
         chatFullness: reading => Number.isSafeInteger(reading.contextTokens) && Number.isSafeInteger(reading.contextTokenLimit) && reading.contextTokenLimit > 0
