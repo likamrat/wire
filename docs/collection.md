@@ -585,10 +585,14 @@ WIRE's readings are kept apart from these records:
   network (`transport_failure`). Otherwise it's "not recorded"; no cause is
   inferred from timing.
 
-A request read before WIRE kept these, or with a history gap inside it, shows
-**Not kept** and never "none". These facts are kept from ordinary collection
-only, from the first read after WIRE began keeping them; earlier requests
-aren't read again for them.
+A request first read partway, or one saved before WIRE kept these, is read
+again from its chat's start with Copilot's call facts (`COPILOT_FACTS_READ_VERSION`),
+in the same bounded pages: requests are placed on the prompts WIRE saved
+interactions for, and a steering message WIRE can't place stops attaching
+events. That read waits while the chat's own reads are catching up, and calls
+added by **Check chats for missing calls** never start it. Nothing else is
+changed. A request whose history file is gone, or with a gap inside it, shows
+**Not kept** and never "none".
 
 #### Next-page markers and repeated fetches
 

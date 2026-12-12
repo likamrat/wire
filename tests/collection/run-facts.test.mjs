@@ -43,6 +43,7 @@ function chat() {
         event("task-start", "tool.execution_start", { toolCallId: "task", toolName: "task", turnId: "turn", arguments: {} }),
         event("sub-start", "subagent.started", { toolCallId: "task", agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented description." }, { agentId: "child" }),
         turn("sub-turn", { agentId: "child" }, { parentToolCallId: "task" }),
+        event("sub-prompt", "user.message", { content: "Invented task prompt.", messageId: "ms" }, { agentId: "child" }),
         ...call(3, { agentId: "child" }),
         event("sub-trim", "session.truncation", { performedBy: "BasicTruncator", tokensRemovedDuringTruncation: 500, messagesRemovedDuringTruncation: 2,
             tokenLimit: 100000, preTruncationMessagesLength: 9, postTruncationMessagesLength: 7, preTruncationTokensInMessages: 1, postTruncationTokensInMessages: 1 }, { agentId: "child" }),
@@ -127,7 +128,7 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     }
 });
 
-test("a request read partway before WIRE kept run facts says not kept, never none", async t => {
+test("a request first read partway is made whole from history still on disk, and with the history gone stays not kept", async t => {
     const events = chat();
     const app = await installation(t, events.slice(0, events.findIndex(e => e.id === "end-1") + 1));
     const first = await settle(app);
@@ -138,13 +139,34 @@ test("a request read partway before WIRE kept run facts says not kept, never non
     const index = JSON.parse(await fs.readFile(indexFile, "utf8").catch(() => "null"));
     if (index?.sources?.[sourceId]) { delete index.sources[sourceId].runFactsState; await fs.writeFile(indexFile, JSON.stringify(index)); }
     await fs.appendFile(app.file, encoded(events.slice(events.findIndex(e => e.id === "end-1") + 1)));
+    const second = await settle(app);
+    const one = runReading(second.byPrompt.get("p1"));
+    assert.deepEqual([one.kept, one.complete, one.ending.kind], [true, true, "limit"]);
+    assert.deepEqual(one.modelSwitches.map(change => change.to), ["model-b"], "the switch before the upgrade is read back from the chat");
+    assert.equal(historyTrims(second.byPrompt.get("p1")).complete, true);
+    // The chat's history file is gone: what wasn't kept stays not kept, never none.
+    await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => record), importCoverage: second.state.importCoverage }));
+    await fs.rm(app.file);
     const { byPrompt } = await settle(app);
-    const one = runReading(byPrompt.get("p1"));
-    assert.equal(one.kept, true);
-    assert.equal(one.complete, false);
-    assert.equal(one.ending.kind, "limit", "what was read after is still kept");
-    assert.equal(historyTrims(byPrompt.get("p1")).complete, false, "the trim read after is kept, but none can't be claimed for the part before");
-    assert.equal(runReading(byPrompt.get("p4")).complete, true, "a request read after the upgrade is whole");
+    assert.equal(runReading(byPrompt.get("p1")).kept, false);
+    assert.equal(historyTrims(byPrompt.get("p1")), null);
+});
+
+test("an interaction saved before WIRE kept run facts gets them from history still on disk, once, the same as a new read", async t => {
+    const app = await installation(t, chat());
+    const fresh = await settle(app);
+    const kept = record => ({ runFacts: record.runFacts, agents: record.toolCalls.map(call => [call.toolCallId, call.agentAttribution]) });
+    // An older WIRE saved these interactions with no run facts, no agents and no run state for the chat.
+    await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => ({ ...record,
+        toolCalls: record.toolCalls.map(({ agentAttribution: _a, ...call }) => call) })), importCoverage: fresh.state.importCoverage }));
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
+    delete index.sources[sourceId].runFactsState;
+    await fs.writeFile(indexFile, JSON.stringify(index));
+    const { state } = await settle(app);
+    assert.deepEqual(state.evidence.map(kept), fresh.state.evidence.map(kept));
+    assert.equal(runReading(state.evidence.find(record => record.userPrompt.sourceEventId === "p1")).complete, true);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
 });
 
 test("an ending that later work superseded isn't the ending, and a final reply is", () => {
