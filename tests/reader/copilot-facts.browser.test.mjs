@@ -122,7 +122,7 @@ test("Settings and the reader show each source's Work IQ plugin as collection ch
     await source.getByRole("button", { name: "Source details", exact: true }).click();
     // The calls ran before the latest check the summary names, so the reader reads the full record instead of guessing.
     await expect(source.locator(".reader-workiq")).toContainText("Work IQ pluginworkiq@copilot-plugins 3.0.0");
-    await expect(source.locator(".reader-workiq")).toContainText("Work IQ addresshttps://workiq.example.test/mcp");
+    await expect(source.locator(".reader-workiq")).toContainText("Work IQ MCP serverworkiq · HTTP · https://workiq.example.test/mcp · on in Copilot's MCP settings");
     assert.equal(detailed.length > 0, true);
     await page.locator("#closeContextSidebar").click();
     await open("facts-older");
@@ -131,7 +131,7 @@ test("Settings and the reader show each source's Work IQ plugin as collection ch
     const app = page.locator("#sourceWorkIq");
     await expect(app).toBeVisible();
     await expect(app.locator("#sourceWorkIqSince")).toHaveText(/^Recorded since Sep 30, 2026, 1:00\s?PM$/);
-    await expect(app.locator("#sourceWorkIqFacts")).toHaveText("PluginNone installed in this source's Copilot homeAddressNot on this device: a GitHub-managed Work IQ connection isn't defined locally");
+    await expect(app.locator("#sourceWorkIqFacts")).toHaveText("PluginNone installed in this source's Copilot homeMCP serverNot on this device: a GitHub-managed Work IQ connection isn't defined locally");
     assert.deepEqual(errors, []);
 });
 

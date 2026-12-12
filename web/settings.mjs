@@ -399,7 +399,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${prefix}WorkIqSince`).textContent = value.since ? `Recorded since ${value.since}` : "";
             const list = $(`${prefix}WorkIqFacts`);
             list.replaceChildren();
-            for (const [label, text] of [["Plugin", value.plugin], ["Address", value.address], ["Last check", value.problem]]) {
+            for (const [label, text] of [["Plugin", value.plugin], ["MCP server", value.address], ["Last check", value.problem]]) {
                 if (!text) continue;
                 const term = document.createElement("dt"), detail = document.createElement("dd");
                 term.textContent = label; detail.textContent = text;

@@ -7229,7 +7229,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             const lead = members => groups.size > 1 && members.every(Number.isSafeInteger) ? `${results.callGroupLabel(members)}: ` : "";
             host.replaceChildren(fields([["Work IQ plugin", [...groups.values()].map(({ value, members }) => lead(members) + value.plugin).join("; ")],
-                ["Work IQ address", [...groups.values()].filter(({ value }) => value.address).map(({ value, members }) => lead(members) + value.address).join("; ")]]));
+                ["Work IQ MCP server", [...groups.values()].filter(({ value }) => value.address).map(({ value, members }) => lead(members) + value.address).join("; ")]]));
             return true;
         };
         const record = workIqRecord?.revision === collection?.revision && workIqRecord.sources ? workIqRecord.sources[origin]?.workIq : null;
