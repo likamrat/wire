@@ -4438,3 +4438,11 @@ test("a comparison never counts the same days on both sides: an overlapping earl
         await wire.close();
     }
 });
+
+test("a closing summary about a link, whatever its words, gives way to WIRE's closing sentence; one with a figure stays", async () => {
+    const { hollow } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    for (const summary of ["Sent the WIRE link for this month's Work IQ calls (Dec 1–11).", "Linked both matches in WIRE.", "Provided a link to open Dec 1 to Dec 12 in WIRE.",
+        "Both matches open in WIRE: [Open in WIRE](http://127.0.0.1:4000/request?record=a)", "Collection status: [Collection status](http://127.0.0.1:4000/collection-status)"]) assert.ok(hollow(summary), summary);
+    for (const summary of ["Found 2 matches for \"atlas\": [Open in WIRE](http://127.0.0.1:4000/request?record=a)", "71.4% (15 of 21) succeeded: [Open in WIRE](http://127.0.0.1:4000/analyze)",
+        "Most calls worked.", "WIRE can't compare models."]) assert.ok(!hollow(summary), summary);
+});

@@ -10,11 +10,16 @@ const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|
 // A sign-off about the work rather than its finding ("Done.", "Completed the analysis.", "Analysis complete.").
 const SIGN_OFF = /^\s*(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|here|all set|ok(ay)?|ready)\b|\b(complete|completed|done|finished)\.?\s*$/i;
 // A summary with nothing of its own: empty, only a link, a pointer to the reply, or sign-offs with no figure.
+// A summary about a link (the link itself, or words about linking or opening something in WIRE) with no figure beyond dates is the link,
+// not the finding: whatever its verb, it gives way to WIRE's closing sentence.
+const LINK_TALK = /\]\(|https?:\/\/|\blink(s|ed)?\b|\bin WIRE\b/i;
+const DATES = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}(?:\s*[–-]\s*\d{1,2})?(?:, \d{4})?/g;
 export const hollow = summary => {
     // The summary's own words: its links (a label and address) say nothing of their own.
     const own = String(summary ?? "").replace(/\[[^\]]*\]\([^)]*\)/g, "").replace(/https?:\/\/\S+/g, "").trim();
     if (!own.replace(/[\s*_`>#.,:;!()[\]-]/g, "")) return true;
     if (POINTER.test(own)) return true;
+    if (LINK_TALK.test(String(summary ?? "")) && !/\d/.test(own.replace(DATES, ""))) return true;
     return !/\d/.test(own) && own.split(/(?<=[.!?:])\s+/).filter(Boolean).every(sentence => SIGN_OFF.test(sentence));
 };
 // Hidden guidance after a WIRE result that hands over an answer: some models write the whole answer into task_complete and no reply.
