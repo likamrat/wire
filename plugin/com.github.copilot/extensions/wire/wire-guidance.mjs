@@ -477,6 +477,8 @@ function copilotAnswer(input, result) {
 // Whether a breakdown group is the model the question names ("when Claude Opus 5.5 was answering").
 const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
 const namedModel = (input, group) => Boolean(input?.modelWords && group?.label && plainWords(input.modelWords).includes(plainWords(group.label)));
+// The heading over each source's Work IQ plugin in a collection status answer about it.
+const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks recorded it:**";
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -793,7 +795,8 @@ const guides = {
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         return {
-            ...((failed.length || result.copilotNotes) && { present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES].filter(Boolean).join(" ") }),
+            ...((failed.length || result.copilotNotes || result.workIq?.line) && { present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
+                result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it."].filter(Boolean).join(" ") }),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
                 tools[0] && day && `How did my ${tools[0]} calls go from ${label(shift(day, -6))} to ${label(day)}?`,
@@ -829,6 +832,8 @@ const guides = {
             ? `${n(coverage.unavailable ?? 0)} of your ${n(coverage.eligible)} saved chats couldn't be read and ${n(coverage.limited ?? 0)} were only partly read; ${link} shows which and why.`
             : null;
         const answerBlock = [lead, ...(unread ? ["", unread.replace(link, "Collection status")] : [])].join("\n");
+        // Asked about the Work IQ plugin: each source's plugin, version and address as WIRE's checks recorded them lead the answer.
+        const workIqFirst = Boolean(input.workIqAsked && result.workIqLines);
         const mustContain = [/^(Yes|No)\b/.exec(verdict)?.[1], clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
         const counted = Boolean(unread) && /\d/.test(unread);
         // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
@@ -839,11 +844,11 @@ const guides = {
             suggestions: [],
         };
         return {
-            answerBlock, mustContain,
+            answerBlock: workIqFirst ? `${WORKIQ_HEAD}\n${result.workIqLines}\n\n${answerBlock}` : answerBlock, mustContain,
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
-            answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
+            answer: `Required: write the reply yourself: ${workIqFirst ? `open with \`${WORKIQ_HEAD}\` and every line of \`workIqLines\` as written (each source's Work IQ plugin, version and address, and the checks that saw them; a source with no plugin is never said to have no Work IQ), then ` : ""}${workIqFirst ? "" : "open with "}\`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },
@@ -1143,12 +1148,14 @@ export function closingOf(tool, out) {
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
-        wire_get_interaction: () => p["this request"] ? `This request: ${p["this request"]}` : null,
+        wire_get_interaction: () => out.workIq?.line ?? (p["this request"] ? `This request: ${p["this request"]}` : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
         wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".") : null,
-        wire_collection_status: () => out.answerBlock && typeof out.reading?.interpretation === "string"
+        wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
+            ? (lines => (lines.find(line => /Work IQ plugin \S+ (version|with no version)/.test(line)) ?? lines[0]).replace(/^- /, "").replace(/\. Seen at WIRE's checks .*$/, ""))(out.workIqLines.split("\n"))
+            : out.answerBlock && typeof out.reading?.interpretation === "string"
             ? out.reading.interpretation.replace(/^(Yes|No)\.\s+/, "").split(/(?<=\.)\s+(?=[A-Z])/).map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part).replace(/\.$/, "")).join("; ") : null,
     }[tool]?.() ?? null;
     // Otherwise the answer's first line with a figure after its reading line.
