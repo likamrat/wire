@@ -106,6 +106,30 @@ test("collection keeps each call's facts and the chat's start setup through the 
     assert.equal(rows.find(r => r.toolCallId === "call-2").copilotFacts.copilotFailure.text, "Server error, during the call");
 });
 
+test("Copilot's experiment signal is kept per call as on, off or not reported, and never stands in for a missing record", async t => {
+    const events = chat();
+    const complete = n => events.find(event => event.id === `end-${n}`).data;
+    complete(1).rte = true; complete(2).rte = false;
+    const app = await installation(t, events);
+    const { state, calls } = await settle(app);
+    assert.equal(calls.get("call-1").copilotFacts.experimentSignal, "on");
+    assert.equal(calls.get("call-2").copilotFacts.experimentSignal, "off-or-not-reported");
+    assert.deepEqual(calls.get("call-3").copilotFacts, { version: 1, status: "not-recorded" }, "No field, no value, and no telemetry is still not recorded");
+    assert.deepEqual(recordedCallFacts(undefined, true), { version: 1, status: "not-recorded", experimentSignal: "on" },
+        "The signal alone doesn't make Copilot's other details recorded");
+    const rows = buildActivitySelection(state.evidence, { layer: "tool", filters: { scope: "all" } }).rows;
+    const reading = id => rows.find(r => r.toolCallId === id).copilotFacts;
+    assert.equal(reading("call-1").experimentSignal, "on");
+    assert.match(reading("call-1").plain.experimentSignal, /part of an experiment\. Copilot doesn't record which one\./);
+    assert.match(reading("call-2").plain.experimentSignal, /doesn't rule one out/);
+    assert.equal(reading("call-3").experimentSignal, null);
+    assert.match(reading("call-3").plain.experimentSignal, /^Not available/);
+    const summary = summarizeCopilotFacts(rows).experimentSignal;
+    assert.deepEqual([summary.on.text, summary.offOrNotReported.text, summary.notAvailable.text], ["33.3% (1)", "33.3% (1)", "33.3% (1)"]);
+    assert.equal(callFactsReading({ copilotFacts: { version: 1, status: "not-recorded", experimentSignal: "treatment-b" } }).experimentSignal, null,
+        "A kept value WIRE doesn't recognise is dropped, never shown");
+});
+
 test("a chat that started without an effort setting reads as not recorded, not as a value", async t => {
     const app = await installation(t, chat({ start: { copilotVersion: "1.0.200" } }));
     const { state } = await settle(app);

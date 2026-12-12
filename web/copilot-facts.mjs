@@ -20,8 +20,15 @@ export function createCopilotFacts() {
         metrics: ["large_output_threshold_bytes", "context_token_limit", "context_current_tokens"],
     });
 
+    // Copilot's per-request experiment signal on the model request behind a call (its `rte` field: the service's
+    // treatment or eligibility header). Copilot records `false` when the header was missing too, so "off" never means
+    // "not in an experiment", and Copilot never records which experiment. An absent field keeps no value.
+    const EXPERIMENT_SIGNALS = new Set(["on", "off-or-not-reported"]);
+    const experimentSignal = rte => rte === true ? "on" : rte === false ? "off-or-not-reported" : null;
+
     // Screens a completion's telemetry block to the facts WIRE keeps. Never any text from the result.
-    function recordedCallFacts(telemetry) {
+    // The experiment signal sits beside them and doesn't count toward whether Copilot recorded these details.
+    function recordedCallFacts(telemetry, rte) {
         const properties = plain(telemetry?.properties) ? telemetry.properties : {};
         const metrics = plain(telemetry?.metrics) ? telemetry.metrics : {};
         const facts = {};
@@ -36,7 +43,9 @@ export function createCopilotFacts() {
         if (contextTokens !== null) facts.contextTokens = contextTokens;
         const category = code(properties.failure_category), stage = code(properties.failure_stage);
         if (category || stage) facts.failure = { category, stage };
-        return { version: COPILOT_CALL_FACTS_VERSION, status: Object.keys(facts).length ? "recorded" : "not-recorded", ...facts };
+        const signal = experimentSignal(rte);
+        return { version: COPILOT_CALL_FACTS_VERSION, status: Object.keys(facts).length ? "recorded" : "not-recorded", ...facts,
+            ...(signal ? { experimentSignal: signal } : {}) };
     }
 
     // A kept value read back: only well-formed facts survive, so an older or damaged value can't show as a number.
@@ -48,7 +57,8 @@ export function createCopilotFacts() {
         if (plain(value.failure) && (code(value.failure.category) || code(value.failure.stage))) {
             facts.failure = { category: code(value.failure.category), stage: code(value.failure.stage) };
         }
-        return { version: COPILOT_CALL_FACTS_VERSION, status: Object.keys(facts).length ? "recorded" : "not-recorded", ...facts };
+        return { version: COPILOT_CALL_FACTS_VERSION, status: Object.keys(facts).length ? "recorded" : "not-recorded", ...facts,
+            ...(EXPERIMENT_SIGNALS.has(value.experimentSignal) ? { experimentSignal: value.experimentSignal } : {}) };
     }
 
     // The chat's start record: the Copilot version and effort setting it started with. Model switches aren't read.
@@ -112,6 +122,11 @@ export function createCopilotFacts() {
         notRecorded: "Copilot didn't record these details for this call.",
         notKept: "Not kept: WIRE saved this call before it kept these details. They're added from the chat's history while it's still on this computer.",
         effort: setup => !setup?.kept ? "Effort not kept" : setup.reasoningEffort ? `${capital(effortText(setup.reasoningEffort))} effort` : "Effort not recorded",
+        experimentSignal: signal => signal === "on"
+            ? "Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one."
+            : signal === "off-or-not-reported"
+                ? "Copilot's service didn't report an experiment for the AI request behind this call. That doesn't rule one out."
+                : "Not available: WIRE has no record of Copilot's experiment signal for this call.",
     });
 
     // The reading every surface shows (reader, cards, filters, agent tools, reports): one projection.
@@ -127,6 +142,8 @@ export function createCopilotFacts() {
             contextTokens: facts.contextTokens ?? null,
             contextTokenLimit: facts.contextTokenLimit ?? null,
             copilotFailure: facts.failure ? { category: facts.failure.category, stage: facts.failure.stage, text: copilotFailureText(facts.failure) } : null,
+            // "on", "off-or-not-reported", or null when WIRE has no record of it.
+            experimentSignal: facts.experimentSignal ?? null,
         };
         // The reader's own sentences, so the WIRE agent answers in the same words.
         reading.plain = {
@@ -134,6 +151,7 @@ export function createCopilotFacts() {
             whyFile: reading.savedToFile ? copilotFacts.whyFile(reading) : null,
             chatFullness: copilotFacts.chatFullness(reading),
             copilotFailure: copilotFacts.failureSentence(reading.copilotFailure),
+            experimentSignal: copilotFacts.experimentSignal(reading.experimentSignal),
         };
         return reading;
     }
@@ -201,6 +219,11 @@ export function createCopilotFacts() {
             version: 2, calls: calls.length,
             kept: share(kept.length, calls.length), notKept: share(calls.length - kept.length, calls.length),
             notRecorded: share(kept.filter(row => !row.copilotFacts.recorded).length, kept.length),
+            // Copilot's per-request experiment signal, out of the calls WIRE kept facts for. "Off" includes "not reported".
+            experimentSignal: { on: share(kept.filter(row => row.copilotFacts.experimentSignal === "on").length, kept.length),
+                offOrNotReported: share(kept.filter(row => row.copilotFacts.experimentSignal === "off-or-not-reported").length, kept.length),
+                notAvailable: share(kept.filter(row => !row.copilotFacts.experimentSignal).length, kept.length),
+                meaning: "Copilot records whether its service marked each AI request as part of an experiment, never which experiment." },
             savedToFile: { ...share(saved.length, kept.length),
                 byTool: capped([...tools].sort((a, b) => b[1] - a[1]).map(([tool, n]) => ({ tool, ...share(n, saved.length) })), others("tool", "tools", saved.length)),
                 sizes: sizes.length ? { smallest: sizeText(Math.min(...sizes)), median: sizeText(median(sizes)), largest: sizeText(Math.max(...sizes)),
