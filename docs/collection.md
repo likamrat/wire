@@ -525,8 +525,9 @@ keeps only sizes, limits, codes and versions, never result text.
   - the chat context in use and its limit;
   - for a failed call, Copilot's failure type and the step it failed at.
 - **Per interaction**, from the chat's start record: the Copilot version and
-  the reasoning effort the chat started with. Model or effort changes during a
-  chat aren't read.
+  the reasoning effort the chat started with. Model and effort changes during
+  the chat are kept with the request they happened in (see
+  [How a request ran](#how-a-request-ran)).
 - Other telemetry, such as file IDs and tool sources, isn't read.
 
 A missing fact is never zero:
@@ -546,6 +547,48 @@ read in pieces within the cycle's budget; one that didn't fit is read again in
 a later cycle, at most three times. Only these facts are added, and only to
 calls whose completion ID, time and outcome match. No Check or Confirm is
 needed.
+
+#### How a request ran
+
+From the persisted events of each request (its prompt to the next prompt;
+steering stays in the request), WIRE keeps, in time order:
+
+| Copilot event | Kept as |
+| --- | --- |
+| `session.error` | Error type and code, the endpoint's code, HTTP status, Copilot's request IDs and a screened message. An error naming another request's message isn't this request's ending. |
+| `abort` (main agent) | Stop and its reason code, such as `user_initiated`. |
+| `session.shutdown` | Normal or crash, with a screened crash reason. |
+| `session.resume` | Copilot restarted the chat, with the model it resumed with. |
+| `session.compaction_start` / `_complete`, `session.truncation` | History trims: trigger, success, token and message counts and limit. Never the summary, instructions or checkpoint path. |
+| `session.model_change` | From and to model, effort, and who or what switched it (`source`, `cause`). A switch after the previous request's last work is also kept as made before this request. |
+| `session.warning` | Warning type and a screened message. |
+| `subagent.selected` / `deselected` | The main agent's selection. |
+| `subagent.failed`, cancelled `subagent.completed` | The sub-agent's name, outcome and a screened error. |
+
+Each Work IQ call also keeps the agent that ran it: a sub-agent named by
+its own `subagent.started` (linked through the task call), or the main agent
+with the selection recorded before the call. Agent descriptions aren't kept.
+Events Copilot marks ephemeral (`model.call_failure`, `session.idle`,
+`assistant.usage`) are never written to the history file, so nothing depends
+on them.
+
+WIRE's readings are kept apart from these records:
+
+- **How it ended**: the first recorded ending after the request's last
+  main-agent work, or Copilot's final reply (`responseTiming`). Without one,
+  "interrupted" when Copilot restarted the chat after that work, "no end
+  recorded" when the next request started, or "no end recorded yet".
+- **Who ended it**: only what the ending names: you (`user_initiated`),
+  Copilot (its limits, sign-in or policy errors, a crash, or its reply), the
+  model service (capacity or model request errors, HTTP 5xx). For a call,
+  Copilot's failure type names the Work IQ server (`server_error`) or the
+  network (`transport_failure`). Otherwise it's "not recorded"; no cause is
+  inferred from timing.
+
+A request read before WIRE kept these, or with a history gap inside it, shows
+**Not kept** and never "none". These facts are kept from ordinary collection
+only, from the first read after WIRE began keeping them; earlier requests
+aren't read again for them.
 
 ### Event reading and committed progress
 
