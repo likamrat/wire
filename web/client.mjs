@@ -7192,6 +7192,56 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const facts = assessmentFactories.copilotFacts, reading = call?.tool?.startsWith("workiq-") ? facts?.call(call) : null;
         return reading?.savedToFile ? facts.words.fileResult(reading) : null;
     }
+    // A source's full Work IQ plugin record, read once per collection revision when a call predates the latest checks
+    // Collection status carries; until then the summary names only those.
+    let workIqRecord = null;
+    // A collection check's moment, with its date, in the reader's time zone.
+    function collectionMoment(value) {
+        const context = workspaceState.scope?.timeContext || viewerTime;
+        return new Intl.DateTimeFormat(context.locale, { timeZone: context.timeZone, month: "short", day: "numeric", year: "numeric",
+            hour: "numeric", minute: "2-digit" }).format(new Date(value));
+    }
+    function fullWorkIqRecord() {
+        const revision = collection?.revision, publication = api.publicationToken();
+        if (workIqRecord?.revision === revision && workIqRecord.publication === publication) return workIqRecord;
+        const record = workIqRecord = { revision, publication, sources: null };
+        record.pending = api("/api/collection/status", { details: true })
+            .then(status => { if (api.isCurrent(publication)) record.sources = status?.sources ?? {}; })
+            .catch(() => { if (workIqRecord === record) workIqRecord = null; });
+        return record;
+    }
+    // The Work IQ plugin and address the interaction's source had when each of its Work IQ calls ran, as WIRE's
+    // collection checks recorded them; a call no check covered says why instead of taking today's value.
+    function workIqSourceFields(scenario, origin, ordinals) {
+        const reading = historyStatus.workIq, calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-") && call.startedAt);
+        const summary = (collection ?? workspaceState.evidence?.collection)?.sources?.[origin]?.workIq;
+        if (!reading || !calls.length || !summary) return null;
+        const when = collectionMoment;
+        const host = el("div", "reader-workiq");
+        const paint = entry => {
+            const values = calls.map(call => ({ call, value: reading.at(entry, call.startedAt, when) }));
+            if (values.some(item => item.value?.state === "not-loaded")) return false;
+            const groups = new Map();
+            for (const { call, value } of values) {
+                const key = JSON.stringify([value.plugin, value.address]);
+                if (!groups.has(key)) groups.set(key, { value, members: [] });
+                groups.get(key).members.push(ordinals.get(call));
+            }
+            const lead = members => groups.size > 1 && members.every(Number.isSafeInteger) ? `${results.callGroupLabel(members)}: ` : "";
+            host.replaceChildren(fields([["Work IQ plugin", [...groups.values()].map(({ value, members }) => lead(members) + value.plugin).join("; ")],
+                ["Work IQ address", [...groups.values()].filter(({ value }) => value.address).map(({ value, members }) => lead(members) + value.address).join("; ")]]));
+            return true;
+        };
+        const record = workIqRecord?.revision === collection?.revision && workIqRecord.sources ? workIqRecord.sources[origin]?.workIq : null;
+        if (paint(record ?? summary)) return host;
+        host.append(fields([["Work IQ plugin", "Reading WIRE's record of earlier checks"]]));
+        const full = fullWorkIqRecord();
+        full.pending.then(() => {
+            const entry = full.sources?.[origin]?.workIq;
+            if (!host.isConnected || !entry || !paint(entry)) host.replaceChildren(fields([["Work IQ plugin", "Not available: WIRE couldn't read its record of earlier checks"]]));
+        });
+        return host;
+    }
     function renderRequest(references) {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return;
@@ -7750,6 +7800,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
         if (setup) readerFacts.append(fields([["Copilot version", setup.kept ? setup.copilotVersion ?? "Not recorded" : "Not kept"]]));
+        const workIqFacts = isSelected ? workIqSourceFields(scenario, origin, selectedOrdinals) : null;
+        if (workIqFacts) readerFacts.append(workIqFacts);
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
             : sourceProject.sessionId || sourceProject.sourceSessionId ? "No project associated" : "Not recorded"]]));
         (isSelected ? sourceSection.body : requestText).append(readerFacts);
@@ -11865,6 +11917,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     collectionSettings = mountCollectionSettings({
         api, ux, validBookmark: paths.validBookmark,
         sourceCollection,
+        workIq: { reading: historyStatus.workIq, when: collectionMoment },
         onConnectionState: state => { connectionState = state; accountUI?.setCollectionState(state); },
         write: writeCollection,
         onCommitted: () => load({ background: true }),

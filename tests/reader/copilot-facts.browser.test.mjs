@@ -80,3 +80,57 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(source).toContainText("Copilot versionNot kept");
     assert.deepEqual(errors, []);
 });
+
+// Invented Work IQ plugin records for the app source: the summary names only the latest check, and the full record an earlier one.
+const plugin = { id: "workiq@copilot-plugins", name: "workiq", marketplace: "copilot-plugins", version: "3.0.0", enabled: true, mcpConfig: "read",
+    servers: [{ name: "workiq", transport: "http", address: "https://workiq.example.test/mcp", enabled: true }] };
+const earlier = { observedAt: "2026-09-30T11:00:00.000Z", confirmedAt: "2026-09-30T12:30:00.000Z", plugins: [plugin] };
+const latest = { observedAt: "2026-09-30T13:00:00.000Z", confirmedAt: "2026-09-30T14:00:00.000Z", plugins: [] };
+const workIq = details => ({ basis: "collection-time", recordedSince: "2026-09-29T20:00:00.000Z", current: latest, lastReadProblem: null,
+    managedConnectorAddress: "not-in-local-configuration", ...(details ? { spans: [earlier, latest] } : { spans: [latest], spanCount: 2 }) });
+
+test("Settings and the reader show each source's Work IQ plugin as collection checks recorded it, never today's value for an earlier call", { timeout: 60000 }, async t => {
+    const cleanup = [];
+    let runtime, browser;
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    const [kept, older] = records();
+    older.toolCalls[0].startedAt = "2026-09-29T12:00:01.000Z";
+    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [kept, older]);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    const detailed = [];
+    await page.route("**/api/collection/status", async route => {
+        const details = route.request().postDataJSON()?.details === true, response = await route.fetch(), body = await response.json();
+        if (details) detailed.push(true);
+        await route.fulfill({ response, json: { ...body, sources: { ...body.sources, app: { ...body.sources?.app, workIq: workIq(details) } } } });
+    });
+    await page.route("**/api/snapshot", async route => {
+        const response = await route.fetch(), body = await response.json();
+        await route.fulfill({ response, json: { ...body, collection: { ...body.collection,
+            sources: { ...body.collection?.sources, app: { ...body.collection?.sources?.app, workIq: workIq(false) } } } } });
+    });
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    const open = async id => {
+        await page.locator(`.request-row[data-view-key="request:${id}"] .card-glance-open`).press("Enter");
+        await page.locator("#requestContent [data-tool-call-id]").first().waitFor();
+    };
+    const reader = page.locator("#requestContent"), source = reader.locator('[data-reader-section="source"]');
+    await open("facts-kept");
+    await source.getByRole("button", { name: "Source details", exact: true }).click();
+    // The calls ran before the latest check the summary names, so the reader reads the full record instead of guessing.
+    await expect(source.locator(".reader-workiq")).toContainText("Work IQ pluginworkiq@copilot-plugins 3.0.0");
+    await expect(source.locator(".reader-workiq")).toContainText("Work IQ addresshttps://workiq.example.test/mcp");
+    assert.equal(detailed.length > 0, true);
+    await page.locator("#closeContextSidebar").click();
+    await open("facts-older");
+    await expect(source.locator(".reader-workiq")).toHaveText(/^Work IQ pluginNot recorded: WIRE started noting this on Sep 29, 2026, 8:00\s?PM, after this call$/);
+    await page.goto(new URL("/settings?section=connection", runtime.url).href);
+    const app = page.locator("#sourceWorkIq");
+    await expect(app).toBeVisible();
+    await expect(app.locator("#sourceWorkIqSince")).toHaveText(/^Recorded since Sep 30, 2026, 1:00\s?PM$/);
+    await expect(app.locator("#sourceWorkIqFacts")).toHaveText("PluginNone installed in this source's Copilot homeAddressNot on this device: a GitHub-managed Work IQ connection isn't defined locally");
+    assert.deepEqual(errors, []);
+});

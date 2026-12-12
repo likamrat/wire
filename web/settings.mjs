@@ -1,5 +1,5 @@
 import { searchFieldMarkup } from "./search-field.mjs";
-import { cliSourceMarkup } from "./cli-source-settings.mjs";
+import { cliSourceMarkup, workIqSourceMarkup } from "./cli-source-settings.mjs";
 import { upcomingSourceMarkup } from "./upcoming-source-settings.mjs";
 import { currentPaletteSwatches, paletteGallery, palettePreview } from "./palette-gallery.mjs";
 import { uxIcons } from "./ux-icons.mjs";
@@ -143,6 +143,7 @@ export const settingsMarkup = `
           ${sourcePathField("sourceSessions", "Chat history folder")}
           </div>
           <p id="sourcePathsHelp" class="settings-help">Prompts are saved on this device. Turn on replies in Privacy &amp; saved data.</p>
+          ${workIqSourceMarkup("source")}
           <div id="sourceUsageRecordsRow" class="source-records">
             <div class="source-records-heading"><div class="source-records-title"><h4><label for="sourceUsageRecords">Token records</label></h4><span id="sourceUsageRecordsState" class="source-records-state"></span></div>
               <label class="settings-switch"><input id="sourceUsageRecords" type="checkbox" role="switch" aria-describedby="sourceUsageRecordsHelp sourceUsageRecordsState sourceUsageRecordsFacts approvalScope"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
@@ -334,7 +335,7 @@ export function mountDisplayTimeSettings({ time, onChange }) {
 }
 
 // Serialized into the local shell. Polls update status, never the in-progress form.
-export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, sourceCollection, onCommitted, validBookmark, onConnectionState }) {
+export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, sourceCollection, onCommitted, validBookmark, onConnectionState, workIq = null }) {
     if (typeof api?.publicationToken !== "function" || typeof api?.isCurrent !== "function") {
         throw new TypeError("Collection Settings requires the shared publication interface.");
     }
@@ -390,6 +391,21 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const dialog = $("sourceChangeDialog");
         const entry = origin => latest()?.config?.cliSources?.[origin] ?? null;
         const state = origin => latest()?.sources?.[origin] ?? null;
+        // Today's Work IQ plugin and address for one source, from when a check first saw them; nothing earlier is implied.
+        function paintWorkIq(prefix, origin) {
+            const host = $(`${prefix}WorkIq`), value = workIq?.reading?.current(state(origin)?.workIq, workIq.when);
+            host.hidden = !value;
+            if (!value) return;
+            $(`${prefix}WorkIqSince`).textContent = value.since ? `Recorded since ${value.since}` : "";
+            const list = $(`${prefix}WorkIqFacts`);
+            list.replaceChildren();
+            for (const [label, text] of [["Plugin", value.plugin], ["Address", value.address], ["Last check", value.problem]]) {
+                if (!text) continue;
+                const term = document.createElement("dt"), detail = document.createElement("dd");
+                term.textContent = label; detail.textContent = text;
+                list.append(term, detail);
+            }
+        }
         function draft(source) {
             const saved = entry(source.origin), status = state(source.origin);
             return drafts.get(source.origin) ?? { sessionRoot: saved?.sessionRoot ?? status?.detected?.sessionRoot ?? "" };
@@ -632,6 +648,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             // Counted tokens live in Analyze; Sources links to this source's activity there only when some is kept.
             $(`${key}Tokens`).hidden = !(status?.interactions > 0);
             $(`${key}ChatStates`).hidden = !saved;
+            paintWorkIq(key, source.origin);
             $(`${key}DeletedChats`).checked = saved?.deletedChats === true;
             $(`${key}DeletedChats`).disabled = !canAct;
             const heading = $(`${key}Source`).querySelector(".source-block-heading");
@@ -652,6 +669,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
                     if (latest()) paintSource(source);
                 }
                 const app = latest()?.config;
+                paintWorkIq("source", "app");
                 runControl($("connectionSource").querySelector(".source-block-heading"), "app", "GitHub Copilot app", approved, app?.appPaused === true,
                     problem(state("app")));
             },
