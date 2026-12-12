@@ -4430,3 +4430,53 @@ test("a comparison never counts the same days on both sides: an overlapping earl
         await wire.close();
     }
 });
+
+test("a failure list names each request's author, model and chat once, keeps separate requests whole, and every call's reason and status", async () => {
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const row = (scenarioId, toolCallId, startedAt, tool, status) => ({ scenarioId, sourceSessionId: "chat-1", toolCallId, startedAt, tool, endpoint: { path: `/${tool}` }, outcome: "failure", status, workload: "Files", sourceOrigin: "app", promptAuthor: "user", responseModel: "m-1" });
+    const call = (toolCallId, message, statusCode) => ({ toolCallId, toolSucceeded: false, failureEvidence: { reason: "error-code-recorded", code: "failure", diagnostic: { status: "recorded", code: "failure", message } }, resultEvidence: { statusCode } });
+    // One request with three failed calls, and a separate request in the same chat, at the same minute, with the same words.
+    const scenario = (id, calls) => ({ scenarioId: id, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: calls, sourceSessionName: "Budget", sourceHost: "copilot-app",
+        originalModel: { status: "recorded", value: "m-1" }, userPrompt: { text: "Summarize the budget thread", sourceTimestamp: "2026-12-03T09:59:00Z", provenance: "human-authored", authorship: { actor: "user" } } });
+    const rows = [row("1", "a1", "2026-12-03T10:00:00Z", "workiq-fetch", 403), row("1", "a2", "2026-12-03T10:01:00Z", "workiq-ask", 500), row("1", "a3", "2026-12-03T10:03:00Z", "workiq-retrieve", 404),
+        row("2", "b1", "2026-12-03T10:02:00Z", "workiq-search", 429)];
+    const data = { revision: 1, modelNames: { "m-1": "Claude Opus 5.5" }, scenarios: [scenario("1", [call("a1", "No permission to access it.", 403), call("a2", "Internal error.", 500), call("a3", "Not found.", 404)]), scenario("2", [call("b1", "Too many requests.", 429)])],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 4, success: 0, failure: 4, unknown: 0, successRate: { percent: 0 } }, calls: rows } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const result = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
+        const lines = result.guided.parts.map(part => part.line);
+        const full = "Request: \"Summarize the budget thread\" · written by you · model Claude Opus 5.5 · \"Budget\" chat, Copilot app · asked Dec 3, 9:59 AM";
+        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : / · Request: "Summarize the budget thread" · same request as above · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
+            "the first request is named in full once; the separate request with the same words is named in full too");
+        assert.equal(lines.join("\n").split("written by you").length - 1, 2, "each request's author once");
+        for (const [recorded, failedAt] of [["HTTP 404, \"Not found.\"", "10:03:00 AM"], ["HTTP 429, \"Too many requests.\"", "10:02:00 AM"], ["HTTP 500, \"Internal error.\"", "10:01:00 AM"], ["HTTP 403, \"No permission to access it.\"", "10:00:00 AM"]])
+            assert.ok(lines.some(line => line.includes(`Recorded: ${recorded}`) && line.includes(`Failed at Dec 3, ${failedAt}`)), `${recorded} keeps its own reason, status and time`);
+        // The data keeps a repeated request's full line for a report's finding; a line that says it in full stands in for it.
+        const sent = resultData(result.textResultForLlm);
+        assert.deepEqual(sent.groups.map(group => group.request === "(in parts)" ? "in parts" : group.request.startsWith("\"Summarize the budget thread\" · written by you") ? "full" : group.request), ["in parts", "in parts", "full", "full"]);
+        assert.ok(sent.groups.every(group => !("requestAgain" in group)));
+    } finally { await server.close(); }
+});
+
+test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const matches = [{ category: "Retained replies", title: "Plan", recorded: "Dec 3, 5:01 PM", field: "title", interactionId: "s1", evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
+        { category: "Recorded actions", title: "workiq-ask", recorded: "Dec 2, 1:00 PM", field: "content", interactionId: "s2", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }];
+    const status = { status: { state: "collecting-on-interval", error: true, lastFailure: { code: "X" } }, times: { lastChecked: "Dec 7, 1:58 PM Los Angeles time", lastNewActivity: "Dec 7, 1:53 PM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" };
+    const closings = {};
+    for (const [tool, input, value] of [["wire_search", { query: "atlas" }, { query: "atlas", total: 25, matches }], ["wire_collection_status", {}, status]]) {
+        const result = await toolResult(tool, input, async () => value);
+        closings[tool] = result.guided.closingSentence;
+        // A summary that is only the answer's link becomes that sentence.
+        const guard = createCompletionGuard(); guard.userMessage({ content: "Where have I seen atlas?" });
+        guard.toolResult(JSON.stringify(result.guided), tool); guard.assistantMessage("The answer, with its links.");
+        assert.deepEqual(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "[Open in WIRE](http://127.0.0.1:4000/request?record=a)" } }), { modifiedArgs: { summary: closings[tool] } }, tool);
+    }
+    assert.equal(closings.wire_search, "WIRE Search found 25 matches for \"atlas\".", "WIRE's total, never the listed part");
+    assert.equal(closings.wire_collection_status, "Its last recorded failure: a check stopped with an error, which WIRE's Collection status page shows in full; it last checked on Dec 7, 1:58 PM Los Angeles time and last found new Work IQ activity on Dec 7, 1:53 PM Los Angeles time.");
+    assert.equal((await toolResult("wire_collection_status", { supporting: true }, async () => status)).guided.closingSentence, undefined, "a supporting check isn't the answer");
+});

@@ -294,11 +294,13 @@ export function forAgent(tool, full) {
     // A group's request or recorded error already in its own part isn't sent twice. Parts are the first groups in order (none when
     // they're another period's, as with partsReading); a later group with the same text keeps it, or it would arrive with no error.
     const own = index => (guided.partsReading ? null : guided.parts?.[index]) ?? null;
-    // A group whose part is a whole line (its kind, link and step too) keeps only what identifies it and its counts.
+    // A group whose part is a whole line (its kind, link and step too) keeps only what identifies it and its counts. A request its line
+    // names only as the same one as above keeps its full line here, for a report's finding; how the line names it is in the line.
     const LINED = new Set(["kindTitle", "copilotFailure", "evidenceUrl", "latest", "httpStatus", "codes", "failedAt", "inRequest", "history"]);
+    const inLine = (index, key, value) => key !== "request" || own(index).line.includes(value);
     const groups = Array.isArray(sent.groups) ? sent.groups.map((group, index) => Object.fromEntries(Object.entries(group)
-        .filter(([key]) => !(own(index)?.line && LINED.has(key)))
-        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && (own(index).line || [own(index).request, own(index).recorded].includes(value)) ? IN_PARTS : value]))) : sent.groups;
+        .filter(([key]) => key !== "requestAgain" && !(own(index)?.line && LINED.has(key)))
+        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && ((own(index).line && inLine(index, key, value)) || [own(index).request, own(index).recorded].includes(value)) ? IN_PARTS : value]))) : sent.groups;
     // Each part reaches the agent as its one ready line: its separate fields would only invite rewording.
     const parts = Array.isArray(sent.parts) && sent.parts.every(part => part?.line) ? sent.parts.map(part => ({ line: part.line })) : sent.parts;
     // The smaller groups reach the agent once, as their ready lines.
@@ -1141,6 +1143,11 @@ export function closingOf(tool, out) {
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_get_interaction: () => p["this request"] ? `This request: ${p["this request"]}` : null,
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
+        // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
+        // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
+        wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".") : null,
+        wire_collection_status: () => out.answerBlock && typeof out.reading?.interpretation === "string"
+            ? out.reading.interpretation.replace(/^(Yes|No)\.\s+/, "").split(/(?<=\.)\s+(?=[A-Z])/).map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part).replace(/\.$/, "")).join("; ") : null,
     }[tool]?.() ?? null;
     // Otherwise the answer's first line with a figure after its reading line.
     const first = () => { const line = String(out.answerBlock ?? "").split("\n").slice(1).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
@@ -1676,7 +1683,7 @@ function failureAnswer(result, reading, suggestions) {
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`, share: shareOf(group.count ?? 1),
         recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
         count: group.count ?? 1, failedAt: group.failedAt ?? null, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
-        request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
+        request: group.requestAgain ?? group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
             const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
             // Every matching call counts: the head says how many and when, from the calls themselves.
@@ -1698,7 +1705,7 @@ function failureAnswer(result, reading, suggestions) {
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, failedAt: group.failedAt ?? null, modelSplit: group.modelSplit ?? null,
-        request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1) });
+        request: group.requestAgain ?? group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // when it was asked and then when it failed, in that order beside each other so neither time is copied as the other,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
@@ -1730,7 +1737,7 @@ function failureLines(failures) {
         const group = idsOnce(given), note = notKeptNote(!group.message && group.noMessage);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
             + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, group.recorded)}"${group.recorded}"${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
-            + (group.request ? ` · Request: ${group.request}` : "");
+            + ((group.requestAgain ?? group.request) ? ` · Request: ${group.requestAgain ?? group.request}` : "");
     };
     return [...all.map(line), ...(failures.moreGroups ? [`- ${failures.moreGroups} smaller failure group${failures.moreGroups === 1 ? "" : "s"}, with ${failures.moreGroups === 1 ? "its" : "their"} recorded errors: ${allFailedLink(failures.wireUrl)}`] : []),
         ...(failures.wireUrl && !failures.moreGroups ? [allFailedLink(failures.wireUrl)] : [])].join("\n");
