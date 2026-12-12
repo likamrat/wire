@@ -7,6 +7,12 @@ const CLI = [
     { origin: "cli-wsl", key: "cliWsl", name: "GitHub Copilot CLI (WSL)" },
 ];
 
+// The Work IQ plugin a source's Copilot home names, as WIRE's collection checks recorded it; one panel per source.
+export const workIqSourceMarkup = prefix => `<div id="${prefix}WorkIq" class="source-records source-workiq" hidden>
+            <div class="source-records-heading"><div class="source-records-title"><h4>Work IQ plugin</h4><span id="${prefix}WorkIqSince" class="source-records-state"></span></div></div>
+            <dl id="${prefix}WorkIqFacts" class="source-records-facts"></dl>
+          </div>`;
+
 function block({ key, origin, name }) {
     return `<section id="${key}Source" class="settings-group source-block" aria-labelledby="${key}SourceName" data-cli-source="${origin}">
         <div class="source-block-heading">
@@ -23,6 +29,7 @@ function block({ key, origin, name }) {
               <button type="button" id="${key}SessionsBrowse" aria-label="Browse for chat history folder">Browse</button></div></div>
           </div>
           <p class="settings-help">Prompts are saved on this device. Turn on replies in Privacy &amp; saved data.</p>
+          ${workIqSourceMarkup(key)}
           <div class="source-records">
             <div class="source-records-heading"><div class="source-records-title"><h4>Token records</h4><span class="source-records-state">From chat history</span></div></div>
             <dl class="source-records-facts"><dt>Reads</dt><dd>The token counts the CLI writes into each chat. Chats from older CLI versions have none, and show tokens as unavailable.</dd></dl>
