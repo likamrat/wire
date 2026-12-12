@@ -270,11 +270,14 @@ to narrow them.
   the model and the chat), when its calls failed, the recorded error word for
   word with its code and status (or why WIRE has no text for it), the Work IQ
   request IDs WIRE kept, how the other calls in that request went, a next step
-  and a link to it in WIRE. Ask for a request ID, code, status or failure time
-  and the answer opens with it. Over weeks or months, failures read as each
-  period's failure rate.
+  and a link to it in WIRE. When several failures come from one request, the
+  list names its author, model and chat once; each later line says it's the
+  same request and keeps its own error and status. Ask for a request ID, code,
+  status or failure time and the answer opens with it. Over weeks or months,
+  failures read as each period's failure rate.
 - **Search.** Answers open with WIRE's total number of matches, and quotes end
-  on whole words, with "…" where WIRE shortened the text.
+  on whole words, with "…" where WIRE shortened the text. The closing line
+  gives the number of matches, never just a link.
 - **Comparisons.** A side with fewer than 5 calls is too little data to judge,
   so the answer gives no verdict.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
