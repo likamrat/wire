@@ -436,6 +436,10 @@ to your results.
   error in full.
 - Tools, requested targets and operations are separate. A search or Copilot
   request doesn't show which apps were used.
+- **Copilot's intention** on a call is Copilot's one-line note of what the
+  call was for, in its own words. It appears only when you've turned on
+  [Save Copilot's call intentions locally](#privacy--saved-data), and only for
+  calls read after that.
 - **Source details** names where the interaction was recorded and its
   identifiers. For a CLI chat, the chat ID works with `copilot --resume`.
 - **Work IQ plugin** and **Work IQ MCP server** in **Source details** are what
@@ -1073,6 +1077,16 @@ See [Refresh and uncertain outcomes](collection.md#refresh-and-uncertain-outcome
   WIRE already has** can fill in a saved call's result. It can't restore
   deleted calls or prompts.
 - With several sources, both show **Sources** so you can leave one out.
+- **Save Copilot's call intentions locally** is off until you turn it on. From
+  then on, WIRE keeps the one line Copilot writes with each Work IQ call to say
+  what the call is for, and shows it under that call in the reader and to the
+  WIRE agent. Earlier calls stay without it. WIRE never reads the model's
+  reasoning, leaves out detected credentials, and doesn't add intentions to
+  Search or reports. **Turn off and delete intentions** deletes every saved
+  intention; your activity and saved reports stay. Deleting activity also
+  deletes its calls' intentions. After you switch to a different source,
+  intentions stop being saved until you turn the setting on again, which
+  deletes the earlier source's intentions.
 
 See [Deletion](collection.md#deletion) and
 [Explicit recollection](collection.md#explicit-recollection).
