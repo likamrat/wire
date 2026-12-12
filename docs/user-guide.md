@@ -508,7 +508,11 @@ total:
 - **Tool operation tokens**: what the tool service reported for that call.
 - **Requesting model call**: the model call that started the tool, already in
   the total. Calls it started together share one charge.
-- **Returned text**: the recorded byte count and a rough token estimate.
+- **Returned text**: how much text the call put in the chat, in bytes, with a
+  rough token estimate. When Copilot sent the full result to a file, it adds
+  the full result's size as Copilot recorded it, such as **869 bytes (~217
+  tokens) in the chat; the full result (634 KB) went to a file**. If WIRE has no
+  size for the chat part, that half reads **Not measured in the chat**.
 
 **Prompt size** counts the characters and UTF-8 bytes of the original prompt,
 including spaces and Markdown; `東京` is 2 characters (6 bytes). It isn't a
