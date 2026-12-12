@@ -2793,6 +2793,8 @@ test("WIRE agent tools say plainly when WIRE is too busy to answer, with WIRE's 
             recorded: `${reason} (WIRE answered 429.)`,
             next: "Close WIRE tabs and panels you aren't using, wait a minute, then ask again.",
         });
+        assert.equal(result.error, "Find failed Work IQ calls (wire_find_failures) didn't finish. WIRE is busy right now and turned this request away. "
+            + `What WIRE recorded: ${reason} (WIRE answered 429.) What you can do: Close WIRE tabs and panels you aren't using, wait a minute, then ask again. Error: wire_busy.`);
     } finally {
         await server.close();
     }
@@ -2824,6 +2826,28 @@ test("WIRE agent tools say in words when WIRE doesn't answer within the wait, ne
     } finally {
         await server.close();
     }
+});
+
+test("a WIRE tool whose WIRE stopped fails in plain words in Copilot's tool details: what happened, which call, what to do", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const server = await listen(json({}));
+    const origin = server.origin;
+    await server.close();
+    const evidence = createWireEvidence({ findWire: async () => ({ origin }), fetchImpl: createWireFetch({ wsl: false }) });
+    const result = await toolResult("wire_query", {}, () => evidence.query({ days: 7 }));
+    assert.equal(result.resultType, "failure");
+    const host = new URL(origin).host;
+    assert.equal(result.error, `Query WIRE activity (wire_query) didn't finish. WIRE didn't answer at ${host}: nothing accepted the connection, so WIRE isn't running or is restarting. `
+        + "WIRE call: POST /api/session. What you can do: Open WIRE so it starts again (the WIRE panel in Copilot, or WIRE from the Start menu), then ask again. Error: wire_unreachable.");
+    assert.deepEqual(JSON.parse(result.textResultForLlm), { responseType: "error", call: "POST /api/session",
+        message: `wire_unreachable: WIRE didn't answer at ${host}: nothing accepted the connection, so WIRE isn't running or is restarting.`,
+        next: "Open WIRE so it starts again (the WIRE panel in Copilot, or WIRE from the Start menu), then ask again." });
+    // An error WIRE didn't name keeps its own words, and a message that already gives a step isn't given a second one.
+    const odd = await toolResult("wire_trends", {}, () => { throw new RangeError("Invalid time value"); });
+    assert.equal(odd.error, "Read WIRE Trends (wire_trends) didn't finish. WIRE couldn't answer this request. What WIRE recorded: Invalid time value. "
+        + "What you can do: Ask again in a moment. If it keeps happening, reopen WIRE.");
+    const own = await toolResult("wire_trends", {}, () => { throw Object.assign(new Error("Trends needs both a start and an end date. Give both."), { code: "invalid_period" }); });
+    assert.equal(own.error, "Read WIRE Trends (wire_trends) didn't finish. Trends needs both a start and an end date. Give both. Error: invalid_period.");
 });
 
 test("the WIRE agent opens only WIRE pages it could have produced", () => {
