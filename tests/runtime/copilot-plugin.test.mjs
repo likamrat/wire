@@ -2277,6 +2277,27 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         await rm(transcripts, { recursive: true, force: true });
     }
     const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
+    // WIRE's closing sentence as the summary, after a reply that gave the link that was asked for: the summary stays as written, never a re-list.
+    const month = { reply: "Write the answer.", reading: { interpretation: "Work IQ tool calls, Dec 1 to Dec 11." },
+        answerBlock: "Work IQ tool calls, Dec 1 to Dec 11.\n\nOverall, 71.4% (15 of 21 Work IQ tool calls) succeeded.\n\n- Files: 23.8% (5 of 21 Work IQ tool calls) of all calls\n- Discovery: 9.5% (2 of 21 Work IQ tool calls) of all calls",
+        mustContain: ["Overall, 71.4% (15 of 21 Work IQ tool calls) succeeded.", "Files: 23.8% (5 of 21 Work IQ tool calls) of all calls"],
+        closingSentence: "Dec 1 to Dec 11: 71.4% (15 of 21 Work IQ tool calls) succeeded." };
+    const linkOnly = "[Open this month's Work IQ calls in WIRE (Dec 1–11)](http://127.0.0.1:4000/analyze?from=2026-12-01&to=2026-12-11)";
+    const linked = createCompletionGuard(); linked.userMessage({ content: "Send me a WIRE link for this month's Work IQ calls." });
+    linked.toolResult(JSON.stringify(month), "wire_query"); linked.assistantMessage(linkOnly);
+    assert.equal(linked.preToolUse({ toolName: "task_complete", toolArgs: { summary: month.closingSentence } }), undefined, "WIRE's closing sentence is the summary as written");
+    const own = linked.preToolUse({ toolName: "task_complete", toolArgs: { summary: "71.4% (15 of 21 Work IQ tool calls) succeeded this month." } });
+    assert.ok(!own || !own.modifiedArgs.summary.includes("Files: 23.8%"), "a link request answered with a link gets no re-list");
+    // The labelled closing line at the end of a result's text counts too.
+    const labelled = createCompletionGuard(); labelled.userMessage({ content: "How did my Work IQ calls go this month?" });
+    labelled.toolResult(`${JSON.stringify({ ...month, closingSentence: undefined })}`, "wire_query");
+    labelled.toolResult(`WIRE's answer…\n\nWIRE's closing sentence for task_complete, not your reply: ${month.closingSentence}`, "wire_reference");
+    labelled.assistantMessage("Dec 1 to Dec 11.");
+    assert.equal(labelled.preToolUse({ toolName: "task_complete", toolArgs: { summary: month.closingSentence } }), undefined);
+    // A reply that truly lacks the answer still gets it back in the summary.
+    const lacking = createCompletionGuard(); lacking.userMessage({ content: "How did my Work IQ calls go this month?" });
+    lacking.toolResult(JSON.stringify(month), "wire_query"); lacking.assistantMessage("Dec 1 to Dec 11.");
+    assert.match(lacking.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Most calls worked." } }).modifiedArgs.summary, /Files: 23\.8%/);
     // A later question WIRE didn't answer, in a chat that used WIRE: its closing summary is the model's own, left as written.
     const later = createCompletionGuard(); later.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
     later.toolResult(JSON.stringify({ reply: "Write the answer.", reading: { interpretation: "Dec 1 to Dec 11" } }), "wire_find_failures");

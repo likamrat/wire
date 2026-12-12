@@ -90,6 +90,11 @@ export const HANDED_OVER = " Copilot handed you this question with a note of its
     + "Requests in that note for Copilot's own use (view identifiers, canvas inputs, file names to open, formats, notes about the answer) get no section and no mention: never write a tool's input (such as a canvas input or `{\"deck\": …}`) into the answer. WIRE's links in the answer are enough, and a saved deck you opened is already beside the chat.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
+// The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
+const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
+const sameText = (a, b) => String(a).replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().replace(/[.!]$/, "") === String(b).replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().replace(/[.!]$/, "");
+// A question that asks for a link to WIRE (or a URL), whatever else it names.
+const LINK_ASKED = /\b(link|url|links|urls)\b/i;
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
 // A rate as WIRE writes it ("77.8% (7 of 9 calls)"); one whose percentage doesn't match its count was retyped wrong.
 const RATE = /(\d+(?:\.\d+)?)% \((\d[\d,]*) of (\d[\d,]*)/g;
@@ -183,6 +188,8 @@ export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
+    // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
+    let closing = null;
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
@@ -226,7 +233,7 @@ export function createCompletionGuard() {
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
             skillsTried = new Set(); skillsPointed = new Set();
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = wireTurn = false; handedText = ""; rates = new Map();
+            evals = saved = closing = null; counted = askedUser = wireTurn = false; handedText = ""; rates = new Map();
         },
         // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
         // post it again, and the closing summary adds nothing it already said.
@@ -259,6 +266,9 @@ export function createCompletionGuard() {
                 for (const match of sentence.matchAll(RATE)) if (rateOk(match) && !rates.has(`${match[2]} of ${match[3]}`)) rates.set(`${match[2]} of ${match[3]}`, sentence.trim());
             }) : value && typeof value === "object" ? Object.values(value).forEach(walk) : null;
             walk(resultData(text));
+            // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
+            const closed = CLOSING.exec(String(text ?? ""));
+            if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
                 // An eval lookup after another WIRE count supports that answer, and a count after an eval lookup is the answer: no eval parts then.
@@ -270,6 +280,7 @@ export function createCompletionGuard() {
                 if (result?.saved === true && typeof result.file === "string") saved = result.file;
                 // An eval result's phrases are WIRE's overall line, carried whole below, not recorded messages.
                 if (result?.evalAnswer) delete result.mustContain;
+                if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) closing = result.closingSentence.trim();
                 hint = { title: title(result?.chartBlock) ?? hint.title, reading: result?.reading?.interpretation ?? hint.reading };
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
@@ -324,11 +335,16 @@ export function createCompletionGuard() {
             if (toolName === "ask_user") askedUser = true;
             if (toolName !== "task_complete" || !wireTurn) return undefined;
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : "";
+            // WIRE's own closing sentence is the summary as written: nothing is added to it.
+            if (closing && sameText(summary, closing)) return undefined;
+            // A reply that gave what was asked for (a link, when a link was asked for) answered: nothing WIRE handed over is
+            // added back to a one-sentence summary, which never becomes a re-list.
+            const answered = LINK_ASKED.test(question) && /\]\(https?:\/\/[^)\s]+\)/.test(replies);
             const pointer = POINTER.test(summary);
-            const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
+            const noChart = !answered && Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
             // A reply at least as long as the answer WIRE handed over already gave it (a report, an analysis): nothing is added back.
             const covered = Boolean(filled(asked ?? {})) && replies.trim().length >= filled(asked ?? {}).length;
-            const needs = !asked || covered ? [] : [...(asked.answer?.must ?? []).filter(part => !replies.includes(part)),
+            const needs = !asked || covered || answered ? [] : [...(asked.answer?.must ?? []).filter(part => !replies.includes(part)),
                 ...(asked.list && !listed ? [...asked.list.matchAll(LINK)].map(match => match[1]) : [])].filter(part => !summary.includes(part));
             // A link in the reply that no tool result gave is corrected in the summary with the nearest one WIRE gave.
             const fixes = !links.size ? [] : [...new Set([...replies.matchAll(RECORD)].map(match => match[0]).filter(url => !links.has(url)))]
