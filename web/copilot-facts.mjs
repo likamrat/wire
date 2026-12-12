@@ -123,9 +123,9 @@ export function createCopilotFacts() {
         notKept: "Not kept: WIRE saved this call before it kept these details. They're added from the chat's history while it's still on this computer.",
         effort: setup => !setup?.kept ? "Effort not kept" : setup.reasoningEffort ? `${capital(effortText(setup.reasoningEffort))} effort` : "Effort not recorded",
         experimentSignal: signal => signal === "on"
-            ? "Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one."
+            ? "Signal present: Copilot's service sent its experiment signal for the AI request behind this call. Copilot doesn't record which experiment."
             : signal === "off-or-not-reported"
-                ? "Copilot's service didn't report an experiment for the AI request behind this call. That doesn't rule one out."
+                ? "No positive experiment signal reported for the AI request behind this call. That doesn't rule one out."
                 : "Not available: WIRE has no record of Copilot's experiment signal for this call.",
     });
 

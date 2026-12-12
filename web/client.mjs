@@ -8103,10 +8103,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 ...(tool.tool?.startsWith("workiq-") ? assessmentFactories.toolTokenFields(tool, copilotFileNote(tool)) : [])]));
             const words = assessmentFactories.copilotFacts?.words;
             if (copilotCall && words && tool.completionEventId) {
-                const details = fields(!copilotCall.kept ? [["Copilot's details", words.notKept]]
+                const details = fields([...(!copilotCall.kept ? [["Copilot's details", words.notKept]]
                     : !copilotCall.recorded ? [["Copilot's details", words.notRecorded]]
                     : [["Why the AI got a file", copilotCall.plain.whyFile], ["How full the chat was", copilotCall.plain.chatFullness ?? "Not recorded"],
-                        ["Copilot's failure record", copilotCall.copilotFailure ? words.failureRecord(copilotCall.copilotFailure) : null]]);
+                        ["Copilot's failure record", copilotCall.copilotFailure ? words.failureRecord(copilotCall.copilotFailure) : null]]),
+                    // The per-request signal stands on its own: kept even when Copilot recorded none of the other details.
+                    ["Experiment signal", copilotCall.plain?.experimentSignal ?? words.experimentSignal?.(null)]]);
                 details.classList.add("reader-copilot-details");
                 expert.append(details);
             }

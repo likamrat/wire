@@ -190,3 +190,30 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
     await expect(reader.locator(".reader-run-facts")).toHaveText("History trimmedNot keptModel switchesNot kept");
     assert.deepEqual(errors, []);
 });
+
+test("Call details gives Copilot's experiment signal for each call: present, no positive signal, or not available, even when its other details weren't recorded", { timeout: 60000 }, async t => {
+    const cleanup = [];
+    let runtime, browser;
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    const [kept, older] = records();
+    kept.toolCalls = kept.toolCalls.map(call => call.toolCallId === "large" ? { ...call, copilotFacts: { ...call.copilotFacts, experimentSignal: "on" } }
+        : call.toolCallId === "failed" ? { ...call, copilotFacts: { version: 1, status: "not-recorded", experimentSignal: "off-or-not-reported" } } : call);
+    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [kept, older]);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    await page.locator('.request-row[data-view-key="request:facts-kept"] .card-glance-open').press("Enter");
+    const reader = page.locator("#requestContent"), call = id => reader.locator(`[data-tool-call-id="${id}"]`);
+    await call("large").waitFor();
+    for (const id of ["large", "failed", "measured"]) if (await call(id).locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call(id).locator(".reader-call-toggle").click();
+    const details = id => call(id).locator(".reader-copilot-details");
+    await expect(details("large")).toContainText("Experiment signalSignal present: Copilot's service sent its experiment signal for the AI request behind this call. Copilot doesn't record which experiment.");
+    await expect(details("failed")).toContainText("Copilot's detailsCopilot didn't record these details for this call.");
+    await expect(details("failed")).toContainText("Experiment signalNo positive experiment signal reported for the AI request behind this call. That doesn't rule one out.");
+    await expect(details("measured")).toContainText("Experiment signalNot available: WIRE has no record of Copilot's experiment signal for this call.");
+    await expect(reader).not.toContainText(/treatment|assigned|experiment name/i);
+    assert.deepEqual(errors, []);
+});

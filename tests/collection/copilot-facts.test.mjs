@@ -120,7 +120,7 @@ test("Copilot's experiment signal is kept per call as on, off or not reported, a
     const rows = buildActivitySelection(state.evidence, { layer: "tool", filters: { scope: "all" } }).rows;
     const reading = id => rows.find(r => r.toolCallId === id).copilotFacts;
     assert.equal(reading("call-1").experimentSignal, "on");
-    assert.match(reading("call-1").plain.experimentSignal, /part of an experiment\. Copilot doesn't record which one\./);
+    assert.match(reading("call-1").plain.experimentSignal, /^Signal present: .* Copilot doesn't record which experiment\.$/);
     assert.match(reading("call-2").plain.experimentSignal, /doesn't rule one out/);
     assert.equal(reading("call-3").experimentSignal, null);
     assert.match(reading("call-3").plain.experimentSignal, /^Not available/);
