@@ -7,7 +7,7 @@ import { privateFixture } from "../support/helpers.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createRunFold, retainRunEvent } from "../../lib/run-facts.mjs";
-import { runReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts } from "../../web/run-facts.mjs";
+import { runReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts } from "../../web/run-facts.mjs";
 
 // Invented chat, in the persisted event shapes of the Copilot SDK's session-events schema.
 const sourceId = "55555555-5555-4555-8555-555555555555";
@@ -110,6 +110,15 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     assert.deepEqual([three.ending.kind, three.endedBy.actor], ["crash", "copilot"]);
     assert.equal(three.ending.text, "Copilot crashed (its reason hidden for privacy)");
     assert.deepEqual([four.ending.kind, four.endedBy.actor], ["no-end-yet", null]);
+
+    // A period's reading: each request once, not kept apart, trims and switches out of requests read whole.
+    const rows = state.evidence.flatMap(record => record.toolCalls.map(call => ({ toolCallId: call.toolCallId, scenarioId: record.scenarioId,
+        runFacts: rowRunFacts(record), agent: callAgentReading(call) })));
+    const period = summarizeRunFacts(rows);
+    assert.deepEqual([period.interactions, period.notKept.text, period.trimmed.text, period.modelSwitched.text], [5, "20% (1)", "25% (1)", "25% (1)"]);
+    assert.deepEqual(period.endings.map(item => [item.label, item.text]).sort(), [["Copilot crashed", "25% (1)"], ["No end recorded yet", "25% (1)"],
+        ["Stopped by a Copilot limit", "25% (1)"], ["Stopped", "25% (1)"]]);
+    assert.deepEqual(period.agents.byAgent.map(item => [item.label, item.text]), [["Main agent", "83.3% (5)"], ["Sub-agent Explore", "16.7% (1)"]]);
 
     // Only screened codes, counts, IDs and names are kept: no summary, instructions, path, routing, description or stack.
     const saved = JSON.stringify(state.evidence);

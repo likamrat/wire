@@ -286,21 +286,36 @@ export function createRunFacts() {
             : { actor: null, basis: "recorded", text: category ? `Not recorded: Copilot recorded “${words(category)}” without saying who` : "Not recorded: Copilot recorded no failure type" };
     }
 
-    // A period's reading over Analyze's tool rows (each carries `runReading` and `agent` when kept). Percentages first,
-    // counts in parentheses; not kept is never zero.
+    // The compact form an Analyze tool row carries (the full reading stays on the interaction).
+    function rowRunFacts(record) {
+        const run = runReading(record);
+        if (!run.kept) return { kept: false };
+        return { kept: true, complete: run.complete, ending: { kind: run.ending.kind, actor: run.ending.actor, text: run.ending.text },
+            endedBy: { actor: run.endedBy.actor, text: run.endedBy.text },
+            trimmedMain: run.trims.some(trim => trim.scope === "main" && trim.success !== false), modelSwitched: run.modelSwitches.length > 0 };
+    }
+
+    // A period's reading over Analyze's tool rows (each carries `runFacts` from rowRunFacts and `agent` from callAgentReading).
+    // Percentages first, counts in parentheses; not kept is never zero, and "none" is counted only from complete requests.
+    const ENDING_LABEL = { finished: "Finished with a reply", stopped: "Stopped", limit: "Stopped by a Copilot limit", timeout: "Timed out",
+        error: "Chat error", crash: "Copilot crashed", closed: "Chat shut down", interrupted: "Interrupted by a restart",
+        "no-recorded-end": "No end recorded", "no-end-yet": "No end recorded yet", "not-kept": "Not kept" };
     function summarizeRunFacts(rows) {
         const share = (n, of) => ({ count: n, of, text: of ? `${(Math.round(n / of * 1000) / 10).toFixed(1).replace(/\.0$/, "")}% (${n.toLocaleString("en-US")})` : null });
         const calls = rows.filter(row => row && row.toolCallId);
         const interactions = new Map();
-        for (const row of calls) if (!interactions.has(row.scenarioId)) interactions.set(row.scenarioId, row.runReading ?? { kept: false });
-        const runs = [...interactions.values()], kept = runs.filter(run => run.kept);
+        for (const row of calls) if (!interactions.has(row.scenarioId)) interactions.set(row.scenarioId, row.runFacts ?? { kept: false });
+        const runs = [...interactions.values()], kept = runs.filter(run => run.kept), complete = kept.filter(run => run.complete);
         const group = (list, key) => [...Map.groupBy(list, key)].sort((a, b) => b[1].length - a[1].length)
             .map(([label, items]) => ({ label, ...share(items.length, list.length) }));
         const agents = calls.filter(row => row.agent?.kept);
         return { version: 1, interactions: runs.length, kept: share(kept.length, runs.length), notKept: share(runs.length - kept.length, runs.length),
-            endings: group(kept, run => run.ending.kind), endedBy: group(kept, run => run.endedBy.text),
-            trimmed: share(kept.filter(run => run.trims.some(trim => trim.success !== false && trim.scope === "main")).length, kept.length),
-            modelSwitched: share(kept.filter(run => run.modelSwitches.length).length, kept.length),
+            endings: group(kept, run => run.ending.kind).map(item => ({ kind: item.label, ...item, label: ENDING_LABEL[item.label] ?? item.label })),
+            endedBy: group(kept, run => run.endedBy.text),
+            // Out of requests read whole, since a trim or switch in an unread part can't be ruled out.
+            readWhole: share(complete.length, kept.length),
+            trimmed: share(complete.filter(run => run.trimmedMain).length, complete.length),
+            modelSwitched: share(complete.filter(run => run.modelSwitched).length, complete.length),
             agents: { calls: calls.length, kept: share(agents.length, calls.length),
                 byAgent: group(agents, row => row.agent.scope === "sub-agent" ? `Sub-agent ${row.agent.agentDisplayName ?? row.agent.agentName ?? "(name not kept)"}`
                     : row.agent.agentName ? `Main agent: ${row.agent.agentDisplayName ?? row.agent.agentName}` : "Main agent") } };
@@ -314,9 +329,9 @@ export function createRunFacts() {
     }
 
     return { RUN_FACTS_VERSION, CALL_AGENT_VERSION, EVENT_CAP, keptRunFacts, keptRunEvent, keptCallAgent, mergeRunFacts, strongerCallAgent,
-        runEnding, historyTrims, runReading, callAgentReading, callEndedBy, summarizeRunFacts, interactionRunFacts };
+        runEnding, historyTrims, runReading, callAgentReading, callEndedBy, rowRunFacts, summarizeRunFacts, interactionRunFacts };
 }
 
 const facts = createRunFacts();
 export const { RUN_FACTS_VERSION, CALL_AGENT_VERSION, EVENT_CAP, keptRunFacts, keptRunEvent, keptCallAgent, mergeRunFacts, strongerCallAgent,
-    runEnding, historyTrims, runReading, callAgentReading, callEndedBy, summarizeRunFacts, interactionRunFacts } = facts;
+    runEnding, historyTrims, runReading, callAgentReading, callEndedBy, rowRunFacts, summarizeRunFacts, interactionRunFacts } = facts;
