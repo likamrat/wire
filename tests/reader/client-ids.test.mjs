@@ -43,3 +43,21 @@ test("the client-ID read goes through WIRE's stored records, and the default sna
     await assert.rejects(executeAction(context, null, null, "get_client_ids", { scenarioId: "client-ids-stored", all: true }), /Invalid action arguments/, "one interaction only");
     await assert.rejects(executeAction(context, null, null, "get_client_ids", { scenarioId: "missing" }), error => error.status === 404);
 });
+test("client IDs are never returned once access or sign-in changed during the read, and an interaction removed from WIRE gives 404, not stale IDs", async t => {
+    const { executeAction } = await import("../../lib/server.mjs");
+    const { replaceEvidence, BoardError } = await import("../../lib/store.mjs");
+    const { privateFixture, fixture } = await import("../support/helpers.mjs");
+    const response = answer("a", "api-fixture-fenced", 100);
+    const stored = { ...fixture("client-ids-fenced"), userPrompt: { ...fixture().userPrompt, sourceEventId: "prompt", sourceTimestamp: at(0) } };
+    stored.originalModelEvidence = recordedInteractionModels([prompt, response, { id: "end", type: "assistant.turn_end", timestamp: at(101), data: { turnId: "turn-a" } }], stored);
+    stored.usageCalls = [receipt("api-fixture-fenced", [stored.toolCalls[0].startEventId])];
+    const { context } = await privateFixture(t, [stored]);
+    let checks = 0;
+    const changed = { copilotOnly: true, localSignIn: "sign-in-fixture", collectionAdmission: { check: () => { checks++; throw new BoardError("Access changed during this read.", 409); } } };
+    await assert.rejects(executeAction(context, null, null, "get_client_ids", { scenarioId: "client-ids-fenced" }, changed), error => error.status === 409 && !/api-fixture-fenced/.test(error.message));
+    assert.equal(checks, 1, "the fence is checked after the read, before anything is returned");
+    const steady = { copilotOnly: true, localSignIn: "sign-in-fixture", collectionAdmission: { check: () => {} } };
+    assert.equal((await executeAction(context, null, null, "get_client_ids", { scenarioId: "client-ids-fenced" }, steady)).calls[0].modelRequest.id, "api-fixture-fenced");
+    await replaceEvidence(context, () => ({ records: [], importCoverage: { counts: { includedSessions: 0, includedProjects: 0 }, roster: [] } }));
+    await assert.rejects(executeAction(context, null, null, "get_client_ids", { scenarioId: "client-ids-fenced" }, steady), error => error.status === 404);
+});
