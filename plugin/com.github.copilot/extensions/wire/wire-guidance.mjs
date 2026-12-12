@@ -477,6 +477,11 @@ function copilotAnswer(input, result) {
 // Whether a breakdown group is the model the question names ("when Claude Opus 5.5 was answering").
 const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
 const namedModel = (input, group) => Boolean(input?.modelWords && group?.label && plainWords(input.modelWords).includes(plainWords(group.label)));
+// How a request ran, from WIRE's run reading: given only when asked, in WIRE's words, never a cause of the agent's own.
+const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, or which agent made a call: "
+    + "give the matching lines of `runLines` as written (a trim's line already lists the Work IQ calls after it, by time), and each call's `agent` and `endedBy` as written. "
+    + "Who ended it is only what Copilot recorded (you, Copilot, the model service, an MCP server, the Work IQ server or the network); \"Not recorded\" and \"Not kept\" are said as such, never as none or a guess. "
+    + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";
 // The heading over each source's Work IQ plugin in a collection status answer about it.
 const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks recorded it:**";
 const guides = {
@@ -795,8 +800,9 @@ const guides = {
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         return {
-            ...((failed.length || result.copilotNotes || result.workIq?.line) && { present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
-                result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it."].filter(Boolean).join(" ") }),
+            present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
+                result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it.",
+                RUN_FACTS].filter(Boolean).join(" "),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
                 tools[0] && day && `How did my ${tools[0]} calls go from ${label(shift(day, -6))} to ${label(day)}?`,
@@ -1148,7 +1154,7 @@ export function closingOf(tool, out) {
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
-        wire_get_interaction: () => out.workIq?.line ?? (p["this request"] ? `This request: ${p["this request"]}` : null),
+        wire_get_interaction: () => out.workIq?.line ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
