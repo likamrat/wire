@@ -438,11 +438,15 @@ to your results.
   request doesn't show which apps were used.
 - **Source details** names where the interaction was recorded and its
   identifiers. For a CLI chat, the chat ID works with `copilot --resume`.
-- **Work IQ plugin** and **Work IQ address** in **Source details** are what
+- **Work IQ plugin** and **Work IQ MCP server** in **Source details** are what
   the source's Copilot settings named when the calls ran, as WIRE's collection
-  checks recorded them. A call that no check covered says why, such as **Not
+  checks recorded them. The plugin shows its version and whether it's on. Each
+  MCP server it declares shows its name, connection type, address and whether
+  Copilot's MCP settings turn it on or off. That's a setting, not proof the
+  server was reached, and it doesn't say which server handled a call. A call
+  that no check covered says why, such as **Not
   recorded: no check ran between** two times, instead of showing today's
-  value. With no Work IQ plugin installed, the address reads **Not on this
+  value. With no Work IQ plugin installed, the server reads **Not on this
   device**: a GitHub-managed Work IQ connection, which the Copilot app uses,
   isn't defined on this computer. That doesn't mean Work IQ wasn't used.
 - **WIRE interpretation** explains a recorded condition or gap with fixed
@@ -1013,12 +1017,14 @@ If a change's result is lost, the source says **Change unconfirmed**. Check its
 status instead of repeating the change.
 
 After WIRE's first check, each source shows **Work IQ plugin**: the plugin and
-version its Copilot settings name, the service **Address**, and **Recorded
-since** the check that first saw them. WIRE notes them again at every check, so
-the reader can show what a source had when a call ran. An address that could hold
-private parts keeps only the server's location and says **private parts not
-kept**. A plugin that runs on this computer reads **Runs on this computer, no
-address**. **Last check** appears when WIRE couldn't read the settings.
+version its Copilot settings name, each **MCP server** it declares, and
+**Recorded since** the check that first saw them. A server shows its name,
+connection type, address and whether Copilot's MCP settings turn it on or off,
+which is separate from the plugin's own on or off. That's a setting, not proof
+the server was reached. An address that could hold private parts keeps only the
+server's location and says **private parts not kept**. WIRE notes all of this
+again at every check, so the reader can show what a source had when a call ran.
+**Last check** appears when WIRE couldn't read the settings.
 
 <a id="token-records-for-a-connected-source"></a>
 
