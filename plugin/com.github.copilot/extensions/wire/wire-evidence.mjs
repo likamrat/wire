@@ -404,17 +404,23 @@ const MODEL_REQUEST = {
     conflicting: "no model request ID (Copilot's records name more than one model request for this call)",
     unavailable: "model request ID not available from this WIRE",
 };
-export function idLinesOf(ids, calls, fallbackSession) {
+export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso) {
     const sessionId = ids?.sessionId ?? fallbackSession ?? null;
     const byCall = new Map((ids?.calls ?? []).map(entry => [entry.toolCallId, entry.modelRequest]));
     const timed = [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")));
+    // Copilot's chat errors in this request, each with the two IDs Copilot recorded on that error: its service request ID and the
+    // provider's call ID. They belong to the error, never to a Work IQ call.
+    const errors = run?.kept === false || !run ? [`- Copilot chat errors: not kept (WIRE read this request before it kept them)`]
+        : !(run.errors ?? []).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
+        : run.errors.map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
+            + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
     return [`- Copilot session ID: ${sessionId ? `${sessionId} (this chat's own ID in Copilot)` : "not recorded"}`,
         ...timed.map(call => {
             const request = ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
             const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
             const workIq = call.failure?.requestId ? `Work IQ request ID ${call.failure.requestId}` : "no Work IQ request ID recorded";
             return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${model}; ${workIq}`;
-        })].join("\n");
+        }), ...errors].join("\n");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -1384,7 +1390,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
                 // Asked for request or session IDs: the IDs Copilot shows for this one interaction, read for it alone.
-                ...(idsAsked && { idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null) }),
+                ...(idsAsked && { idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local) }),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
                 ...(experimentAsked && own.length && { experimentLines: [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),

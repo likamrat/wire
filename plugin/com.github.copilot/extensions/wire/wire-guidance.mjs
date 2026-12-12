@@ -815,7 +815,7 @@ const guides = {
         return {
             present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
                 result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it.",
-                result.idLines && "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have.",
+                result.idLines && "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have.",
                 result.experimentLines && "Required: the question is about an experiment, so give `experimentLines` as written, one per Work IQ call: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
                 RUN_FACTS].filter(Boolean).join(" "),
             suggestions: take([

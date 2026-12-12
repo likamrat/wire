@@ -4805,7 +4805,8 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         const read = await evidence.getInteraction({ interactionId: "1", idsAsked: true });
         assert.equal(read.idLines, [`- Copilot session ID: ${session} (this chat's own ID in Copilot)`,
             "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
-            `- workiq-fetch, Dec 3, 10:01:00 AM: model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID ${workIqId}`].join("\n"));
+            `- workiq-fetch, Dec 3, 10:01:00 AM: model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID ${workIqId}`,
+            "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"));
         assert.deepEqual(asked, [{ scenarioId: "1" }], "read for that one interaction");
         const guided = (await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read)).guided;
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
@@ -4849,5 +4850,29 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
             "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE read this call before it kept Copilot's details."].join("\n"));
         assert.match(guide("wire_get_interaction", {}, read).present, /give `experimentLines` as written.*never which experiment or variant.*"not reported" never means it wasn't in one/);
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).experimentLines, undefined);
+    } finally { await server.close(); }
+});
+test("asked for IDs, each Copilot chat error gives its own Copilot service request ID and provider call ID, bound to that error and never to a Work IQ call", async () => {
+    const run = errors => ({ version: 1, run: { kept: true, complete: true, ending: { text: "Ended on an error" }, endedBy: { text: "Not recorded" }, errors, trims: [], modelSwitches: [], plain: { ending: "Ended on an error", endedBy: "Not recorded", trims: "none recorded", modelSwitches: "none recorded" } }, calls: {} });
+    const errors = [{ at: "2026-12-03T10:02:00Z", scope: "main", errorType: "rate_limit", statusCode: 429, serviceRequestId: "service-request-fixture", providerCallId: "provider-call-fixture", text: "Rate limited" },
+        { at: "2026-12-03T10:03:00Z", scope: "sub-agent", errorType: null, statusCode: null, serviceRequestId: null, providerCallId: null, text: "An error" }];
+    const scenario = (id, reading) => ({ scenarioId: id, sourceSessionId: "00000000-0000-4000-8000-0000000000cc", interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: [{ toolCallId: `c${id}` }],
+        userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" }, ...(reading && { runFactsReading: reading }) });
+    const row = id => ({ scenarioId: id, sourceSessionId: "chat", toolCallId: `c${id}`, startedAt: "2026-12-03T10:00:00Z", tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
+    const data = { revision: 1, scenarios: [scenario("1", run(errors)), scenario("2", run([])), { ...scenario("3", { ...run([]), run: { ...run([]).run, complete: false } }) }],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 3, failure: 0, unknown: 0 }, calls: [row("1"), row("2"), row("3")] } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/interaction/client-ids") { res.statusCode = 404; return res.end("{}"); }
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const lines = (await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines.split("\n");
+        assert.deepEqual(lines.slice(2), ["- Copilot chat error at Dec 3, 10:02:00 AM (rate_limit, HTTP 429): Copilot service request ID service-request-fixture; provider call ID provider-call-fixture",
+            "- Copilot chat error at Dec 3, 10:03:00 AM, in a sub-agent: Copilot service request ID not recorded; provider call ID not recorded"]);
+        assert.ok(!lines[1].includes("service-request-fixture"), "never on the Work IQ call's line");
+        assert.match((await evidence.getInteraction({ interactionId: "2", idsAsked: true })).idLines, /\n- Copilot chat errors: none recorded in this request$/);
+        assert.match((await evidence.getInteraction({ interactionId: "3", idsAsked: true })).idLines, /\n- Copilot chat errors: none seen; part of this request wasn't read$/);
+        // Not asked: neither ID reaches the result in any field.
+        assert.doesNotMatch(JSON.stringify(await evidence.getInteraction({ interactionId: "1" })), /service-request-fixture|provider-call-fixture/);
     } finally { await server.close(); }
 });
