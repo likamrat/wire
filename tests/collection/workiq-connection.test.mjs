@@ -51,6 +51,33 @@ test("a Copilot home's Work IQ plugin is read without its credentials or other p
     await assert.rejects(readWorkIqConnection(home), { reason: "unreadable:invalid-json" });
 });
 
+test("an MCP server's own on/off stays apart from its plugin's, and missing or unreadable settings never read as no server", async t => {
+    const { createCollectionStatus } = await import("../../lib/collection-status.mjs");
+    const { workIqReading } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const home = await mkdtemp(path.join(os.tmpdir(), "wire-workiq-server-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const screen = plugins => createCollectionStatus().workIq.current({ current: { observedAt: "2026-12-01T00:00:00Z", plugins } }, iso => iso);
+    // The plugin is on; Copilot's MCP settings turn its server off.
+    await copilotHome(home, { disabledServers: ["workiq"] });
+    const off = await readWorkIqConnection(home);
+    assert.deepEqual([off.plugins[0].enabled, off.plugins[0].servers[0].enabled], [true, false]);
+    assert.equal(screen(off.plugins).plugin, "workiq@copilot-plugins 3.0.0");
+    assert.equal(screen(off.plugins).address, "workiq · HTTP · https://workiq.example.test/mcp · turned off in Copilot's MCP settings");
+    assert.equal(workIqReading(off), "Work IQ plugin workiq@copilot-plugins version 3.0.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, turned off in Copilot's MCP settings");
+    // The plugin's MCP configuration is gone: no server is claimed.
+    await rm(path.join(home, "installed-plugins", "copilot-plugins", "workiq", ".mcp.json"));
+    const missing = await readWorkIqConnection(home);
+    assert.deepEqual([missing.plugins[0].mcpConfig, missing.plugins[0].servers], ["not-found", []]);
+    assert.equal(screen(missing.plugins).address, "No MCP settings found for this plugin");
+    assert.match(workIqReading(missing), /\(plugin on\), with no MCP settings found$/);
+    // Unreadable settings are unknown, not empty.
+    await writeFile(path.join(home, "installed-plugins", "copilot-plugins", "workiq", ".mcp.json"), "{ not json");
+    const unreadable = await readWorkIqConnection(home);
+    assert.equal(unreadable.plugins[0].mcpConfig, "unreadable");
+    assert.equal(screen(unreadable.plugins).address, "Its MCP settings couldn't be read");
+    assert.match(workIqReading(unreadable), /, whose MCP settings WIRE couldn't read$/);
+});
+
 test("each committed check records the Work IQ plugin per source, as distinct spans from when each was seen", async t => {
     const f = await recollectionFixture(t, { collectInitially: false });
     await copilotHome(f.root);
