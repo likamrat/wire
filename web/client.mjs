@@ -7916,6 +7916,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const actions = quickReport ? null : reportReaderActions(scenario.scenarioId);
         const entryStart = entries.length;
         const ordinals = isSelected ? selectedOrdinals : requestContext.actionOrdinals(scenario);
+        // Paging and repeated fetches, read across this request's calls together, with its main-chat history trims.
+        const fetchPatterns = assessmentFactories.fetchPatterns?.interaction(scenario, { historyTrims: () => scenario.runFactsReading?.historyTrims ?? null }) ?? null;
         const canonical = fullRowsFor(scenario.scenarioId, "tool") ?? (workspaceState.scope.layer === "tool" ? rows : undefined);
         const factsGroup = call => scenario.failureFacts?.version === 1 && call?.toolCallId
             ? scenario.failureFacts.failures.find(entry => entry.toolCallIds.includes(call.toolCallId)) ?? null : null;
@@ -7991,6 +7993,25 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (callRun?.agent?.scope === "sub-agent") {
                 const line = el("div", "card-identity-field reader-call-agent");
                 line.append(el("dt", "", "Agent"), el("dd", "card-identity-values", callRun.agent.text));
+                serviceValues.append(line);
+            }
+            // A later call to an operation an earlier call in this request already fetched: the next page, fetched again, or
+            // can't tell. It names the earlier call; what came between is order, never a cause.
+            const pattern = fetchPatterns?.get(tool.toolCallId) ?? null;
+            if (pattern?.repeat && pattern.plain?.repeat) {
+                const line = el("div", "card-identity-field reader-fetch-repeat"), value = el("dd", "card-identity-values");
+                const earlier = (scenario.toolCalls ?? []).find(call => call.toolCallId === pattern.repeat.of);
+                const ordinal = earlier ? ordinals.get(earlier) : null;
+                if (Number.isSafeInteger(ordinal)) {
+                    const jump = button(results.callLabel(ordinal), () => {
+                        const target = item.parentElement?.querySelector(`[data-tool-call-id="${CSS.escape(pattern.repeat.of)}"] .reader-call-toggle`);
+                        target?.scrollIntoView({ block: "nearest" }); target?.focus();
+                    }, "text-link reader-fetch-earlier");
+                    value.append(jump, " · ");
+                }
+                value.append(pattern.plain.repeat);
+                if (pattern.plain.sequence) value.append(el("span", "reader-fetch-sequence", pattern.plain.sequence));
+                line.append(el("dt", "", "Follows"), value);
                 serviceValues.append(line);
             }
             if (serviceValues.childElementCount) heading.querySelector(".reader-call-secondary").prepend(serviceValues);
@@ -8087,11 +8108,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 details.classList.add("reader-copilot-details");
                 expert.append(details);
             }
-            if (callRun) {
-                const runFields = fields([["Agent", callRun.agent?.text], ["Ended by", callRun.endedBy?.text]]);
-                runFields.classList.add("reader-call-run");
-                if (runFields.childElementCount) expert.append(runFields);
-            }
+            const runFields = fields([["Agent", callRun?.agent?.text], ["Ended by", callRun?.endedBy?.text], ["Next page", pattern?.plain?.nextPage]]);
+            runFields.classList.add("reader-call-run");
+            if (runFields.childElementCount) expert.append(runFields);
             const input = recordedInput(tool, visibility);
             if (!input.targets) {
                 const targets = actionFields(tool, row, { includeTool: false, includeService: false, includePurpose: false, includeMissing: false });

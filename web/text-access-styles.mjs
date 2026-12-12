@@ -429,6 +429,7 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-failure-guide>.reader-failure-kind {color:var(--tool-negative);font-weight:var(--weight-medium)}
 #requestContent .reader-failure-kind>.reader-failure-copilot {color:var(--muted);font-weight:var(--weight-regular)}
 #requestContent .reader-result-file {color:var(--ink)}
+#requestContent .reader-fetch-sequence {display:block;color:var(--muted)}
 #requestContent .reader-operation-context {margin:0 0 16px;color:var(--muted);font:var(--weight-regular) var(--type-small)/1.5 var(--font);max-width:none}
 #requestContent .reader-call-toggle {display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;font:inherit;min-height:44px;padding:0;border:0;background:transparent;text-align:start;color:var(--ink);user-select:text}
 #requestContent .reader-call-identity-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0;font-size:var(--type-body)}

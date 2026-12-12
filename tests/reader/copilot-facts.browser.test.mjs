@@ -146,7 +146,8 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
         { eventId: "limit", at: "2026-09-30T12:00:13.000Z", kind: "error", scope: "main", errorType: "rate_limit", errorCode: "user_model_rate_limited", statusCode: 429,
             serviceRequestId: "invented-service-request", message: { status: "recorded", text: "Invented rate limit." } },
     ] };
-    kept.toolCalls = kept.toolCalls.map(call => ({ ...call, agentAttribution: call.toolCallId === "measured"
+    kept.toolCalls = kept.toolCalls.map(call => ({ ...call, ...(call.toolCallId === "large" ? { nextPage: { version: 1, status: "unavailable", reason: "saved-to-file" } } : {}),
+        agentAttribution: call.toolCallId === "measured"
         ? { version: 1, scope: "sub-agent", basis: "sub-agent-start", agentName: "explore", agentDisplayName: "Explore" }
         : { version: 1, scope: "main", basis: "no-selection-recorded" } }));
     const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [kept, older]);
@@ -167,7 +168,14 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
     await expect(call("measured").locator(".reader-call-agent")).toHaveText("AgentSub-agent Explore");
     await expect(call("large").locator(".reader-call-agent")).toHaveCount(0);
     for (const id of ["large", "failed"]) if (await call(id).locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call(id).locator(".reader-call-toggle").click();
-    await expect(call("large").locator(".reader-call-run")).toHaveText("AgentMain agent (Copilot recorded no agent selection in this chat)");
+    await expect(call("large").locator(".reader-call-run")).toContainText("AgentMain agent (Copilot recorded no agent selection in this chat)");
+    await expect(call("large").locator(".reader-call-run")).toContainText("Next pageNext page unknown: the result went to a file, so WIRE couldn't read its page information");
+    // The same request fetched again names the earlier call and what came between, as order only.
+    const repeat = call("measured").locator(".reader-fetch-repeat");
+    await expect(repeat).toContainText("FollowsCall #2 · Fetched again: the same request as an earlier call in this request, not a next page");
+    await expect(repeat.locator(".reader-fetch-sequence")).toHaveText("Came after an earlier call to the same operation whose result was too large and went to a file. Copilot trimmed the chat history (compaction) between the earlier call and this one. WIRE shows the order these happened in, not the reason.");
+    await repeat.getByRole("button", { name: "Call #2" }).click();
+    await expect(call("failed").locator(".reader-call-toggle")).toBeFocused();
     await expect(call("failed").locator(".reader-call-run")).toContainText("Ended byThe Work IQ server");
     const source = reader.locator('[data-reader-section="source"]');
     await source.getByRole("button", { name: "Source details", exact: true }).click();
