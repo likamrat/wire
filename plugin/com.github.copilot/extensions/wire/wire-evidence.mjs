@@ -248,6 +248,8 @@ function projectCall(row, evidence, origin, local = () => null, names = {}) {
         // Copilot's own record of the call as WIRE kept it (saved to a file, how full the context was, Copilot's failure type and step),
         // beside WIRE's own reading and never instead of it. null: WIRE didn't keep these for the call; a null field: not recorded, never 0.
         copilotFacts: row.copilotFacts ?? null,
+        // Whether this call was real paging or the same fetch again, in WIRE's own sentences (`plain`); never a cause.
+        fetchPattern: row.fetchPattern ?? null,
         // The model that answered, named as WIRE's screens name it, so a failure list can say which model was behind each one.
         ...(row.outcome === "failure" && row.responseModel && { model: typeof names?.[row.responseModel] === "string" && names[row.responseModel].trim() ? names[row.responseModel].trim() : row.responseModel }),
         // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
@@ -353,6 +355,38 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
     return [`- How it ended: ${plain.ending ?? run.ending?.text ?? "not recorded"}${derived}`, `- Who ended it: ${plain.endedBy ?? run.endedBy?.text ?? "not recorded"}`,
         trims.length ? "- Chat history trimmed:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
         switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches].join("\n");
+}
+
+// A period's reading of real paging against fetching again (WIRE's `fetchPatterns`), as ready lines: each share percentage first with
+// its count, and what it's out of. Order only, never a cause; "can't tell" is never a loop, and unavailable is never "no next page".
+export function fetchLinesOf(summary) {
+    if (!summary?.calls) return null;
+    const of = (share, unit) => share?.text ? `${share.text} of ${share.of.toLocaleString("en-US")} ${unit}` : null;
+    const { nextPage: page = {}, repeats = {}, afterLargeResult: large = {}, afterHistoryTrim: trim = {} } = summary;
+    return [
+        page.kept?.of && `- Next-page marker, of the results WIRE could read for one: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
+        repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
+            + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
+        large.calls?.of && `- Repeats that weren't the next page and came after a large result: ${of(large.calls, "such repeats")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
+        trim.calls?.of && `- Repeats that weren't the next page and came after Copilot trimmed the chat history: ${of(trim.calls, "such repeats")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`,
+        summary.meaning && `- ${summary.meaning}`,
+    ].filter(Boolean).join("\n");
+}
+// A period's reading of how requests ran (WIRE's `runFacts`), as ready lines; requests WIRE read before it kept these are "not kept", never none.
+const ENDINGS = { finished: "Finished", stopped: "Stopped", limit: "Hit a Copilot limit", timeout: "Timed out", error: "Ended on an error", crash: "Copilot crashed",
+    closed: "Chat closed", interrupted: "Interrupted (WIRE's reading of the order of events)", "no-recorded-end": "No end recorded (WIRE's reading of the order of events)", "no-end-yet": "No end recorded yet" };
+export function runFactLinesOf(summary) {
+    if (!summary?.interactions) return null;
+    const list = items => (items ?? []).map(item => `${ENDINGS[item.label] ?? item.label} ${item.text}`).join(", ");
+    const kept = summary.kept?.count ?? 0;
+    return [
+        `- Requests with how they ran kept: ${summary.kept?.text ?? "0% (0)"} of ${summary.interactions.toLocaleString("en-US")}${summary.notKept?.count ? `; not kept for ${summary.notKept.text}` : ""}`,
+        kept && `- How they ended, of those ${kept}: ${list(summary.endings)}`,
+        kept && `- Who ended them, as Copilot recorded it: ${(summary.endedBy ?? []).map(item => `${item.label} ${item.text}`).join(", ")}`,
+        summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${summary.trimmed.of.toLocaleString("en-US")} requests`,
+        summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${summary.modelSwitched.of.toLocaleString("en-US")} requests`,
+        summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`,
+    ].filter(Boolean).join("\n");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -1479,7 +1513,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }), ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged)),
                         ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true),
                         // WIRE's period reading of Copilot's own facts counts hidden activity too, so it isn't shared while any card is hidden.
-                        ...(analytics.copilotFacts && { copilotFactsWithheld: true }) };
+                        ...(analytics.copilotFacts && { copilotFactsWithheld: true }), ...(analytics.fetchPatterns && { fetchPatternsWithheld: true }), ...(analytics.runFacts && { runFactsWithheld: true }) };
                 }
                 // Copilot's own facts about these calls and their chats over the period (saved to a file, how full the chat was, its failure
                 // types, the chats' Copilot version and effort), as WIRE reads them, each model named as WIRE's screens name it.
@@ -1489,6 +1523,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return {
                     ...base,
                     ...(copilotFacts && { copilotFacts }),
+                    // WIRE's period reading of real paging against fetching the same thing again (shares percentage first, then the count).
+                    ...(analytics.fetchPatterns && { fetchPatterns: analytics.fetchPatterns, ...(fetchLinesOf(analytics.fetchPatterns) && { fetchLines: fetchLinesOf(analytics.fetchPatterns) }) }),
+                    // How the period's requests ended, who ended them, trims, model switches and agents, as WIRE's debug facts read them.
+                    ...(analytics.runFacts && { runFacts: analytics.runFacts, ...(runFactLinesOf(analytics.runFacts) && { runFactLines: runFactLinesOf(analytics.runFacts) }) }),
                     totals: totals(analytics.totals),
                     groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary)
                         .map(group => (analytics.groupBy ?? groupBy) === "workload" ? namedService(group, analytics.serviceReadings) : group),

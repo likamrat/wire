@@ -4727,3 +4727,42 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.equal((await toolResult("wire_get_interaction", { interactionId: "2" }, () => evidence.getInteraction({ interactionId: "2" }))).guided.closingSentence, "Interrupted: Copilot restarted the chat before this run recorded an end.");
     } finally { await server.close(); }
 });
+
+test("paging, repeated fetches and how a period's requests ran reach answers as WIRE's own shares, withheld while cards are hidden", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
+    const fetchPatterns = { version: 1, calls: 10, nextPage: { kept: share(8, 10), notKept: share(2, 10), present: share(2, 8), absent: share(4, 8), unavailable: share(2, 8), savedToFile: share(1, 8) },
+        repeats: { calls: share(4, 10), interactions: 2, nextPage: share(1, 4), fetchedAgain: share(2, 4), unclear: share(1, 4), unclearMarkerUnavailable: share(1, 4) },
+        afterLargeResult: { calls: share(2, 3), interactions: 1 }, afterHistoryTrim: { calls: share(1, 3), interactions: 1, trimsKept: share(3, 3), trimsPartial: share(0, 3) },
+        meaning: "A repeat is a later call in the same request to an operation an earlier call already fetched. WIRE shows the order these happened in, not the reason." };
+    const runFacts = { version: 1, interactions: 5, kept: share(4, 5), notKept: share(1, 5), endings: [{ label: "finished", ...share(3, 4) }, { label: "interrupted", ...share(1, 4) }],
+        endedBy: [{ label: "Copilot (it finished)", ...share(3, 4) }, { label: "Not recorded: Copilot's record doesn't say who", ...share(1, 4) }], trimmed: share(1, 4), modelSwitched: share(0, 4),
+        agents: { calls: 10, kept: share(10, 10), byAgent: [{ label: "Main agent", ...share(9, 10) }, { label: "Sub-agent WIRE", ...share(1, 10) }] } };
+    const fetchPattern = { version: 1, nextPage: { status: "unavailable", reason: "saved-to-file" }, repeat: { kind: "unclear" }, plain: { nextPage: "WIRE couldn't read a next-page marker: the result was saved to a file.", repeat: "WIRE can't tell whether this was the next page.", sequence: null } };
+    const row = { scenarioId: "1", sourceSessionId: "chat-1", toolCallId: "a1", startedAt: "2026-12-03T10:00:00Z", tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app", fetchPattern };
+    const data = { revision: 1, scenarios: [{ scenarioId: "1", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, cardVisibilityRef: cardRef("1"), toolCalls: [{ toolCallId: "a1" }], userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" } },
+        { scenarioId: "2", interactionBookmark: `interaction-bookmark-v2-${"2".padStart(32, "0")}`, cardVisibilityRef: cardRef("2"), toolCalls: [] }],
+        analytics: { unit: "Work IQ tool calls", layer: "tool", totals: { total: 1, success: 1, failure: 0, unknown: 0 }, calls: [row], fetchPatterns, runFacts } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    let refs = new Set();
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs, unknown: false }) });
+        const result = await evidence.queryPeriod({ days: 7 });
+        assert.equal(result.fetchLines.split("\n")[0], "- Next-page marker, of the results WIRE could read for one: present in 25% (2), absent in 50% (4), not readable in 25% (2) (saved to a file: 12.5% (1)); not kept for 20% (2) of 10 Work IQ tool calls");
+        assert.equal(result.fetchLines.split("\n")[1], "- Calls repeating an operation an earlier call in the same request already fetched: 40% (4) of 10 Work IQ tool calls, in 2 interactions. Of those repeats: the next page 25% (1), fetched again 50% (2), can't tell 25% (1)");
+        assert.match(result.fetchLines, /\n- WIRE shows the order|\n- A repeat is a later call/);
+        assert.equal(result.runFactLines.split("\n").slice(0, 3).join("\n"), ["- Requests with how they ran kept: 80% (4) of 5; not kept for 20% (1)",
+            "- How they ended, of those 4: Finished 75% (3), Interrupted (WIRE's reading of the order of events) 25% (1)",
+            "- Who ended them, as Copilot recorded it: Copilot (it finished) 75% (3), Not recorded: Copilot's record doesn't say who 25% (1)"].join("\n"));
+        assert.match(result.runFactLines, /- Agents behind the Work IQ calls, of the 10 with an agent kept: Main agent 90% \(9\), Sub-agent WIRE 10% \(1\)$/);
+        assert.match(guide("wire_query", { days: 7 }, result).present, /answer with `fetchLines` as written.*"can't tell" is never a loop.*answer with `runFactLines` as written/);
+        // Each call carries WIRE's own sentences about it.
+        assert.deepEqual((await evidence.getInteraction({ interactionId: "1" })).calls[0].fetchPattern.plain, fetchPattern.plain);
+        // WIRE's period readings count hidden activity too: while a card is hidden, neither is given.
+        refs = new Set([cardRef("2")]);
+        const hidden = await evidence.queryPeriod({ days: 7 });
+        assert.deepEqual([hidden.fetchLines, hidden.runFactLines, hidden.fetchPatternsWithheld, hidden.runFactsWithheld], [undefined, undefined, true, true]);
+        assert.match(guide("wire_query", { days: 7 }, hidden).present, /While any card is hidden, WIRE doesn't give its period reading/);
+    } finally { await server.close(); }
+});
