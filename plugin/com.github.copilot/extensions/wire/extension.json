@@ -317,7 +317,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Read-only.",
+            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Asked which Work IQ plugin version or address a request used, it adds what WIRE's collection checks recorded for its source at its time. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1088,7 +1088,7 @@
         {
             "name": "wire_collection_status",
             "title": "Check WIRE collection",
-            "description": "First load the wire-collection skill, without a message about it. Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
+            "description": "First load the wire-collection skill, without a message about it. Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure, plus the Work IQ plugin, version and service address WIRE's checks recorded in each source's Copilot home. Use when results look empty, stale or incomplete, or for which Work IQ plugin version or address a source has. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
