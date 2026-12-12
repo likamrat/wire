@@ -2104,7 +2104,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
 });
 
-test("an eval answer is never refused: WIRE's own parts join the closing summary when the reply left them out", async () => {
+test("an eval answer's closing summary is one sentence: a takeaway stays, a pointer becomes WIRE's closing sentence", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { SAVE_OFFER_LINE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
@@ -2119,80 +2119,23 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     assert.match(result.present, /with 4 or more cases whose severities differ, a second chart block/);
     assert.equal(result.kindLines, "- Timed out: 50% (4 of 8 Work IQ tool calls)\n- Access refused: 12.5% (1 of 8 Work IQ tool calls)", "every kind the chart shows is in words too");
     assert.match(result.present, /write `kindLines` as written: every kind of problem the chart shows/);
-    const whole = `${result.overall}\n${result.chartBlock}\nC1 · Suggested: passes when the user sees a clear error, without having to rewrite it. [Dec 2](${link})\n`
-        + "```json\n{ \"schema\": \"wire.eval-cases\", \"cases\": [] }\n```\n" + SAVE_OFFER_LINE;
-    const guard = text => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify(result)); if (text) made.assistantMessage(text); return made; };
+    // An eval answer's closing summary follows the general rule: a takeaway stays as written; a pointer or sign-off becomes WIRE's
+    // closing sentence; nothing from the answer is ever appended.
+    const closingSentence = "Work IQ tool calls with a problem: 62.5% (5 of 8 Work IQ tool calls).";
+    const guard = () => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify({ ...result, closingSentence }), "wire_eval_patterns"); made.assistantMessage("Highlights."); return made; };
     const finish = (made, summary) => made.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-
     const takeaway = "Timeouts are the strongest case: 75% (4 of 4 workiq-ask calls) timed out.";
-    assert.equal(finish(guard(whole), takeaway), undefined, "a whole reply with a real takeaway finishes as is");
-    assert.equal(finish(guard(whole), "The reply above has five suggested cases.").modifiedArgs.summary, result.overall, "a pointer summary becomes the overall line");
-    assert.equal(finish(guard(whole), "Suggested cases were provided in chat; nothing was saved.").modifiedArgs.summary, result.overall, "\"provided in chat\" is a pointer too");
-    const byAuthor = "- Your prompts: 87.5% (7 of 8 calls) succeeded\n- Agent-written prompts: 75% (3 of 4 calls) succeeded, 12.5 points lower";
-    const authors = createCompletionGuard(); authors.userMessage({ content: "Do agent-written prompts fail differently from mine?" }); authors.toolResult(JSON.stringify({ ...result, byAuthor }));
-    authors.assistantMessage(whole);
-    assert.equal(finish(authors, "Suggested cases were provided in chat.").modifiedArgs.summary, byAuthor, "an author question's takeaway is the author line");
-    const withAuthor = createCompletionGuard(); withAuthor.userMessage({ content: "Suggest eval cases." }); withAuthor.toolResult(JSON.stringify({ ...result, byAuthor })); withAuthor.assistantMessage(whole);
-    assert.equal(finish(withAuthor, takeaway), undefined, "the author line only answers an author question");
-
-    const bare = finish(guard(`Highlights.\n${result.chartBlock}\nC1 · Suggested`), takeaway);
-    assert.equal(bare.permissionDecision, undefined, "never refused");
-    assert.equal(bare.modifiedArgs.summary, [takeaway, result.overall, `- [workiq-ask · Timed out](${link})`, SAVE_OFFER_LINE].join("\n\n"),
-        "the overall line, a link and the save line join the summary, not as \"Recorded:\" lines");
-
-    const asked = guard(`Highlights.\n${result.chartBlock}\n${result.overall} [Dec 2](${link})`); asked.preToolUse({ toolName: "ask_user", toolArgs: {} });
-    assert.equal(finish(asked, takeaway), undefined, "asking with ask_user was the save offer");
-
-    const saved = guard(whole.replace(SAVE_OFFER_LINE, ""));
-    saved.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md" }));
-    assert.match(finish(saved, takeaway).modifiedArgs.summary, /Saved to C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1\.md\. Nothing was saved in WIRE\.$/);
-    // A reply that gave the path but not that WIRE's records were untouched gets just that line; the save result's own
-    // answer leads with both.
-    const pathOnly = guard(`${whole.replace(SAVE_OFFER_LINE, "")}\nSaved to C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md.`);
-    pathOnly.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md" }));
-    assert.match(finish(pathOnly, takeaway).modifiedArgs.summary, /\n\nNothing was saved in WIRE\.$/);
+    assert.equal(finish(guard(), takeaway), undefined, "a one-sentence takeaway stays as written, however short the reply");
+    assert.equal(finish(guard(), "The reply above has five suggested cases.").modifiedArgs.summary, closingSentence, "a pointer becomes WIRE's closing sentence");
+    assert.equal(finish(guard(), "Suggested cases were provided in chat; nothing was saved.").modifiedArgs.summary, closingSentence, "\"provided in chat\" is a pointer too");
     const ready = guide("wire_save_eval_cases", {}, { saved: true, file: "C:\\x\\cases.md", cases: 3, charts: ["C:\\x\\cases-kinds.svg"] });
     assert.equal(ready.answerBlock, "Saved 3 suggested eval cases to C:\\x\\cases.md.\n\nIt opens with charts of the problem kinds and the cases by severity, then the patterns the cases rest on. "
         + "Every case is a suggestion. Nothing was saved in WIRE: its own records weren't changed.");
 
-    // An eval lookup that supports a comparison, either way round, adds no eval parts.
-    const compare = guide("wire_compare", {}, { a: { label: "Your prompts", period: result.period, totals: { calls: 4, succeeded: 3, failed: 1 } },
-        b: { label: "Agent prompts", period: result.period, totals: { calls: 4, succeeded: 2, failed: 2 } } });
-    for (const order of [[compare, result], [result, compare]]) {
-        const made = createCompletionGuard(); made.userMessage({ content: "Do agent-written prompts fail differently?" });
-        order.forEach(item => made.toolResult(JSON.stringify(item)));
-        made.assistantMessage(`Your prompts 75% (3 of 4), agent prompts 50% (2 of 4).\n${compare.chartBlock}`);
-        assert.equal(finish(made, "Your prompts succeeded 75% (3 of 4) against 50% (2 of 4) for agent prompts."), undefined);
-    }
     // Nothing to build from: a plain answer, nothing else.
     const quiet = guide("wire_eval_patterns", { from: "2026-12-05", to: "2026-12-05" }, { period: { from: "2026-12-05", to: "2026-12-05", timeZone: "UTC" }, calls: 1, byKind: [], patterns: [] });
     assert.match(quiet.present, /WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem/);
     assert.match(quiet.present, /no collection check, no general caveats/);
-    const empty = createCompletionGuard(); empty.userMessage({ content: "Eval cases from Dec 5?" }); empty.toolResult(JSON.stringify(quiet));
-    empty.assistantMessage("WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem, so there's nothing to build a case from.");
-    assert.equal(finish(empty, "WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem."), undefined);
-    // A narrower eval lookup after the answer (one pattern's day) only checks a detail: its line isn't added to a summary of a
-    // reply that already gave the answer's figures, and the summary keeps its finding without narrating the agent's work.
-    const drill = createCompletionGuard();
-    drill.userMessage({ content: "Which requests did I have to ask again after something failed? Suggest eval cases." });
-    drill.toolResult(JSON.stringify({ responseType: "value", evalAnswer: true, overall: "Work IQ tool calls with a problem: 12.6% (22 of 174 Work IQ tool calls).", mustContain: ["12.6% (22 of 174 Work IQ tool calls)"] }), "wire_eval_patterns");
-    drill.toolResult(JSON.stringify({ responseType: "value", evalAnswer: true, overall: "Timed out: 33.3% (1 of 3 workiq-ask calls).", mustContain: ["33.3% (1 of 3 workiq-ask calls)"] }), "wire_eval_patterns");
-    drill.assistantMessage("Work IQ tool calls with a problem: 12.6% (22 of 174 Work IQ tool calls). Would you like me to save the eval cases to a file?");
-    assert.equal(finish(drill, "WIRE recorded a follow-up after 81.8% (9 of 11 interactions) with a problem; I verified four requests and proposed four eval cases.")?.modifiedArgs?.summary,
-        "WIRE recorded a follow-up after 81.8% (9 of 11 interactions) with a problem.");
-    // A summary that corrects the reply keeps the correction, and a sentence that refers back to it stays with it; a
-    // first-person sentence with WIRE's figure is a finding, not narration. WIRE's overall line never takes their place.
-    const corrected = createCompletionGuard();
-    corrected.userMessage({ content: "Make eval cases from my failed calls and save them to a file." });
-    corrected.toolResult(JSON.stringify({ responseType: "value", evalAnswer: true, overall: "Work IQ tool calls with a problem: 46.2% (6 of 13 workiq-ask calls).", mustContain: ["46.2% (6 of 13 workiq-ask calls)"] }), "wire_eval_patterns");
-    corrected.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\x\\cases.md" }), "wire_save_eval_cases");
-    corrected.assistantMessage("Work IQ tool calls with a problem: 46.2% (6 of 13 workiq-ask calls).\n\nSaved to C:\\x\\cases.md. Nothing was saved in WIRE.");
-    const fix = "I saved 3 suggested eval cases to C:\\x\\cases.md, and the strongest covers timeouts, 23.1% (3 of 13 workiq-ask calls). "
-        + "One correction to the JSON in my reply: case C3 comes from pattern P7, not P1. The saved file already has this right.";
-    assert.equal(finish(corrected, fix)?.modifiedArgs?.summary, "I saved 3 suggested eval cases to C:\\x\\cases.md, and the strongest covers timeouts, 23.1% (3 of 13 workiq-ask calls). "
-        + "Case C3 comes from pattern P7, not P1. The saved file already has this right.", "the correction is kept, stated as fact, without commenting on the reply");
-    const pointed = finish(corrected, "Everything is in my reply above. That covers it. Timeouts led the problems.")?.modifiedArgs?.summary;
-    assert.doesNotMatch(pointed, /That covers it/, "a sentence that only refers back to a dropped one goes with it");
     // A pattern without dates of its own (as WIRE sends many) asks about the period, never "on undefined"; a failure group
     // without a latest time does the same.
     const undated = guide("wire_eval_patterns", { days: 90 }, { period: { from: "2026-09-09", to: "2026-12-07", timeZone: "America/Los_Angeles" }, calls: 27, overall: "x",
@@ -2277,28 +2220,28 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         await rm(transcripts, { recursive: true, force: true });
     }
     const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
-    // WIRE's closing sentence as the summary, after a reply that gave the link that was asked for: the summary stays as written, never a re-list.
+    // The closing summary is one sentence and never carries the answer: nothing is appended to it, however short the reply.
+    const { hollow } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const month = { reply: "Write the answer.", reading: { interpretation: "Work IQ tool calls, Dec 1 to Dec 11." },
-        answerBlock: "Work IQ tool calls, Dec 1 to Dec 11.\n\nOverall, 71.4% (15 of 21 Work IQ tool calls) succeeded.\n\n- Files: 23.8% (5 of 21 Work IQ tool calls) of all calls\n- Discovery: 9.5% (2 of 21 Work IQ tool calls) of all calls",
+        answerBlock: "Work IQ tool calls, Dec 1 to Dec 11.\n\nOverall, 71.4% (15 of 21 Work IQ tool calls) succeeded.\n\n- Files: 23.8% (5 of 21 Work IQ tool calls) of all calls",
         mustContain: ["Overall, 71.4% (15 of 21 Work IQ tool calls) succeeded.", "Files: 23.8% (5 of 21 Work IQ tool calls) of all calls"],
         closingSentence: "Dec 1 to Dec 11: 71.4% (15 of 21 Work IQ tool calls) succeeded." };
     const linkOnly = "[Open this month's Work IQ calls in WIRE (Dec 1–11)](http://127.0.0.1:4000/analyze?from=2026-12-01&to=2026-12-11)";
-    const linked = createCompletionGuard(); linked.userMessage({ content: "Send me a WIRE link for this month's Work IQ calls." });
-    linked.toolResult(JSON.stringify(month), "wire_query"); linked.assistantMessage(linkOnly);
-    assert.equal(linked.preToolUse({ toolName: "task_complete", toolArgs: { summary: month.closingSentence } }), undefined, "WIRE's closing sentence is the summary as written");
-    const own = linked.preToolUse({ toolName: "task_complete", toolArgs: { summary: "71.4% (15 of 21 Work IQ tool calls) succeeded this month." } });
-    assert.ok(!own || !own.modifiedArgs.summary.includes("Files: 23.8%"), "a link request answered with a link gets no re-list");
-    // The labelled closing line at the end of a result's text counts too.
-    const labelled = createCompletionGuard(); labelled.userMessage({ content: "How did my Work IQ calls go this month?" });
-    labelled.toolResult(`${JSON.stringify({ ...month, closingSentence: undefined })}`, "wire_query");
-    labelled.toolResult(`WIRE's answer…\n\nWIRE's closing sentence for task_complete, not your reply: ${month.closingSentence}`, "wire_reference");
-    labelled.assistantMessage("Dec 1 to Dec 11.");
-    assert.equal(labelled.preToolUse({ toolName: "task_complete", toolArgs: { summary: month.closingSentence } }), undefined);
-    // A reply that truly lacks the answer still gets it back in the summary.
-    const lacking = createCompletionGuard(); lacking.userMessage({ content: "How did my Work IQ calls go this month?" });
-    lacking.toolResult(JSON.stringify(month), "wire_query"); lacking.assistantMessage("Dec 1 to Dec 11.");
-    assert.match(lacking.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Most calls worked." } }).modifiedArgs.summary, /Files: 23\.8%/);
-    // A later question WIRE didn't answer, in a chat that used WIRE: its closing summary is the model's own, left as written.
+    const closeWith = (result, reply, summary, asked = "Send me a WIRE link for this month's Work IQ calls.") => {
+        const made = createCompletionGuard(); made.userMessage({ content: asked }); made.toolResult(result, "wire_query"); made.assistantMessage(reply);
+        return made.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+    };
+    // A summary that is already one sentence of its own stays as written, even next to a one-line reply.
+    for (const summary of [month.closingSentence, "71.4% (15 of 21 Work IQ tool calls) succeeded this month.", "Most calls worked."])
+        assert.equal(closeWith(JSON.stringify(month), linkOnly, summary), undefined, summary);
+    // A summary that says nothing (empty, a sign-off, a pointer, only a link) becomes WIRE's closing sentence, from the field or the labelled line.
+    for (const summary of ["", "Done.", "Analysis complete.", "Completed the request.", "The breakdown is in the reply above.", linkOnly, `Here's the link: ${linkOnly}`])
+        assert.deepEqual(closeWith(JSON.stringify(month), linkOnly, summary), { modifiedArgs: { summary: month.closingSentence } }, JSON.stringify(summary));
+    const labelledText = `WIRE's answer…\n\nWIRE's closing sentence for task_complete, not your reply: ${month.closingSentence}`;
+    assert.equal(closeWith(labelledText, "Dec 1 to Dec 11.", "Done.").modifiedArgs.summary, month.closingSentence, "the labelled closing line counts too");
+    // With no closing sentence, every summary stays as written.
+    for (const summary of ["Done.", linkOnly, "Most calls worked."]) assert.equal(closeWith(JSON.stringify({ ...month, closingSentence: undefined }), "Dec 1 to Dec 11.", summary), undefined);
+    assert.ok(!hollow("WIRE can't compare models.") && hollow("  ") && hollow("See my answer above for details."));    // A later question WIRE didn't answer, in a chat that used WIRE: its closing summary is the model's own, left as written.
     const later = createCompletionGuard(); later.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
     later.toolResult(JSON.stringify({ reply: "Write the answer.", reading: { interpretation: "Dec 1 to Dec 11" } }), "wire_find_failures");
     later.assistantMessage("No failures.");
@@ -2321,13 +2264,12 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");
 });
 
-test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer, and a skipped chart's finding as text", async () => {
+test("the completion check never refuses and never appends: a summary stays one sentence, whatever the reply left out", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-    // A comparison whose reply skipped its chart: no refusal (it shows as a failed step). The app never draws a chart in the
-    // summary, so the summary carries the chart's percentage-first finding as text, never the block.
+    // A comparison whose reply skipped its chart: the summary is never refused (it would show as a failed step) and never carries the answer.
     const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
@@ -2335,17 +2277,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
-    const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
-    assert.equal(first?.permissionDecision, undefined, "never a refusal");
-    // The one-line reply also left out each side's line, so the whole ready answer comes first, then the chart's title (its rows are in those lines).
-    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\nNov 23 to Nov 29 against Nov 30 to Dec 6, Los Angeles time; your calls succeeded less often from Nov 30 to Dec 6.\n\n"
-        + "Call volume dropped sharply: 20 Work IQ tool calls from Nov 30 to Dec 6 against 76 from Nov 23 to Nov 29 (73.7% fewer).\n\n"
-        + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n"
-        + "Success rate, Nov 30 to Dec 6 against Nov 23 to Nov 29: 28.7 percentage points lower (70% against 98.7%).\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, the sharp drop in calls said, then the title");
-    // A pointer summary is led by the chart's finding instead of the pointer.
-    const second = complete("The full answer and chart are in the reply above.");
-    assert.equal(second?.permissionDecision, undefined);
-    assert.match(second?.modifiedArgs?.summary, /^70% \(14 of 20\) succeeded, against 98\.7% \(75 of 76\): 28\.7 points lower\n\nNov 23 to Nov 29 against/);
+    assert.equal(complete("Work IQ success fell 28.7 points this week, to 70%."), undefined, "a one-sentence summary stays as written, nothing appended, even next to a one-line reply");
     // A reply that drew the chart, or a recoloured copy of it, completes at once; so does a question that asked for no chart.
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
@@ -2432,10 +2364,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.userMessage();
     guard.toolResult(JSON.stringify(share));
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
-    const shared = complete("Done.");
-    assert.equal(shared?.permissionDecision, undefined);
-    assert.match(shared.modifiedArgs.summary, /- workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls\n- workiq-fetch: 20% \(4 of 20\) of Work IQ tool calls/, "each tool's share, percentage first");
-    assert.doesNotMatch(shared.modifiedArgs.summary, /```chart/, "no chart block in a summary, where it would only show as code");
+    assert.equal(complete("Done."), undefined, "with no closing sentence, a sign-off stays as written");
     // Copilot handed the question to the WIRE agent: its message, chart and all, is shown in the conversation, so it is the answer.
     // Copilot's closing summary adds nothing it already said, and no second copy of its chart.
     const handover = createCompletionGuard();
@@ -2476,25 +2405,12 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     raw.assistantMessage("WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it, then ask again.", { agentId: "wire-sub-agent" });
     assert.equal(raw.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_HANDED, "a note written to Copilot isn't passed on");
     assert.equal(raw.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire" }, toolResult: { textResultForLlm: "{}" } }).additionalContext, SETUP_TURN, "once the panel is open, the line is what's left");
-    assert.ok(SETUP_TURN.includes(TOOL_SETUP.started), "one source for the setup line");    assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
-        /^87% \(152 of 174 Work IQ tool calls\) succeeded\./);
-    assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 6 of 20 Work IQ tool calls this month (30%) failed, on Dec 1 and Dec 3." } }).modifiedArgs.summary,
-        /^Yes: 30% \(6 of 20 Work IQ tool calls this month\) failed, on Dec 1 and Dec 3\./, "percentage first wherever the count's percentage sits");
+    assert.ok(SETUP_TURN.includes(TOOL_SETUP.started), "one source for the setup line");
     assert.match(HANDED_TURN, /any share in it percentage first, then the count in parentheses/);
     // After the answer, the finish turn is task_complete alone: no message correcting, repeating or adding to the reply.
     assert.match(POST_FIRST, /call task_complete on the next turn, with no other message \(no correction or repeat of the answer\)/);
     assert.match(POST_FIRST, /^If you need another lookup first, make it with no text at all in that response \(no note on what you'll read next, no ids\)\. Otherwise/, "no progress note beside a further lookup");
     assert.match(readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8"), /After the answer, send no further message \(no correction, repeat or addition\)/);
-    // A rate retyped wrong in the reply: the summary states WIRE's own sentence as fact, and drops any comment on the reply's mistake.
-    const retyped = createCompletionGuard();
-    retyped.userMessage({ content: "Do failures from prompts an agent wrote make different eval cases?" });
-    const byAuthor = "- Your prompts: 87.2% (116 of 133 calls) succeeded\n- Agent-written prompts: 77.8% (7 of 9 calls) succeeded, 9.4 points lower";
-    retyped.toolResult(JSON.stringify({ responseType: "value", byAuthor }), "wire_eval_patterns");
-    retyped.assistantMessage("- Your prompts: 87.2% (116 of 133 calls) succeeded\n- Agent-written prompts: 7.8% (7 of 9 calls) succeeded, 9.4 points lower");
-    const fixed = retyped.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Agent-written prompts' calls succeeded 77.8% (7 of 9 calls). The reply above wrongly gave that rate as 7.8%." } })?.modifiedArgs?.summary;
-    assert.equal(fixed, "Agent-written prompts' calls succeeded 77.8% (7 of 9 calls).", "no visible self-correction");
-    const silent = retyped.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Agent-written prompts failed more often." } })?.modifiedArgs?.summary;
-    assert.match(silent, /\n- Agent-written prompts: 77\.8% \(7 of 9 calls\) succeeded, 9\.4 points lower$/, "WIRE's own line, word for word, when the summary doesn't give the right figure");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
@@ -2599,10 +2515,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
     guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
-    const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
-    assert.equal(terse?.permissionDecision, undefined, "no refusal for a one-line reply");
-    assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}`,
-        "the summary carries the whole filled answer; an optional chart, which never draws there, stays out");
+    assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card."), undefined, "nothing is appended to a one-sentence summary");
     // A fuller reply that left out only the recorded message keeps its summary as written: the summary adds nothing the reply didn't give.
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
@@ -2610,7 +2523,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error."), undefined);
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
-    // Search: a reply without the list gets the list in its summary, with no refusal.
+    // Search: the list belongs in the reply; the summary never carries it.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, interactionId: "i-1", evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", interactionId: "i-2", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
@@ -2631,8 +2544,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
     guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.");
-    assert.equal(complete("The matches and their WIRE links are in the reply above.")?.modifiedArgs?.summary,
-        "Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.\n\n" + found.listBlock, "the list reaches the user, led by the reply's finding instead of the pointer");
+    assert.equal(complete("The matches and their WIRE links are in the reply above."), undefined, "with no closing sentence, even a pointer stays as written: the list belongs in the reply");
     guard.assistantMessage(`Found 3 matches.\n\n${found.listBlock}`);
     assert.equal(complete("Two workiq-ask timeouts, Nov 9 and Nov 23."), undefined);
     // An answer written only into the summary is the closing message the user sees; it isn't sent back.
@@ -2641,7 +2553,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("WIRE records which response model answered your Work IQ requests, but it can't compare how they did. Try usage by model."), undefined);
     const { rejectionOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.match(rejectionOf({ code: "compare_unsupported_dimension", message: "x" }).next, /call wire_trends with measures \["models"\].*as usage/, "a model rejection leads on to WIRE's usage by model");
-    // A collection answer: filled by WIRE, so a one-line reply without its times gets the whole answer in its summary.
+    // A collection answer: filled by WIRE, with nothing left to write.
     const upToDate = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
         times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.deepEqual(upToDate.mustContain, ["Yes", "4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"], "the verdict word must reach the reply too");
@@ -2666,38 +2578,17 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.userMessage({ content: "Is WIRE up to date? When did it last pick up new activity?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
-    assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
-        "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n"
-        + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time. [Collection status](http://127.0.0.1:4000/collection-status)\n\n"
-        + "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; Collection status shows which and why.");
     guard.userMessage({ content: "Is WIRE up to date?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial.");
     assert.equal(complete("Yes: WIRE last checked at 4:37 PM and last picked up new activity at 9:20 AM; see [Collection status](http://127.0.0.1:4000/collection-status)."), undefined,
         "a summary that holds the verdict, times and link is kept");
-    // A pointer summary after a complete reply becomes the chart's finding; autopilot's nudge doesn't reset the question.
+    // Autopilot's nudge doesn't reset the question.
     guard.userMessage({ content: "What share of my calls went to each tool?" });
     guard.toolResult(JSON.stringify(share));
     guard.assistantMessage(`Reading this as Work IQ tool calls by tool.\n\n${share.shareBlock}`);
     guard.userMessage({ content: "", transformedContent: "You have not yet marked the task as complete using the task_complete tool." });
-    assert.equal(complete("Delivered the Work IQ breakdown by tool, with the chart, in the reply above.")?.modifiedArgs?.summary, "workiq-retrieve: 65% (13 of 20) of Work IQ tool calls");
     assert.equal(complete("workiq-retrieve took 65% (13 of 20) of Work IQ tool calls."), undefined, "a takeaway summary stays as written");
-    assert.equal(complete("Content fetching accounts for the largest share of recorded failures. The breakdown, evidence links and chart are above.")?.modifiedArgs?.summary,
-        "Content fetching accounts for the largest share of recorded failures.", "a pointer sentence is dropped and the finding kept");
-    assert.equal(complete("Completed the month-long failure trend analysis. The answer above includes the daily chart.")?.modifiedArgs?.summary, "workiq-retrieve: 65% (13 of 20) of Work IQ tool calls",
-        "a sentence about the work isn't a finding, so the chart's finding is used");
-    // A retyped evidence link with a dropped character is corrected in the summary with the one WIRE gave.
-    const good = "http://127.0.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318516896b8c";
-    guard.userMessage({ content: "How much did my Work IQ usage cost me last month?" });
-    guard.toolResult(JSON.stringify({ responseType: "value", tokens: { largest: [{ evidenceUrl: good }] } }));
-    guard.assistantMessage("WIRE keeps token counts, not prices. Largest: [Open in WIRE](http://127.0.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318896b8c)");
-    assert.equal(complete("WIRE can't give a dollar cost; November used 215,074,863 tokens.")?.modifiedArgs?.summary,
-        `WIRE can't give a dollar cost; November used 215,074,863 tokens.\n\n- Evidence link: [Open in WIRE](${good})`);
-    guard.assistantMessage(`Corrected: [Open in WIRE](${good})`);
-    guard.userMessage({ content: "Which failures would make good eval cases?" });
-    guard.toolResult(JSON.stringify({ responseType: "value", cases: [{ evidenceUrl: good }] }));
-    guard.assistantMessage("Evidence: [Dec 1](http://127.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318516896b8c)");
-    assert.ok((complete("Five eval cases; nothing was saved.")?.modifiedArgs?.summary ?? "").includes(`- Evidence link: [Open in WIRE](${good})`), "a mistyped host is matched by the record ID");
     // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
@@ -3691,8 +3582,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         } finally {
             await shown.close();
         }
-        const closing = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Saved the deck." } })?.modifiedArgs?.summary ?? "";
-        assert.ok(closing.includes(result.file), "a turn that never posted the reply still gives the user the path");
+        assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Saved the deck." } }), undefined, "the summary never carries the answer; the reply gives the path");
         for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
         const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
