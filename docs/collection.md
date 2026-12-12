@@ -243,6 +243,50 @@ other CLI's.
   raised at startup, before any read. The version is never lowered, even
   after CLI sources are removed. App-only stores stay version 1.
 
+### Work IQ plugin and address
+
+At each source check (every 30 seconds while collecting, and each manual
+check), WIRE notes which Work IQ plugin each checked source's Copilot home
+has installed and the service address its MCP configuration names. The
+home is the folder holding the approved `data.db` (app) or above the approved
+`session-state` folder (each CLI), so Windows and each WSL CLI keep their own
+record. A WSL home is read only while its distribution is already running.
+
+- **What's read.** Only named files: the home's `config.json` (install
+  records) and `settings.json` (plugin and MCP server on/off), then for a
+  `workiq` or `workiq-preview` plugin its manifest and MCP configuration
+  (`mcp.json`, `.mcp.json`, `.github/mcp.json` or the manifest's
+  `mcpServers`) under `installed-plugins`. Files over 1 MiB (config) or
+  256 KiB (plugin) aren't read. No chat history, account database,
+  `mcp-config.json`, token store or other plugin is opened.
+- **What's kept.** Plugin ID, version, whether it's on, and per server its
+  name, transport, whether it's on and an address with only scheme, host,
+  port and a plain path. User info, query, fragment and a path segment that
+  could carry a key are dropped (`partsRemoved`). Credentials, client IDs,
+  headers and local commands aren't kept.
+- **When.** A check's reading is saved only when that check commits; a
+  stopped, withdrawn or refused check saves nothing. Each saved span runs from
+  the check that first saw the values (`observedAt`) to the last check that
+  saw them again within 5 minutes (`confirmedAt`). A change or a longer gap
+  starts a new span. Nothing is dated earlier than the check that saw it, and
+  activity from before `recordedSince` stays *not recorded yet*. The file is
+  `collector/workiq-connection.json`; the latest 200 spans per source are
+  kept.
+- **Where it shows.** Collection status carries `sources.<origin>.workIq`:
+  the current span, the latest five spans and `spanCount` (all spans with
+  `details`), and any `lastReadProblem`. `workIqConnectionAt` in
+  `lib/workiq-connection.mjs` gives the value recorded at one moment:
+  `recorded`, `between-checks`, `before-recording`, `no-longer-kept` or
+  `after-last-check`.
+- **Limit.** The Copilot app reaches Work IQ through a GitHub-managed
+  connector. Its definition isn't in the local Copilot home (`config.json`,
+  `settings.json`, `mcp-config.json` and the managed-settings cache don't name
+  it), so its version and address aren't available. Status says so with
+  `managedConnectorAddress: "not-in-local-configuration"`. An empty plugin list
+  means no Work IQ plugin is installed in that home, not that Work IQ wasn't
+  used. Settings a repository or managed policy applies on top of the home's
+  own aren't read.
+
 ### Account profile
 
 Account presentation uses a separate, bounded, profile-only read of the approved
