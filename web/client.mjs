@@ -8002,14 +8002,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const line = el("div", "card-identity-field reader-fetch-repeat"), value = el("dd", "card-identity-values");
                 const earlier = (scenario.toolCalls ?? []).find(call => call.toolCallId === pattern.repeat.of);
                 const ordinal = earlier ? ordinals.get(earlier) : null;
+                const lead = el("span", "reader-fetch-repeat-text");
                 if (Number.isSafeInteger(ordinal)) {
                     const jump = button(results.callLabel(ordinal), () => {
                         const target = item.parentElement?.querySelector(`[data-tool-call-id="${CSS.escape(pattern.repeat.of)}"] .reader-call-toggle`);
                         target?.scrollIntoView({ block: "nearest" }); target?.focus();
-                    }, "text-link reader-fetch-earlier");
-                    value.append(jump, " · ");
+                    }, "reader-fetch-earlier");
+                    lead.append(jump, " · ");
                 }
-                value.append(pattern.plain.repeat);
+                lead.append(pattern.plain.repeat);
+                value.append(lead);
                 if (pattern.plain.sequence) value.append(el("span", "reader-fetch-sequence", pattern.plain.sequence));
                 line.append(el("dt", "", "Follows"), value);
                 serviceValues.append(line);

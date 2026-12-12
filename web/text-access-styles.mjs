@@ -430,6 +430,10 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-failure-kind>.reader-failure-copilot {color:var(--muted);font-weight:var(--weight-regular)}
 #requestContent .reader-result-file {color:var(--ink)}
 #requestContent .reader-fetch-sequence {display:block;color:var(--muted)}
+#requestContent button.reader-fetch-earlier {display:inline;min-height:24px;margin:0;padding:0 2px;border:0;border-radius:var(--radius-control);background:none;color:var(--accent);font:inherit;font-weight:var(--weight-medium);cursor:pointer}
+#requestContent button.reader-fetch-earlier:is(:hover,:active) {background:var(--hover);color:var(--ink)}
+#requestContent button.reader-fetch-earlier::before {content:none}
+#requestContent button.reader-fetch-earlier:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
 #requestContent .reader-operation-context {margin:0 0 16px;color:var(--muted);font:var(--weight-regular) var(--type-small)/1.5 var(--font);max-width:none}
 #requestContent .reader-call-toggle {display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;font:inherit;min-height:44px;padding:0;border:0;background:transparent;text-align:start;color:var(--ink);user-select:text}
 #requestContent .reader-call-identity-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0;font-size:var(--type-body)}
