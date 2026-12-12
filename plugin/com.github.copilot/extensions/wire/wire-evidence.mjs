@@ -81,7 +81,8 @@ const TOO_FEW_CALLS = 5;
 // A question asked as yes or no ("Is WIRE up to date?"); a request phrased as a question ("Can you set up WIRE?") isn't one.
 const YES_NO = /^\s*(am|is|are|was|were|do|does|did|has|have|had)\b/i;
 const COPILOT_WORDS = { limits: /\bcontext (window|size|limit)s?\b|\b(large[- ]?result|result[- ]size|file) (limit|threshold)s?\b|\blimits?\b[^.?]*\b(context|large|file)\b/i, file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
-    failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of (the )?copilot\b|\b(cli|app) versions?\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i };
+    failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of (the )?copilot\b|\b(cli|app) versions?\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i,
+    experiment: /\bexperiments?\b|\bflights?\b|\btreatments?\b|\bA\/B\b|\bvariants?\b/i };
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
@@ -120,6 +121,8 @@ export function calendarWeek(name, input, words, evidence) {
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
     if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing))[ -]?ids?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
+    // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
+    if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
@@ -1339,7 +1342,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, idsAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, idsAsked = false, experimentAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1380,6 +1383,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
                 // Asked for request or session IDs: the IDs Copilot shows for this one interaction, read for it alone.
                 ...(idsAsked && { idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null) }),
+                // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
+                ...(experimentAsked && own.length && { experimentLines: [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
+                    .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },

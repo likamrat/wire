@@ -472,6 +472,15 @@ function copilotAnswer(input, result) {
             ...(ch.effortByModel?.length ? ["By model:", ...ch.effortByModel.map(item => `- ${item.model} (${plural(item.interactions, "interaction")}): ${[...item.effort.map(e => `${e.label} ${e.text}`), item.notKept.count ? `setup not kept ${item.notKept.text}` : null].filter(Boolean).join(", ")}`)] : [])].join("\n"));
     }
     if (yes && asked.has("file") && f.kept.count) { const at = parts.findIndex(part => part.startsWith(yes)); if (at > 1) parts.splice(1, 0, ...parts.splice(at, 1)); }
+    // Copilot's per-request experiment signal: shares out of the calls WIRE kept Copilot's details for, the calls it read before then named
+    // apart. Copilot never records which experiment, and "not marked" never rules one out.
+    const ex = f.experimentSignal;
+    if (asked.has("experiment")) parts.push(!ex ? "This WIRE doesn't keep Copilot's experiment signal for Work IQ calls."
+        : !f.kept.count ? `WIRE read all ${plural(f.calls, "Work IQ tool call")} before it kept Copilot's details, so it has no experiment signal for them.`
+        : [`**Copilot's experiment signal**, of the ${plural(f.kept.count, "Work IQ tool call")} whose Copilot details WIRE kept${f.notKept.count ? ` (WIRE read ${plural(f.notKept.count, "more call")} before it kept these, so they aren't counted)` : ""}:`,
+            `- Marked by Copilot's service as part of an experiment: ${ex.on.text}`, `- Not marked, or not reported: ${ex.offOrNotReported.text}`,
+            ...(ex.notAvailable.count ? [`- No signal recorded: ${ex.notAvailable.text}`] : []),
+            `${ex.meaning ?? "Copilot records whether its service marked each AI request as part of an experiment, never which experiment."} "Not marked" doesn't rule one out.`].join("\n"));
     return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6) };
 }
 // Whether a breakdown group is the model the question names ("when Claude Opus 5.5 was answering").
@@ -807,6 +816,7 @@ const guides = {
             present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
                 result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it.",
                 result.idLines && "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have.",
+                result.experimentLines && "Required: the question is about an experiment, so give `experimentLines` as written, one per Work IQ call: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
                 RUN_FACTS].filter(Boolean).join(" "),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,

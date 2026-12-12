@@ -4821,3 +4821,33 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
             new RegExp(`^- Copilot session ID: ${session} \\(this chat's own ID in Copilot\\)\\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not available from this WIRE; no Work IQ request ID recorded`));
     } finally { await server.close(); }
 });
+
+test("Copilot's experiment signal reaches answers with its exact base: never which experiment, never absence, and calls WIRE didn't keep are named apart", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    assert.deepEqual(calendarWeek("wire_query", { days: 7 }, "Were my Work IQ calls part of an experiment?", {}).copilotAsked, ["experiment"]);
+    const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
+    const copilotFacts = { version: 2, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(3, 8),
+        experimentSignal: { on: share(2, 8), offOrNotReported: share(5, 8), notAvailable: share(1, 8), meaning: "Copilot records whether its service marked each AI request as part of an experiment, never which experiment." } };
+    const period = { from: "2026-11-27", to: "2026-12-03", timeZone: "UTC" };
+    const answer = guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts }).answerBlock;
+    assert.match(answer, /\*\*Copilot's experiment signal\*\*, of the 8 Work IQ tool calls whose Copilot details WIRE kept \(WIRE read 2 more calls before it kept these, so they aren't counted\):\n- Marked by Copilot's service as part of an experiment: 25% \(2\)\n- Not marked, or not reported: 62\.5% \(5\)\n- No signal recorded: 12\.5% \(1\)\n.*never which experiment\. "Not marked" doesn't rule one out\./);
+    assert.doesNotMatch(answer, /recorded none of them/, "calls with only the signal aren't said to have no Copilot details");
+    assert.match(guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts: { ...copilotFacts, experimentSignal: undefined } }).answerBlock, /This WIRE doesn't keep Copilot's experiment signal/);
+    // One request: each call in WIRE's words, including a call whose only Copilot fact is the signal, and one WIRE read before it kept these.
+    const signalOnly = { kept: true, recorded: false, experimentSignal: "on", plain: { experimentSignal: "Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one." } };
+    const row = (toolCallId, startedAt, extra = {}) => ({ scenarioId: "1", sourceSessionId: "chat-1", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app", ...extra });
+    const data = { revision: 1, scenarios: [{ scenarioId: "1", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }], userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" } }],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 2, success: 2, failure: 0, unknown: 0 }, calls: [row("a1", "2026-12-03T10:00:00Z", { copilotFacts: signalOnly }), row("a2", "2026-12-03T10:01:00Z")] } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        assert.equal(calendarWeek("wire_get_interaction", {}, "Was this request part of a Copilot experiment?", evidence).experimentAsked, true);
+        const read = await evidence.getInteraction({ interactionId: "1", experimentAsked: true });
+        assert.equal(read.experimentLines, ["- workiq-fetch, Dec 3, 10:00:00 AM: Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one.",
+            "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE read this call before it kept Copilot's details."].join("\n"));
+        assert.match(guide("wire_get_interaction", {}, read).present, /give `experimentLines` as written.*never which experiment or variant.*"not reported" never means it wasn't in one/);
+        assert.equal((await evidence.getInteraction({ interactionId: "1" })).experimentLines, undefined);
+    } finally { await server.close(); }
+});
