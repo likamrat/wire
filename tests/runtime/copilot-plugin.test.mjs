@@ -3888,6 +3888,14 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     assert.match(routeOf("What can WIRE do for me?"), /^This question is about WIRE itself.*Hand it to the WIRE agent first/);
     assert.match(routeOf(prompts[1]), /^This question is about the user's recorded Work IQ activity: WIRE answers it\. Hand it to the WIRE agent first/, "no agent picked: WIRE's agent answers");
     assert.match(routeOf(prompts[1]), /Never ask the user to log, file or report a WIRE bug\./);
+    // The Copilot app defers plugin tools and loads a matching skill first: neither stops the hand-off. The tools-not-loaded line
+    // is only for a chat with no WIRE agent to hand to.
+    for (const note of [routeOf(prompts[0]), routeOf(prompts[1]), routeOf("What can WIRE do for me?")]) {
+        assert.match(note, /with no message before it, even when no wire_ tool is among yours or a wire- skill you loaded says WIRE's tools aren't loaded/);
+        assert.match(note, /Only if the task tool offers no WIRE agent, load/);
+        assert.match(note, /If you have neither a WIRE agent nor a wire_ tool \(none found by a tool search either\), your whole reply is this one line/);
+        assert.doesNotMatch(note, /If no wire_ tool is available to you/);
+    }
     assert.deepEqual(routedPrompt({ prompt: "Where have I seen \"x\"?" }), {}, "nothing to add to when the model's copy is missing");
     // Only the user's own first question in a chat: never a later one, a sub-agent's prompt, or another session's or a system message.
     const asked = { sessionId: "later", timestamp: 1, cwd: ".", prompt: prompts[1], transformedPrompt: prompts[1] };
