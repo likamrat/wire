@@ -130,6 +130,22 @@ test("Copilot's experiment signal is kept per call as on, off or not reported, a
         "A kept value WIRE doesn't recognise is dropped, never shown");
 });
 
+test("calls saved with Copilot's facts before WIRE kept the experiment signal get only that signal from history still on disk", async t => {
+    const events = chat();
+    const complete = n => events.find(event => event.id === `end-${n}`).data;
+    complete(1).rte = true; complete(2).rte = false;
+    const app = await installation(t, events);
+    const fresh = await settle(app);
+    // An earlier WIRE saved these calls with Copilot's facts but without the signal or page information.
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ nextPage: _p, copilotFacts, ...call }) => {
+        const { experimentSignal: _s, ...older } = copilotFacts;
+        return { ...call, copilotFacts: older };
+    }) })), importCoverage: fresh.state.importCoverage }));
+    const { calls } = await settle(app);
+    for (const id of ["call-1", "call-2", "call-3"]) assert.deepEqual(calls.get(id).copilotFacts, fresh.calls.get(id).copilotFacts, id);
+    assert.equal(Object.hasOwn(calls.get("call-3").copilotFacts, "experimentSignal"), false, "a completion without the field stays not available");
+});
+
 test("a chat that started without an effort setting reads as not recorded, not as a value", async t => {
     const app = await installation(t, chat({ start: { copilotVersion: "1.0.200" } }));
     const { state } = await settle(app);
