@@ -2451,6 +2451,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             invalidateDialog("Recorded evidence or permission changed. Prepare a new report preview.");
         },
     });
+    // Settings > Privacy & saved data: Copilot's call intentions, a peer of Recorded replies with its own consent.
+    const intentionUI = assessmentFactories.createToolIntentionSetting?.({ api, refresh: () => load({ background: true }), onSaved: message => announce(message) });
     function cloneReportBrand(version) {
         if (version !== undefined && version !== 1 && version !== 2) throw new Error("This report's branding version is not supported.");
         const originals = $(version === 2 ? "reportBrandV2" : version === 1 ? "reportBrandV1" : "reportBrand").content.querySelectorAll(".brand-logo");
@@ -8016,6 +8018,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 line.append(el("dt", "", "Follows"), value);
                 serviceValues.append(line);
             }
+            // Copilot's own one-line note of what this call was for, only while the user keeps intention saving on.
+            const intention = workspaceState.evidence?.toolIntentions?.calls?.[scenario.scenarioId]?.[tool.toolCallId];
+            if (intention?.text) {
+                const line = el("div", "card-identity-field reader-call-intention");
+                line.append(el("dt", "", "Copilot's intention"),
+                    el("dd", "card-identity-values", intention.completeness === "bounded-fragment" ? `${intention.text}…` : intention.text));
+                serviceValues.append(line);
+            }
             if (serviceValues.childElementCount) heading.querySelector(".reader-call-secondary").prepend(serviceValues);
             if (attribution && attribution.kind !== "operation") {
                 const context = el("p", "reader-call-evidence reader-attribution-context", attribution.text);
@@ -9796,7 +9806,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             && workspaceState.route.analyzeSection !== "guide" && (semanticQuery === null || semanticBound), publication, Boolean(requestRoute));
         if (workspaceState.route.view === "reports") renderReports();
         trendsUI.update();
-        if (workspaceState.route.view === "settings" && workspaceState.route.section === "privacy") assessmentUI.setup($("assessmentSetup"));
+        if (workspaceState.route.view === "settings" && workspaceState.route.section === "privacy") {
+            assessmentUI.setup($("assessmentSetup"));
+            if ($("intentionSetup")) intentionUI?.setup($("intentionSetup"), workspaceState.evidence?.toolIntentions);
+        }
         renderCoverage();
         updateSelection();
         if (requestRoute) {

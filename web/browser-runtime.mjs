@@ -94,6 +94,7 @@ import { mountDocumentation } from "./documentation.mjs";
 import * as usage from "../lib/interaction-usage.mjs";
 import { createCopilotFacts } from "./copilot-facts.mjs";
 import { createFetchPatterns } from "./fetch-patterns.mjs";
+import { createToolIntentionSetting } from "./tool-intention-setting.mjs";
 
 function factories() {
     const timing = createTimingPresentation(createActivityProjection(null, null, ["unknown"]).summarize, { compact: true });
@@ -128,6 +129,7 @@ function factories() {
         mountRecollection, describeRecollection,
         copilotFacts: createCopilotFacts(),
         fetchPatterns: createFetchPatterns(),
+        createToolIntentionSetting,
     };
 }
 

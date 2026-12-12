@@ -1365,6 +1365,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const local = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(iso)) : null;
             const ran = own.map(call => { const facts = reading?.calls?.[call.toolCallId];
                 return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }) }; });
+            // Copilot's own one-line note of what each call was for: present only while the user keeps it (Settings > Privacy & saved data).
+            const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {};
             return {
                 interactionId: id,
                 ...cardTime(snapshot, scenario, own),
@@ -1379,7 +1381,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
                 runLines: runLinesOf(reading, own, local), ...(reading?.run?.kept && reading.run.plain?.ending && { runEnding: reading.run.plain.ending }),
-                calls: ran,
+                calls: ran.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
+                    + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),
+                callIntentions: intentions?.consent?.active
+                    ? "Each call's copilotIntention is the one line Copilot recorded about what the call was for, in Copilot's words. A call without it had none recorded, or ran before saving was turned on."
+                    : "WIRE isn't saving Copilot's call intentions. The user can turn this on in WIRE Settings > Privacy & saved data; it applies to calls from then on.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),

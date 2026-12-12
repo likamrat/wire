@@ -514,17 +514,17 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-reply-row {padding-block:0 20px;margin:0}
 .settings-reply-fallback {font-size:var(--type-reading);line-height:var(--leading-ui);font-weight:var(--weight-strong)}
 .settings-reply-row:has(.settings-choice-row)>.settings-reply-fallback {display:none}
-.settings-view #assessmentSetup {min-width:0}
-.settings-view #assessmentSetup .settings-choice-row {display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:start;gap:8px 24px}
-.settings-view #assessmentSetup .settings-row-copy h3 {display:flex;align-items:center;min-height:44px}
-.settings-view #assessmentSetup .settings-row-copy h3 label {cursor:pointer}
-.settings-view #assessmentSetup .settings-reply-help {margin-top:0}
-.settings-view #assessmentSetup .assessment-applied {font-weight:var(--weight-regular);color:var(--muted)}
-.settings-view #assessmentSetup .assessment-control-actions {justify-content:flex-start;margin:12px 0 0}
-.settings-view #assessmentSetup .assessment-control-actions:not(:has(>button:not([hidden]))) {display:none}
-.settings-view #assessmentSetup .assessment-capture-details {margin-block:8px;padding:12px 0;border-block:1px solid var(--rule);color:var(--muted)}
-.settings-view #assessmentSetup .settings-help {margin-top:0}
-.settings-view #assessmentSetup>section>p {max-width:70ch}
+.settings-view :is(#assessmentSetup,#intentionSetup) {min-width:0}
+.settings-view :is(#assessmentSetup,#intentionSetup) .settings-choice-row {display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:start;gap:8px 24px}
+.settings-view :is(#assessmentSetup,#intentionSetup) .settings-row-copy h3 {display:flex;align-items:center;min-height:44px}
+.settings-view :is(#assessmentSetup,#intentionSetup) .settings-row-copy h3 label {cursor:pointer}
+.settings-view :is(#assessmentSetup,#intentionSetup) .settings-reply-help {margin-top:0}
+.settings-view :is(#assessmentSetup,#intentionSetup) .assessment-applied {font-weight:var(--weight-regular);color:var(--muted)}
+.settings-view :is(#assessmentSetup,#intentionSetup) .assessment-control-actions {justify-content:flex-start;margin:12px 0 0}
+.settings-view :is(#assessmentSetup,#intentionSetup) .assessment-control-actions:not(:has(>button:not([hidden]))) {display:none}
+.settings-view :is(#assessmentSetup,#intentionSetup) .assessment-capture-details {margin-block:8px;padding:12px 0;border-block:1px solid var(--rule);color:var(--muted)}
+.settings-view :is(#assessmentSetup,#intentionSetup) .settings-help {margin-top:0}
+.settings-view :is(#assessmentSetup,#intentionSetup)>section>p {max-width:70ch}
 @media(forced-colors:active) {
  .settings-view :is(button,a.button-link):not(.icon-only,.select-trigger,.theme-trigger,.ux-help,.ux-copy):focus-visible::before,
  .settings-view .ux-disabled-help:focus-visible>button:not(.icon-only,.select-trigger,.theme-trigger,.ux-help,.ux-copy)::before {outline-color:Highlight}
@@ -594,10 +594,10 @@ body .notice.settings-draft-notice>* {margin-block:0}
  .settings-paths dd {margin-bottom:12px}
 }
 @container settings-pane (max-width:34rem) {
- .settings-view #assessmentSetup .settings-row-copy {display:contents}
- .settings-view #assessmentSetup .settings-row-copy h3 {grid-column:1;grid-row:1}
- .settings-view #assessmentSetup .settings-reply-help {grid-column:1/-1;grid-row:2}
- .settings-view #assessmentSetup .settings-switch {grid-column:2;grid-row:1}
+ .settings-view :is(#assessmentSetup,#intentionSetup) .settings-row-copy {display:contents}
+ .settings-view :is(#assessmentSetup,#intentionSetup) .settings-row-copy h3 {grid-column:1;grid-row:1}
+ .settings-view :is(#assessmentSetup,#intentionSetup) .settings-reply-help {grid-column:1/-1;grid-row:2}
+ .settings-view :is(#assessmentSetup,#intentionSetup) .settings-switch {grid-column:2;grid-row:1}
  .settings-view :is(.settings-display-field,.settings-task-row) {grid-template-columns:minmax(0,1fr);gap:12px}
  .collection-state-actions {justify-self:start;justify-content:flex-start;flex-direction:row-reverse}
  .settings-view .source-toggle {white-space:normal}

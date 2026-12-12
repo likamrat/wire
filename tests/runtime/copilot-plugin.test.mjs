@@ -1870,6 +1870,25 @@ test("daily problem counts keep days with interactions but no problems, so halve
     }
 });
 
+test("the WIRE agent reads Copilot's kept intention for the right call, and only while WIRE keeps it", async () => {
+    const kept = { schemaVersion: 1, consent: { state: "enabled", revision: 1, active: true, inactiveReason: null },
+        source: { available: true, sourceConfigRef: null }, calls: { "s-2": { "c-2": { text: "Read the invented shared file", completeness: "full-record" } } } };
+    const on = await fakeWire({ response: { toolIntentions: kept } });
+    try {
+        const result = await on.evidence.getInteraction({ interactionId: "s-2" });
+        assert.equal(result.calls[0].copilotIntention, "Read the invented shared file");
+        assert.match(result.callIntentions, /in Copilot's words/);
+        assert.equal((await on.evidence.getInteraction({ interactionId: "s-1" })).calls[0].copilotIntention, undefined, "never moved to another call");
+        assert.doesNotMatch(JSON.stringify(await on.evidence.findFailures({ days: 7, details: true })), /invented shared file/, "only the interaction read carries it");
+    } finally { await on.close(); }
+    const off = await fakeWire({ response: { toolIntentions: { ...kept, consent: { state: "revoked", revision: 2, active: false, inactiveReason: null }, calls: {} } } });
+    try {
+        const result = await off.evidence.getInteraction({ interactionId: "s-2" });
+        assert.equal(result.calls[0].copilotIntention, undefined);
+        assert.match(result.callIntentions, /isn't saving.*Settings > Privacy & saved data/);
+    } finally { await off.close(); }
+});
+
 test("WIRE agent call times read on WIRE's clock, as the card shows them", async () => {
     const wire = await fakeWire({ timeZone: "America/Los_Angeles" });
     try {
