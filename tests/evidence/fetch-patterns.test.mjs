@@ -74,7 +74,7 @@ async function installation(t, events) {
         const result = await collector.collectNow();
         if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
     }
-    return { root, context, state: await loadBoardState(context) };
+    return { root, context, collector, state: await loadBoardState(context) };
 }
 
 test("collection tells a genuine next page apart from fetching again, and says when it can't tell", async t => {
@@ -164,4 +164,18 @@ test("a main-chat compaction recorded between two fetches of the same data is sh
     const summary = buildActivityAnalytics(state.evidence, { layer: "tool", filters: { scope: "all" } }).fetchPatterns;
     assert.equal(summary.afterHistoryTrim.calls.text, "100% (1)");
     assert.equal(summary.afterHistoryTrim.trimsKept.text, "100% (1)");
+});
+
+test("calls saved before WIRE kept page information get it from history still on disk, once, and keep their other facts", async t => {
+    const { context, collector, state } = await installation(t, chat());
+    const before = new Map(state.evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
+    await replaceEvidence(context, records => ({ records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(({ nextPage: _page, ...call }) => call) })), importCoverage: state.importCoverage }));
+    for (let n = 0; n < 6; n++) {
+        const result = await collector.collectNow();
+        if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
+    }
+    const after = new Map((await loadBoardState(context)).evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
+    for (const [id, call] of before) assert.deepEqual(after.get(id), call, id);
+    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
 });
