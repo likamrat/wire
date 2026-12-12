@@ -4669,14 +4669,14 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         const status = await toolResult("wire_collection_status", { workIqAsked: true }, () => evidence.collectionStatus());
         const lines = status.guided.workIqLines.split("\n");
         assert.match(lines[0], /^- Copilot app: no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration/);
-        assert.equal(lines[1], "- Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (on), server workiq at https://workiq.example.test/mcp (http, on). Seen at WIRE's checks from Dec 4, 8:00 AM UTC to Dec 4, 9:00 AM UTC.");
+        assert.equal(lines[1], "- Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings. Seen at WIRE's checks from Dec 4, 8:00 AM UTC to Dec 4, 9:00 AM UTC.");
         assert.ok(status.guided.answerBlock.startsWith("**Work IQ plugin by source"), "the answer leads with what was asked");
-        assert.equal(status.guided.closingSentence, "Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (on), server workiq at https://workiq.example.test/mcp (http, on).");
+        assert.equal(status.guided.closingSentence, "Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.");
         assert.equal(status.guided.status.sources["cli-wsl"].workIq, undefined, "the readings themselves stay out of the result");
         assert.ok(!(await toolResult("wire_collection_status", {}, () => evidence.collectionStatus())).guided.answerBlock.includes("Work IQ plugin by source"), "a status question isn't answered with it");
         // A request: what was recorded for its own source at its own time.
         const line = async id => (await evidence.getInteraction({ interactionId: id, workIqAsked: true })).workIq.line;
-        assert.equal(await line("1"), "Copilot CLI in WSL, at this request's time (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (on), server workiq at https://workiq.example.test/mcp (http, on).");
+        assert.equal(await line("1"), "Copilot CLI in WSL, at this request's time (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.");
         assert.match(await line("2"), /^Copilot CLI in WSL: WIRE wasn't checking at this request's time \(Dec 3, 2026, 9:30 AM UTC\); the check before, on Dec 3, 2026, 9:00 AM UTC, recorded [^;]*version 3\.0\.0[^;]*, and the check after, on Dec 3, 2026, 10:00 AM UTC, recorded [^;]*version 3\.1\.0/,
             "between checks: both readings, neither chosen");
         assert.equal(await line("3"), "Copilot CLI in WSL: WIRE started recording its Work IQ plugin on Nov 1, 2026, 8:00 AM UTC, after this request (Oct 20, 2026, 12:00 PM UTC), so it has none for it.");
