@@ -335,6 +335,26 @@ const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null,
     effort: effortWords(setup.reasoningEffort) ?? "Effort not recorded", version: setup.copilotVersion ?? "Not recorded" }
     : { effort: "Effort not kept", version: "Not kept" };
 
+// How one request ran, from WIRE's run reading (the snapshot's `runFactsReading`), as ready lines: how it ended and who ended it
+// (only what Copilot recorded), each history trim with the Work IQ calls that came after it, and each model switch, with times.
+// A reading WIRE doesn't have is "not kept", never "none".
+export function runLinesOf(reading, calls = [], local = iso => iso) {
+    const run = reading?.run;
+    if (!run || run.kept === false) return `- How it ran: ${run?.text ?? "Not kept: WIRE has no record of how this request ran"}`;
+    const plain = run.plain ?? {};
+    const derived = run.ending?.basis === "derived" ? " (WIRE's reading of the order of events Copilot recorded, not a recorded cause)" : "";
+    const timed = [...calls].filter(call => call.startedAt).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    const after = at => timed.filter(call => Date.parse(call.startedAt) > Date.parse(at));
+    const trims = (run.trims ?? []).map(trim => {
+        const later = after(trim.at), shown = later.slice(0, 5).map(call => `${call.tool} at ${call.started ?? local(call.startedAt)}`);
+        return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}; ${later.length ? `Work IQ calls after it: ${shown.join(", ")}${later.length > 5 ? `, and ${later.length - 5} more` : ""}` : "no Work IQ call after it"}`;
+    });
+    const switches = (run.modelSwitches ?? []).map(change => `  - ${change.text}, at ${local(change.at) ?? "a time not recorded"}`);
+    return [`- How it ended: ${plain.ending ?? run.ending?.text ?? "not recorded"}${derived}`, `- Who ended it: ${plain.endedBy ?? run.endedBy?.text ?? "not recorded"}`,
+        trims.length ? "- Chat history trimmed:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
+        switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches].join("\n");
+}
+
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
 const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds", "meteredRows"]);
 
@@ -1254,11 +1274,27 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, workIqAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, workIqAsked = false }) {
             const snapshot = await read();
-            const scenario = scenarioOf(snapshot, interactionId, record);
+            const all = calls(snapshot);
+            // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
+            const newest = () => {
+                const hidden = hiddenIds(snapshot.data), withCalls = new Set(all.map(call => call.interactionId));
+                const found = (snapshot.data.scenarios ?? []).filter(item => withCalls.has(item.scenarioId) && !hidden.has(item.scenarioId))
+                    .map(item => ({ item, at: cardTime(snapshot, item, all.filter(call => call.interactionId === item.scenarioId)).recordedAt ?? "" }))
+                    .sort((a, b) => b.at.localeCompare(a.at))[0]?.item;
+                if (!found) throw new WireToolError("interaction_not_found", "WIRE has no visible recorded interaction with Work IQ tool calls.");
+                return found;
+            };
+            const scenario = latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record);
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const id = scenario.scenarioId, own = calls(snapshot).filter(call => call.interactionId === id);
+            const id = scenario.scenarioId, own = all.filter(call => call.interactionId === id);
+            // How the request ran and which agent ran (and who ended) each call, from WIRE's run reading; not kept when WIRE has none.
+            const reading = scenario.runFactsReading ?? null;
+            const { timeZone, locale } = snapshot.context;
+            const local = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(iso)) : null;
+            const ran = own.map(call => { const facts = reading?.calls?.[call.toolCallId];
+                return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }) }; });
             return {
                 interactionId: id,
                 ...cardTime(snapshot, scenario, own),
@@ -1272,7 +1308,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
-                calls: own,
+                runLines: runLinesOf(reading, own, local), ...(reading?.run?.kept && reading.run.plain?.ending && { runEnding: reading.run.plain.ending }),
+                calls: ran,
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
