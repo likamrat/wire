@@ -11,6 +11,7 @@ For setup, see [Connect local history](user-guide.md#connect-local-history).
 - [Source mapping and bounded reads](#source-mapping-and-bounded-reads)
 - [Evidence fidelity](#evidence-fidelity)
 - [Optional replies](#optional-replies)
+- [Optional call intentions](#optional-call-intentions)
 - [Deletion](#deletion)
 - [Explicit recollection](#explicit-recollection)
 - [Refresh and uncertain outcomes](#refresh-and-uncertain-outcomes)
@@ -1817,6 +1818,31 @@ text.
 Response-saving recovery keeps its original operation, token and storage owner.
 Malformed, unreadable or multiple unresolved receipts block new changes rather
 than choosing a convenient default.
+
+## Optional call intentions
+
+**Settings > Privacy & saved data > Save Copilot's call intentions locally** is
+a peer of Recorded replies with its own consent, draft and confirmation. Reply
+consent never covers it. It is off by default.
+
+- The supported field is the one-line `intentionSummary` Copilot records on a
+  tool request in an assistant message. WIRE never reads reasoning, thinking or
+  encrypted content, and doesn't derive an intention when the field is absent.
+- Only intentions read after the setting is turned on, for Work IQ calls WIRE
+  keeps, are saved. There is no backfill. A call that starts in a later read
+  than its message is matched for up to 15 minutes, in memory only.
+- Each item is bounded to 512 bytes (a longer one is kept as a marked
+  fragment), 10,000 items in all. Detected credentials are excluded.
+- The setting is bound to the approved source. After a source change it is
+  inactive and nothing shows until it's turned on again for the new source,
+  which deletes the earlier grant's items.
+- The reader shows an intention under its own call, and `wire_get_interaction`
+  gives it to the WIRE agent, only while the current grant is active. It isn't
+  added to Search, reports, comparisons or exports.
+- Turning it off deletes every saved intention, including WIRE's recovery
+  copies, through the same sealed cleanup as reply withdrawal. Deleting
+  activity deletes the intentions of the deleted calls. An uncertain change is
+  checked with its original receipt, never repeated.
 
 ## Deletion
 

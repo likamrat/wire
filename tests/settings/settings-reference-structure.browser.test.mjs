@@ -685,7 +685,7 @@ for (const theme of ["light"]) test(`reply switch source, pending, unknown and r
     assessment.basis.consentRevision = 0;
     await page.reload();
     await expect(choice).toHaveCount(0);
-    await expect(page.locator(".settings-reply-fallback")).toBeVisible();
+    await expect(page.locator("#assessmentSetupTitle .settings-reply-fallback")).toBeVisible();
     await expect(pane).toContainText("Connect a supported local Copilot source");
     await captureSwitchState(page, `${theme}-reply-source-needed`);
 });

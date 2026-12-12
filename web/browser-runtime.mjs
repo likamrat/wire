@@ -93,6 +93,7 @@ import { renderDailyTokenChart } from "./daily-token-chart.mjs";
 import { mountDocumentation } from "./documentation.mjs";
 import * as usage from "../lib/interaction-usage.mjs";
 import { createCopilotFacts } from "./copilot-facts.mjs";
+import { createToolIntentionSetting } from "./tool-intention-setting.mjs";
 
 function factories() {
     const timing = createTimingPresentation(createActivityProjection(null, null, ["unknown"]).summarize, { compact: true });
@@ -126,6 +127,7 @@ function factories() {
         createArtifactDeletion: options => createSavedArtifactDeletion({ ...options, createEligibilityState: createArtifactEligibilityState }),
         mountRecollection, describeRecollection,
         copilotFacts: createCopilotFacts(),
+        createToolIntentionSetting,
     };
 }
 

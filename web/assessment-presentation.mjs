@@ -855,8 +855,8 @@ html:has(.assessment-dialog:modal) {overflow:hidden;scrollbar-gutter:stable}
 .assessment-control-actions {display:flex;flex-wrap:wrap;gap:var(--space-sm);margin-block:var(--space-lg)}
 .assessment-control-actions button {min-height:44px}
 .assessment-applied {font-weight:var(--weight-strong)}
-#assessmentSetup label {display:flex;align-items:center;gap:var(--space-sm);min-height:44px}
-#assessmentSetup p {margin-block:var(--space-sm)}
+:is(#assessmentSetup,#intentionSetup) label {display:flex;align-items:center;gap:var(--space-sm);min-height:44px}
+:is(#assessmentSetup,#intentionSetup) p {margin-block:var(--space-sm)}
 .interaction-response {margin-block:var(--space-xl)}
 .interaction-response>p {color:var(--muted);font-size:var(--type-small);margin-block:var(--space-sm)}
 .comparison-selectors {display:flex;flex-wrap:wrap;gap:var(--space-lg);margin-block:var(--space-lg)}

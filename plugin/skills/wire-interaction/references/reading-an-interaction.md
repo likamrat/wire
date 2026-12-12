@@ -13,6 +13,8 @@ What `wire_get_interaction` returns, and how it maps to WIRE's reader.
 | `calls[]` | One row per Work IQ tool call: `tool`, `service`, `operation`, `method`, `outcome`, `httpStatus`, `started`, `startedAt`, `durationMs`, `evidenceUrl`, `copilotFacts`. |
 | `calls[].copilotFacts` | What Copilot itself recorded about the call, or `null` when WIRE didn't keep it for that call. `savedToFile`: the result was too large to hand to the model directly, so Copilot saved it to a file and gave the model the file; this can lead Copilot to fetch the same data again. `contextTokens` of `contextTokenLimit`: how full the chat's context was when the call finished. `copilotFailure` (`category`, `stage`, `text`): Copilot's own failure type and step, given beside WIRE's kind of failure, never instead of it. |
 | `setup` | The chat's Copilot version (`copilotVersion`) and reasoning effort (`reasoningEffort`) when the chat started, or `null` when WIRE didn't keep them. |
+| `calls[].copilotIntention` | The one line Copilot recorded about what this call was for, in Copilot's own words. Present only while the user keeps **Save Copilot's call intentions locally** on, and only for calls read since. Quote it as Copilot's note, not as WIRE's finding or the model's reasoning, and keep it out of saved files unless the user asks. |
+| `callIntentions` | Says whether WIRE is saving call intentions. When it isn't, a question about why a tool was picked can't be answered from WIRE: say so and point to the setting. |
 
 A `null` field means it wasn't recorded: say so, and never give a missing value as zero.
 

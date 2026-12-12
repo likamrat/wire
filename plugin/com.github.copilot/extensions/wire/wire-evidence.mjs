@@ -1177,6 +1177,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const scenario = scenarioOf(snapshot, interactionId, record);
             refuseHidden(snapshot.data, scenario.scenarioId);
             const id = scenario.scenarioId, own = calls(snapshot).filter(call => call.interactionId === id);
+            // Copilot's own one-line note of what each call was for: present only while the user keeps it (Settings > Privacy & saved data).
+            const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {};
             return {
                 interactionId: id,
                 ...cardTime(snapshot, scenario, own),
@@ -1190,7 +1192,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
-                calls: own,
+                calls: own.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
+                    + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),
+                callIntentions: intentions?.consent?.active
+                    ? "Each call's copilotIntention is the one line Copilot recorded about what the call was for, in Copilot's words. A call without it had none recorded, or ran before saving was turned on."
+                    : "WIRE isn't saving Copilot's call intentions. The user can turn this on in WIRE Settings > Privacy & saved data; it applies to calls from then on.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
