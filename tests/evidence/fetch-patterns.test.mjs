@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { privateFixture } from "../support/helpers.mjs";
+import { createCollector } from "../../lib/collector.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { buildActivityAnalytics, buildActivitySelection } from "../../lib/activity-analytics.mjs";
+import { recordedNextPage, fetchPatternReadings } from "../../web/fetch-patterns.mjs";
+
+const sourceId = "55555555-5555-4555-8555-555555555555";
+const LINK = "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=INVENTED-PAGE-TOKEN";
+const spilled = { properties: { largeOutputWrittenToFile: "true", largeOutputOriginalSizeBytes: "204800" },
+    metrics: { large_output_threshold_bytes: 20480 } };
+const page = (more, item = "INVENTED-SUBJECT") => JSON.stringify({ results: [{ statusCode: 200, path: "/me/messages",
+    body: { value: [{ subject: item }], ...(more ? { "@odata.nextLink": LINK } : {}) } }] });
+
+test("a next-page marker is kept as present, absent or unavailable, never the link or the result", () => {
+    const ok = result => ({ success: true, result });
+    assert.deepEqual(recordedNextPage(ok({ content: page(true) })), { version: 1, status: "present" });
+    assert.deepEqual(recordedNextPage(ok({ structuredContent: JSON.parse(page(false)) })), { version: 1, status: "absent" });
+    assert.deepEqual(recordedNextPage(ok({ structuredContent: { results: [{ statusCode: 200, body: JSON.stringify({ "@odata.nextLink": LINK }) }] } })),
+        { version: 1, status: "present" }, "a body Work IQ sent as JSON text is read for the key only");
+    assert.deepEqual(recordedNextPage({ ...ok({ content: "Output saved to a file." }), toolTelemetry: spilled }),
+        { version: 1, status: "unavailable", reason: "saved-to-file" });
+    assert.deepEqual(recordedNextPage(ok({ structuredContent: { answer: "INVENTED", conversationId: "INVENTED" } })),
+        { version: 1, status: "unavailable", reason: "not-structured" }, "a result without page structure is not 'no next page'");
+    assert.deepEqual(recordedNextPage(ok({ structuredContent: { results: [{ statusCode: 200, body: { value: [] } }, { statusCode: 200, body: "TEXT" }] } })),
+        { version: 1, status: "unavailable", reason: "partly-structured" });
+    assert.deepEqual(recordedNextPage({ success: false, error: { message: "Invented." } }), { version: 1, status: "unavailable", reason: "no-result" });
+    assert.doesNotMatch(JSON.stringify(recordedNextPage(ok({ content: page(true) }))), /INVENTED|skiptoken|graph\.microsoft/);
+});
+
+function chat() {
+    const now = Date.now() - 600000;
+    const event = (id, type, data, offset, parentId) => ({ id, type, timestamp: new Date(now + offset * 1000).toISOString(), data, ...(parentId ? { parentId } : {}) });
+    const call = (n, args, end) => [
+        event(`start-${n}`, "tool.execution_start", { toolCallId: `call-${n}`, toolName: "workiq-fetch", mcpToolName: "fetch",
+            mcpServerName: "workiq", turnId: "turn", arguments: args }, 10 * n, "prompt"),
+        event(`end-${n}`, "tool.execution_complete", { toolCallId: `call-${n}`, turnId: "turn", success: true, ...end }, 10 * n + 5, `start-${n}`),
+    ];
+    const messages = { entityUrls: ["/me/messages?$top=50"] }, events = { entityUrls: ["/me/events"] };
+    return [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString() }, 0),
+        event("prompt", "user.message", { content: "Summarize my invented mail and calendar." }, 1, "startup"),
+        // Genuine paging: the first page points to another, the next call follows that link.
+        ...call(1, messages, { result: { content: page(true) } }),
+        ...call(2, { entityUrls: [`${LINK}&$top=50`] }, { result: { content: page(false, "SECOND-PAGE") } }),
+        // The same first page asked for again, after the pages were read.
+        ...call(3, messages, { result: { content: page(true) } }),
+        // A result too large to show went to a file, so its page information can't be read.
+        ...call(4, events, { result: { content: "Large output written to a file." }, toolTelemetry: spilled }),
+        ...call(5, { entityUrls: ["/me/events?$skiptoken=INVENTED-GUESS"] }, { result: { structuredContent: { results: [{ statusCode: 200, body: { value: [] } }] } } }),
+        ...call(6, events, { result: { content: "Large output written to a file." }, toolTelemetry: spilled }),
+    ];
+}
+
+async function installation(t, events) {
+    const { root, context } = await privateFixture(t, []);
+    const config = { appDbPath: path.join(root, "data.db"), sessionRoot: path.join(root, "session-state") };
+    const db = new DatabaseSync(config.appDbPath);
+    try {
+        db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
+        db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(sourceId, "Invented paging", "chat", null, "local");
+    } finally { db.close(); }
+    const file = path.join(config.sessionRoot, sourceId, "events.jsonl");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, events.map(event => JSON.stringify(event) + "\n").join(""));
+    const collector = await createCollector(context, { timers: false });
+    t.after(() => collector.close());
+    await collector.configure({ ...config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    for (let n = 0; n < 6; n++) {
+        const result = await collector.collectNow();
+        if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
+    }
+    return { root, context, state: await loadBoardState(context) };
+}
+
+test("collection tells a genuine next page apart from fetching again, and says when it can't tell", async t => {
+    const { root, context, state } = await installation(t, chat());
+    const calls = new Map(state.evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
+    // The agent's own request arguments are kept as before; nothing from a result is: not its link, token or content.
+    const files = (await fs.readdir(root, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile() && entry.name !== "events.jsonl" && entry.name !== "data.db");
+    const stored = (await Promise.all(files.map(file => fs.readFile(path.join(file.parentPath, file.name), "utf8")))).join("\n");
+    assert.match(stored, /INVENTED-GUESS/, "the store itself is what's checked");
+    assert.doesNotMatch(stored, /INVENTED-SUBJECT|SECOND-PAGE/);
+    assert.doesNotMatch(JSON.stringify(calls.get("call-1")), /INVENTED-PAGE-TOKEN|nextLink/);
+    assert.deepEqual(calls.get("call-1").nextPage, { version: 1, status: "present" });
+    assert.deepEqual(calls.get("call-2").nextPage, { version: 1, status: "absent" });
+    assert.deepEqual(calls.get("call-4").nextPage, { version: 1, status: "unavailable", reason: "saved-to-file" });
+
+    const analytics = buildActivityAnalytics(state.evidence, { layer: "tool", filters: { scope: "all" } });
+    const rows = buildActivitySelection(state.evidence, { layer: "tool", filters: { scope: "all" } }).rows;
+    const reading = id => rows.find(row => row.toolCallId === id).fetchPattern;
+    assert.equal(reading("call-1").repeat, null);
+    assert.deepEqual([reading("call-2").repeat.kind, reading("call-2").repeat.of], ["next-page", "call-1"], "the counterexample: a second call is a genuine next page");
+    assert.equal(reading("call-2").plain.sequence, null);
+    assert.deepEqual([reading("call-3").repeat.kind, reading("call-3").repeat.basis], ["fetched-again", "same-request"]);
+    assert.deepEqual([reading("call-5").repeat.kind, reading("call-5").repeat.basis], ["unclear", "marker-unavailable"],
+        "a page request after a result whose page information went to a file is insufficient evidence, not a loop");
+    assert.equal(reading("call-5").repeat.afterLargeResult, "call-4");
+    assert.deepEqual([reading("call-6").repeat.kind, reading("call-6").repeat.basis, reading("call-6").repeat.afterLargeResult], ["fetched-again", "same-request", "call-4"]);
+    assert.match(reading("call-6").plain.sequence, /too large and went to a file\. WIRE shows the order these happened in, not the reason\./);
+    assert.deepEqual([reading("call-6").repeat.historyTrims, reading("call-6").repeat.afterHistoryTrim], ["complete", null], "the request was read whole and no trim was recorded");
+
+    const summary = analytics.fetchPatterns;
+    assert.equal(summary.repeats.calls.text, "66.7% (4)");
+    assert.equal(summary.repeats.nextPage.text, "25% (1)");
+    assert.equal(summary.repeats.fetchedAgain.text, "50% (2)");
+    assert.equal(summary.repeats.unclearMarkerUnavailable.text, "25% (1)");
+    assert.equal(summary.afterLargeResult.calls.text, "66.7% (2)");
+    assert.equal(summary.nextPage.savedToFile.text, "33.3% (2)");
+
+    // An older WIRE kept only a present marker on returned entries; anything else it saved is not kept, never absent.
+    await replaceEvidence(context, records => ({ records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(({ nextPage: _page, ...call }) => call) })), importCoverage: state.importCoverage }));
+    const older = (await loadBoardState(context)).evidence;
+    const olderRows = buildActivitySelection(older, { layer: "tool", filters: { scope: "all" } }).rows;
+    const olderReading = id => olderRows.find(row => row.toolCallId === id).fetchPattern;
+    assert.equal(olderReading("call-1").nextPage.status, "present");
+    assert.equal(olderReading("call-2").nextPage.status, "not-kept");
+    assert.deepEqual([olderReading("call-2").repeat.kind, olderReading("call-2").repeat.basis], ["next-page", "next-page"]);
+    assert.equal(olderReading("call-5").repeat.earlierPage.status, "not-kept");
+});
+
+test("a main-chat trim between two fetches of the same operation is a sequence; a sub-agent trim or missing trims are not", () => {
+    const at = seconds => new Date(Date.UTC(2026, 11, 1, 12, 0, seconds)).toISOString();
+    const call = (id, start, end) => ({ toolCallId: id, tool: "workiq-fetch", requestArgs: { entityUrls: ["/me/messages"] }, startedAt: at(start), completedAt: at(end) });
+    const record = { toolCalls: [call("first", 0, 2), call("again", 20, 22)] };
+    const trims = (events, complete = true) => () => ({ version: 1, complete, events });
+    const main = { eventId: "trim", at: at(10), kind: "compaction", scope: "main" };
+    const repeat = options => fetchPatternReadings(record, options).get("again").repeat;
+    assert.deepEqual(repeat({ historyTrims: trims([main]) }).afterHistoryTrim, { at: at(10), kind: "compaction" });
+    assert.match(fetchPatternReadings(record, { historyTrims: trims([main]) }).get("again").plain.sequence, /trimmed the chat history \(compaction\)/);
+    assert.equal(repeat({ historyTrims: trims([{ ...main, scope: "sub-agent" }]) }).afterHistoryTrim, null);
+    assert.equal(repeat({ historyTrims: trims([{ ...main, at: at(1) }]) }).afterHistoryTrim, null, "a trim before the earlier call finished isn't between them");
+    assert.equal(repeat({ historyTrims: trims([], false) }).historyTrims, "partial");
+    assert.equal(repeat({ historyTrims: trims([]) }).historyTrims, "complete");
+    assert.equal(repeat({ historyTrims: () => null }).historyTrims, "not-kept");
+    assert.equal(repeat({}).historyTrims, "not-kept");
+});
+
+test("a main-chat compaction recorded between two fetches of the same data is shown in order, through collection", async t => {
+    const now = Date.now() - 600000;
+    const event = (id, type, data, offset) => ({ id, type, timestamp: new Date(now + offset * 1000).toISOString(), data });
+    const fetch = (n, offset) => [
+        event(`start-${n}`, "tool.execution_start", { toolCallId: `call-${n}`, toolName: "workiq-fetch", mcpToolName: "fetch",
+            mcpServerName: "workiq", turnId: "turn", arguments: { entityUrls: ["/me/messages"] } }, offset),
+        event(`end-${n}`, "tool.execution_complete", { toolCallId: `call-${n}`, turnId: "turn", success: true, result: { content: page(false) } }, offset + 1),
+    ];
+    const { state } = await installation(t, [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString() }, 0),
+        event("prompt", "user.message", { content: "Summarize my invented mail." }, 1),
+        ...fetch(1, 10),
+        event("trim-start", "session.compaction_start", { compactionAttemptId: "a1", trigger: "threshold" }, 20),
+        event("trim-end", "session.compaction_complete", { compactionAttemptId: "a1", trigger: "threshold", success: true, summaryContent: "INVENTED-SUMMARY" }, 21),
+        ...fetch(2, 30),
+    ]);
+    const rows = buildActivitySelection(state.evidence, { layer: "tool", filters: { scope: "all" } }).rows;
+    const again = rows.find(row => row.toolCallId === "call-2").fetchPattern.repeat;
+    assert.deepEqual([again.kind, again.basis, again.afterHistoryTrim?.kind, again.historyTrims], ["fetched-again", "same-request", "compaction", "complete"]);
+    assert.match(rows.find(row => row.toolCallId === "call-2").fetchPattern.plain.sequence, /trimmed the chat history \(compaction\) between the earlier call and this one\. WIRE shows the order/);
+    const summary = buildActivityAnalytics(state.evidence, { layer: "tool", filters: { scope: "all" } }).fetchPatterns;
+    assert.equal(summary.afterHistoryTrim.calls.text, "100% (1)");
+    assert.equal(summary.afterHistoryTrim.trimsKept.text, "100% (1)");
+});
