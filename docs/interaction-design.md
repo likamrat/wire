@@ -785,6 +785,13 @@ alone doesn't need to precede a more useful result. The reader keeps both.
 The reader explains completed calls through their recorded completion evidence,
 without claiming the answer was correct or the overall task succeeded.
 
+When Copilot sent a call's full result to a file, **Returned text** and the
+token timeline keep two sizes apart: the text the call put in the chat (or
+"Not measured in the chat") and Copilot's recorded original size of the file's
+result, matching the call's **Large** line. The file's size never takes the
+chat text's place or its token estimate, and the row never reads "Size
+unavailable" for such a call.
+
 A call WIRE saved without a completion isn't a failure. The call reader (and the
 report picker card's Problem block) say what happened, why as far as the evidence goes, and
 what the person can do, using Copilot's recorded stop or the chat's read

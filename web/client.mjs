@@ -7187,6 +7187,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ? "Return to report Activity to change this scope." : "Add this interaction before continuing."), { compact: true });
         return actions;
     }
+    // Copilot's own record that a call's full result went to a file, with its original size, in the reader's words.
+    function copilotFileNote(call) {
+        const facts = assessmentFactories.copilotFacts, reading = call?.tool?.startsWith("workiq-") ? facts?.call(call) : null;
+        return reading?.savedToFile ? facts.words.fileResult(reading) : null;
+    }
     function renderRequest(references) {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return;
@@ -7282,7 +7287,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 link.href = "/help?topic=tokens"; link.append(ux.icon("forward"));
                 link.addEventListener("click", event => openHelpTopic("tokens", event));
                 return link;
-            }, (label, text) => ux.helpButton(label, text, { glyph: "reason-help" }));
+            }, (label, text) => ux.helpButton(label, text, { glyph: "reason-help" }), copilotFileNote);
         if (sourceCollection.copilotOnly && collectionSettings) {
             const help = el("p", "usage-context");
             help.id = "readerChatCountHelp";
@@ -7989,7 +7994,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const expert = el("div");
             expert.append(fields([["Recorded start", moment(tool.startedAt)],
                 ["Recorded end", tool.completedAt == null ? null : moment(tool.completedAt)],
-                ...(tool.tool?.startsWith("workiq-") ? assessmentFactories.toolTokenFields(tool) : [])]));
+                ...(tool.tool?.startsWith("workiq-") ? assessmentFactories.toolTokenFields(tool, copilotFileNote(tool)) : [])]));
             const words = assessmentFactories.copilotFacts?.words;
             if (copilotCall && words && tool.completionEventId) {
                 const details = fields(!copilotCall.kept ? [["Copilot's details", words.notKept]]
