@@ -442,9 +442,11 @@ export function workIqReading(span) {
     const plugins = span?.plugins ?? [];
     if (!plugins.length) return "no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available";
     return plugins.map(plugin => {
-        const servers = (plugin.servers ?? []).map(server => `server ${server.name} ${server.address ? `at ${server.address}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
-            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address recorded"}${server.transport ? ` (${server.transport}, ${onOff(server.enabled)})` : ` (${onOff(server.enabled)})`}`);
-        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (${onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : ", naming no server"}`;
+        // Each server's on/off is Copilot's MCP setting for that server, apart from the plugin's own on/off; neither says it was reached.
+        const servers = (plugin.servers ?? []).map(server => `MCP server ${server.name} ${server.address ? `at ${server.address}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
+            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address in its settings"}${server.transport ? ` over ${server.transport}` : ""}, ${server.enabled === false ? "turned off" : "on"} in Copilot's MCP settings`);
+        const missing = plugin.mcpConfig === "unreadable" ? ", whose MCP settings WIRE couldn't read" : plugin.mcpConfig !== "read" ? ", with no MCP settings found" : ", naming no MCP server";
+        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (plugin ${onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : missing}`;
     }).join("; ");
 }
 // The source's current reading for collection status, one ready line.
