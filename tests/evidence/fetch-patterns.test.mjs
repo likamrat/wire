@@ -102,7 +102,7 @@ test("collection tells a genuine next page apart from fetching again, and says w
     assert.equal(reading("call-5").repeat.afterLargeResult, "call-4");
     assert.deepEqual([reading("call-6").repeat.kind, reading("call-6").repeat.basis, reading("call-6").repeat.afterLargeResult], ["fetched-again", "same-request", "call-4"]);
     assert.match(reading("call-6").plain.sequence, /too large and went to a file\. WIRE shows the order these happened in, not the reason\./);
-    assert.equal(reading("call-6").repeat.historyTrims, "not-kept", "trims WIRE didn't keep are never read as none");
+    assert.deepEqual([reading("call-6").repeat.historyTrims, reading("call-6").repeat.afterHistoryTrim], ["complete", null], "the request was read whole and no trim was recorded");
 
     const summary = analytics.fetchPatterns;
     assert.equal(summary.repeats.calls.text, "66.7% (4)");
@@ -139,4 +139,29 @@ test("a main-chat trim between two fetches of the same operation is a sequence; 
     assert.equal(repeat({ historyTrims: trims([]) }).historyTrims, "complete");
     assert.equal(repeat({ historyTrims: () => null }).historyTrims, "not-kept");
     assert.equal(repeat({}).historyTrims, "not-kept");
+});
+
+test("a main-chat compaction recorded between two fetches of the same data is shown in order, through collection", async t => {
+    const now = Date.now() - 600000;
+    const event = (id, type, data, offset) => ({ id, type, timestamp: new Date(now + offset * 1000).toISOString(), data });
+    const fetch = (n, offset) => [
+        event(`start-${n}`, "tool.execution_start", { toolCallId: `call-${n}`, toolName: "workiq-fetch", mcpToolName: "fetch",
+            mcpServerName: "workiq", turnId: "turn", arguments: { entityUrls: ["/me/messages"] } }, offset),
+        event(`end-${n}`, "tool.execution_complete", { toolCallId: `call-${n}`, turnId: "turn", success: true, result: { content: page(false) } }, offset + 1),
+    ];
+    const { state } = await installation(t, [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString() }, 0),
+        event("prompt", "user.message", { content: "Summarize my invented mail." }, 1),
+        ...fetch(1, 10),
+        event("trim-start", "session.compaction_start", { compactionAttemptId: "a1", trigger: "threshold" }, 20),
+        event("trim-end", "session.compaction_complete", { compactionAttemptId: "a1", trigger: "threshold", success: true, summaryContent: "INVENTED-SUMMARY" }, 21),
+        ...fetch(2, 30),
+    ]);
+    const rows = buildActivitySelection(state.evidence, { layer: "tool", filters: { scope: "all" } }).rows;
+    const again = rows.find(row => row.toolCallId === "call-2").fetchPattern.repeat;
+    assert.deepEqual([again.kind, again.basis, again.afterHistoryTrim?.kind, again.historyTrims], ["fetched-again", "same-request", "compaction", "complete"]);
+    assert.match(rows.find(row => row.toolCallId === "call-2").fetchPattern.plain.sequence, /trimmed the chat history \(compaction\) between the earlier call and this one\. WIRE shows the order/);
+    const summary = buildActivityAnalytics(state.evidence, { layer: "tool", filters: { scope: "all" } }).fetchPatterns;
+    assert.equal(summary.afterHistoryTrim.calls.text, "100% (1)");
+    assert.equal(summary.afterHistoryTrim.trimsKept.text, "100% (1)");
 });
