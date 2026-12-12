@@ -5,6 +5,7 @@
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
 // - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
+import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // A day as an answer names it ("Dec 9"), with its year when the answer needs it ("Dec 9, 2025").
@@ -1110,9 +1111,7 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
         const rejection = rejectionOf(error);
         if (rejection) return { textResultForLlm: JSON.stringify(rejection), resultType: "success" };
-        const reason = error?.code ? `${error.code}: ${error.message}` : "WIRE couldn't answer this request.";
-        return { textResultForLlm: JSON.stringify({ responseType: "error", message: reason,
-            ...(typeof error?.recorded === "string" && { recorded: error.recorded }), ...(typeof error?.next === "string" && { next: error.next }) }), resultType: "failure" };
+        return failureResult(tool, error);
     }
 }
 

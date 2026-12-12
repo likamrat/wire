@@ -36,9 +36,54 @@ export function createInteropFetch({ run = execFile, curl = windowsCurl() } = {}
     });
 }
 
+// Why a connection to WIRE failed, in words, from Node's or curl's error.
+const CONNECTION = {
+    ECONNREFUSED: "nothing accepted the connection, so WIRE isn't running or is restarting",
+    ECONNRESET: "the connection closed before WIRE answered",
+    UND_ERR_SOCKET: "the connection closed before WIRE answered",
+    EPIPE: "the connection closed before WIRE answered",
+    ETIMEDOUT: "the connection timed out",
+    UND_ERR_CONNECT_TIMEOUT: "the connection timed out",
+    EHOSTUNREACH: "the address can't be reached from here",
+    ENETUNREACH: "the address can't be reached from here",
+    // Windows curl.exe's exit codes, for the route from WSL.
+    7: "nothing accepted the connection, so WIRE isn't running or is restarting",
+    28: "the connection timed out",
+    52: "the connection closed before WIRE answered",
+    56: "the connection closed before WIRE answered",
+};
+
+// A request that never got an answer says where it went and why, instead of Node's bare "fetch failed".
+// A wait that ran out keeps its own name, so its caller still tells it apart. Never a command line: it carries WIRE's read key.
+export function unreachable(url, method, error) {
+    let where = String(url), call = `${method ?? "GET"} ${url}`;
+    try { const parsed = new URL(url); where = parsed.host; call = `${method ?? "GET"} ${parsed.pathname}`; } catch {}
+    const cause = error?.cause?.code ?? error?.code;
+    const said = error?.message && error.message !== "fetch failed" ? error.message.replace(/[.\s]+$/, "") : null;
+    const why = CONNECTION[cause] ?? said ?? "no reason was given";
+    return Object.assign(new Error(`WIRE didn't answer at ${where}: ${why}.`), {
+        code: "wire_unreachable", call, cause: error,
+        ...(typeof cause === "string" && !CONNECTION[cause] ? { recorded: `Connection error ${cause}.` } : {}),
+    });
+}
+
+function answered(fetchImpl) {
+    return async (url, options = {}) => {
+        try { return await fetchImpl(url, options); }
+        catch (error) {
+            if (error?.name === "AbortError" || error?.name === "TimeoutError" || error?.code === "wire_unreachable") throw error;
+            throw unreachable(url, options?.method, error);
+        }
+    };
+}
+
 // Plain fetch, falling back to the interop route only inside WSL when loopback can't connect.
 export function createWireFetch({ wsl = isWsl(), interop = createInteropFetch, direct = fetch } = {}) {
-    if (!wsl) return direct;
+    if (!wsl) return answered(direct);
+    return answered(wslFetch({ interop, direct }));
+}
+
+function wslFetch({ interop, direct }) {
     let route;
     return async (url, options) => {
         if (route) return route(url, options);
