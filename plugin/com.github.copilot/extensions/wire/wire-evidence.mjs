@@ -10,6 +10,7 @@ import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSumm
 const CAPABILITY = /^[a-f0-9]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SHOWN_MESSAGE = new Set(["recorded", "redacted"]);
+const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?)\b|\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?)\b[^.?!]*\bwork ?iq\b|\bmcp\b/i;
 // How often, and for how long, a search retired by new activity is asked again before saying it couldn't finish.
 const SEARCH_ASKS = 10, SEARCH_RETRY_MS = 90000;
 
@@ -114,6 +115,9 @@ export function calendarWeek(name, input, words, evidence) {
     }
     // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
     if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
+    // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
+    // recorded for that request's source at its time.
+    if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
@@ -333,6 +337,56 @@ const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null,
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
 const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds", "meteredRows"]);
+
+// The Work IQ plugin WIRE's collection checks recorded in a source's Copilot home (collection status `sources.<origin>.workIq`), in words.
+// What WIRE recorded at one moment, by WIRE's own rule (workIqConnectionAt in WIRE's lib/workiq-connection.mjs), repeated here because
+// the plugin can't import WIRE's files: only a moment inside a run of checks is "recorded"; nothing is dated before the check that saw it.
+export function workIqAt(log, at) {
+    const spans = log?.spans ?? [], t = Date.parse(at);
+    if (!spans.length || !Number.isFinite(t)) return { state: "not-recorded" };
+    if (log.recordedSince && t < Date.parse(log.recordedSince)) return { state: "before-recording", recordedSince: log.recordedSince };
+    if (t < Date.parse(spans[0].observedAt)) return { state: "no-longer-kept", keptSince: spans[0].observedAt };
+    for (let i = 0; i < spans.length; i++) {
+        const span = spans[i], next = spans[i + 1];
+        if (t >= Date.parse(span.observedAt) && t <= Date.parse(span.confirmedAt)) return { state: "recorded", span };
+        if (next && t > Date.parse(span.confirmedAt) && t < Date.parse(next.observedAt)) return { state: "between-checks", before: span, after: next };
+    }
+    return { state: "after-last-check", before: spans.at(-1) };
+}
+// One check's reading: each Work IQ plugin with its version and on/off, and each server it names with its address. A home with no Work IQ
+// plugin says so, and never that Work IQ wasn't used: a GitHub-managed Work IQ connection isn't defined in local configuration.
+const onOff = value => value === false ? "off" : "on";
+export function workIqReading(span) {
+    const plugins = span?.plugins ?? [];
+    if (!plugins.length) return "no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available";
+    return plugins.map(plugin => {
+        const servers = (plugin.servers ?? []).map(server => `server ${server.name} ${server.address ? `at ${server.address}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
+            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address recorded"}${server.transport ? ` (${server.transport}, ${onOff(server.enabled)})` : ` (${onOff(server.enabled)})`}`);
+        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (${onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : ", naming no server"}`;
+    }).join("; ");
+}
+// The source's current reading for collection status, one ready line.
+export function workIqStatusLine(label, workIq, at) {
+    if (!workIq) return null;
+    const problem = workIq.lastReadProblem ? ` WIRE couldn't read its Copilot home at the check on ${at(workIq.lastReadProblem.at) ?? "a time WIRE didn't record"}.` : "";
+    if (!workIq.current) return `- ${label}: WIRE hasn't recorded its Work IQ plugin yet; it records it at each collection check.${problem}`;
+    const { observedAt, confirmedAt } = workIq.current;
+    return `- ${label}: ${workIqReading(workIq.current)}. Seen at WIRE's checks ${observedAt === confirmedAt ? `on ${at(observedAt)}` : `from ${at(observedAt)} to ${at(confirmedAt)}`}.${problem}`;
+}
+// What WIRE recorded for one request's source at the request's own time, one ready line; never a reading from before or after it as its own.
+export function workIqRequestLine(label, workIq, iso, at) {
+    const when = at(iso) ?? "this request's time";
+    if (!workIq) return `${label}: WIRE has no record of its Work IQ plugin for this source.`;
+    const found = workIqAt(workIq, iso);
+    switch (found.state) {
+        case "recorded": return `${label}, at this request's time (${when}): ${workIqReading(found.span)}.`;
+        case "between-checks": return `${label}: WIRE wasn't checking at this request's time (${when}); the check before, on ${at(found.before.confirmedAt)}, recorded ${workIqReading(found.before)}, and the check after, on ${at(found.after.observedAt)}, recorded ${workIqReading(found.after)}.`;
+        case "after-last-check": return `${label}: WIRE's last check before this request (${when}) was on ${at(found.before.confirmedAt)} and recorded ${workIqReading(found.before)}; no check has recorded it since.`;
+        case "before-recording": return `${label}: WIRE started recording its Work IQ plugin on ${at(found.recordedSince)}, after this request (${when}), so it has none for it.`;
+        case "no-longer-kept": return `${label}: WIRE no longer keeps its Work IQ plugin readings from this request's time (${when}); the oldest it keeps is from ${at(found.keptSince)}.`;
+        default: return `${label}: WIRE hasn't recorded its Work IQ plugin yet, so it has none for this request.`;
+    }
+}
 
 const CARD_REF = /^card-[a-f0-9]{32}$/;
 const HIDDEN_ONE = "The user hid this interaction in WIRE. Don't show, quote, summarize or guess at anything about it, and don't suggest restoring it. Say only that it's hidden.";
@@ -989,6 +1043,24 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
         return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
     }
+    // The Work IQ plugin WIRE's collection checks recorded for a request's own source at the request's time, as one ready line. Status
+    // carries each source's latest readings; every kept reading is read only when the request is older than those.
+    async function workIqForRequest(scenario, iso) {
+        const origin = ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app", source = SURFACES[origin];
+        try {
+            return await withSession(async session => {
+                const { timeZone, locale } = session.context, zone = timeZoneName(timeZone);
+                const at = value => value && !Number.isNaN(Date.parse(value))
+                    ? `${new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value))} ${zone}` : null;
+                const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
+                let log = await logOf(false);
+                if (log && workIqAt(log, iso).state === "no-longer-kept" && (log.spanCount ?? 0) > (log.spans?.length ?? 0)) log = await logOf(true) ?? log;
+                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", line: workIqRequestLine(source, log, iso, at) };
+            });
+        } catch {
+            return { source, state: "unread", line: `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.` };
+        }
+    }
     // Each failure group's request, from its latest call, in list order. A request several groups come from (the same interaction) is
     // named in full by the first of them; each later one keeps it in `request` for reports and names it in its line (`requestAgain`)
     // by its own words only, so a failure list gives each request's author, model and chat once. Separate requests always stay whole.
@@ -1182,7 +1254,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record }) {
+        async getInteraction({ interactionId, record, workIqAsked = false }) {
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId, record);
             refuseHidden(snapshot.data, scenario.scenarioId);
@@ -1202,6 +1274,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
                 calls: own,
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
+                // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
+                ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },
@@ -1798,8 +1872,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ? `${new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso))} ${zone}` : null;
                 const times = Object.fromEntries([["lastChecked", status.lastCheckedAt], ["lastNewActivity", status.lastNewDataAt], ["lastSavedCheck", status.lastCheck?.completedAt],
                     ["lastFailure", status.lastFailure?.failedAt]].map(([key, iso]) => [key, at(iso)]).filter(([, value]) => value));
-                return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, status[key]]))), times,
-                    wireUrl: `${session.origin}${views.collection()}` };
+                // Each checked source's Work IQ plugin, version and address, as WIRE's checks recorded them, as ready lines; the readings
+                // themselves stay out of the result.
+                const sources = status.sources && Object.fromEntries(Object.entries(status.sources).map(([origin, entry]) => {
+                    if (!entry?.workIq) return [origin, entry];
+                    const { workIq: _workIq, ...rest } = entry;
+                    return [origin, rest];
+                }));
+                const workIqLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at)).filter(Boolean).join("\n");
+                return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, key === "sources" ? sources : status[key]]))), times,
+                    ...(workIqLines && { workIqLines }), wireUrl: `${session.origin}${views.collection()}` };
             });
         },
     };
