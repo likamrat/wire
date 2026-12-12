@@ -172,8 +172,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
     function afterwardText(problemCalls) {
         const counts = afterward(problemCalls);
-        // The pattern's own counts, never vague: "in 2 of 3 interactions"; nothing to count with one interaction.
-        const how = ({ interactions, of }) => !interactions ? null : of === 1 ? "" : ` in ${interactions} of ${of} interactions`;
+        // The pattern's own counts, never vague: "in 66.7% (2 of 3) of interactions"; nothing to count with one interaction.
+        const how = ({ interactions, of }) => !interactions ? null : of === 1 ? "" : ` in ${ofInteractions(interactions, of)} of interactions`;
         const facts = [
             how(counts.followUpInRequest) !== null && `you wrote again in the same request${how(counts.followUpInRequest)}`,
             how(counts.nextRequestSoon) !== null && `your next request came within ${REASK_MINUTES} minutes${how(counts.nextRequestSoon)}`,
@@ -265,6 +265,8 @@ const STRENGTH_ORDER = { strong: 0, moderate: 1, weak: 2 };
 // A case's severity, the impact on the user's task, decided from WIRE's data in one order so every answer rates the same
 // failure the same way: a user-side refusal is low; otherwise a pattern none of whose interactions had the same tool and
 // operation complete later is high, however few calls; otherwise (some recovered) medium. How often it happened is `strength`.
+// A share of a pattern's interactions, percentage first: "66.7% (2 of 3)".
+const ofInteractions = (n, whole) => `${Math.round(n / whole * 1000) / 10}% (${n} of ${whole})`;
 const USER_SIDE = new Set(["access", "sign-in"]);
 function severity(pattern) {
     const { interactions = 0, of = 0 } = pattern.recovered ?? {};
@@ -272,8 +274,8 @@ function severity(pattern) {
     // Whether it was called again at all, said apart from whether a later call completed: never a retry that didn't happen.
     const again = pattern.retried?.interactions ?? 0;
     if (!interactions) return { severity: "high", severityWhy: !again ? `no later call to the same tool and operation completed; it wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
-        : `no later call to the same tool and operation completed; it was called again${of > 1 ? ` in ${again} of its ${of} interactions` : ""}` };
-    return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${interactions} of ${of} interactions` : ""}` };
+        : `no later call to the same tool and operation completed; it was called again${of > 1 ? ` in ${ofInteractions(again, of)} of its interactions` : ""}` };
+    return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${ofInteractions(interactions, of)} of its interactions` : ""}` };
 }
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
 // follows the recorded error: no time-limit criteria for a failure recorded as an HTTP status.
@@ -421,7 +423,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line.
         ...(retry && items.length && { retryLines: ranked.slice(0, 8).map(pattern => {
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
-            const share = (n, whole) => whole > 1 ? ` in ${n} of ${whole} interactions` : "";
+            const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
             return `- ${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
                 + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`);
         }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : []).join("\n") }),

@@ -3368,8 +3368,8 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         const detailed = await wire.evidence.evalPatterns({ days: 7, details: [ask.id, "P99"] });
         assert.deepEqual(detailed.unknownIds, ["P99"]);
         const [full] = detailed.details;
-        assert.equal(full.afterward, "You wrote again in the same request in 1 of 2 interactions; your next request came within 30 minutes in 1 of 2 interactions; "
-            + "the same tool and operation was called again later in 1 of 2 interactions, and none of those later calls completed.", "the pattern's own counts, never \"in some of them\"");
+        assert.equal(full.afterward, "You wrote again in the same request in 50% (1 of 2) of interactions; your next request came within 30 minutes in 50% (1 of 2) of interactions; "
+            + "the same tool and operation was called again later in 50% (1 of 2) of interactions, and none of those later calls completed.", "the pattern's own counts, percentage first, never \"in some of them\"");
         assert.equal(full.evidence[0].wireView, `/request?record=${BOOKMARK.replace(/.$/, "3")}`);
         assert.equal(full.evidence[0].link, `${wire.origin}/request?record=${BOOKMARK.replace(/.$/, "3")}`);
         assert.equal(full.evidence[0].md, `[Open in WIRE](${full.evidence[0].link})`, "a ready link to paste whole, never retyped");
@@ -3384,7 +3384,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         // Each line names the request by its words, so nothing else (a details result's request line) is added under it.
         assert.match(asked[0], /^- Dec 2, .* · "please summarize every message from the quarterly planning thread with the finance team" · workiq-(ask|retrieve) · Timed out · written by you · model not recorded.* · \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
-        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed; it was called again in 1 of its 2 interactions"]);
+        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed; it was called again in 50% (1 of 2) of its interactions"]);
         assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
 
         const guided = guide("wire_eval_patterns", { days: 7 }, result);
@@ -4468,4 +4468,23 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
         { label: "GPT-6 Astra", count: 31, eligible: 70, missing: 7 }, { label: "Claude Opus 5.5", count: 0, eligible: 70, missing: 7 }, { label: "GPT-6.1 Sol", count: 24, eligible: 70, missing: 7 }], daily: [] } } });
     assert.equal(models.groupLines, "- GPT-6 Astra: 44.3% (31 of 70 interactions)\n- GPT-6.1 Sol: 34.3% (24 of 70 interactions)\n- Model not recorded: 10% (7 of 70 interactions)");
     assert.match(models.answerBlock, /\n\nWIRE records which model answered each interaction, not how well each one did\.\n\n- GPT-6 Astra/);
+});
+
+test("a comparison never counts the same days on both sides: an overlapping earlier period becomes the days just before the later one, said in the reading", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const wire = await fakeWire();
+    try {
+        const result = await wire.evidence.comparePeriods({ baseline: { from: "2026-11-30", to: "2026-12-06" }, later: { from: "2026-12-05", to: "2026-12-11" } });
+        assert.deepEqual(wire.seen.find(request => request.url === "/api/period-comparison").body.periods,
+            { baseline: { from: "2026-11-28", to: "2026-12-04" }, later: { from: "2026-12-05", to: "2026-12-11" } }, "WIRE is asked for the 7 days before, never days counted twice");
+        assert.deepEqual(result.overlap, { asked: { from: "2026-11-30", to: "2026-12-06" } });
+        const read = guide("wire_compare_periods", {}, { ...result, timeZone: "UTC", baseline: { ...result.baseline, totals: { calls: 24, succeeded: 18 } }, later: { ...result.later, totals: { calls: 20, succeeded: 18 } } });
+        assert.match(read.reading.interpretation, /^Nov 28 to Dec 4 against Dec 5 to Dec 11.* Nov 30 to Dec 6 shares days with Dec 5 to Dec 11, so the earlier period is the 7 days just before it\./);
+        // Periods that only touch are compared as asked.
+        wire.seen.length = 0;
+        await wire.evidence.comparePeriods({ baseline: { from: "2026-11-28", to: "2026-12-04" }, later: { from: "2026-12-05", to: "2026-12-11" } });
+        assert.deepEqual(wire.seen.find(request => request.url === "/api/period-comparison").body.periods.baseline, { from: "2026-11-28", to: "2026-12-04" });
+    } finally {
+        await wire.close();
+    }
 });

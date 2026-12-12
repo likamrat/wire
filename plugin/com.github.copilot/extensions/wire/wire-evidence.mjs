@@ -1476,13 +1476,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     throw new WireToolError("invalid_period", "Give each period a start and end date as YYYY-MM-DD.");
                 }
             }
-            const result = await this.comparePeriodsOnce({ baseline, later, filters, layer, details });
+            const days = range => Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1;
+            // An earlier period that shares days with the later one would count those days on both sides: it becomes the same
+            // number of days just before the later period, and `overlap` keeps what was asked for the line that says so.
+            const overlap = baseline.from <= later.from && baseline.to >= later.from ? { asked: { from: baseline.from, to: baseline.to } } : null;
+            if (overlap) baseline = { from: shiftDay(later.from, -days(baseline)), to: shiftDay(later.from, -1) };
+            const result = { ...(await this.comparePeriodsOnce({ baseline, later, filters, layer, details })), ...(overlap && { overlap }) };
             // "This week against last week" when this week so far has almost no calls: WIRE compares the last 7 days with the 7 days
             // before instead, the other reading of the words, and `asked` keeps what this week had for the line that says so.
-            const days = range => Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1;
             const week = periodFilters({ days: 7 }, { now: now(), timeZone: timeContext().timeZone });
             const asked = result.later?.totals?.calls ?? 0;
-            if (relative !== true || days(baseline) !== 7 || days(later) >= 7 || later.to !== week.to || asked > 2) return result;
+            if (overlap || relative !== true || days(baseline) !== 7 || days(later) >= 7 || later.to !== week.to || asked > 2) return result;
             const wide = await this.comparePeriodsOnce({ baseline: { from: shiftDay(week.from, -7), to: shiftDay(week.from, -1) }, later: week, filters, layer, details });
             if ((wide.later?.totals?.calls ?? 0) <= asked) return result;
             return { ...wide, asked: { period: { from: later.from, to: later.to }, calls: asked, baseline: { from: baseline.from, to: baseline.to } } };
