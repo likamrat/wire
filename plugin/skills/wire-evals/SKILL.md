@@ -5,7 +5,7 @@ description: WIRE Evals. Load when the user wants Work IQ eval cases, eval candi
 
 # WIRE Evals
 
-**No WIRE tools:** if no `wire_` tool is available to you, your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+**No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
 
 Turns patterns in failed Work IQ interactions into **suggested** eval cases: generalized scenarios another eval system can run, never the user's own prompts. WIRE counts; you generalize.
 
