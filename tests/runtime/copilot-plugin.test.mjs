@@ -2241,7 +2241,8 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     assert.equal(closeWith(labelledText, "Dec 1 to Dec 11.", "Done.").modifiedArgs.summary, month.closingSentence, "the labelled closing line counts too");
     // With no closing sentence, every summary stays as written.
     for (const summary of ["Done.", linkOnly, "Most calls worked."]) assert.equal(closeWith(JSON.stringify({ ...month, closingSentence: undefined }), "Dec 1 to Dec 11.", summary), undefined);
-    assert.ok(!hollow("WIRE can't compare models.") && hollow("  ") && hollow("See my answer above for details."));    // A later question WIRE didn't answer, in a chat that used WIRE: its closing summary is the model's own, left as written.
+    assert.ok(!hollow("WIRE can't compare models.") && hollow("  ") && hollow("See my answer above for details."));
+    // A later question WIRE didn't answer, in a chat that used WIRE: its closing summary is the model's own, left as written.
     const later = createCompletionGuard(); later.userMessage({ content: "Did any of my Work IQ calls fail this month?" });
     later.toolResult(JSON.stringify({ reply: "Write the answer.", reading: { interpretation: "Dec 1 to Dec 11" } }), "wire_find_failures");
     later.assistantMessage("No failures.");
