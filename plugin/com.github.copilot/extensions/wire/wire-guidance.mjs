@@ -99,7 +99,7 @@ const stackedRows = rows => {
 };
 const bucketRates = result => result.splitBy !== "outcome" || !result.series?.length ? [] : (result.buckets ?? []).map(bucket => {
     const points = result.series.flatMap(series => series.points.filter(point => point.bucket === bucket.from));
-    return { label: bucket.label, calls: points.reduce((s, p) => s + (p.calls ?? 0), 0), succeeded: points.reduce((s, p) => s + (p.succeeded ?? 0), 0) };
+    return { label: bucket.label, calls: points.reduce((s, p) => s + (p.calls ?? 0), 0), succeeded: points.reduce((s, p) => s + (p.succeeded ?? 0), 0), failed: points.reduce((s, p) => s + (p.failed ?? 0), 0) };
 }).filter(day => day.calls);
 // How many series the chart shows, as it shows them: "9 named, no Other" never reads as "the busiest eight plus Other".
 const seriesCount = result => { const named = (result.series ?? []).filter(s => s.label !== "Other").length, other = (result.series ?? []).some(s => s.label === "Other");
@@ -177,6 +177,9 @@ const tooFew = sides => {
 };
 const NO_VERDICT = "Required: one side has too few calls to judge, so the reply opens with `standout` as written and gives no verdict: never yes or no, never better, worse, more or less reliable, "
     + "and no change in points and no sentence about causes, since there's no difference to explain. End with `nextBlock` as written.";
+// Model usage with ready lines: the limit is the line after the reading, and the lines are usage, never a ranking.
+const MODEL_LIMIT = "WIRE records which model answered each interaction, not how well each one did.";
+const MODEL_LINES = "Required: write WIRE's answer as written: its line on what WIRE records, then `groupLines` (each model's share of the interactions it answered, and those with no model recorded). They are usage, not performance: no ranking words such as \"best\", \"led\" or \"did most\", and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
 const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
     + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
     + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
@@ -248,17 +251,18 @@ function trendOf(result) {
 }
 
 // What the closing summary may say, and how any count you add reads: the same for every ready answer.
-const SUMMARY = "task_complete then gets one sentence: your reply's main finding and figure, nothing new, no pointer to the reply.";
+const SUMMARY = "task_complete gets WIRE's closing sentence as written, or else your reply's main finding and figure; nothing new.";
+export const CLOSING_MARK = "WIRE's closing sentence for task_complete, not your reply:";
 const COUNTS = "Any count you add carries its share, percentage first, as WIRE gives it.";
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
     + "The user sees only your messages, never this result, so never \"the links above\". Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn: "
     + "completion instructions may call the summary your only chance to tell the user, but for a WIRE answer the message is the answer. " + SUMMARY;
-const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
+const LEAD = ["reply", "closingSentence", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
 // that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
-export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message: every line as written, its chart block pasted as is, the context figures too, never cut to the part you think was asked. The user sees only your messages, never this result, and a chart draws only in your reply. "
+export const ANSWER_LEAD = "WIRE's answer, ready to post now as your reply: every line as written, its chart block pasted as is, the context figures too, never cut to what you think was asked. The user never sees this result, and a chart draws only in your reply. "
     + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. Post it before task_complete. " + COUNTS + " " + SUMMARY;
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
@@ -280,6 +284,8 @@ const nextOnce = guided => {
 export function forAgent(tool, full) {
     // Where failed calls came from reaches the agent once, as its ready line.
     if (full?.whereLine) { const { failedByTool: _byTool, ...rest } = full; full = rest; }
+    // A chart's rows reach the agent once, in its ready block.
+    if (full?.chartBlock && full.chartBars) { const { chartBars: _bars, ...rest } = full; full = rest; }
     // Failed-call groups reach the agent once, as their ready lines.
     const { failures: _failures, ...lined } = full ?? {};
     const guided = nextOnce(full?.failureLines ? lined : full);
@@ -320,9 +326,10 @@ export function answerText(guided) {
     const SAID = ["request", "message", "summary", "recorded"];
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
-    const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
+    const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply" && key !== "closingSentence")
         .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
-    return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
+    const closingLine = typeof guided.closingSentence === "string" ? `${CLOSING_MARK} ${guided.closingSentence}\n\n` : "";
+    return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${closingLine}${DATA_MARK}\n${JSON.stringify(data)}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
 export function resultData(text) {
@@ -620,7 +627,9 @@ const guides = {
             const allCalls = rated.reduce((s, d) => s + d.calls, 0), allOk = rated.reduce((s, d) => s + d.succeeded, 0);
             // The overall rate leads, in words: the chart's title isn't the only place it's said.
             const lowest = rated.length > 1 ? [`Overall, ${Math.round(allOk / allCalls * 1000) / 10}% (${allOk} of ${allCalls} Work IQ tool calls) succeeded.`,
-                ...(low.length ? [`- Lowest ${result.bucket}s: ${low.map(day => `${day.label}: ${Math.round(day.succeeded / day.calls * 1000) / 10}% (${day.succeeded} of ${day.calls}) succeeded`).join("; ")}`] : [])].join("\n\n") : null;
+                ...(low.length ? [`- Lowest ${result.bucket}s: ${low.map(day => `${day.label}: ${Math.round(day.succeeded / day.calls * 1000) / 10}% (${day.succeeded} of ${day.calls}) succeeded`).join("; ")}`] : []),
+                // Weeks or months (a dozen at most) each give their failed calls as a share, so a "month by month" answer counts none by hand.
+                ...(result.bucket !== "day" && rated.length <= 12 && rated.some(day => day.failed) ? [`**Failed calls by ${result.bucket}:**\n${rated.map(day => `- ${day.label}: ${pct(day.failed, day.calls)}% (${day.failed} of ${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}) failed`).join("\n")}`] : [])].join("\n\n") : null;
             // Calls asked for: every period with its calls and how many succeeded, partial and empty ones included.
             const counted = result.splitBy === "outcome" && input.countsAsked ? (result.buckets ?? []).map(bucket => {
                 const all = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.calls ?? 0), 0);
@@ -687,7 +696,11 @@ const guides = {
         const whose = authors.size === 1 ? { you: "Your largest prompts", "an agent": "Largest prompts, all written by agents" }[[...authors][0]] ?? "Largest prompts (author not recorded)" : "Largest prompts, yours and agents'";
         const largestLines = largest.length ? [`**${whose}:**`, ...largest.map(item => `- ${nf(item.characters)} characters · ${item.author === "author not recorded" ? "author not recorded" : `written by ${item.author}`} · ${item.recorded ?? "time not recorded"}`
             + ` · ${item.hadFailedCall ? "had a failed call" : "no failed call"}${item.evidenceUrl ? ` · [Open in WIRE](${item.evidenceUrl})` : ""}`)].join("\n") : null;
-        const lines = [usageLines, largestLines].filter(Boolean).join("\n\n") || null;
+        const modelRows = chosen.includes("models") ? (result.measures?.models?.overall ?? []).filter(value => value.count > 0 && value.eligible > 0).sort((p, q) => q.count - p.count) : [];
+        const missingModel = modelRows[0]?.missing ?? 0, eligible = modelRows[0]?.eligible ?? 0;
+        const modelLines = modelRows.length ? [...modelRows.map(value => `- ${value.label}: ${pct(value.count, value.eligible)}% (${value.count} of ${value.eligible} interactions)`),
+            ...(missingModel ? [`- Model not recorded: ${pct(missingModel, eligible)}% (${missingModel} of ${eligible} interactions)`] : [])].join("\n") : null;
+        const lines = [usageLines, largestLines, modelLines].filter(Boolean).join("\n\n") || null;
         // Calls per day in words: the busiest day, the stretches with none, then every day (a run of days without calls as one line).
         const rhythm = rhythmDays(result);
         const dayLines = rhythm && periodCounts(rhythm.days.map(day => ({ ...day, from: day.date, to: day.date })), "day", rhythm.yearly,
@@ -695,7 +708,7 @@ const guides = {
         return {
             ...(tokens ?? {}), ...(tokens && named && { readingRule: `Required: answerBlock's ${input.costAsked ? "line after its prices line" : "first line"} is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with \`nextBlock\` as written and no sentence of your own about it.` }),
             ...(lines && !tokens && { groupLines: lines }),
-            ...(chosen.includes("models") && { present: MODELS }),
+            ...(chosen.includes("models") && { present: modelLines ? MODEL_LINES : MODELS, ...(modelLines && !tokens && { standout: MODEL_LIMIT }) }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "")
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
                 + (largestLines ? " Required: for the largest prompts, write their lines in `groupLines` as written, under their heading, which says whose prompts they are: never \"your\" prompts when an agent wrote them." : "") }),
@@ -758,7 +771,7 @@ const guides = {
         const thin = tooFew([[name(a, "side A"), a], [name(b, "side B"), b]]);
         return {
             present: `${thin ? NO_VERDICT : COMPARISON} ${SIDES}`,
-            groupLines: [sideLine(name(a, "side A"), a), sideLine(name(b, "side B"), b)].join("\n"),
+            groupLines: [[name(a, "side A"), a], [name(b, "side B"), b]].map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
             ...(thin && { standout: thin }),
             reading: { interpretation: `${name(a, "side A")} (${sideRange(a.period, b.period)(a.period)}) against ${name(b, "side B")} (${sideRange(a.period, b.period)(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
                 alternatives: [] },
@@ -1079,7 +1092,9 @@ export function fitted(sent, { tool, input = {} } = {}) {
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
 export async function toolResult(tool, input, run, { note = null } = {}) {
     try {
-        let guided = leading(guide(tool, input, await run()));
+        const out = guide(tool, input, await run());
+        const closing = closingOf(tool, out);
+        let guided = leading(closing ? { ...out, closingSentence: closing } : out);
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         if (typeof note === "function") note = await note();
         if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
@@ -1096,6 +1111,38 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         return { textResultForLlm: JSON.stringify({ responseType: "error", message: reason,
             ...(typeof error?.recorded === "string" && { recorded: error.recorded }), ...(typeof error?.next === "string" && { next: error.next }) }), resultType: "failure" };
     }
+}
+
+// The one sentence task_complete closes with: the answer's main finding and its figure, percentage first, in the words of lines
+// the reply already has, so a closing summary is never empty, a side fact or a figure the reply doesn't give.
+const FIGURE = /\d+(?:\.\d+)?%/g, HAS_FIGURE = /\d+(?:\.\d+)?% \(/;
+export function closingOf(tool, out) {
+    if (!out || typeof out !== "object" || Array.isArray(out) || (out.responseType ?? "value") !== "value") return null;
+    const p = out.say?.phrases ?? {};
+    const when = out.period?.from && out.period?.to ? range(out.period) : null;
+    const lead = text => when ? `${when}: ${text}` : text;
+    const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
+    // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
+    const shown = [out.answerBlock, tool === "wire_find_failures" && p.failed, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine,
+        ...(Array.isArray(out.parts) ? out.parts.map(part => part?.line) : [])].filter(text => typeof text === "string").join("\n");
+    const said = text => text && (text.match(FIGURE) ?? []).every(figure => shown.includes(figure));
+    const thin = typeof out.standout === "string" && /Too little data to judge/.test(out.standout) ? clean(out.standout).replace(/^Too little data to judge\.\s*/, "Too little data to judge: ") : null;
+    const deck = (out.slideTitles ?? []).slice(1).map(title => String(title).replace(/^[^:]{1,40}:\s*/, "")).find(title => HAS_FIGURE.test(title));
+    const main = /- Main reasons: ([^,\n]+)/.exec(out.whereLine ?? "")?.[1];
+    const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
+    const own = {
+        wire_find_failures: () => out.totals?.failed && p.failed ? lead(`${p.failed}${main ? `; main reason: ${main}` : ""}`) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null,
+        wire_query: () => out.askedLine ? clean(out.askedLine) : p.overall ? lead(p.overall) : null,
+        wire_trends: () => overall ? lead(overall) : null,
+        wire_compare: () => thin ?? p.change ?? null,
+        wire_compare_periods: () => thin ?? p.change ?? null,
+        wire_get_interaction: () => p["this request"] ? `This request: ${p["this request"]}` : null,
+        wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
+    }[tool]?.() ?? null;
+    // Otherwise the answer's first line with a figure after its reading line.
+    const first = () => { const line = String(out.answerBlock ?? "").split("\n").slice(1).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
+    const sentence = [own, own === null || !said(own) ? first() : null].find(text => text && said(text));
+    return sentence ? (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`) : null;
 }
 
 // The chart every answer built on this result must include, decided from the result's shape so it reads the
@@ -1750,7 +1797,7 @@ export function guide(tool, input, result) {
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
-        block: [extra.reading?.interpretation, extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+        block: [extra.reading?.interpretation, extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
@@ -1897,7 +1944,7 @@ function rates(result) {
         const [x, y] = pair.map(side => side.totals.successPercent ?? Math.round(side.totals.succeeded / side.totals.calls * 1000) / 10);
         const points = Math.round((y - x) * 10) / 10;
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));
-        lines.push(["change", points === 0 ? `no change in success rate (${x}% in both)` : `${second}: ${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} than ${first} (${y}% against ${x}%)`]);
+        lines.push(["change", `Success rate, ${second} against ${first}: ${points === 0 ? `no change (${x}% in both)` : `${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} (${y}% against ${x}%)`}`]);
     }
     return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. A phrase that ends in its own verb (\"… had a problem\") is a whole clause: it starts its sentence or bullet, never wrapped in a verb of your own. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };

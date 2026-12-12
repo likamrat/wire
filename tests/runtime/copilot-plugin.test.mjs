@@ -2086,7 +2086,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(compared.present, /End with `nextBlock` as written/, "a comparison ends with WIRE's next prompts");
     const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, successPercent: 70 } } });
-    assert.equal(periods.say.phrases.change, "Nov 30 to Dec 6: 28.7 percentage points lower than Nov 23 to Nov 29 (70% against 98.7%)");
+    assert.equal(periods.say.phrases.change, "Success rate, Nov 30 to Dec 6 against Nov 23 to Nov 29: 28.7 percentage points lower (70% against 98.7%)");
     const models = guide("wire_trends", { measures: ["models"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
         measures: { models: { overall: [], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
     assert.match(models.present, /^Required: open with the limit.*can't compare how models did.*labelled as usage/, "model counts lead with the limit and read as usage");
@@ -2319,7 +2319,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     // The one-line reply also left out each side's line, so the whole ready answer comes first, then the chart's title (its rows are in those lines).
     assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\nNov 23 to Nov 29 against Nov 30 to Dec 6, Los Angeles time; your calls succeeded less often from Nov 30 to Dec 6.\n\n"
         + "Call volume dropped sharply: 20 Work IQ tool calls from Nov 30 to Dec 6 against 76 from Nov 23 to Nov 29 (73.7% fewer).\n\n"
-        + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, the sharp drop in calls said, then the title");
+        + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n"
+        + "Success rate, Nov 30 to Dec 6 against Nov 23 to Nov 29: 28.7 percentage points lower (70% against 98.7%).\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, the sharp drop in calls said, then the title");
     // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
     assert.equal(second?.permissionDecision, undefined);
@@ -3607,7 +3608,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const sent = await toolResult("wire_save_findings_deck", { days: 30 }, async () => result);
-        assert.ok(sent.textResultForLlm.startsWith("WIRE's answer for the user, ready to post now"), "a ready reply, not bare data");
+        assert.ok(sent.textResultForLlm.startsWith("WIRE's answer, ready to post now"), "a ready reply, not bare data");
         assert.ok(sent.textResultForLlm.includes(result.answerBlock));
         const guard = createCompletionGuard();
         guard.userMessage({ content: "Make me a dark presentation of my Work IQ findings for my team." });
@@ -4007,7 +4008,7 @@ test("a newer WIRE agent & skills, or WIRE out of step with them, is said once i
     const answer = { period: { from: "2026-12-01", to: "2026-12-07", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 4, succeeded: 4, failed: 0 },
         groups: [{ label: "workiq-ask", calls: 3, succeeded: 3, failed: 0 }, { label: "workiq-fetch", calls: 1, succeeded: 1, failed: 0 }] };
     const first = await toolResult("wire_query", { days: 7 }, async () => answer, { note: notice.pending() });
-    assert.ok(first.textResultForLlm.split("WIRE's data behind")[0].trimEnd().endsWith("A newer WIRE agent & skills (v0.2.17) is available: ask me to update it, or run copilot plugin update wire@wire."));
+    assert.ok(first.textResultForLlm.split(/WIRE's (?:closing sentence for task_complete|data behind)/)[0].trimEnd().endsWith("A newer WIRE agent & skills (v0.2.17) is available: ask me to update it, or run copilot plugin update wire@wire."));
     notice.shown();
     assert.equal(notice.pending(), null, "said once per session");
     // A check that finishes after the lookup still reaches that first answer.
@@ -4423,4 +4424,48 @@ test("a failures question that names no period, whose short default window has n
         const named = await wire.evidence.findFailures(calendarWeek("wire_find_failures", { days: 7 }, "Did any of my Work IQ calls fail in the last 7 days?"));
         assert.deepEqual([named.period.from, named.totals.failed, named.widened], ["2026-12-14", 0, undefined], "a period the question names is answered as named");
     } finally { await wire.close(); }
+});
+
+test("every WIRE answer hands task_complete one ready closing sentence from its own lines, and counts read as shares", async () => {
+    const { guide, toolResult, closingOf, CLOSING_MARK, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const period = { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" };
+    // A deck closes on its first headline with a figure, with the period it covers.
+    const deck = await toolResult("wire_save_findings_deck", { days: 30 }, async () => ({ responseType: "value", period: { ...period, label: "Nov 12 to Dec 11, 2026" },
+        answerBlock: "Saved your Work IQ findings deck for Nov 12 to Dec 11, 2026 to C:\\decks\\d.html.\n\n- Work IQ calls succeeded more often than before\n- 7.2% (7 of 97) of calls failed in 4 ways\n\nNothing was saved in WIRE.",
+        slideTitles: ["My Work IQ findings", "At a glance: Work IQ calls succeeded more often than before", "The bad: 7.2% (7 of 97) of calls failed in 4 ways", "When it went wrong: Most failures came on Dec 1"] }));
+    assert.equal(deck.guided.closingSentence, "Your findings deck for Nov 12 to Dec 11, 2026: 7.2% (7 of 97) of calls failed in 4 ways.");
+    // The sentence follows the answer under its own label, and never in the data behind it.
+    const [answer, after] = deck.textResultForLlm.split(CLOSING_MARK);
+    assert.ok(answer.includes("Nothing was saved in WIRE.") && after.trimStart().startsWith("Your findings deck for Nov 12 to Dec 11, 2026: 7.2% (7 of 97)"));
+    assert.equal(resultData(deck.textResultForLlm).closingSentence, undefined);
+    // Two sides with enough calls: the difference is a line of the ready answer and the closing sentence; each side links its own view by its dates.
+    const side = (label, calls, succeeded, tool) => ({ label, period, filters: { tools: [tool] }, totals: { calls, succeeded, failed: calls - succeeded, successPercent: Math.round(succeeded / calls * 1000) / 10 },
+        wireUrl: `http://127.0.0.1:4000/analyze?from=2026-11-12&to=2026-12-11&tool=${tool}` });
+    const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: side("workiq-ask", 30, 20, "workiq-ask"), b: side("workiq-retrieve", 32, 30, "workiq-retrieve") });
+    assert.match(compared.answerBlock, /- workiq-ask: 66\.7% \(20 of 30\) succeeded[^\n]* · \[Open workiq-ask, Nov 12 to Dec 11 in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/analyze\?from=2026-11-12&to=2026-12-11&tool=workiq-ask\)/);
+    assert.match(compared.answerBlock, /\n\nSuccess rate, workiq-retrieve against workiq-ask: 27\.1 percentage points higher \(93\.8% against 66\.7%\)\./);
+    assert.equal(closingOf("wire_compare", compared), "Success rate, workiq-retrieve against workiq-ask: 27.1 percentage points higher (93.8% against 66.7%).");
+    // Too few calls on a side: the closing sentence says so, with no verdict.
+    const thin = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: side("workiq-ask", 3, 2, "workiq-ask"), b: side("workiq-retrieve", 32, 30, "workiq-retrieve") });
+    assert.match(closingOf("wire_compare", thin), /^Too little data to judge: WIRE recorded only 3 Work IQ tool calls for workiq-ask/);
+    // Failures close on the failure rate and the main reason, both lines the reply opens with.
+    const failures = { period, totals: { calls: 97, succeeded: 90, failed: 7 }, failedByTool: [{ tool: "workiq-fetch", count: 5, reasons: [{ title: "Not delivered to Work IQ", count: 4 }, { title: "Access refused", count: 1 }] },
+        { tool: "workiq-ask", count: 2, reasons: [{ title: "Timed out", count: 2 }] }],
+        groups: [{ tool: "workiq-fetch", kind: "service", count: 4, message: "Not delivered." }, { tool: "workiq-ask", kind: "timeout", count: 2, message: "Took too long." }, { tool: "workiq-fetch", kind: "access", count: 1, message: "Denied." }] };
+    assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", { days: 30 }, failures)), "Nov 12 to Dec 11: 7.2% (7 of 97 Work IQ tool calls) failed; main reason: Not delivered to Work IQ 57.1% (4).");
+    // A sentence never carries a figure the reply doesn't: a timing answer gives no success rate, so it closes on its own first line with a figure.
+    assert.equal(closingOf("wire_query", { responseType: "value", period, say: { phrases: { overall: "75% (6 of 8 Work IQ tool calls) succeeded" } },
+        answerBlock: "Call times, Nov 12 to Dec 11.\n\n- workiq-ask: 50% (4 of 8) of calls took over 2 s" }), "workiq-ask: 50% (4 of 8) of calls took over 2 s, Nov 12 to Dec 11.");
+    // Months each give their failed calls as a share, never a bare count.
+    const month = (from, label, calls, failed) => ({ bucket: { from, label }, point: { bucket: from, calls, succeeded: calls - failed, failed } });
+    const months = [month("2026-09-01", "Sep 1–30, 2026", 159, 18), month("2026-10-01", "Oct 1–31, 2026", 140, 11)];
+    const trended = guide("wire_trends", { from: "2025-12-01", to: "2026-12-11" }, { period: { from: "2025-12-01", to: "2026-12-11", timeZone: "UTC" }, splitBy: "outcome", bucket: "month",
+        buckets: months.map(item => item.bucket), series: [{ label: "All", points: months.map(item => item.point) }] });
+    assert.match(trended.seriesLines, /\*\*Failed calls by month:\*\*\n- Sep 1–30, 2026: 11\.3% \(18 of 159 Work IQ tool calls\) failed\n- Oct 1–31, 2026: 7\.9% \(11 of 140 Work IQ tool calls\) failed/);
+    assert.equal(closingOf("wire_trends", trended), "Dec 1, 2025 to Dec 11, 2026: 90.3% (270 of 299 Work IQ tool calls) succeeded.");
+    // Models: each one's share of the interactions, and those with no model recorded the same way.
+    const models = guide("wire_trends", { measures: ["models"] }, { period, totals: { calls: 212, interactions: 70 }, measures: { models: { overall: [
+        { label: "GPT-6 Astra", count: 31, eligible: 70, missing: 7 }, { label: "Claude Opus 5.5", count: 0, eligible: 70, missing: 7 }, { label: "GPT-6.1 Sol", count: 24, eligible: 70, missing: 7 }], daily: [] } } });
+    assert.equal(models.groupLines, "- GPT-6 Astra: 44.3% (31 of 70 interactions)\n- GPT-6.1 Sol: 34.3% (24 of 70 interactions)\n- Model not recorded: 10% (7 of 70 interactions)");
+    assert.match(models.answerBlock, /\n\nWIRE records which model answered each interaction, not how well each one did\.\n\n- GPT-6 Astra/);
 });
