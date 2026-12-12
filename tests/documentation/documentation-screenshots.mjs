@@ -220,6 +220,17 @@ test("capture documentation through the normal renderer with isolated light-them
         }
         return route.continue();
     });
+    // The fixture runs without the launcher, so it doesn't know which release is installed and the
+    // account menu would leave out What's new. Supply this checkout's latest release tag and commit.
+    const installedTag = git("describe", "--tags", "--abbrev=0", "--match", "v*");
+    const installedCommit = git("rev-parse", installedTag + "^{commit}");
+    receipt.installedRelease = { tag: installedTag, commit: installedCommit, source: "git tag of this checkout" };
+    await page.route("**/api/app-update", async route => {
+        const response = await route.fetch(), status = await response.json();
+        if (!response.ok() || status.installed !== null) return route.fulfill({ response });
+        return route.fulfill({ response, json: { ...status, installed: installedCommit, installedRelease: { tag: installedTag, commit: installedCommit,
+            notes: `## What's new in ${installedTag}\n`, url: `https://github.com/likamrat/wire/releases/tag/${installedTag}` } } });
+    });
     const ready = () => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const drawerFrame = () => ({ region: [page.locator("#reportPreviewDrawer")], pad: 0 });
     const compareFrame = () => ({ region: [page.locator("#pageTitle"), page.locator("#periodComparisonResults .comparison-chart")], pad: 16 });
@@ -569,6 +580,7 @@ test("capture documentation through the normal renderer with isolated light-them
     await accountTrigger.click();
     await expect(accountMenu).toBeVisible();
     await expect(accountMenu.getByRole("menuitem", { name: /^Sign out/ })).toBeVisible();
+    await expect(accountMenu.getByRole("menuitem", { name: "What's new", exact: true })).toBeVisible();
     await capture("account-menu", { region: [accountMenu, accountTrigger], pad: 4 });
     await page.keyboard.press("Escape");
     await expect(accountMenu).toBeHidden();

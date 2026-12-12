@@ -1313,9 +1313,12 @@ To capture a subset, set `WIRE_DOC_CAPTURE`:
 
 The capture uses the feature checkout's compiled React renderer and needs
 committed product source. It uses an available loopback port with collection
-timers disabled, and closes its browsers, runtimes and temporary stores. It
-records source and fixture hashes, image hashes and sizes, and inspected file
-formats in the private evidence directory. To run only the connection captures,
+timers disabled, and closes its browsers, runtimes and temporary stores. The
+fixture runs without the update launcher, so the capture gives WIRE's update
+status this checkout's latest release tag and its commit; otherwise the account
+menu would leave out **What's new**. It records source and fixture hashes,
+image hashes and sizes, the supplied release, and inspected file formats in the
+private evidence directory. To run only the connection captures,
 add `--test-name-pattern=connection` after the file name.
 
 #### Individual controls

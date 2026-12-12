@@ -999,16 +999,17 @@ See [Deletion](collection.md#deletion) and
 Choose your name at the bottom of the sidebar to open the account menu. It
 starts with your Copilot app profile: name and @handle.
 
-<img src="images/account-menu.png" alt="The account menu above Morgan Rivera at the bottom of the sidebar: the profile, then Sources, Collection with Paused beside it, Theme, Privacy & saved data, Settings, Help and Sign out." width="314">
+<img src="images/account-menu.png" alt="The account menu above Morgan Rivera at the bottom of the sidebar: the profile, then Sources, Collection with Paused beside it, Theme, Privacy & saved data, Settings, What's new, Help and Sign out." width="314">
 
 - **Sources** opens **Settings > Sources**. **Collection** opens Collection
   status and shows its state, such as **Running**, **Paused** or **Not
   connected**.
 - **Theme** switches between Light and Dark and between palettes straight away.
-- **Privacy & saved data**, **Settings** and **Help** open those pages.
-- **What's new** opens the release notes. When an update is offered, it says
-  **Update available** and opens that update's notes. It appears only when WIRE
-  knows its installed version.
+- **Privacy & saved data** and **Settings** open those pages.
+- **What's new** opens the release notes for the version you're running. When
+  an update is offered, it says **Update available** and opens that update's
+  notes instead. It appears only when WIRE knows its installed version.
+- **Help** opens Help.
 - **Sign out** asks once: "Sign out? Nothing is deleted." It stops collection
   and hides saved activity in every tab of this WIRE. It doesn't sign you out
   of GitHub or the Copilot app. Signed out, the row reads **Sign in to WIRE**.
