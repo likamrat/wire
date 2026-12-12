@@ -1,12 +1,12 @@
 import { createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
-import { DEFAULT_WIRE_PORT, probePort, probeWire, wireOrigin } from "./wire-runtime.mjs";
+import { DEFAULT_WIRE_PORT, probePort, wireOrigin } from "./wire-runtime.mjs";
 import { createPanelServer } from "./panel.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, WireToolError } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
-import { createLauncher, localAppData, portListening, startFailure, withNextStep, wslInstalled } from "./wire-launcher.mjs";
+import { createFindWire, createLauncher, localAppData, startFailure, withNextStep, wslInstalled } from "./wire-launcher.mjs";
 import { locateWire } from "./wire-locate.mjs";
 import { createSetupFlow, setupFromTool } from "./wire-setup-flow.mjs";
 import { createSetupState } from "./wire-setup-state.mjs";
@@ -39,11 +39,8 @@ async function where({ fresh = false } = {}) {
     return located;
 }
 // A WIRE busy with another request can miss the quick check while it still holds its port; that one gets longer to answer
-// before anything calls it missing or starts another.
-const findWire = async () => {
-    const { origin, port } = await where();
-    return await probeWire(origin, { fetchImpl }) ?? (await portListening(port) ? probeWire(origin, { fetchImpl, timeoutMs: 20000 }) : null);
-};
+// before anything calls it missing or starts another (wire-launcher.mjs).
+const findWire = createFindWire({ where, fetchImpl });
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire, locate: () => where({ fresh: true }),
     identify: port => probePort(wireOrigin(port), { fetchImpl, timeoutMs: 3000 }) });
 let session;
@@ -248,3 +245,5 @@ session.on("assistant.message", event => completion.assistantMessage(event.data?
 void followAgent(session, completion);
 // Never holds up the session; a failure here only means the note isn't shown.
 void firstRunNote().catch(() => {});
+// The Start menu and desktop entries follow a running WIRE's installed-launcher host, before a restart needs them.
+void launcher.followRunning();
