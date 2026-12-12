@@ -4773,3 +4773,51 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         assert.match(guide("wire_query", { days: 7 }, hidden).present, /While any card is hidden, WIRE doesn't give its period reading/);
     } finally { await server.close(); }
 });
+
+test("asked for request or session IDs, a request read gives the IDs Copilot shows for it, each labelled, for that request alone", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const workIqId = "00000000-0000-4000-8000-0000000000aa", session = "00000000-0000-4000-8000-0000000000bb";
+    const row = (toolCallId, startedAt, outcome, extra = {}) => ({ scenarioId: "1", sourceSessionId: `cli-wsl.${session}`, toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome, status: outcome === "success" ? 200 : 500, workload: "Files", sourceOrigin: "cli-wsl", ...extra });
+    const scenario = id => ({ scenarioId: id, sourceSessionId: `cli-wsl.${session}`, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, cardVisibilityRef: cardRef(id), toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }],
+        userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" } });
+    const data = { revision: 1, scenarios: [scenario("1"), scenario("2")], analytics: { unit: "Work IQ tool calls", totals: { total: 2, success: 1, failure: 1, unknown: 0 },
+        calls: [row("a1", "2026-12-03T10:00:00Z", "success"), row("a2", "2026-12-03T10:01:00Z", "failure", { failureReading: { requestId: workIqId, message: "Internal error." } })] } };
+    const asked = [];
+    let route = true;
+    const server = await listen(async (req, res) => {
+        let body = ""; for await (const chunk of req) body += chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        if (req.url === "/api/session/release") return res.end("{}");
+        if (req.url === "/api/interaction/client-ids") {
+            asked.push(JSON.parse(body));
+            if (!route) { res.statusCode = 404; return res.end(JSON.stringify({ error: "Not found." })); }
+            return res.end(JSON.stringify({ version: 1, sessionId: session, calls: [{ toolCallId: "a1", modelRequest: { status: "recorded", id: "model-request-fixture" } }, { toolCallId: "a2", modelRequest: { status: "fingerprint-only" } }] }));
+        }
+        res.end(JSON.stringify(data));
+    });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
+            hiddenCards: () => ({ refs: new Set([cardRef("2")]), unknown: false }) });
+        assert.equal(calendarWeek("wire_get_interaction", {}, "What are the request ID and session ID for this Work IQ call?", evidence).idsAsked, true);
+        assert.equal(calendarWeek("wire_get_interaction", {}, "What failed in this request?", evidence).idsAsked, undefined);
+        const read = await evidence.getInteraction({ interactionId: "1", idsAsked: true });
+        assert.equal(read.idLines, [`- Copilot session ID: ${session} (this chat's own ID in Copilot)`,
+            "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
+            `- workiq-fetch, Dec 3, 10:01:00 AM: model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID ${workIqId}`].join("\n"));
+        assert.deepEqual(asked, [{ scenarioId: "1" }], "read for that one interaction");
+        const guided = (await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read)).guided;
+        assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
+        assert.equal(guided.closingSentence, `Copilot session ID: ${session} (this chat's own ID in Copilot).`);
+        // Not asked: no IDs and no read. Hidden: refused before any ID is read.
+        asked.length = 0;
+        assert.equal((await evidence.getInteraction({ interactionId: "1" })).idLines, undefined);
+        await assert.rejects(evidence.getInteraction({ interactionId: "2", idsAsked: true }), /hid this interaction/);
+        assert.deepEqual(asked, []);
+        // A WIRE without this read: the session ID it already shows, and the model request said to be unavailable, never guessed.
+        route = false;
+        assert.match((await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines,
+            new RegExp(`^- Copilot session ID: ${session} \\(this chat's own ID in Copilot\\)\\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not available from this WIRE; no Work IQ request ID recorded`));
+    } finally { await server.close(); }
+});

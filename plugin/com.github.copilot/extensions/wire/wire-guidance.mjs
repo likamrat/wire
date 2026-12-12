@@ -806,6 +806,7 @@ const guides = {
         return {
             present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
                 result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it.",
+                result.idLines && "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have.",
                 RUN_FACTS].filter(Boolean).join(" "),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
@@ -1158,7 +1159,8 @@ export function closingOf(tool, out) {
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
-        wire_get_interaction: () => out.workIq?.line ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
+        wire_get_interaction: () => out.workIq?.line ?? (typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
+            ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).

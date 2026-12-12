@@ -118,6 +118,8 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true };
+    // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
+    if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing))[ -]?ids?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
@@ -387,6 +389,29 @@ export function runFactLinesOf(summary) {
         summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${summary.modelSwitched.of.toLocaleString("en-US")} requests`,
         summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`,
     ].filter(Boolean).join("\n");
+}
+
+// The IDs Copilot shows for one request, each labelled for what it is, as ready lines: the chat's Copilot session ID, and per Work IQ call
+// the model request that started it and Work IQ's own request ID. A tool call, turn or event ID is never given as a request ID, and an ID
+// WIRE doesn't have is said plainly, never filled in.
+const MODEL_REQUEST = {
+    "fingerprint-only": "model request ID not kept (WIRE keeps only a fingerprint of it)",
+    "not-confirmed": "no confirmed model request ID (the ID on its usage record isn't on a recorded model response, so it may be another kind of ID)",
+    "not-linked": "no model request linked to this call",
+    conflicting: "no model request ID (Copilot's records name more than one model request for this call)",
+    unavailable: "model request ID not available from this WIRE",
+};
+export function idLinesOf(ids, calls, fallbackSession) {
+    const sessionId = ids?.sessionId ?? fallbackSession ?? null;
+    const byCall = new Map((ids?.calls ?? []).map(entry => [entry.toolCallId, entry.modelRequest]));
+    const timed = [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")));
+    return [`- Copilot session ID: ${sessionId ? `${sessionId} (this chat's own ID in Copilot)` : "not recorded"}`,
+        ...timed.map(call => {
+            const request = ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
+            const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
+            const workIq = call.failure?.requestId ? `Work IQ request ID ${call.failure.requestId}` : "no Work IQ request ID recorded";
+            return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${model}; ${workIq}`;
+        })].join("\n");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -1097,6 +1122,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
         return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
     }
+    // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
+    // interaction only. A WIRE without this read gives none (null), and the answer says so.
+    async function clientIdsOf(scenarioId) {
+        try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
+        catch { return null; }
+    }
     // The Work IQ plugin WIRE's collection checks recorded for a request's own source at the request's time, as one ready line. Status
     // carries each source's latest readings; every kept reading is read only when the request is older than those.
     async function workIqForRequest(scenario, iso) {
@@ -1308,7 +1339,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, workIqAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, idsAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1347,6 +1378,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
+                // Asked for request or session IDs: the IDs Copilot shows for this one interaction, read for it alone.
+                ...(idsAsked && { idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },
