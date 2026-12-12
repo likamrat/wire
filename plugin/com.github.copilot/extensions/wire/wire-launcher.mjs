@@ -148,30 +148,39 @@ foreach ($folder in $job.folders) {
 }`;
 
 // Points every Start menu and desktop entry for the hosts an installed-launcher host replaced at that host, so after a
-// restart each of them starts the installed release through the launcher that reopens it. Returns the entries changed, or
-// null when another chat is changing them now: one writer at a time.
+// restart each of them starts the installed release through the launcher that reopens it. Returns the entries changed ([]
+// when there's nothing to change), or null when another chat is changing them now: one writer at a time. A repair that was
+// tried and failed, wholly or for some entries, throws ENTRIES_NOT_MOVED with the entries it did change.
+export const ENTRIES_NOT_MOVED = "WIRE_ENTRIES_NOT_MOVED";
 export async function relinkToInstalled(host, { appData, folders = null, exec = run, lockMs = 120000 } = {}) {
     if (!host?.installed || !host.exe || host.binding?.developmentMain || isWsl() || !appData) return [];
     const from = await replacedHosts(host, appData);
     if (!from.length) return [];
+    const failed = (cause, changed = []) => Object.assign(new Error("Some of WIRE's Start menu or desktop entries weren't moved.", { cause }),
+        { code: ENTRIES_NOT_MOVED, changed });
     const lock = path.join(appData.local, "WIRE", "entries.lock");
     let held;
     try { held = await open(lock, "wx"); }
     catch (error) {
-        if (error.code !== "EEXIST") throw error;
+        if (error.code !== "EEXIST") throw failed(error);
         // A lock left by a chat that ended without removing it stops nobody for long.
         if (Date.now() - (await stat(lock)).mtimeMs < lockMs) return null;
         await rm(lock, { force: true });
-        held = await open(lock, "wx");
+        try { held = await open(lock, "wx"); } catch (again) { if (again.code === "EEXIST") return null; throw failed(again); }
     }
     try {
         // The Start menu where setup makes its entries (wire-setup.mjs), with the Startup folder; the desktop wherever Windows keeps it.
         const places = folders ?? [{ path: process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs") : null, depth: 2 },
             { desktop: true, depth: 0 }];
         const job = { from, to: `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(host.home)}\\WIRE.exe`, folders: places };
-        const { stdout } = await exec("powershell.exe", [...POWERSHELL, RELINK],
-            { windowsHide: true, timeout: 60000, env: { ...process.env, WIRE_RELINK: JSON.stringify(job) } });
-        return stdout.split(/\r?\n/).filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
+        let stdout;
+        try { ({ stdout } = await exec("powershell.exe", [...POWERSHELL, RELINK],
+            { windowsHide: true, timeout: 60000, env: { ...process.env, WIRE_RELINK: JSON.stringify(job) } })); }
+        catch (error) { throw failed(error); }
+        const lines = stdout.split(/\r?\n/);
+        const changed = lines.filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
+        if (lines.some(line => line.startsWith("WIRE-RELINK-FAILED: "))) throw failed(null, changed);
+        return changed;
     } finally {
         await held.close();
         await rm(lock, { force: true });
