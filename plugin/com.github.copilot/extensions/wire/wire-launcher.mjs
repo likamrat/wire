@@ -130,10 +130,10 @@ async function replacedHosts(host, appData) {
 const RELINK = `$ErrorActionPreference = 'Stop'
 $job = $env:WIRE_RELINK | ConvertFrom-Json
 $shell = New-Object -ComObject WScript.Shell
-$folders = if ($job.folders) { $job.folders } else { @(@{ path = [Environment]::GetFolderPath('Programs'); depth = 2 }, @{ path = [Environment]::GetFolderPath('Desktop'); depth = 0 }) }
-foreach ($folder in $folders) {
-    if (-not $folder.path -or -not (Test-Path -LiteralPath $folder.path)) { continue }
-    foreach ($file in Get-ChildItem -LiteralPath $folder.path -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction SilentlyContinue) {
+foreach ($folder in $job.folders) {
+    $place = if ($folder.desktop) { [Environment]::GetFolderPath('Desktop') } else { $folder.path }
+    if (-not $place -or -not (Test-Path -LiteralPath $place)) { continue }
+    foreach ($file in Get-ChildItem -LiteralPath $place -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction SilentlyContinue) {
         try {
             $s = $shell.CreateShortcut($file.FullName)
             $old = @($job.from) | Where-Object { $_ -ieq $s.TargetPath } | Select-Object -First 1
@@ -165,7 +165,10 @@ export async function relinkToInstalled(host, { appData, folders = null, exec = 
         held = await open(lock, "wx");
     }
     try {
-        const job = { from, to: `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(host.home)}\\WIRE.exe`, folders };
+        // The Start menu where setup makes its entries (wire-setup.mjs), with the Startup folder; the desktop wherever Windows keeps it.
+        const places = folders ?? [{ path: process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs") : null, depth: 2 },
+            { desktop: true, depth: 0 }];
+        const job = { from, to: `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(host.home)}\\WIRE.exe`, folders: places };
         const { stdout } = await exec("powershell.exe", [...POWERSHELL, RELINK],
             { windowsHide: true, timeout: 60000, env: { ...process.env, WIRE_RELINK: JSON.stringify(job) } });
         return stdout.split(/\r?\n/).filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
@@ -360,6 +363,17 @@ export function createFindWire({ where, fetchImpl, appData = () => localAppData(
     };
 }
 
+// WIRE running through an installed-launcher host on this port: the Start menu and desktop entries for the host it replaced
+// follow it. The plugin calls this when it finds WIRE running, and every WIRE release's first start under its launcher
+// (scripts/start.mjs) does too, so the entries are right straight after Update and restart, with no chat.
+export async function followRunningHost({ port, appData = () => localAppData(), relink = (host, data) => relinkToInstalled(host, { appData: data }) }) {
+    if (isWsl()) return null;
+    const data = await appData();
+    const host = await findWindowsHost({ port, appData: data });
+    if (!host?.installed || !host.exe || !await hostOwned(host.home)) return null;
+    return relink(host, data);
+}
+
 export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
     startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = null,
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
@@ -467,10 +481,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         followRunning() {
             following ??= (async () => {
                 const { port, source } = await locate();
-                if (source === "wsl" || isWsl()) return null;
-                const host = await findWindowsHost({ port, appData: await appData() });
-                if (!host?.installed || !host.exe || !await hostOwned(host.home)) return null;
-                return relinkHost(host);
+                return source === "wsl" ? null : followRunningHost({ port, appData, relink: host => relinkHost(host) });
             })().catch(() => null);
             return following;
         },
