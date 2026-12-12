@@ -810,12 +810,15 @@ const guides = {
         const seen = `it last checked on ${times.lastChecked ?? "a time WIRE didn't record"} and last found new Work IQ activity on ${times.lastNewActivity ?? "a date WIRE didn't record"}`;
         // A chat still being written stops checks for a while; WIRE reads it again on its own, so collection carries on.
         const retrying = failure?.retrying === true && !failure.nextCompletedAt;
-        const halted = status.state === "stopped" ? `No. Collection is stopped in WIRE, so new activity isn't being picked up; ${seen}.`
+        // Only a question asked as yes or no gets Yes or No first; any other (set up WIRE, when did it last check) opens with what WIRE found.
+        const no = input.yesNo ? "No. " : "", onSchedule = input.yesNo ? "Yes. Collecting on schedule" : "WIRE is running and collecting on schedule";
+        const halted = status.state === "stopped" ? `${no}Collection is stopped in WIRE, so new activity isn't being picked up; ${seen}.`
+            : status.state === "disconnected" ? `${no}WIRE is running, but no Copilot history source is connected yet, so it isn't collecting; ${seen}.`
             : status.state === "paused" ? `Collecting only when you choose Refresh in WIRE; ${seen}.`
-            : (status.error || failure?.code && !failure.nextCompletedAt) && !retrying ? `No. ${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
+            : (status.error || failure?.code && !failure.nextCompletedAt) && !retrying ? `${no}${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
         const verdict = halted ?? (retrying
-            ? `Yes. Collecting on schedule; a chat was changing while WIRE read it, so WIRE reads it again at its next check; ${seen}.`
-            : `Yes. Collecting on schedule; ${seen}.`);
+            ? `${onSchedule}; a chat was changing while WIRE read it, so WIRE reads it again at its next check; ${seen}.`
+            : `${onSchedule}; ${seen}.`);
         const link = `[Collection status](${result.wireUrl ?? ""})`;
         // The first line carries the verdict and its link, so a reply that keeps only one line still keeps both.
         const lead = `${verdict} ${link}`;
@@ -839,11 +842,11 @@ const guides = {
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
-            answer: "Required: write the reply yourself: open with `reading.interpretation` as written (it starts with the verdict, Yes or No, and gives both times), then "
+            answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },
-            present: "Required: answer the question first with the verdict; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
+            present: "Required: answer the question first with that reading; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
             suggestions: [],
         };

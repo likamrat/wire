@@ -77,6 +77,8 @@ const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spen
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const TOO_FEW_CALLS = 5;
+// A question asked as yes or no ("Is WIRE up to date?"); a request phrased as a question ("Can you set up WIRE?") isn't one.
+const YES_NO = /^\s*(am|is|are|was|were|do|does|did|has|have|had)\b/i;
 const COPILOT_WORDS = { limits: /\bcontext (window|size|limit)s?\b|\b(large[- ]?result|result[- ]size|file) (limit|threshold)s?\b|\blimits?\b[^.?]*\b(context|large|file)\b/i, file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
     failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of (the )?copilot\b|\b(cli|app) versions?\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i };
 export function calendarWeek(name, input, words, evidence) {
@@ -108,8 +110,10 @@ export function calendarWeek(name, input, words, evidence) {
             const { from: _from, to: _to, ...rest } = input;
             input = { ...rest, days: 30 };
         }
-        if (asked.length) input = { ...input, copilotAsked: asked, ...(/^\s*(were|was|did|do|does|are|is|has|have)\b/i.test(words ?? "") && { copilotYesNo: true }) };
+        if (asked.length) input = { ...input, copilotAsked: asked, ...(YES_NO.test(words ?? "") && { copilotYesNo: true }) };
     }
+    // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
+    if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
