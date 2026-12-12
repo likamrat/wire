@@ -2906,6 +2906,34 @@ test("WIRE agent tools say plainly when WIRE is too busy to answer, with WIRE's 
     }
 });
 
+test("WIRE agent tools say in words when WIRE doesn't answer within the wait, never a raw abort", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { READ_WAIT_MS } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.equal(READ_WAIT_MS, 90000, "a busy computer gets a minute and a half before a read gives up");
+    const released = [];
+    // A read session opens at once; the read itself never answers in time.
+    const server = await listen((req, res) => {
+        if (req.url === "/api/session") return json({ capability: "a".repeat(64) })(req, res);
+        if (req.url === "/api/session/release") { released.push(req.url); return json({})(req, res); }
+    });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), readWaitMs: 300 });
+        const started = Date.now();
+        const result = await toolResult("wire_query", {}, () => evidence.query({ days: 7 }));
+        assert.ok(Date.now() - started < 5000);
+        assert.equal(result.resultType, "failure");
+        assert.deepEqual(JSON.parse(result.textResultForLlm), {
+            responseType: "error",
+            message: "wire_slow: WIRE didn't answer within 0.3 seconds.",
+            recorded: "WIRE was still working on the request when the wait ran out; nothing was changed.",
+            next: "Your computer or WIRE is busy. Wait a minute, then ask again.",
+        });
+        assert.equal(released.length, 1, "the read session is still released");
+    } finally {
+        await server.close();
+    }
+});
+
 test("the WIRE agent opens only WIRE pages it could have produced", () => {
     const analyze = views.analyze({ from: "2026-12-01", to: "2026-12-03", outcomes: ["failure"], workloads: ["Mail"], origins: ["app", "cli-wsl"] });
     assert.equal(analyze, "/analyze?from=2026-12-01&to=2026-12-03&origins=app%2Ccli-wsl&service=Mail&result=failure");

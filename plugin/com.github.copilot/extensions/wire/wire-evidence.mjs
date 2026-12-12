@@ -561,6 +561,8 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
 const RESULT_BUDGET = 14 * 1024, GUIDE_FIRST = 9.75 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
 const EVAL_RESULT_BUDGET = 7400;
+// How long one request to WIRE may take before the agent is told WIRE didn't answer in time.
+export const READ_WAIT_MS = 90000;
 const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 && Buffer.byteLength(JSON.stringify(out)) > EVAL_RESULT_BUDGET) out = summary(--rows); return out; };
 
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
@@ -658,7 +660,7 @@ function chatsCounted(data) {
     return on.length ? `Includes ${on.join(" and ")} chats, because Include ${on.join(" chats and Include ")} chats ${on.length > 1 ? "are" : "is"} on in WIRE's Settings, as in WIRE's own views. Say so in the answer.` : null;
 }
 
-export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(),
+export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(), readWaitMs = READ_WAIT_MS,
     hiddenCards = () => ({ refs: new Set(), unknown: false }), evalDirectory = () => path.join(os.homedir(), "Documents", "WIRE eval cases") }) {
     // Interactions the user hid in WIRE, by id (and their report aliases), using WIRE's own rule:
     // a card is hidden when its visibility reference is hidden, or every card when WIRE couldn't read
@@ -817,17 +819,29 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
         });
     }
-    async function post(origin, path, body, capability) {
-        const response = await fetchImpl(origin + path, {
-            method: "POST", redirect: "error",
-            headers: {
-                Origin: origin, "Content-Type": "application/json",
-                ...(capability ? { "X-Board-Capability": capability } : {}),
-                ...(path === "/api/session" ? { "X-Wire-Session-Protocol": "1" } : {}),
-            },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(30000),
-        });
+    // A read can take tens of seconds when the computer is busy (several chats starting at once); giving up sooner turns a slow
+    // answer into a failed step, and a repeat adds the same read again. So a request waits up to READ_WAIT_MS, and one that
+    // still runs out says so in words.
+    async function post(origin, path, body, capability, { waitMs = readWaitMs } = {}) {
+        let response;
+        try {
+            response = await fetchImpl(origin + path, {
+                method: "POST", redirect: "error",
+                headers: {
+                    Origin: origin, "Content-Type": "application/json",
+                    ...(capability ? { "X-Board-Capability": capability } : {}),
+                    ...(path === "/api/session" ? { "X-Wire-Session-Protocol": "1" } : {}),
+                },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(waitMs),
+            });
+        } catch (error) {
+            if (error?.name !== "TimeoutError" && error?.name !== "AbortError") throw error;
+            throw Object.assign(new WireToolError("wire_slow", `WIRE didn't answer within ${waitMs / 1000} seconds.`), {
+                recorded: "WIRE was still working on the request when the wait ran out; nothing was changed.",
+                next: "Your computer or WIRE is busy. Wait a minute, then ask again.",
+            });
+        }
         let payload = null;
         try { payload = await response.json(); } catch {}
         return { ok: response.ok, status: response.status, body: payload };
@@ -897,7 +911,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         try {
             return await work({ origin: wire.origin, build: wire.build, context, call, stream });
         } finally {
-            await post(wire.origin, "/api/session/release", {}, capability).catch(() => {});
+            // Releasing never holds up the answer for long; an unreleased read session expires on its own.
+            await post(wire.origin, "/api/session/release", {}, capability, { waitMs: 10000 }).catch(() => {});
         }
     }
     const NO_MODELS = () => new WireToolError("compare_unsupported_dimension", "This WIRE doesn't count Work IQ results per model yet.");
