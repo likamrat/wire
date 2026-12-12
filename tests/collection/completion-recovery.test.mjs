@@ -41,7 +41,7 @@ test("recovers only the minimal completion facts without mutating the source, pr
     assert.deepEqual(result.dispositions, [{ offset: 400, status: "recovered" }]);
     assert.deepEqual(recovered, { ...call, completionEventId: "end", completedAt: "2026-10-23T12:00:01Z",
         durationMs: 1000, reportedOutcome: "succeeded", toolSucceeded: true,
-        model: "completion-model", modelSource: "completion-event" });
+        model: "completion-model", modelSource: "completion-event", nextPage: { version: 1, status: "unavailable", reason: "not-structured" } });
     assert.strictEqual(recovered.apiResults, call.apiResults);
     assert.strictEqual(result.records[0].userPrompt, record.userPrompt);
     assert.strictEqual(result.records[0].graphActivities, record.graphActivities);
