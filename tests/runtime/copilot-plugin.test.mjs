@@ -951,6 +951,13 @@ test("every Start menu and desktop entry for a replaced host starts the installe
             : { target: exe(name), args, dir: hostDir(name), description: "Mine" }), "names, places and stop arguments kept; a development or other installation's entry untouched");
         assert.equal(existsSync(lock), false);
         assert.deepEqual(await relinkToInstalled(host, { appData, folders }), [], "nothing left to change");
+        // A repair that was tried and failed says so, apart from one with nothing to do; the lock is released either way.
+        const { ENTRIES_NOT_MOVED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+        await assert.rejects(relinkToInstalled(host, { appData, folders, exec: async () => ({ stdout: "WIRE-RELINKED: a.lnk\r\nWIRE-RELINK-FAILED: b.lnk: denied\r\n" }) }),
+            error => error.code === ENTRIES_NOT_MOVED && error.changed.join() === "a.lnk");
+        await assert.rejects(relinkToInstalled(host, { appData, folders, exec: async () => { throw new Error("powershell.exe timed out"); } }),
+            error => error.code === ENTRIES_NOT_MOVED && error.cause.message === "powershell.exe timed out");
+        assert.equal(existsSync(lock), false);
         assert.deepEqual(await relinkToInstalled({ ...host, installed: false }, { appData, folders }), [], "only an installed-launcher host gets entries");
     } finally {
         await rm(root, { recursive: true, force: true });
