@@ -438,6 +438,13 @@ to your results.
   request doesn't show which apps were used.
 - **Source details** names where the interaction was recorded and its
   identifiers. For a CLI chat, the chat ID works with `copilot --resume`.
+- **Work IQ plugin** and **Work IQ address** in **Source details** are what
+  the source's Copilot settings named when the calls ran, as WIRE's collection
+  checks recorded them. A call that no check covered says why, such as **Not
+  recorded: no check ran between** two times, instead of showing today's
+  value. With no Work IQ plugin installed, the address reads **Not on this
+  device**: a GitHub-managed Work IQ connection, which the Copilot app uses,
+  isn't defined on this computer. That doesn't mean Work IQ wasn't used.
 - **WIRE interpretation** explains a recorded condition or gap with fixed
   local rules, without AI. It doesn't suggest fixes.
 - **Tool latency** is the recorded call interval. **Prompt to final response**
@@ -477,6 +484,63 @@ A missing fact is never zero:
   adds them from the chat's history while it's still on this computer.
 
 The WIRE agent uses the same sentences in its answers.
+
+### How a request ran
+
+**Activity** in the reader starts with how the request ended and who ended it,
+as Copilot recorded them.
+
+- **How it ended**: for example **Finished: Copilot sent its final reply**,
+  **Stopped: you stopped it in the chat**, **Timed out**, **Stopped by a Copilot
+  limit** or **Copilot crashed**, with Copilot's error type and code when it
+  recorded them.
+- **Ended by** names only who Copilot's record names: **You**, **Copilot**,
+  **The model service**, **An MCP server** or **A remote command**. When the
+  record doesn't say, it reads **Not recorded**. WIRE doesn't guess from
+  timing.
+
+When Copilot recorded no end, the ending is WIRE's reading and says so:
+**Interrupted** (Copilot restarted the chat), **No end recorded** (the next
+request started first) or **No end recorded yet**.
+
+**Source details** lists what else Copilot recorded while the request ran:
+
+- **History trimmed**: when Copilot summarized or cut older messages to fit,
+  why, and the tokens before and after.
+- **Model switches**: which model it switched from and to, and who switched it.
+- **Copilot errors**, with the request IDs Copilot's servers use, **Copilot
+  warnings** and **Sub-agents that didn't finish**.
+
+**None recorded** means WIRE read the whole request. **None seen; part of this
+run wasn't read** means there could have been some.
+
+On a call's row, **Agent** names the sub-agent that made the call. **Call
+details** names the agent for every call, and for a failed or stopped call
+**Ended by**, such as **The Work IQ server** for a server error or **The
+network** for a connection failure.
+
+**Not kept** means WIRE read the request before it kept these facts. Unlike the
+call facts above, WIRE doesn't add them to requests it read earlier.
+
+### Next page or fetched again
+
+When a later call in a request goes to an operation an earlier call already
+fetched, its row adds **Follows**: a link to the earlier call, then one of:
+
+- **Next page**: the earlier result pointed to another page, and this call
+  asked for it.
+- **Fetched again**: the same request or page again, or the same operation
+  with different details. It isn't a next page.
+- **Can't tell**: this call asked for another page, but the earlier call's
+  page information wasn't available, or its result had no next page.
+
+A second line can say what came between, such as the earlier result going to a
+file or Copilot trimming the chat history. WIRE shows the order these happened
+in, not the reason.
+
+**Next page** in **Call details** says whether that call's own result pointed
+to another page. **Next page unknown** means WIRE couldn't read it, for example
+because the result went to a file. It doesn't mean there was none.
 
 ### Tokens and returned text
 
@@ -929,7 +993,8 @@ Defaults apply to fresh views and drafts, not ones already open or saved.
 
 ## Collection, privacy and account
 
-**Settings > Sources** shows each source, its token records and the schedule.
+**Settings > Sources** shows each source, its Work IQ plugin, its token records
+and the schedule.
 Edit anything and **What changes** lists the effect before you save; **Cancel**
 puts everything back. Claude Code and Codex are **Coming soon**.
 
@@ -946,6 +1011,14 @@ puts everything back. Claude Code and Codex are **Coming soon**.
 
 If a change's result is lost, the source says **Change unconfirmed**. Check its
 status instead of repeating the change.
+
+After WIRE's first check, each source shows **Work IQ plugin**: the plugin and
+version its Copilot settings name, the service **Address**, and **Recorded
+since** the check that first saw them. WIRE notes them again at every check, so
+the reader can show what a source had when a call ran. An address that could hold
+private parts keeps only the server's location and says **private parts not
+kept**. A plugin that runs on this computer reads **Runs on this computer, no
+address**. **Last check** appears when WIRE couldn't read the settings.
 
 <a id="token-records-for-a-connected-source"></a>
 
