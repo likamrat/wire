@@ -328,13 +328,14 @@ export function answerText(guided) {
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply" && key !== "closingSentence")
         .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
-    const closingLine = typeof guided.closingSentence === "string" ? `${CLOSING_MARK} ${guided.closingSentence}\n\n` : "";
-    return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${closingLine}${DATA_MARK}\n${JSON.stringify(data)}`;
+    // The closing sentence ends the result, one line with nothing after it, so it can't run on into the answer or the data.
+    const closingLine = typeof guided.closingSentence === "string" ? `\n\n${CLOSING_MARK} ${guided.closingSentence}` : "";
+    return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}${closingLine}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
 export function resultData(text) {
-    const value = String(text ?? ""), at = value.indexOf(DATA_MARK);
-    try { return JSON.parse(at < 0 ? value : value.slice(at + DATA_MARK.length)); } catch { return null; }
+    const value = String(text ?? ""), at = value.indexOf(DATA_MARK), end = value.lastIndexOf(`\n\n${CLOSING_MARK}`);
+    try { return JSON.parse(at < 0 ? value : value.slice(at + DATA_MARK.length, end > at ? end : undefined)); } catch { return null; }
 }
 // How a wire-evals answer uses WIRE's numbers and when it saves, decided here so it holds whether or not the skill loaded.
 const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply's first line is the reading. "
@@ -1144,7 +1145,8 @@ export function closingOf(tool, out) {
     // Otherwise the answer's first line with a figure after its reading line.
     const first = () => { const line = String(out.answerBlock ?? "").split("\n").slice(1).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
     const sentence = [own, own === null || !said(own) ? first() : null].find(text => text && said(text));
-    return sentence ? (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`) : null;
+    const line = sentence?.replace(/\s*\n+\s*/g, " ");
+    return line ? (/[.!?]$/.test(line) ? line : `${line}.`) : null;
 }
 
 // The chart every answer built on this result must include, decided from the result's shape so it reads the

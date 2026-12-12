@@ -4436,8 +4436,10 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     assert.equal(deck.guided.closingSentence, "Your findings deck for Nov 12 to Dec 11, 2026: 7.2% (7 of 97) of calls failed in 4 ways.");
     // The sentence follows the answer under its own label, and never in the data behind it.
     const [answer, after] = deck.textResultForLlm.split(CLOSING_MARK);
-    assert.ok(answer.includes("Nothing was saved in WIRE.") && after.trimStart().startsWith("Your findings deck for Nov 12 to Dec 11, 2026: 7.2% (7 of 97)"));
+    assert.ok(answer.includes("Nothing was saved in WIRE.") && answer.includes("WIRE's data behind this answer"), "the answer and its data come first");
+    assert.equal(after, " Your findings deck for Nov 12 to Dec 11, 2026: 7.2% (7 of 97) of calls failed in 4 ways.", "the closing sentence ends the result: one line, nothing after it");
     assert.equal(resultData(deck.textResultForLlm).closingSentence, undefined);
+    assert.equal(resultData(deck.textResultForLlm).slideTitles.length, 4, "the data still reads whole without the closing line");
     // Two sides with enough calls: the difference is a line of the ready answer and the closing sentence; each side links its own view by its dates.
     const side = (label, calls, succeeded, tool) => ({ label, period, filters: { tools: [tool] }, totals: { calls, succeeded, failed: calls - succeeded, successPercent: Math.round(succeeded / calls * 1000) / 10 },
         wireUrl: `http://127.0.0.1:4000/analyze?from=2026-11-12&to=2026-12-11&tool=${tool}` });
