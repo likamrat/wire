@@ -42,7 +42,7 @@ See the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 - Under about 20 calls on either side, say so once, each side percentage first with its count ("66.7% (2 of 3)").
 - Keep WIRE's difference line whole (`change`, or `say.phrases.change`: the percentage points between the sides) and each side's WIRE link: `wireLink` as written, or `wireUrl` under words naming that side and its dates ("[Open workiq-ask, Nov 12 to Dec 11, in WIRE](…)"). Never drop either for a shorter answer.
-- Asked which tool got worse or better the most between the two periods: answer from the same result's `topGroups`, ranked by the change in percentage points, never by volume (the reference's "Which group got worse (or better) the most").
+- Asked which tool got worse or better the most between two periods: a fresh `wire_compare` of the two periods with `groupBy: "tool"` and the same filters, then the reference's "Which group got worse (or better) the most". Never a volume ranking, and never a claim about every tool from the 10 listed.
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 
 ## Show it: always a chart

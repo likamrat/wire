@@ -21,12 +21,11 @@ Wording:
 
 ### Which group got worse (or better) the most
 
-A follow-up such as "which tool got worse the most?" is answered from the same result, its periods and filters unchanged:
-
-- Pair `baseline.topGroups` and `later.topGroups` by `label`. Each group's change is its later `successPercent` minus its baseline `successPercent`, in percentage points, one decimal.
-- Rank by that change, the largest drop first (largest rise for "better"), never by `calls` or list order: the lists are ordered by volume.
-- Give the group's change, then both periods' rates with their counts, each period named by its dates: "workiq-fetch dropped 30 percentage points: 100% (10 of 10) Dec 1 to Dec 7, 70% (7 of 10) Dec 8 to Dec 14."
-- Each list holds only that period's 10 busiest groups. A group in only one list has no change to rank: say it wasn't among the other period's busiest, never that it fell to zero.
+- `wire_compare_periods` groups by service (WIRE's default), so its `topGroups` are services. For a tool, run a fresh `wire_compare` instead: `a` the earlier period, `b` the later one, the same filters, `groupBy: "tool"`. Never answer from groups remembered from earlier in the chat.
+- When the result has `groupChange` with `status: "complete"`, answer from it: `largestDecline` (or `largestRise` for "better") is WIRE's pick over every group counted on both sides. Give each group's `line` as written; when `tied` is true, name every tied group.
+- Otherwise rank only the groups listed on both sides, by the change in their `successPercent` (later minus earlier, in percentage points, one decimal), never by `calls` or list order. Each list holds only that side's 10 busiest groups, so say "among the groups shown" unless both lists have fewer than 10 groups.
+- Give the change, then both sides' rates with their counts, each side named by its dates: "workiq-fetch dropped 30 percentage points: 100% (10 of 10) Dec 1 to Dec 7, 70% (7 of 10) Dec 8 to Dec 14."
+- A group on one side only has no change to rank: say it wasn't counted (or listed) on the other side, never that it fell to zero.
 
 ## `wire_compare`
 
