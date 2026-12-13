@@ -123,6 +123,8 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing))[ -]?ids?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
     // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
     if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
+    // Effort asked about: a request read adds the effort Copilot recorded on each model request, beside the chat's starting effort.
+    if (name === "wire_get_interaction" && COPILOT_WORDS.effort.test(words ?? "")) input = { ...input, effortAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
@@ -1350,7 +1352,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, idsAsked = false, experimentAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, idsAsked = false, experimentAsked = false, effortAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1394,6 +1396,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
                 ...(experimentAsked && own.length && { experimentLines: [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
+                // Asked about effort: the chat's starting effort, then what Copilot recorded on this request's model calls and on each Work IQ
+                // call's own model request, in WIRE's words. Never one read as the other, and never inferred from a model name or a later setting.
+                ...(effortAsked && { effortLines: [`- Effort at chat start: ${scenario.chatSetup ? setupOf(scenario.chatSetup).effort : setupOf(null).effort}`,
+                    `- Effort recorded on this request's model calls: ${reading?.requestEffort?.plain ?? (reading && reading.requestEffort === null ? "WIRE counted no model calls for this request from the chat's history" : "Not kept: WIRE has no record of it for this request")}`,
+                    ...[...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
+                        .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${reading?.calls?.[call.toolCallId]?.requestEffort?.plain ?? "Not kept: WIRE has no record of the effort on the model request behind this call"}`)].join("\n") }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },

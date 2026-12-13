@@ -4876,3 +4876,31 @@ test("asked for IDs, each Copilot chat error gives its own Copilot service reque
         assert.doesNotMatch(JSON.stringify(await evidence.getInteraction({ interactionId: "1" })), /service-request-fixture|provider-call-fixture/);
     } finally { await server.close(); }
 });
+test("asked about effort, a request read keeps the chat's starting effort apart from the effort Copilot recorded on each model request, in WIRE's words", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const reading = { version: 1, run: { kept: false, text: "Not kept" }, requestEffort: { requests: [], distinct: ["medium", "high"], plain: "Effort on this request's 3 model calls: medium (2), high (1)" },
+        calls: { a1: { requestEffort: { status: "recorded", effort: "high", plain: "High effort, recorded on the model request that made this call" } },
+            a2: { requestEffort: { status: "not-recorded", effort: null, plain: "Not recorded: Copilot's record of the model request behind this call has no effort level" } } } };
+    const scenario = (id, extra) => ({ scenarioId: id, sourceSessionId: "chat", interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }],
+        userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" }, ...extra });
+    const row = (id, toolCallId, startedAt) => ({ scenarioId: id, sourceSessionId: "chat", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
+    // The chat started on Low and switched mid-chat: the recorded values, not the start, say what this request ran with.
+    const data = { revision: 1, scenarios: [scenario("1", { chatSetup: { reasoningEffort: "low" }, runFactsReading: reading }), scenario("2", { runFactsReading: { ...reading, requestEffort: undefined, calls: {} } })],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 4, success: 4, failure: 0, unknown: 0 }, calls: [row("1", "a1", "2026-12-03T10:00:00Z"), row("1", "a2", "2026-12-03T10:01:00Z"), row("2", "a1", "2026-12-03T10:00:00Z"), row("2", "a2", "2026-12-03T10:01:00Z")] } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        assert.equal(calendarWeek("wire_get_interaction", {}, "What reasoning effort did this request actually run with?", evidence).effortAsked, true);
+        const read = await evidence.getInteraction({ interactionId: "1", effortAsked: true });
+        assert.equal(read.effortLines, ["- Effort at chat start: Low effort", "- Effort recorded on this request's model calls: Effort on this request's 3 model calls: medium (2), high (1)",
+            "- workiq-fetch, Dec 3, 10:00:00 AM: High effort, recorded on the model request that made this call",
+            "- workiq-fetch, Dec 3, 10:01:00 AM: Not recorded: Copilot's record of the model request behind this call has no effort level"].join("\n"));
+        assert.match(guide("wire_get_interaction", {}, read).present, /give `effortLines` as written.*never infer effort from the model name, a later setting or a missing record/);
+        // An older WIRE without the per-request reading, and no chat setup: not kept, never the start or a guess.
+        assert.equal((await evidence.getInteraction({ interactionId: "2", effortAsked: true })).effortLines, ["- Effort at chat start: Effort not kept", "- Effort recorded on this request's model calls: Not kept: WIRE has no record of it for this request",
+            "- workiq-fetch, Dec 3, 10:00:00 AM: Not kept: WIRE has no record of the effort on the model request behind this call", "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE has no record of the effort on the model request behind this call"].join("\n"));
+        assert.equal((await evidence.getInteraction({ interactionId: "1" })).effortLines, undefined);
+    } finally { await server.close(); }
+});
