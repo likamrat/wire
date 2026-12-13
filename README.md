@@ -163,8 +163,9 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
 - Activity and reports stay in a [per-user data folder](docs/collection.md#store-ownership)
   outside the repository. To run more than one WIRE instance, see
   [platform setup](docs/development.md#windows-wsl-and-linux).
-- Saving Copilot replies needs separate approval. Review report copies before
-  sharing; local masking can miss confidential information.
+- Saving Copilot's replies, or the one line Copilot writes about what each
+  Work IQ call is for, needs your separate approval. Review report copies
+  before sharing; local masking can miss confidential information.
 
 ### Remove WIRE
 
