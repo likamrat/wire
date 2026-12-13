@@ -705,8 +705,8 @@ rings it. Ask and Hide sit above that link with their own focus and hover cues.
   call ID; on a clean row, the interaction and its record reference with no
   calls, asking the agent to analyze it. The control then reads **Sent to your
   chat**; a failure to send stays visible under it with its reason.
-- Problems, calls, tokens, prompt size, source details and **Add to report**
-  are in the reader.
+- The result, calls, tokens, prompt size, interaction details and **Add to
+  report** are in the reader.
 
 Quotes, URLs and paragraphs share the same visual bound. Do not truncate the source,
 Copy, Search or report text. In the report picker, ordinary prompt text remains

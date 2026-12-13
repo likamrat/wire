@@ -424,10 +424,18 @@ browser doesn't show it. For other questions to ask the agent, see
 
 ### Calls and results
 
-The reader's **Prompt**, **Activity**, **Tokens** and **Source** sections, and
-**Reply** when one was saved, each open with one click. Close or Back returns
-to your results.
+The reader reads top to bottom: **Prompt**, **Result**, **Calls**, **Tokens**,
+then **Interaction details**. The row at the top jumps to each part, and
+**Calls** shows how many failed, such as **Calls (3 failed)**. **Collapse all**
+folds every part and **Expand all** opens them again; **Add to report** and
+**Hide** sit beside them. Close or Back returns to your results.
 
+- **Result** says how the request went and how it ended, lists Copilot's own
+  errors, then names each failed call with its recorded reason, then shows
+  Copilot's reply when it was saved. Choose a failed call to open it in
+  **Calls**; **Back to Result** returns to the same place.
+- **Calls** lists every call with its tool, outcome and time. Open a call for
+  its **Call details**.
 - **1 tool call failed** opens the failed call; it doesn't mean the whole
   request failed. **4 tool calls completed** opens those calls within your
   filters.
@@ -436,13 +444,14 @@ to your results.
   error in full.
 - Tools, requested targets and operations are separate. A search or Copilot
   request doesn't show which apps were used.
-- **Copilot's intention** on a call is Copilot's one-line description of what
-  the call was for, in its own words. It appears while
+- **What Copilot said it was for** on a call is Copilot's one-line description
+  of the call, in its own words. It appears while
   [Save what each Work IQ call was for](#privacy--saved-data) is on, which it
   is by default, for calls recorded after WIRE began saving them.
-- **Source details** names where the interaction was recorded and its
-  identifiers. For a CLI chat, the chat ID works with `copilot --resume`.
-- **Work IQ plugin** and **Work IQ MCP server** in **Source details** are what
+- **Interaction details** names where the interaction was recorded, its
+  **Session ID** and its other identifiers. For a CLI chat, the session ID
+  works with `copilot --resume`.
+- **Work IQ plugin** and **Work IQ MCP server** in **Interaction details** are what
   the source's Copilot settings named when the calls ran, as WIRE's collection
   checks recorded them. The plugin shows its version and whether it's on. Each
   MCP server it declares shows its name, connection type, address and whether
@@ -481,21 +490,24 @@ them beside WIRE's reading, never in its place.
   and the step it failed at, such as **Server error (server_error), during the
   call (invoke)**. The failure's kind line adds it too: **Service error ·
   Copilot recorded a server error during the call**.
-- **Starting effort and Copilot version:** in **Source details**, the model
-  line adds the effort the chat started with, such as **Claude Opus 5.5 ·
-  Starting effort: High**, and **Copilot version** follows on its own row. A
-  request in the chat can run at a different effort, so this is only where the
-  chat began.
-- **Effort used:** the effort Copilot recorded on the model requests behind
-  this interaction's Work IQ calls. In **Source details** it sits under the
-  model line, such as **Medium effort on each of this request's 2 model
-  calls**, but only when it isn't simply the starting effort, or the starting
-  effort wasn't recorded. **Call details** shows it for each call with that
-  request's model, such as **Medium effort, recorded on the model request that
-  made this call (Claude Opus 5.5)**. When there's none, it says why: **Not
-  recorded**, **Not kept**, **Not linked** (WIRE can't tie the call to one
-  model request) or **Conflicting**. WIRE never fills it in from the starting
-  effort.
+- **Model and effort:** in **Interaction details**, the model line adds the
+  effort this prompt's first model request used, such as **Claude Opus 5.5,
+  High effort**. If that request used another model, it gets its own
+  **First model request** row. When the prompt's model requests didn't all use
+  the same model and effort, **Model requests** counts each, such as
+  **Effort on this request's 3 model calls: High (2), Medium (1)**.
+  **Starting effort** (the setting the chat began with) and **Copilot
+  version** follow on their own rows. A request can run at a different effort
+  from the one the chat started with.
+- **Effort used:** **Call details** shows, for each call, the effort Copilot
+  recorded on the model request that made it, with that request's model, such
+  as **Medium effort, recorded on the model request that made this call
+  (Claude Opus 5.5)**. When there's none, it says why: **Not recorded**, **Not
+  kept**, **Not linked** (WIRE can't tie the call to one model request) or
+  **Conflicting**. WIRE never fills it in from the starting effort.
+- **Model request ID:** **Call details** shows the ID of the model request
+  that made the call. When it can't, it says why, such as **Not shown:
+  Copilot's records don't tie this call to one model request**.
 - **Experiment signal:** in **Call details**, whether Copilot's service marked
   the AI request behind the call as part of an experiment. **Signal present**
   doesn't say which experiment; Copilot doesn't record that. **No positive
@@ -505,7 +517,7 @@ them beside WIRE's reading, never in its place.
 
 A missing fact is never zero:
 
-- **Not recorded** or **Starting effort not recorded**: Copilot didn't record it.
+- **Not recorded**, or **effort not recorded** on the model line: Copilot didn't record it.
 - **Not kept**: WIRE saved the call or chat before it kept these facts. WIRE
   adds them from the chat's history while it's still on this computer.
 
@@ -513,7 +525,7 @@ The WIRE agent uses the same sentences in its answers.
 
 ### How a request ran
 
-**Activity** in the reader starts with how the request ended and who ended it,
+**Result** in the reader starts with how the request ended and who ended it,
 as Copilot recorded them.
 
 - **How it ended**: for example **Finished: Copilot sent its final reply**,
@@ -529,13 +541,15 @@ When Copilot recorded no end, the ending is WIRE's reading and says so:
 **Interrupted** (Copilot restarted the chat), **No end recorded** (the next
 request started first) or **No end recorded yet**.
 
-**Source details** lists what else Copilot recorded while the request ran:
+Below that, **Result** lists **Copilot errors**, with the request IDs Copilot's
+servers use, **Copilot warnings** and **Sub-agents that didn't finish**, when
+there were any.
+
+**Interaction details** lists what else Copilot recorded while the request ran:
 
 - **History trimmed**: when Copilot summarized or cut older messages to fit,
   why, and the tokens before and after.
 - **Model switches**: which model it switched from and to, and who switched it.
-- **Copilot errors**, with the request IDs Copilot's servers use, **Copilot
-  warnings** and **Sub-agents that didn't finish**.
 - **Skills loaded**: each skill Copilot recorded loading for this request,
   with its time, where it came from and what triggered it, such as
   **wire-analyze (plugin wire, Copilot chose it)**. A sub-agent's load names
@@ -672,7 +686,7 @@ reason behind its **?**. See
 
 The sender tells you who asked, not who carried out each call. When a
 coordinator or another agent passes on your words, it's an Agent prompt.
-**Source details** says what Copilot recorded about the sender and whether a
+**Interaction details** says what Copilot recorded about the sender and whether a
 call links directly to the prompt or by message order.
 
 If WIRE couldn't read the sender, the row says so, with the reason. The prompt
