@@ -190,9 +190,11 @@ other CLI's.
 - **Memory injection.** The CLI writes memory it adds to a prompt as a
   separate message without a message ID. It isn't a prompt and isn't kept.
 - **Token records.** Token counts come only from each chat's own receipts.
-  WIRE doesn't read a CLI's `config.json` or its `session-store.db`: no
+  WIRE doesn't take token counts from a CLI's `config.json` or its
+  `session-store.db`: no
   non-secret record ties that file to the signed-in account, so it can't be
-  approved the way the app's is. A request to turn it on is refused. Chats
+  approved the way the app's is. A request to turn it on is refused. (WIRE
+  reads `config.json` only for the [Work IQ plugin](#work-iq-plugin-and-address).) Chats
   without receipts, including those from older CLI versions, show token usage
   as unavailable, never zero.
   A large tool response doesn't erase the model receipts before or after it.

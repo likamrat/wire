@@ -38,7 +38,10 @@ The GitHub Copilot app's metadata database (SQLite) and history files are
 has its own approval, and their chats are never merged. To fill gaps in
 historical token counts, WIRE can also
 read [Copilot's token records](collection.md#the-copilot-apps-usage-index)
-if you approve that file for the current account.
+if you approve that file for the current account. At each source check it
+also reads a few named Copilot settings files in that source's home, to note
+its [Work IQ plugin and MCP server](collection.md#work-iq-plugin-and-address);
+never chat history.
 Each WIRE instance's data directory holds its own content-addressed evidence snapshots,
 state, collection cursors, settings, consent and saved report files. Each
 directory has one writer. Concurrent WIRE instances need distinct data directories
