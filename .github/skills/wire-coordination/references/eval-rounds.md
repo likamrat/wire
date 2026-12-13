@@ -97,8 +97,10 @@ prompts safe to demo.
 
 ## Archive what you own
 
-Apply [archive what you own](../SKILL.md#5-archive-what-you-own) on every wake.
-In a round, a session is finished as follows:
+This applies only to the eval round owner and the sessions it created for
+rounds; development workers and helpers stay under the user's control.
+
+On every wake, list your round sessions and archive each finished one:
 
 - a test chat once its full transcript, follow-ups included, is saved and
   confirmed; grading reads the saved copy, so don't wait for grading;
@@ -106,9 +108,16 @@ In a round, a session is finished as follows:
 - every chat and worker of a voided or reset run, once its evidence is in the
   diagnostics folder.
 
-Only answering test chats, current graders and continuing setup or
-fresh-machine workers stay open. Before reporting a round or reset done,
-confirm none of your finished sessions remains open.
+Idle alone is not finished. Only answering test chats, current graders and
+continuing setup or fresh-machine workers stay open, along with anything whose
+evidence isn't saved yet or that the user protected. Never archive a session
+you didn't create, delete evidence or ask for routine approval to archive.
+Before reporting a round or reset done, confirm none of your finished sessions
+remains open.
+
+An outgoing round owner closes its own finished sessions before handing off,
+and hands over only live responsibilities, each with its saved state. A
+successor never archives its predecessor's sessions.
 
 ## Boundaries
 
