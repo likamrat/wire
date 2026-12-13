@@ -4798,6 +4798,8 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.ok(asked1.line.startsWith(`${asked1.finding} Work IQ's SDK version isn't reported`), "the line adds the SDK sentence to the finding");
         const interaction = guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: asked1 });
         assert.match(interaction.present, /give `workIq\.line` as written/);
+        // A setting read is never a connection test, in both places the setting is given.
+        for (const text of [interaction.present, status.guided.answer]) assert.match(text, /reading them doesn't contact or test the configured server\. Never say from them that it is or was reachable/);
         assert.equal(closingOf("wire_get_interaction", interaction), asked1.finding, "the closing sentence is the finding alone: one sentence");
         assert.equal(closingOf("wire_get_interaction", interaction, { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
@@ -5049,5 +5051,33 @@ test("asked which model and effort a prompt used, a request read answers about t
         assert.equal(gap.effortLines, ["- That prompt used Claude Opus 5.5, effort not recorded on its model request", "- It changed later in that prompt:", "  - Dec 3, 10:00:30 AM: Claude Opus 5.5 at High effort"].join("\n"));
         assert.match(gap.request, / · model [^·]+ · effort not recorded/, "the prompt's own gap beside the model, never the chat's start");
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).effortLines, undefined);
+    } finally { await server.close(); }
+});
+test("asked about the last request's model and effort, the read also names the request before it, so \"and the one before that?\" is answered from WIRE", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const ran = (at, model, effort) => ({ version: 1, run: { kept: false, text: "Not kept" }, calls: {}, requestEffort: { requests: [{ at, model, effort, status: "recorded" }], distinct: [effort] } });
+    const scenario = (id, at, chat, extra) => ({ scenarioId: id, sourceSessionId: chat, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: [{ toolCallId: `c${id}` }],
+        userPrompt: { text: "Find", sourceTimestamp: at }, ...extra });
+    const row = (id, startedAt, chat) => ({ scenarioId: id, sourceSessionId: chat, toolCallId: `c${id}`, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
+    // Newest first: today's prompt on Opus at Medium (the chat started on Low); the day before, the same chat on GPT-6.1 Sol at High;
+    // two days before, a prompt WIRE read before it kept model requests.
+    const data = { revision: 1, modelNames: { "claude-opus-5.5": "Claude Opus 5.5", "gpt-6.1-sol": "GPT-6.1 Sol" }, scenarios: [
+        scenario("3", "2026-12-01T09:00:00Z", "other"),
+        scenario("1", "2026-12-03T09:00:00Z", "chat", { chatSetup: { reasoningEffort: "low" }, runFactsReading: ran("2026-12-03T09:00:05Z", "claude-opus-5.5", "medium") }),
+        scenario("2", "2026-12-02T09:00:00Z", "chat", { chatSetup: { reasoningEffort: "low" }, runFactsReading: ran("2026-12-02T09:00:05Z", "gpt-6.1-sol", "high") })],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 3, failure: 0, unknown: 0 },
+            calls: [row("1", "2026-12-03T09:00:10Z", "chat"), row("2", "2026-12-02T09:00:10Z", "chat"), row("3", "2026-12-01T09:00:10Z", "other")] } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const last = await evidence.getInteraction({ latest: true, effortAsked: true });
+        assert.equal(last.effortLines, "- That prompt used Claude Opus 5.5 at Medium effort");
+        assert.deepEqual((({ interactionId, sameChat, effortLines }) => ({ interactionId, sameChat, effortLines }))(last.previousRequest),
+            { interactionId: "2", sameChat: true, effortLines: "- That prompt used GPT-6.1 Sol at High effort" }, "its own first request, never the chat's start or today's switch");
+        assert.match(guide("wire_get_interaction", { latest: true }, last).present, /`previousRequest` is the visible Work IQ request just before this one.*Never search by date/);
+        // The one before that has no kept model requests: it says so. The oldest has none before it.
+        assert.equal((await evidence.getInteraction({ interactionId: "2", effortAsked: true })).previousRequest.effortLines, "- That prompt's model and effort: not kept (WIRE has no record of its model requests)");
+        assert.deepEqual((await evidence.getInteraction({ interactionId: "3" })).previousRequest, { none: "WIRE has no earlier visible request with Work IQ calls" });
     } finally { await server.close(); }
 });
