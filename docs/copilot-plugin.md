@@ -224,9 +224,8 @@ ask it something.
 On a computer without WIRE, opening WIRE or asking the WIRE agent sets it up.
 Setup looks and moves like a WIRE update: **Prepare**, **Download**, **Install**,
 **Start** and **Open**. It takes a few minutes and gets anything that's missing,
-such as Node.js or Git.
-
-<img src="images/copilot-setup.png" alt="The WIRE panel setting up WIRE: WIRE's mark half filled, Downloading WIRE, This takes a few minutes the first time, and the steps Prepare, Download, Install, Start and Open with Download current. At the bottom, Use Windows Subsystem for Linux (WSL) instead and Cancel." width="420">
+such as Node.js or Git. The panel names the current step, such as
+**Downloading WIRE**.
 
 - WIRE runs on Windows. To run it in WSL instead, choose **Use Windows Subsystem
   for Linux (WSL) instead**. That's for people who work mainly in the Copilot

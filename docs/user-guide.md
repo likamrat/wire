@@ -1018,7 +1018,7 @@ including GitHub Primer, Copilot violet and Architecture ink. **Compare Light
 and Dark** previews both modes, and **Reset palette** restores Petrol & coral.
 Themes don't change saved reports.
 
-<img src="images/settings-display.png" alt="Themes with eight compact palette previews, from Petrol & coral to GitHub Primer, Copilot violet and Architecture ink. Midnight is active in Light mode." width="744">
+<img src="images/settings-display.png" alt="Themes with eight compact palette previews, from Petrol & coral to GitHub Primer, Copilot violet and Architecture ink. GitHub Primer is active in Light mode." width="744">
 
 ### WIRE defaults
 
