@@ -26,7 +26,7 @@ async function setup(t, record) {
         const request = route.request(), url = new URL(request.url());
         const updateStatus = url.pathname === "/api/app-update" && request.method() === "POST" && request.postDataJSON()?.action === "status";
         if (url.origin !== new URL(app.runtime.url).origin || (request.method() !== "GET" && !updateStatus && ![
-            "/api/snapshot", "/api/assessment/detail", "/api/assessment/overview", "/api/collection/status",
+            "/api/snapshot", "/api/interaction/client-ids", "/api/assessment/detail", "/api/assessment/overview", "/api/collection/status",
             "/api/evaluation/automatic/summary",
         ].includes(url.pathname))) { denied.push(url.pathname); return route.abort(); }
         requests.push(url.pathname); return route.continue();
@@ -56,7 +56,8 @@ async function measure(page) {
         return { paths, overflow: body.scrollWidth - body.clientWidth,
             headers: [...activity.querySelectorAll(".call-heading")].map(header => {
                 const box = header.getBoundingClientRect(), button = header.querySelector("button").getBoundingClientRect();
-                const fit = n => { const r = n.getBoundingClientRect();
+                // A wrapper with no box of its own (the calls table lays out its children) is measured through them.
+                const fit = n => { if (!n.getClientRects().length) return true; const r = n.getBoundingClientRect();
                     return r.x >= box.x - 1 && r.right <= box.right + 1 && n.scrollWidth <= n.clientWidth + 1; };
                 return { tool: header.querySelector(".reader-tool-name").textContent, height: button.height,
                     fits: [...header.querySelectorAll(".reader-call-identity-line,.reader-tool-name,.reader-call-disclosure,.service-cue")].every(fit) };

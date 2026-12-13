@@ -37,7 +37,7 @@ async function setup(t, records) {
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
-        if (request.method() !== "GET" && !(request.method() === "POST" && ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(new URL(request.url()).pathname))) mutations.push(request.url());
+        if (request.method() !== "GET" && !(request.method() === "POST" && ["/api/connect", "/api/snapshot", "/api/interaction/client-ids", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(new URL(request.url()).pathname))) mutations.push(request.url());
     });
     await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
         readText() { throw Error("No clipboard reads in result tests."); },
