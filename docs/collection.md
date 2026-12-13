@@ -530,7 +530,7 @@ on again.
   choice applies to every count and chart, and carries into Trends and period
   comparison. A saved view or address that names a kind of chat whose switch is
   now off drops that choice. The reader shows the label beside the prompt
-  author, and **Source details** gives the archive date or says where the chat
+  author, and **Interaction details** gives the archive date or says where the chat
   was deleted.
 
 #### Split completions
@@ -1605,7 +1605,7 @@ initiating request.
   and it never carries the main agent's model charge. If a later read records
   evidence that contradicts the chain, such as a second reply requesting the
   same task call or a requesting reply from another turn, the call's fact
-  becomes `conflict` and no later read restores it. Source details
+  becomes `conflict` and no later read restores it. Interaction details
   describes each call from its own fact, so calls added later keep accurate
   wording. Older readers that don't know the fact say only what the direct
   links show. With no recorded spawn the call keeps its earlier handling;
@@ -1634,12 +1634,12 @@ initiating request.
   (`source-field-absent`) or recorded a value WIRE can't read (`invalid`). The
   ID itself isn't kept. This answers only who ran the call. It doesn't choose a
   prompt, author or model charge, so a marked call whose spawn chain wasn't
-  recorded stays without an original, and Source details says the sub-agent's
+  recorded stays without an original, and Interaction details says the sub-agent's
   starting request wasn't in the recorded history. An unreadable marker never
   reads as the main agent's call. Copies of one start that disagree become
   `conflict`, which also withdraws that call's link and delegation; no later
   read restores either. A call saved before the marker was kept has no value,
-  a later read doesn't add one, and Source details says the record can't tell.
+  a later read doesn't add one, and Interaction details says the record can't tell.
 - Reading old records doesn't reopen history or assign a requester from a skill
   or system message.
 - Two distinct retained starts for the same invocation can't prove a direct
