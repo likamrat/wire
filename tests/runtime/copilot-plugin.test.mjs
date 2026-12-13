@@ -1599,6 +1599,26 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(line.chart_spec.title, "71.4% (5 of 7) of Work IQ tool calls succeeded; lowest Dec 8 (so far): 50% (2 of 4)");
         assert.equal(byResult.seriesLines, "Overall, 71.4% (5 of 7 Work IQ tool calls) succeeded.\n\n- Lowest days: Dec 8 (so far): 50% (2 of 4) succeeded", "the overall rate in words, then the lowest days with their counts, never one with no failure");
         assert.match(byResult.reading.interpretation, /^Success rate of Work IQ tool calls per day, Dec 6 to Dec 8, UTC \("last 3 days" counts today as one of them\), as one line; days without calls are left out\.$/, "the reading describes the chart drawn, and how it read the period");
+        // Failures over time asked about: the same calls by result are read, charted and said as each period's failure rate.
+        assert.equal(wordsOf("wire_trends", { splitBy: "outcome" }, "How have my Work IQ failures changed month by month since last December?").failedAsked, true);
+        assert.equal(wordsOf("wire_trends", { splitBy: "outcome" }, "Show me a chart of my Work IQ success rate by day over the last 30 days.").failedAsked, undefined);
+        const byFailure = guide("wire_trends", { days: 3, splitBy: "outcome", bucket: "day", failedAsked: true }, { period: { from: "2026-12-06", to: "2026-12-08", timeZone: "UTC" }, splitBy: "outcome", bucket: "day", countUnit: "Work IQ tool calls",
+            buckets: [{ from: "2026-12-06", label: "Dec 6" }, { from: "2026-12-07", label: "Dec 7" }, { from: "2026-12-08", label: "Dec 8 (so far)", partial: true }],
+            series: [{ label: "Tool completed", calls: 5, points: [point("2026-12-06", "Dec 6", 3, 3), point("2026-12-08", "Dec 8 (so far)", 2, 2)] }, { label: "Tool failed", calls: 2, points: [point("2026-12-08", "Dec 8 (so far)", 2, 0)] }] });
+        const failLine = JSON.parse(/```chart\n(.*)\n```/s.exec(byFailure.chartBlock)[1]);
+        assert.deepEqual([failLine.field_display_names.n, failLine.data.values], ["Failure rate (%)", [{ k: "Dec 6", n: 0 }, { k: "Dec 8 (so far)", n: 50 }]]);
+        assert.equal(failLine.chart_spec.title, "28.6% (2 of 7) of Work IQ tool calls failed; highest Dec 8 (so far): 50% (2 of 4)");
+        assert.match(byFailure.seriesLines, /^Overall, 28\.6% \(2 of 7 Work IQ tool calls\) failed\.\n\n\*\*Failed calls by day:\*\*\n- Dec 6: 0% \(0 of 3 Work IQ tool calls\) failed\n- Dec 8 \(so far\): 50% \(2 of 4 Work IQ tool calls\) failed$/);
+        assert.match(byFailure.reading.interpretation, /^Failure rate of Work IQ tool calls per day, /);
+        assert.match(byFailure.chart, /It shows each period's failure rate\./);
+        // Asked how many failed (a count): each period's calls counted, titled and said by the failed ones, never a rate line.
+        assert.deepEqual((({ failedAsked, countsAsked }) => ({ failedAsked, countsAsked }))(wordsOf("wire_trends", { splitBy: "outcome" }, "How many Work IQ calls failed each day?")), { failedAsked: true, countsAsked: true });
+        const failCount = guide("wire_trends", { days: 3, splitBy: "outcome", bucket: "day", failedAsked: true, countsAsked: true }, { period: { from: "2026-12-06", to: "2026-12-08", timeZone: "UTC" }, splitBy: "outcome", bucket: "day", countUnit: "Work IQ tool calls",
+            buckets: [{ from: "2026-12-06", label: "Dec 6" }, { from: "2026-12-07", label: "Dec 7" }, { from: "2026-12-08", label: "Dec 8 (so far)", partial: true }],
+            series: [{ label: "Tool completed", calls: 5, points: [point("2026-12-06", "Dec 6", 3, 3), point("2026-12-08", "Dec 8 (so far)", 2, 2)] }, { label: "Tool failed", calls: 2, points: [point("2026-12-08", "Dec 8 (so far)", 2, 0)] }] });
+        const countChart = JSON.parse(/```chart\n(.*)\n```/s.exec(failCount.chartBlock)[1]);
+        assert.deepEqual([countChart.chart_spec.chartType, countChart.chart_spec.title], ["Stacked Bar Chart", "2 failed Work IQ tool calls of 7; most in Dec 8 (so far): 100% (2 of 2)"]);
+        assert.equal(failCount.seriesLines, "- Dec 6: 3 Work IQ tool calls, 0% (0 of 3) failed\n- Dec 7: no Work IQ tool calls\n- Dec 8 (so far): 4 Work IQ tool calls, 50% (2 of 4) failed");
         // A calendar month the agent passed as dates is named, with the other reading of "last month".
         const lastEnd = new Date(Date.UTC(Number(utcToday.slice(0, 4)), Number(utcToday.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10), lastStart = `${lastEnd.slice(0, 8)}01`;
         const month = guide("wire_trends", { from: lastStart, to: lastEnd, splitBy: "tool", bucket: "week" }, { period: { from: lastStart, to: lastEnd, timeZone: "UTC" }, splitBy: "tool", bucket: "week",
@@ -2097,7 +2117,7 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         const failuresChart = JSON.parse(/```chart\n(.*)\n```/s.exec(weeklyGuided.chartBlock)[1]);
         assert.deepEqual(JSON.parse(failuresChart.chart_spec.encodings.x.sortBy), weekly.buckets.map(item => item.label));
         assert.equal(failuresChart.data.values.reduce((sum, row) => sum + row.n, 0), weekly.series.reduce((sum, series) => sum + series.points.reduce((s, p) => s + p.failed, 0), 0), "every failed call is drawn once");
-        assert.match(failuresChart.chart_spec.title, /^[\w-]+: \d+(\.\d)?% \(\d+ of \d+\) of failed calls; most in .+ \(\d+ failed\)$/);
+        assert.match(failuresChart.chart_spec.title, /^[\w-]+: \d+(\.\d)?% \(\d+ of \d+\) of failed calls; most in .+: \d+(\.\d)?% \(\d+ of \d+\)$/);
         assert.doesNotMatch(JSON.stringify(failuresChart), /filter/i);
         // The text covers every series the chart shows, each with its failure rate percentage first, then every week.
         const lines = weeklyGuided;
@@ -4610,6 +4630,10 @@ test("an answer leads with what was asked: a named model first, each retry outco
     assert.match(summary.overall, /Of those interactions, 50% \(1 of 2 interactions\) had the same tool and operation called again, /);
     assert.match(summary.retryLines, /- workiq-ask · Timed out \(no message recorded\), Dec 2: not called again\n- workiq-retrieve · Not delivered \(no message recorded\), Dec 1: called again and a later call completed/);
     assert.ok(summary.patterns.some(pattern => pattern.severityWhy === "no later call to the same tool and operation completed; it wasn't called again"), "never read as a retry that failed");
+    // A question about calls tried again is charted on that, out of the interactions with a problem, and says it shows order, not a retry.
+    const retryChart = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_eval_patterns", { days: 30, retryAsked: true }, { ...summary, period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" } }).chartBlock)[1]);
+    assert.deepEqual(retryChart.data.values, [{ k: "Same tool and operation called again later", n: 50 }, { k: "A later call to it completed", n: 50 }]);
+    assert.match(retryChart.chart_spec.subtitle, /WIRE records the order, not that a later call was a retry/);
     // A findings deck finds the patterns that never recovered by the reason's opening words.
     assert.ok(summary.patterns.filter(pattern => pattern.severity === "high").every(pattern => /^no later call/i.test(pattern.severityWhy)));
     // A question that names no period, read over a short default window with too few calls, is read over the last 30 days and says so.
@@ -4991,6 +5015,11 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
             "- Who ended them, as Copilot recorded it: Copilot (it finished) 75% (3), Not recorded: Copilot's record doesn't say who 25% (1)"].join("\n"));
         assert.match(result.runFactLines, /- Agents behind the Work IQ calls, of the 10 with an agent kept: Main agent 90% \(9\), Sub-agent WIRE 10% \(1\)$/);
         assert.match(guide("wire_query", { days: 7 }, result).present, /answer with `fetchLines` as written.*"can't tell" is never a loop.*answer with `runFactLines` as written/);
+        // A paging question is charted on its repeats, out of the 4 repeated calls, never as the default breakdown by tool.
+        const paging = guide("wire_query", { days: 7, dimension: "fetch" }, result), pagingChart = JSON.parse(/```chart\n(.*)\n```/s.exec(paging.chartBlock)[1]);
+        assert.deepEqual([pagingChart.field_display_names.n, pagingChart.data.values, paging.shareBlock], ["Share of 4 repeated Work IQ tool calls (%)",
+            [{ k: "The next page", n: 25 }, { k: "Fetched again", n: 50 }, { k: "Can't tell", n: 25 }], undefined]);
+        assert.equal(pagingChart.chart_spec.title, "The next page: 25% (1 of 4) of repeated calls; fetched again 50% (2 of 4); can't tell 25% (1 of 4)");
         // Each call carries WIRE's own sentences about it.
         assert.deepEqual((await evidence.getInteraction({ interactionId: "1" })).calls[0].fetchPattern.plain, fetchPattern.plain);
         // WIRE's period readings count hidden activity too: while a card is hidden, neither is given.
@@ -4998,6 +5027,10 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         const hidden = await evidence.queryPeriod({ days: 7 });
         assert.deepEqual([hidden.fetchLines, hidden.runFactLines, hidden.fetchPatternsWithheld, hidden.runFactsWithheld], [undefined, undefined, true, true]);
         assert.match(guide("wire_query", { days: 7 }, hidden).present, /While any card is hidden, WIRE doesn't give its period reading/);
+        // Asked how requests ended while the reading is withheld: no chart at all, never the tool breakdown in its place.
+        const endings = guide("wire_query", { days: 7, dimension: "endings" }, hidden);
+        assert.deepEqual([endings.chartBlock, endings.shareBlock], [undefined, undefined]);
+        assert.match(endings.chart, /^No chart for this answer/);
     } finally { await server.close(); }
 });
 

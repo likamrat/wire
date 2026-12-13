@@ -83,6 +83,13 @@ const YES_NO = /^\s*(am|is|are|was|were|do|does|did|has|have|had)\b/i;
 const COPILOT_WORDS = { limits: /\bcontext (window|size|limit)s?\b|\b(large[- ]?result|result[- ]size|file) (limit|threshold)s?\b|\blimits?\b[^.?]*\b(context|large|file)\b/i, file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
     failure: /\bcopilot('s)? (own )?(failure|error)s?\b|\bfailure types?\b/i, version: /\bcopilot (cli |app )?versions?\b|\bversions? of (the )?copilot\b|\b(cli|app) versions?\b/i, effort: /\beffort\b|\breasoning (level|setting)s?\b/i,
     experiment: /\bexperiments?\b|\bflights?\b|\btreatments?\b|\bA\/B\b|\bvariants?\b/i };
+// Which recorded dimension a period question about how its requests ran asks about, first match wins, so its chart follows that
+// dimension rather than the default breakdown by tool or service.
+const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\bpaging\b|\bsame data\b|\bfetch(ed|es|ing)?\b[^.?]*\bagain\b/i],
+    ["agents", /\bsub-?agents?\b|\bmain agent\b|\bwhich agents?\b/i],
+    ["changes", /\btrim(s|med|ming)?\b|\bcompact(ed|ion|ing)?\b|\bswitch(es|ed|ing)?\b[^.?]*\bmodels?\b|\bmodel switch/i],
+    ["endedBy", /\bwho (ended|stopped|cancell?ed)\b/i],
+    ["endings", /\bend\s*\?*\s*$|\bended\b|\bstopped\b(?!\s+working)/i]];
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
@@ -99,6 +106,10 @@ export function calendarWeek(name, input, words, evidence) {
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    if (name === "wire_query") {
+        const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
+        if (dimension) input = { ...input, dimension, ...(/\bhow many\b|\bnumber of\b/i.test(words ?? "") && { countAsked: true }) };
+    }
     // A period the question doesn't name: WIRE may widen a short default window that holds too few matching calls to answer.
     if (["wire_query", "wire_trends", "wire_find_failures"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
     // A breakdown by model keeps the question's words, so a model it names leads the answer.
@@ -137,6 +148,9 @@ export function calendarWeek(name, input, words, evidence) {
     // Calls per period asked for (not how they went): charted as each period's calls.
     if (["wire_trends", "wire_query"].includes(name) && /\bcalls\b/i.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
         && !/\b(success|succeed\w*|rates?|fail\w*|errors?|problems?|went|go)\b/i.test(words ?? "")) input = { ...input, countsAsked: true };
+    // Failures over time asked for (not successes): a trend by result is read and charted as each period's failure rate.
+    // Asked how many (a count, not a rate): each period's calls by result, counted, with the failed ones named.
+    if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
     // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.

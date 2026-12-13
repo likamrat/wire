@@ -1,6 +1,6 @@
 # Which chart for which WIRE question
 
-Choose by the shape of what WIRE returned, not by what's available. When a tool result carries `chart`, that's the chart: draw it as given. Skip the chart only when the answer is a single number or a single category (a chart would be one bar); give it in the text, with no word about the chart. A chart's title or subtitle names any filter it covers (a tool, service, author or period). The chart follows the dimension the question asks about: when a result offers a ready block for it (`modelBlock`, `shareBlock`), paste that one instead of `chartBlock`.
+Choose by the shape of what WIRE returned, not by what's available. When a tool result carries `chart`, that's the chart: draw it as given. Skip the chart only when the answer is a single number or a single category (a chart would be one bar); give it in the text, with no word about the chart. A chart's title or subtitle names any filter it covers (a tool, service, author or period). The chart follows the dimension the question asks about: when a result offers a ready block for it (`modelBlock`, `shareBlock`), paste that one instead of `chartBlock`. A period question about paging or fetching again, how requests ended or who ended them, chat-history trims or model switches, which agent made the calls, or calls tried again after a problem already gets its `chartBlock` on that dimension; when WIRE didn't keep that dimension for the period, the result has no chart, and nothing is drawn in its place.
 
 ## By the shape of the data
 
