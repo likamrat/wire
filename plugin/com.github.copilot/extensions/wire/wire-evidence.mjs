@@ -1413,17 +1413,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async getInteraction({ interactionId, record, latest = false, workIqAsked = false, experimentAsked = false, effortAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
-            // Visible interactions with Work IQ calls, newest first by the time its card shows: "my last Work IQ request" is the first,
-            // and "the one before that" is the one after the request just read.
-            const byInteraction = Map.groupBy(all, call => call.interactionId);
-            const ordered = () => {
-                const hidden = hiddenIds(snapshot.data);
-                return (snapshot.data.scenarios ?? []).filter(item => byInteraction.has(item.scenarioId) && !hidden.has(item.scenarioId))
-                    .map(item => ({ item, at: cardTime(snapshot, item, byInteraction.get(item.scenarioId)).recordedAt ?? "" }))
-                    .sort((a, b) => b.at.localeCompare(a.at));
-            };
+            // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
             const newest = () => {
-                const found = ordered()[0]?.item;
+                const hidden = hiddenIds(snapshot.data), withCalls = new Set(all.map(call => call.interactionId));
+                const found = (snapshot.data.scenarios ?? []).filter(item => withCalls.has(item.scenarioId) && !hidden.has(item.scenarioId))
+                    .map(item => ({ item, at: cardTime(snapshot, item, all.filter(call => call.interactionId === item.scenarioId)).recordedAt ?? "" }))
+                    .sort((a, b) => b.at.localeCompare(a.at))[0]?.item;
                 if (!found) throw new WireToolError("interaction_not_found", "WIRE has no visible recorded interaction with Work IQ tool calls.");
                 return found;
             };
@@ -1476,15 +1471,6 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
                 ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local) }),
-                // The visible Work IQ request just before this one, for "and the one before that?": read by its interactionId, never found
-                // again by date. Asked about effort, its own first line comes with it, so the follow-up needs no new question words.
-                previousRequest: (() => {
-                    const list = ordered(), at = list.findIndex(entry => entry.item.scenarioId === id), prior = at >= 0 ? list[at + 1]?.item : null;
-                    if (!prior) return { none: "WIRE has no earlier visible request with Work IQ calls" };
-                    return { interactionId: prior.scenarioId, ...cardTime(snapshot, prior, byInteraction.get(prior.scenarioId)),
-                        sameChat: Boolean(prior.sourceSessionId) && prior.sourceSessionId === scenario.sourceSessionId,
-                        ...(effortAsked && { effortLines: promptEffortLines(prior.runFactsReading ?? null, snapshot.data.modelNames, local) }) };
-                })(),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },
