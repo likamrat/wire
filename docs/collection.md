@@ -633,6 +633,19 @@ steering stays in the request), WIRE keeps, in time order:
 | `session.warning` | Warning type and a screened message. |
 | `subagent.selected` / `deselected` | The main agent's selection. |
 | `subagent.failed`, cancelled `subagent.completed` | The sub-agent's name, outcome and a screened error. |
+| `skill.invoked` | The skill's name, where it came from (`source`, such as `plugin` or `project`), what triggered it (`trigger`: you, the agent, or loaded with an agent) and the plugin's name, with the main agent or the sub-agent that loaded it. Never its content, description, arguments, allowed tools or path. |
+
+Each request also keeps the skills the main agent loaded earlier in the
+chat, which stay in its context. Copilot's record doesn't name the call a
+skill was loaded for, so a load belongs to the request (or the chat), never to
+one Work IQ call. Only a recorded load counts: `session.skills_loaded` lists
+installed skills and isn't kept, and instructions read some other way, such as
+the WIRE agent reading a guide with `wire_reference` when a skill can't load,
+aren't a load. A request read before WIRE kept skill loads shows **Not kept**;
+"none" holds only for a request read whole from its prompt. Earlier loads are
+complete only when WIRE read the chat from its start while keeping them
+(`skillsSince` and `chatSkills` in the chat's run state); otherwise WIRE lists
+those it holds and says there may be others.
 
 Each Work IQ call also keeps the agent that ran it: a sub-agent named by
 its own `subagent.started` (linked through the task call), or the main agent
