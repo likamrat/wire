@@ -39,7 +39,7 @@ When the user wants a trend broken down ("failures by tool over the weeks", "eac
 |---|---|---|
 | by tool, per tool | `tool` | |
 | by service, Mail vs Calendar… | `service` | |
-| succeeded vs failed vs no result, or a success or failure rate by day, week or month | `outcome` | `bucket`; its ready chart is the rate the question asks about: the failure rate when it asks about failures or errors, otherwise the success rate. The problems measure counts interactions with a problem, never a rate of calls, and WIRE always has the rate. |
+| succeeded vs failed vs no result, or a success or failure rate by day, week or month | `outcome` | `bucket`; its ready chart is the measure the question asks about: calls by result for "how many", the failure rate for failures or errors, otherwise the success rate. The problems measure counts interactions with a problem, never a rate of calls, and WIRE always has the rate. |
 | by operation or API path | `operation` | `filters.tool` to keep it readable |
 | app vs CLI, by surface or source | `source` | |
 | two dimensions (services × outcome) | the one to compare across | `filters` for the other, or `splitBy: "outcome"` with `filters.service` |
