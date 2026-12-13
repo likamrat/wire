@@ -121,7 +121,8 @@ export function createCopilotFacts() {
             failure?.stage && `${STAGE_TEXT[failure.stage] ?? `step “${words(failure.stage)}”`} (${failure.stage})`].filter(Boolean).join(", "),
         notRecorded: "Copilot didn't record these details for this call.",
         notKept: "Not kept: WIRE saved this call before it kept these details. They're added from the chat's history while it's still on this computer.",
-        effort: setup => !setup?.kept ? "Effort not kept" : setup.reasoningEffort ? `${capital(effortText(setup.reasoningEffort))} effort` : "Effort not recorded",
+        // The effort the chat started with; a request can run at a different one, shown where it ran.
+        effort: setup => !setup?.kept ? "Starting effort not kept" : setup.reasoningEffort ? `Starting effort: ${capital(effortText(setup.reasoningEffort))}` : "Starting effort not recorded",
         experimentSignal: signal => signal === "on"
             ? "Signal present: Copilot's service sent its experiment signal for the AI request behind this call. Copilot doesn't record which experiment."
             : signal === "off-or-not-reported"

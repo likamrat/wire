@@ -68,7 +68,7 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(usage.locator(".usage-timeline")).toContainText("869 bytes (~217 tokens) of returned text in the chat; the full result (1.3 MB) went to a file");
     const source = reader.locator('[data-reader-section="source"]');
     await source.getByRole("button", { name: "Source details", exact: true }).click();
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · High effort");
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Starting effort: High");
     await expect(source).toContainText("Copilot version1.0.200");
     await page.locator("#closeContextSidebar").click();
     await open("facts-older");
@@ -76,7 +76,7 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(older.locator(".reader-large-result")).toHaveCount(0);
     if (await older.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await older.locator(".reader-call-toggle").click();
     await expect(older.locator(".reader-copilot-details")).toContainText("Not kept: WIRE saved this call before it kept these details.");
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Effort not kept");
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Starting effort not kept");
     await expect(source).toContainText("Copilot versionNot kept");
     assert.deepEqual(errors, []);
 });

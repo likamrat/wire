@@ -76,7 +76,7 @@ test("Copilot's call facts keep sizes, limits and failure codes, never text, and
     assert.equal(reading.copilotFailure.text, "Server error, during the call");
     assert.equal(reading.savedToFile, false);
     assert.deepEqual(callFactsReading({}), { kept: false });
-    assert.deepEqual(chatSetupReading({}), { kept: false, effort: "Effort not kept" });
+    assert.deepEqual(chatSetupReading({}), { kept: false, effort: "Starting effort not kept" });
 });
 
 test("a large entry read with telemetry selected keeps only the screened keys, and says when the block is absent", () => {
@@ -149,7 +149,7 @@ test("calls saved with Copilot's facts before WIRE kept the experiment signal ge
 test("a chat that started without an effort setting reads as not recorded, not as a value", async t => {
     const app = await installation(t, chat({ start: { copilotVersion: "1.0.200" } }));
     const { state } = await settle(app);
-    assert.deepEqual(chatSetupReading(state.evidence[0]), { kept: true, copilotVersion: "1.0.200", reasoningEffort: null, effortText: null, effort: "Effort not recorded" });
+    assert.deepEqual(chatSetupReading(state.evidence[0]), { kept: true, copilotVersion: "1.0.200", reasoningEffort: null, effortText: null, effort: "Starting effort not recorded" });
 });
 
 test("calls and chats saved before WIRE kept these facts are filled from history still on disk, once", async t => {
