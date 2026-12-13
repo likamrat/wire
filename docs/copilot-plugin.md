@@ -261,7 +261,9 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 Answers open with how the agent read your question, give WIRE's numbers
 percentage first, and include a chart when they count across many
-interactions. For the same dates, its counts match WIRE's pages, including
+interactions. The chart measures what you asked about, such as failures,
+paging or how requests ended over a period, and is left out when WIRE didn't
+keep that fact. For the same dates, its counts match WIRE's pages, including
 activity from chats WIRE no longer collects; ask for chats WIRE still collects
 to narrow them.
 
@@ -275,11 +277,14 @@ to narrow them.
   the model and the chat), when its calls failed, the recorded error word for
   word with its code and status (or why WIRE has no text for it), the Work IQ
   request IDs WIRE kept, how the other calls in that request went, a next step
-  and a link to it in WIRE. When several failures come from one request, the
-  list names its author, model and chat once; each later line says it's the
-  same request and keeps its own error and status. Ask for a request ID, code,
-  status or failure time and the answer opens with it. Over weeks or months,
-  failures read as each period's failure rate.
+  and a link to it in WIRE. Calls with the same status but a different
+  recorded error are separate kinds. When several failures come from one
+  request, the list names its author, model and chat once; each later line
+  says it's the same request and keeps its own error and status. A kind seen in
+  several requests names each one, earliest first, with its own failure times,
+  request IDs and link. Ask for a request ID, code, status or failure time and
+  the answer opens with it. Over weeks or months, failures read as each
+  period's failure rate, or as counts when you ask how many.
 - **Search.** Answers open with WIRE's total number of matches, and quotes end
   on whole words, with "…" where WIRE shortened the text. The closing line
   gives the number of matches, never just a link.
@@ -307,8 +312,9 @@ Ask "What can you do?" for a short list. Try:
 The deck is one HTML file in `Documents\WIRE decks`, for any period, light or
 dark:
 
-- It covers what held up, every kind of failure with its recorded error, when
-  failures clustered and the weakest services.
+- It covers what held up, every kind of failure, when failures clustered and
+  the weakest services. **The bad** shows each error whole, as WIRE recorded
+  it, with its HTTP status and codes; a long one continues on the next card.
 - Ask for insights or recommendations and it ends with **What you can do**,
   WIRE's next step for each kind of failure.
 - WIRE counts every figure, the same period always gives the same slides, and
