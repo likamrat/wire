@@ -15,7 +15,7 @@ import os from "node:os";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
-import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
+import { askedAbout, createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
@@ -202,7 +202,7 @@ function tool(definition) {
         handler: async input => {
             const supporting = completion.supporting(definition.name);
             const words = completion.words() || await questionFrom(session, completion);
-            input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, input ?? {}, words, evidence), words), words);
+            input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, askedAbout(definition.name, input ?? {}), words, evidence), words), words);
             // Read after the answer is ready, waiting briefly for a check still running, so the first answer carries it.
             const note = NO_NOTICE.has(definition.name) || supporting ? null : () => versionNotice.settled(NOTICE_WAIT_MS);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}), { note });

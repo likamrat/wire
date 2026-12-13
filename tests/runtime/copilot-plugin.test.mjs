@@ -4351,6 +4351,25 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     assert.match(agent, /In autopilot, task_complete's summary never repeats the list's first line or re-lists what it covers/);
     assert.doesNotMatch(agent, /complete with the list's first line/);
 });
+test("a request read carries what it's about into the read before it, with nothing kept between reads", async () => {
+    const { askedAbout } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    // "And the prompt before that?" after an effort question: the words name no effort, the arguments do.
+    const followUp = "And the prompt before that?";
+    const shaped = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { previousOf: "i-1", about: ["effort"] }), followUp, {});
+    assert.deepEqual(shaped, { previousOf: "i-1", effortAsked: true });
+    assert.equal(calendarWeek("wire_get_interaction", { previousOf: "i-1" }, followUp, {}).effortAsked, undefined, "the words alone don't ask about effort");
+    assert.deepEqual(askedAbout("wire_get_interaction", { latest: true, about: ["ids", "workIqPlugin", "experiment", "cost"] }),
+        { latest: true, idsAsked: true, workIqAsked: true, experimentAsked: true }, "only the declared facts become flags");
+    const other = { days: 7, about: ["effort"] };
+    assert.equal(askedAbout("wire_query", other), other, "other tools are untouched");
+    const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
+    const declared = manifest.tools.find(item => item.name === "wire_get_interaction").parameters.properties.about.items.enum;
+    for (const item of declared) assert.match(Object.keys(askedAbout("wire_get_interaction", { about: [item] })).join(), /Asked$/, item);
+    const source = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.mjs", import.meta.url), "utf8");
+    assert.match(source, /calendarWeek\(definition\.name, askedAbout\(definition\.name, input \?\? \{\}\), words, evidence\)/, "evidence and the answer read the same flags");
+    assert.doesNotMatch(source, /new Map\(\)/, "no cache of another request's facts");
+});
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
     const manifest = JSON.parse(readFileSync(new URL("../../plugin/plugin.json", import.meta.url), "utf8"));
@@ -5213,5 +5232,45 @@ test("asked which model and effort a prompt used, a request read answers about t
         assert.equal(gap.effortLines, ["- That prompt used Claude Opus 5.5, effort not recorded on its model request", "- It changed later in that prompt:", "  - Dec 3, 10:00:30 AM: Claude Opus 5.5 at High effort"].join("\n"));
         assert.match(gap.request, / · model [^·]+ · effort not recorded/, "the prompt's own gap beside the model, never the chat's start");
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).effortLines, undefined);
+    } finally { await server.close(); }
+});
+test("\"and the one before that?\" reads the request before the one just read, across chats unless limited to its own chat by WIRE's chat identity, and leaves hidden requests out without a trace", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const ran = (at, model, effort) => ({ version: 1, run: { kept: false, text: "Not kept" }, calls: {}, requestEffort: { requests: [{ at, model, effort, status: "recorded" }], distinct: [effort] } });
+    const scenario = (id, at, chat, extra) => ({ scenarioId: id, ...(chat && { sourceSessionId: chat }), interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, cardVisibilityRef: cardRef(id),
+        toolCalls: [{ toolCallId: `c${id}` }], userPrompt: { text: "Find", sourceTimestamp: at }, ...extra });
+    const row = (id, at, chat) => ({ scenarioId: id, sourceSessionId: chat ?? null, toolCallId: `c${id}`, startedAt: at, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
+    // Newest first: 1 (app chat A, Opus at Medium; the chat started on Low), 4 (app chat A, hidden), 7 (chat not recorded), 6 (WSL CLI chat whose
+    // raw ID is also "A": another chat), 3 (app chat B, Astra at Low), 2 (app chat A, GPT-6.1 Sol at High), 5 (app chat A, read before WIRE kept model requests).
+    const list = [["5", "2026-12-01T09:00:00Z", "A"], ["2", "2026-12-02T09:00:00Z", "A", ran("2026-12-02T09:00:05Z", "gpt-6.1-sol", "high")],
+        ["3", "2026-12-02T10:00:00Z", "B", ran("2026-12-02T10:00:05Z", "gpt-6-astra", "low")], ["6", "2026-12-02T11:00:00Z", "cli-wsl.A", null, { sourceOrigin: "cli-wsl" }],
+        ["7", "2026-12-02T11:30:00Z", null], ["4", "2026-12-02T12:00:00Z", "A"], ["1", "2026-12-03T09:00:00Z", "A", ran("2026-12-03T09:00:05Z", "claude-opus-5.5", "medium")]];
+    const data = { revision: 1, modelNames: { "claude-opus-5.5": "Claude Opus 5.5", "gpt-6.1-sol": "GPT-6.1 Sol", "gpt-6-astra": "GPT-6 Astra" },
+        scenarios: list.map(([id, at, chat, reading, extra]) => scenario(id, at, chat, { chatSetup: { reasoningEffort: "low" }, ...(reading && { runFactsReading: reading }), ...extra })),
+        analytics: { unit: "Work IQ tool calls", totals: { total: 7, success: 7, failure: 0, unknown: 0 }, calls: list.map(([id, at, chat]) => row(id, at.replace(":00Z", ":10Z"), chat)) } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"),
+            timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs: new Set([cardRef("4")]), unknown: false }) });
+        const last = await evidence.getInteraction({ latest: true, effortAsked: true });
+        assert.equal(last.effortLines, "- That prompt used Claude Opus 5.5 at Medium effort");
+        assert.ok(!("previousOf" in last) && !("previousRequest" in last), "the first answer carries nothing about another request");
+        // Across chats: the hidden request is skipped without a trace; one with no chat recorded is never called the same chat or another.
+        const before = await evidence.getInteraction({ previousOf: "1", effortAsked: true });
+        assert.deepEqual([before.interactionId, before.previousOf], ["7", { of: "1", scope: "all chats", sameChat: null }]);
+        const said = guide("wire_get_interaction", {}, before).present;
+        assert.match(said, /across all chats \(WIRE didn't record whether it is the same chat\)/);
+        assert.doesNotMatch(said, /hidden in WIRE and/, "nothing says a hidden request was passed over");
+        assert.deepEqual((await evidence.getInteraction({ previousOf: "6" })).previousOf, { of: "6", scope: "all chats", sameChat: false });
+        assert.match(guide("wire_get_interaction", {}, await evidence.getInteraction({ previousOf: "6" })).present, /across all chats \(it is in a different chat\)/);
+        // In its own chat: the same raw chat ID from another source is another chat.
+        const inChat = await evidence.getInteraction({ previousOf: "1", inChat: true, effortAsked: true });
+        assert.deepEqual([inChat.interactionId, inChat.previousOf, inChat.effortLines], ["2", { of: "1", scope: "same chat", sameChat: true }, "- That prompt used GPT-6.1 Sol at High effort"]);
+        await assert.rejects(evidence.getInteraction({ previousOf: "6", inChat: true }), { code: "no_earlier_request" });
+        await assert.rejects(evidence.getInteraction({ previousOf: "7", inChat: true }), { code: "chat_not_recorded" });
+        assert.equal((await evidence.getInteraction({ previousOf: "2", inChat: true, effortAsked: true })).effortLines, "- That prompt's model and effort: not kept (WIRE has no record of its model requests)");
+        await assert.rejects(evidence.getInteraction({ previousOf: "5" }), { code: "no_earlier_request" });
+        await assert.rejects(evidence.getInteraction({ previousOf: "4" }), { code: "interaction_hidden" });
     } finally { await server.close(); }
 });

@@ -335,6 +335,21 @@
                     "latest": {
                         "type": "boolean",
                         "description": "true: read the newest visible interaction with Work IQ tool calls, for the user's last or most recent Work IQ request; leave interactionId and record out."
+                    },
+                    "previousOf": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "description": "For \"and the one before that?\" after a request read: that read's interactionId. Reads the visible interaction with Work IQ calls just before it; leave interactionId, record and latest out. Never look for it by date."
+                    },
+                    "inChat": {
+                        "type": "boolean",
+                        "description": "With previousOf, true only when the user limits it to the same chat (\"in this chat\"): the one before it in that request's own chat."
+                    },
+                    "about": {
+                        "type": "array",
+                        "items": { "type": "string", "enum": ["effort", "ids", "workIqPlugin", "experiment"] },
+                        "maxItems": 4,
+                        "description": "What the question asks about this request: model and effort (effort), request or session IDs (ids), the Work IQ plugin version or address (workIqPlugin), an experiment (experiment). With previousOf, the same as the read it follows asked, even when the follow-up doesn't repeat those words (\"And the prompt before that?\" after an effort question is effort)."
                     }
                 }
             },

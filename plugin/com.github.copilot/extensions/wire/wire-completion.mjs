@@ -101,6 +101,17 @@ export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTE
     + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
 
 
+// A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the
+// same, so the follow-up is read for effort, IDs, the Work IQ plugin or an experiment without repeating those words. It becomes
+// the flags WIRE's evidence and its answer both read; nothing is kept between reads.
+const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked" };
+export function askedAbout(toolName, input) {
+    if (toolName !== "wire_get_interaction" || !input || !("about" in input)) return input;
+    const { about, ...rest } = input;
+    const flags = (Array.isArray(about) ? about : []).filter(item => Object.hasOwn(ABOUT, item)).map(item => [ABOUT[item], true]);
+    return { ...rest, ...Object.fromEntries(flags) };
+}
+
 // Follows which agent answers in this chat: live selection events, and the history the chat had before the plugin joined.
 // A new chat's first message can arrive before the plugin listens for messages: the question is read back from the chat's
 // history, its newest message of the user's own (never a sub-agent's).

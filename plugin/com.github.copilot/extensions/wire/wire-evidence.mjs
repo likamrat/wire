@@ -1457,7 +1457,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, experimentAsked = false, effortAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, experimentAsked = false, effortAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1469,7 +1469,34 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (!found) throw new WireToolError("interaction_not_found", "WIRE has no visible recorded interaction with Work IQ tool calls.");
                 return found;
             };
-            const scenario = latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record);
+            // "And the one before that?": the visible request with Work IQ calls just before the one named, read now (so its hidden state
+            // is today's), in one pass by card time then interaction ID. Hidden ones are left out before anything else is read about them,
+            // without a trace. inChat keeps it to that request's own chat, by WIRE's chat identity (its source and raw chat ID, as WIRE's
+            // recordOrigin and rawSessionId read them); a request without one is never taken as the same chat, or as another.
+            const before = () => {
+                const anchor = scenarioOf(snapshot, previousOf);
+                refuseHidden(snapshot.data, anchor.scenarioId);
+                const chatOf = item => { const origin = ["cli-windows", "cli-wsl"].includes(item.sourceOrigin) ? item.sourceOrigin : "app";
+                    const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
+                    return raw ? `${origin}\n${raw}` : null; };
+                const chat = chatOf(anchor);
+                if (inChat && !chat) throw new WireToolError("chat_not_recorded", "WIRE didn't record which chat that request was in, so it can't find the one before it in the same chat.");
+                const byInteraction = Map.groupBy(all, call => call.interactionId), hidden = hiddenIds(snapshot.data);
+                const key = item => [cardTime(snapshot, item, byInteraction.get(item.scenarioId) ?? []).recordedAt ?? "", item.scenarioId];
+                const earlier = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+                const limit = key(anchor);
+                let found = null;
+                for (const item of snapshot.data.scenarios ?? []) {
+                    if (hidden.has(item.scenarioId) || !byInteraction.has(item.scenarioId) || (inChat && chatOf(item) !== chat)) continue;
+                    const at = key(item);
+                    if (earlier(at, limit) && (!found || earlier(found.at, at))) found = { item, at };
+                }
+                if (!found) throw new WireToolError("no_earlier_request", `WIRE has no earlier visible request with Work IQ calls${inChat ? " in that chat" : ""}.`);
+                const theirs = chatOf(found.item);
+                return { scenario: found.item, label: { of: anchor.scenarioId, scope: inChat ? "same chat" : "all chats", sameChat: chat && theirs ? chat === theirs : null } };
+            };
+            const prior = previousOf ? before() : null;
+            const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
             const id = scenario.scenarioId, own = all.filter(call => call.interactionId === id);
             // How the request ran and which agent ran (and who ended) each call, from WIRE's run reading; not kept when WIRE has none.
@@ -1486,6 +1513,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {}, consent = intentions?.consent;
             return {
                 interactionId: id,
+                ...(prior && { previousOf: prior.label }),
                 ...cardTime(snapshot, scenario, own),
                 timeZone: snapshot.context.timeZone,
                 capturedAt: scenario.capturedAt ?? null,
