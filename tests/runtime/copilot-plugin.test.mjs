@@ -3772,6 +3772,52 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
     }
 });
 
+test("a saved deck shows each failure's recorded text and statuses as WIRE kept them, from WIRE's own failure records", async () => {
+    const { saveFindingsDeck } = await import("../../plugin/skills/wire-findings-deck/deck/save.mjs");
+    const READ = { codes: ["accessDenied"], status: 403, messageStatus: "recorded" };
+    const failures = [
+        // The same tool, operation, status and code, with different texts.
+        ["s-1", "c-1", "workiq-fetch", "/drives/{id}/items", { ...READ, message: "Access denied: the file is in a restricted library. Work IQ request ID for support: 5e1f-77." }],
+        ["s-2", "c-2", "workiq-fetch", "/drives/{id}/items", { ...READ, message: "Access denied: sharing is turned off for <this> site." }],
+        ["s-3", "c-3", "workiq-fetch", "/drives/{id}/items", { ...READ, message: "Access denied: sharing is turned off for <this> site." }],
+        // A real text that starts "Recorded", and an HTTP 404 only a returned entry recorded: never the call's own status.
+        ["s-4", "c-4", "workiq-ask", null, { codes: [], status: null, message: "Recorded content was blocked by the tenant's data loss prevention policy.", messageStatus: "recorded", returned: [{ status: 404 }] }],
+    ];
+    const row = (scenarioId, toolCallId, tool, operation, outcome, extra = {}) => ({ scenarioId, toolCallId, startedAt: `2026-12-02T10:0${toolCallId.slice(2)}:00Z`, tool, outcome,
+        durationMs: 2000, sourceSessionId: "chat-1", promptAuthor: "user", workload: "Files", ...(operation && { endpoint: { path: operation, method: "GET" } }), ...extra });
+    const scenarios = [...failures.map(([scenarioId, toolCallId, tool], n) => ({ scenarioId, sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, String(n)), cardVisibilityRef: cardRef(scenarioId),
+        userPrompt: { text: "private words", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:00:00Z" },
+        toolCalls: [{ toolCallId, failureEvidence: { reason: "error-code-recorded", code: "failure" } }],
+        failureFacts: { failures: [{ toolCallIds: [toolCallId], tool, kind: tool === "workiq-ask" ? "invalid" : "access" }] } })),
+        { scenarioId: "s-5", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, "9"), cardVisibilityRef: cardRef("s-5"), toolCalls: [{ toolCallId: "c-5" }] }];
+    const calls = [...failures.map(([scenarioId, toolCallId, tool, operation, failureReading]) => row(scenarioId, toolCallId, tool, operation, "failure", { failureReading })),
+        row("s-5", "c-5", "workiq-fetch", null, "success")];
+    const server = await listen(async (req, res) => {
+        for await (const chunk of req) void chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        if (req.url === "/api/session/release") return res.end("{}");
+        res.end(JSON.stringify({ revision: 1, scenarios, analytics: { unit: "Work IQ tool calls", totals: { total: 5, success: 1, failure: 4, unknown: 0 }, calls } }));
+    });
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-deck-texts-"));
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const saved = await saveFindingsDeck(evidence, { days: 7 }, { directory: () => directory, now: () => new Date("2026-12-03T12:00:00Z") });
+        const html = readFileSync(saved.file, "utf8");
+        const bad = html.split('<svg class="slide"').filter(slide => /^[^>]*aria-label="The bad/.test(slide)).join("").replaceAll("\u00a0", " ");
+        // Each entry's own text, as drawn: its title and its message lines, without counts or where it happened.
+        const lines = [...bad.matchAll(/<text [^>]*class="(small strong|tiny)"[^>]*>([^<]*)<\/text>/g)].map(match => match[2]).join(" ");
+        assert.ok(lines.includes("HTTP 403, code accessDenied"), "the call's status and code together");
+        assert.ok(lines.includes("Access denied: sharing is turned off for &lt;this&gt; site.") && !html.includes("5e1f-77"), "the text whole and escaped, without a support request ID");
+        assert.ok(lines.includes("Recorded content was blocked by the tenant's data loss prevention policy."), "a real text starting \"Recorded\" is kept");
+        assert.ok(lines.includes("returned entry HTTP 404") && !/>HTTP 404[,<]/.test(bad), "a returned entry's status is said as that, never as the call's");
+        assert.ok(!html.includes("private words"), "no prompt text");
+    } finally {
+        await server.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("a deck slide states only what its evidence shows, and a slide with nothing to show is left out", async () => {
     const { renderDeck, loadAssets, REPORT_TOKENS: T0 } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
     const assets = await loadAssets();
