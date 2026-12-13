@@ -4456,9 +4456,10 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     assert.ok(guided.parts[0].line.includes(" · Copilot recorded a server error during the call · Recorded:"), guided.parts[0].line);
     assert.equal(guided.copilotNotes, `- workiq-fetch, Dec 3, 9:00:10 AM: ${plain.largeResult}; chat ${plain.chatFullness}\n${plain.whyFile}`);
     assert.match(guided.present, /write `copilotNotes` as written/);
-    const scenario = { userPrompt: { text: "Find the plan" }, originalModel: { status: "recorded", value: "claude-opus-5.5" }, chatSetup: { version: 1, copilotVersion: "1.0.124", reasoningEffort: "xhigh" } };
-    assert.match(requestOf(scenario, {}, null, { names: { "claude-opus-5.5": "Claude Opus 5.5" } }), / · model Claude Opus 5\.5 · Starting effort: Extra high$/);
-    assert.doesNotMatch(requestOf({ ...scenario, chatSetup: { version: 1, copilotVersion: null, reasoningEffort: null } }), /effort/, "an effort not recorded adds nothing to the line");
+    const scenario = { userPrompt: { text: "Find the plan" }, originalModel: { status: "recorded", value: "claude-opus-5.5" }, chatSetup: { version: 1, copilotVersion: "1.0.124", reasoningEffort: "low" },
+        runFactsReading: { requestEffort: { requests: [{ at: "2026-12-03T09:00:00Z", model: "claude-opus-5.5", effort: "xhigh", status: "recorded" }] } } };
+    assert.match(requestOf(scenario, {}, null, { names: { "claude-opus-5.5": "Claude Opus 5.5" } }), / · model Claude Opus 5\.5 · Extra high effort$/, "the prompt's own effort, not the chat's start");
+    assert.doesNotMatch(requestOf({ ...scenario, runFactsReading: undefined }), /effort/, "no per-request reading adds nothing to the line, whatever the chat started on");
 });
 test("a comparison's first line names the other reading for every period kind: calendar week, month, quarter or year so far against rolling days, and the reverse", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -4950,31 +4951,37 @@ test("asked for IDs, each Copilot chat error gives its own Copilot service reque
         assert.doesNotMatch(JSON.stringify(await evidence.getInteraction({ interactionId: "1" })), /service-request-fixture|provider-call-fixture/);
     } finally { await server.close(); }
 });
-test("asked about effort, a request read keeps the chat's starting effort apart from the effort Copilot recorded on each model request, in WIRE's words", async () => {
+test("asked which model and effort a prompt used, a request read answers about that prompt first, from its own model requests, never the chat's starting setting", async () => {
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const reading = { version: 1, run: { kept: false, text: "Not kept" }, requestEffort: { requests: [], distinct: ["medium", "high"], plain: "Effort on this request's 3 model calls: medium (2), high (1)" },
-        calls: { a1: { requestEffort: { status: "recorded", effort: "high", plain: "High effort, recorded on the model request that made this call" } },
-            a2: { requestEffort: { status: "not-recorded", effort: null, plain: "Not recorded: Copilot's record of the model request behind this call has no effort level" } } } };
+    const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const request = (at, effort, status = "recorded", model = "claude-opus-5.5") => ({ at, model, effort: status === "recorded" ? effort : null, status });
+    const reading = { version: 1, run: { kept: false, text: "Not kept" },
+        requestEffort: { requests: [request("2026-12-03T10:02:00Z", "medium"), request("2026-12-03T09:59:10Z", "high"), request("2026-12-03T10:00:30Z", "high")], distinct: ["high", "medium"], plain: "Effort on this request's 3 model calls: high (2), medium (1)" }, calls: {} };
     const scenario = (id, extra) => ({ scenarioId: id, sourceSessionId: "chat", interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }],
         userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" }, ...extra });
     const row = (id, toolCallId, startedAt) => ({ scenarioId: id, sourceSessionId: "chat", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
-    // The chat started on Low and switched mid-chat: the recorded values, not the start, say what this request ran with.
-    const data = { revision: 1, scenarios: [scenario("1", { chatSetup: { reasoningEffort: "low" }, runFactsReading: reading }), scenario("2", { runFactsReading: { ...reading, requestEffort: undefined, calls: {} } })],
-        analytics: { unit: "Work IQ tool calls", totals: { total: 4, success: 4, failure: 0, unknown: 0 }, calls: [row("1", "a1", "2026-12-03T10:00:00Z"), row("1", "a2", "2026-12-03T10:01:00Z"), row("2", "a1", "2026-12-03T10:00:00Z"), row("2", "a2", "2026-12-03T10:01:00Z")] } };
+    // The chat started on Low; this prompt ran at High and changed to Medium later in it. A prompt whose first request has no effort says so.
+    const data = { revision: 1, modelNames: { "claude-opus-5.5": "Claude Opus 5.5" }, scenarios: [scenario("1", { chatSetup: { reasoningEffort: "low" }, runFactsReading: reading }),
+        scenario("2", { runFactsReading: { ...reading, requestEffort: undefined } }), scenario("3", { runFactsReading: { ...reading, requestEffort: null } }),
+        scenario("4", { chatSetup: { reasoningEffort: "high" }, runFactsReading: { ...reading, requestEffort: { requests: [request("2026-12-03T09:59:10Z", null, "not-recorded"), request("2026-12-03T10:00:30Z", "high")] } } })],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 8, success: 8, failure: 0, unknown: 0 }, calls: ["1", "2", "3", "4"].flatMap(id => [row(id, "a1", "2026-12-03T10:00:00Z"), row(id, "a2", "2026-12-03T10:01:00Z")]) } };
     const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
     try {
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
         assert.equal(calendarWeek("wire_get_interaction", {}, "What reasoning effort did this request actually run with?", evidence).effortAsked, true);
         const read = await evidence.getInteraction({ interactionId: "1", effortAsked: true });
-        assert.equal(read.effortLines, ["- Effort at chat start: Low effort", "- Effort recorded on this request's model calls: Effort on this request's 3 model calls: medium (2), high (1)",
-            "- workiq-fetch, Dec 3, 10:00:00 AM: High effort, recorded on the model request that made this call",
-            "- workiq-fetch, Dec 3, 10:01:00 AM: Not recorded: Copilot's record of the model request behind this call has no effort level"].join("\n"));
-        assert.match(guide("wire_get_interaction", {}, read).present, /give `effortLines` as written.*never infer effort from the model name, a later setting or a missing record/);
-        // An older WIRE without the per-request reading, and no chat setup: not kept, never the start or a guess.
-        assert.equal((await evidence.getInteraction({ interactionId: "2", effortAsked: true })).effortLines, ["- Effort at chat start: Effort not kept", "- Effort recorded on this request's model calls: Not kept: WIRE has no record of it for this request",
-            "- workiq-fetch, Dec 3, 10:00:00 AM: Not kept: WIRE has no record of the effort on the model request behind this call", "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE has no record of the effort on the model request behind this call"].join("\n"));
+        assert.equal(read.effortLines, ["- That prompt used Claude Opus 5.5 at High effort", "- It changed later in that prompt:", "  - Dec 3, 10:02:00 AM: Claude Opus 5.5 at Medium effort"].join("\n"));
+        assert.match(read.request, / · model [^·]+ · High effort/, "the request line names the prompt's own effort, never the chat's start");
+        const guided = guide("wire_get_interaction", {}, read);
+        assert.match(guided.present, /open the reply with `effortLines` as written.*never lead with or add the chat's starting setting/);
+        assert.equal(closingOf("wire_get_interaction", { ...read, ...guided }), "That prompt used Claude Opus 5.5 at High effort.");
+        // No per-request reading, none counted, or a first request without effort: each said as such, never filled from the start or a later call.
+        assert.equal((await evidence.getInteraction({ interactionId: "2", effortAsked: true })).effortLines, "- That prompt's model and effort: not kept (WIRE has no record of its model requests)");
+        assert.equal((await evidence.getInteraction({ interactionId: "3", effortAsked: true })).effortLines, "- That prompt's model and effort: not recorded, since WIRE counted no model calls for it");
+        const gap = await evidence.getInteraction({ interactionId: "4", effortAsked: true });
+        assert.equal(gap.effortLines, ["- That prompt used Claude Opus 5.5, effort not recorded on its model request", "- It changed later in that prompt:", "  - Dec 3, 10:00:30 AM: Claude Opus 5.5 at High effort"].join("\n"));
+        assert.match(gap.request, / · model [^·]+ · effort not recorded/, "the prompt's own gap beside the model, never the chat's start");
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).effortLines, undefined);
     } finally { await server.close(); }
 });
