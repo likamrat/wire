@@ -536,9 +536,25 @@ request started first) or **No end recorded yet**.
 - **Model switches**: which model it switched from and to, and who switched it.
 - **Copilot errors**, with the request IDs Copilot's servers use, **Copilot
   warnings** and **Sub-agents that didn't finish**.
+- **Skills loaded**: each skill Copilot recorded loading for this request,
+  with its time, where it came from and what triggered it, such as
+  **wire-analyze (plugin wire, Copilot chose it)**. A sub-agent's load names
+  the sub-agent.
+- **Loaded earlier in this chat**: skills the main agent loaded in earlier
+  requests, which stay in the chat's context. The row appears only when WIRE
+  holds some, so a missing row doesn't mean none were loaded.
+
+Only a load Copilot recorded counts. A skill that's installed but wasn't
+loaded isn't listed, and neither is a guide read some other way, such as the
+WIRE agent reading its guide when a skill couldn't load. Copilot's record
+doesn't name the call a skill was loaded for, so skills appear for the
+request, never on a call.
 
 **None recorded** means WIRE read the whole request. **None seen; part of this
-run wasn't read** means there could have been some.
+run wasn't read** means there could have been some. The same holds for a list
+of skills that ends **part of this request wasn't read, so there may be more**,
+or earlier loads that end **WIRE didn't read this chat from its start, so
+there may be others**.
 
 On a call's row, **Agent** names the sub-agent that made the call. **Call
 details** names the agent for every call, and for a failed or stopped call
