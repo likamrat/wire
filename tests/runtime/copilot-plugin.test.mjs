@@ -4933,7 +4933,7 @@ test("asked which model and effort a prompt used, a request read answers about t
     const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const request = (at, effort, status = "recorded", model = "claude-opus-5.5") => ({ at, model, effort: status === "recorded" ? effort : null, status });
     const reading = { version: 1, run: { kept: false, text: "Not kept" },
-        requestEffort: { requests: [request("2026-12-03T10:02:00Z", "medium"), request("2026-12-03T09:59:10Z", "high"), request("2026-12-03T10:00:30Z", "high")], distinct: ["high", "medium"], plain: "Effort on this request's 3 model calls: high (2), medium (1)" }, calls: {} };
+        requestEffort: { requests: [request("2026-12-03T10:02:00Z", "medium"), request("2026-12-03T09:59:10Z", "high"), request("2026-12-03T10:00:30Z", "high")], distinct: ["high", "medium"], plain: "Effort on this request's 3 model calls: high (2), medium (1)" }, calls: { a1: { requestEffort: { status: "recorded", effort: "high", plain: "High effort, recorded on the model request that made this call" } } } };
     const scenario = (id, extra) => ({ scenarioId: id, sourceSessionId: "chat", interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }],
         userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" }, ...extra });
     const row = (id, toolCallId, startedAt) => ({ scenarioId: id, sourceSessionId: "chat", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
@@ -4950,6 +4950,7 @@ test("asked which model and effort a prompt used, a request read answers about t
         const read = await evidence.getInteraction({ interactionId: "1", effortAsked: true });
         assert.equal(read.effortLines, ["- That prompt used Claude Opus 5.5 at High effort", "- It changed later in that prompt:", "  - Dec 3, 10:02:00 AM: Claude Opus 5.5 at Medium effort"].join("\n"));
         assert.match(read.request, / · model [^·]+ · High effort/, "the request line names the prompt's own effort, never the chat's start");
+        assert.deepEqual(read.calls.map(call => call.effortUsed), ["High effort, recorded on the model request that made this call", undefined], "each call keeps its own reading, as the reader's Call details show it");
         const guided = guide("wire_get_interaction", {}, read);
         assert.match(guided.present, /open the reply with `effortLines` as written.*never lead with or add the chat's starting setting/);
         assert.equal(closingOf("wire_get_interaction", { ...read, ...guided }), "That prompt used Claude Opus 5.5 at High effort.");

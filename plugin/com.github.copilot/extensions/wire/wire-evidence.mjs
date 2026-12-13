@@ -1407,7 +1407,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const { timeZone, locale } = snapshot.context;
             const local = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(iso)) : null;
             const ran = own.map(call => { const facts = reading?.calls?.[call.toolCallId];
-                return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }) }; });
+                return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }),
+                    // The effort on the model request that made this call, as the reader's Call details show it; for a question about one call.
+                    ...(facts?.requestEffort?.plain && { effortUsed: facts.requestEffort.plain }) }; });
             // Copilot's own one-line note of what each call was for: present only while the user keeps it (Settings > Privacy & saved data).
             const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {};
             return {
