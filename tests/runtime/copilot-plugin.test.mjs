@@ -1408,8 +1408,9 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(today.totals.calls, 1);
         const { groups: weekGroups, wireUrl: weekUrl, ...weekCounts } = today.lastSevenDays;
         assert.deepEqual(weekCounts, { from: "2026-11-27", to: "2026-12-03", calls: 3, failed: 2, failedPhrase: "66.7% (2 of 3 Work IQ tool calls) failed" }, "WIRE's own counts for the rolling week");
-        assert.deepEqual([weekGroups[0].tool, weekGroups[0].message, weekGroups[0].when, Boolean(weekGroups[0].evidenceUrl), Boolean(weekGroups[0].request)],
-            ["workiq-fetch", "No permission to access it.", "Dec 2–Dec 3", true, true], "the other reading in full: each group's recorded error, when, what was asked and its link");
+        // Two requests in one group: each named with its own failure time and card, never one request's line or link for the group.
+        assert.deepEqual([weekGroups[0].tool, weekGroups[0].message, weekGroups[0].when, weekGroups[0].evidenceUrl, /^2 requests: .*asked Dec 2, 10:00 AM · failed at Dec 2, 10:00:00 AM \[Open in WIRE\]\(.+\); .*asked Dec 3, 10:00 AM · failed at Dec 3, 10:00:00 AM \[Open in WIRE\]\(.+\)$/.test(weekGroups[0].request)],
+            ["workiq-fetch", "No permission to access it.", "Dec 2–Dec 3", undefined, true], "the other reading in full: each group's recorded error, when, and each request with its own time and link");
         assert.match(weekUrl, /\/analyze\?.*from=2026-11-27.*to=2026-12-03/);
         assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").slice(-2).map(item => [item.body.filters.from, item.body.filters.to]),
             [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
@@ -1424,7 +1425,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it: 100% \(1 of 1\) failed\.\nWith so few calls there, here are the last 7 days \(Nov 27 to Dec 3\) for context: 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
             "the lead says which reading is which, in whole sentences that stand above a list or a report alike");
         assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
-        assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
+        assert.deepEqual([said.parts[0].recorded, /\[Open in WIRE\]\(.+\).*\[Open in WIRE\]\(.+\)/.test(JSON.stringify(said.parts[0])), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and each request's link");
         assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
         assert.match(said.answer, /never merged, shortened, put in your own words or re-tabulated into a table of your own/, "failure groups are given as their lines, never a table of the model's own");
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
@@ -1679,7 +1680,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.ok(posted.indexOf("Files went worst") < posted.indexOf("```chart"), "ahead of the chart");
         assert.ok(byService.answerBlock.includes("Overall, 70% (14 of 20 Work IQ tool calls) succeeded; Files went worst: 40% (2 of 5) succeeded."), "the worst group is part of the overall sentence, ready to copy");
         assert.match(counted.present, /Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
-        assert.match(counted.failureLines, / · Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
+        assert.match(counted.failureLines, / · Request: (?:\d+ requests: )?"secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
     } finally {
         await wire.close();
     }
