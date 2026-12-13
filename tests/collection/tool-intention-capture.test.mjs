@@ -70,6 +70,10 @@ test("call intentions are kept only with their own consent, for the kept call, a
     assert.equal(on.receipt.consent.state, "enabled");
     await collector.collectNow();
     assert.equal((await loadBoardState(context)).toolIntentions.items.length, 0, "Turning it on doesn't read history again (no backfill)");
+    // A rewritten log is reread from the start; the call from before consent still gets no intention.
+    await writeFile(file, (await readFile(file, "utf8")).replace(/"success":true\}/, '"success":true,"rewritten":true}'));
+    await collector.collectNow();
+    assert.equal((await loadBoardState(context)).toolIntentions.items.length, 0, "A reread never adds an intention recorded before consent");
 
     await appendFile(file, lines(call("call-on", "  SYNTH_INTENTION_KEPT  ")));
     await collector.collectNow();
