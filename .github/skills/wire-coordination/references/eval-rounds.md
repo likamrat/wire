@@ -15,13 +15,15 @@ starts a round nor grants an operation; the user approves each round.
    agent available by name. A missing entry stops the round before any case and
    becomes the verdict's reason. Prove it again after any special state.
 2. **Open a new report.** Create the round's own file from the approved results
-   template, open it in a new canvas tab named for the version and round, and
-   show "not started" rather than zero scores. Never reuse an earlier round's
-   file or tab.
+   template and, before the first case, open it in a new tab of the round
+   owner's own canvas, the one the user reads, not only in a worker's session.
+   Name the tab for the version and round and show "not started" rather than
+   zero scores. Never reuse an earlier round's file or tab.
 3. **Keep identities apart.** The report names only the candidate under test.
    Earlier builds appear only on the comparison chart, which includes only rounds
-   with the same template, round type, prompt list and model settings. With none,
-   it says there is nothing to compare yet.
+   with the same template, round type, prompt list and model settings; a changed
+   prompt list is not like-for-like. With none, it says there is nothing to
+   compare yet.
 4. **Save one grader brief** (rubric, grading instructions, how to update the
    report and grade ledger) before the first grader starts.
 
@@ -31,7 +33,7 @@ starts a round nor grants an operation; the user approves each round.
 | --- | --- |
 | What the Copilot app adds to every new chat by itself: account memories, app or user instructions, normal settings | Part of a real user's chat. Note it once in the run details and grade normally; mark an answer down only when it visibly follows that text instead of the question. Never invalidate, pause or hold the chat or round, toggle the user's settings, or wait for the user to change them. |
 | What the round's setup adds: a checkout or repository skills and instructions, coordinator text, labels, hints, expected answers, test framing | Contamination. The chat is invalid; fix the setup and run the case again in a fresh chat. |
-| A wrong installed build or the wrong account | Invalid, with no product grade either way. Restore and prove the candidate before continuing. |
+| A wrong installed build or the wrong account | Invalid, with no product grade either way. For a wrong build, restore and prove the candidate before continuing. A wrong account is not permission to change sign-in: stop the affected runs and record why. |
 
 ## Run the cases
 
@@ -39,12 +41,15 @@ starts a round nor grants an operation; the user approves each round.
   choice and the run's model set and confirmed. The first message is the prompt
   alone; confirm that in the transcript before trusting the result.
 - Four chats answer from the first batch onward: start four together, never a
-  solo probe, never more than four. When a reply finishes, save its transcript,
-  confirm the file exists and start the next case while cases remain. A chat
-  that never starts is replaced, not graded.
-- Send a scripted follow-up exactly as written, after the reply finishes, and a
-  conditional one only when its condition holds. A case whose follow-up wasn't
-  sent is not tested: mark it not run, never pass or fail.
+  solo probe, never more than four. A slot frees only when its case is finished,
+  including every required or triggered follow-up. Then save the transcript,
+  confirm the file exists and start the next case while cases remain. Refilling
+  never skips a later turn another case still needs. A chat that never starts
+  is replaced, not graded.
+- Send a scripted follow-up exactly as written, after the reply finishes. Send
+  a conditional one only when its condition holds; if the condition never held,
+  nothing is missing. A case is not tested only when a required or triggered
+  follow-up wasn't sent: mark it not run, never pass or fail.
 - During a round: no test suites, load, stress or repeat loops, and no Computer
   Use or Browser Use; the answering chats are the only load on the host.
   Record anything stuck past two minutes and move on. Fresh-machine (Windows
@@ -83,14 +88,17 @@ never relay a worker's question to the user.
 ## Void or reset
 
 Return the current report to "not started": the same file and tab, with its
-scores, rows and charts cleared and the reason in the status line. Keep any
-evidence from the voided attempt in a separate diagnostics folder, linked from
-the status line. It never counts toward scores, the comparison chart or
+scores, rows and charts cleared. Its status line reads only "not started", with
+no reason, attempt marks, not-run or invalid marks, or links to the voided
+attempt. Keep the reason, diagnostic links and the voided attempt's evidence in
+a separate private diagnostics folder and the owner's handoff. Never delete
+that evidence, and never count it toward scores, the comparison chart or
 prompts safe to demo.
 
 ## Archive what you own
 
-Once a session's evidence is saved and confirmed on disk, archive it: each
+Once a session's evidence is saved and confirmed on disk, archive the session
+(never the evidence): each
 graded test chat, each replaced grader or worker, and every chat and worker of
 a voided or reset run. Before reporting a round or reset done, confirm none
 remains. Archive only sessions you created; leave the rest to the user.
