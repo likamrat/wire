@@ -496,6 +496,12 @@ them beside WIRE's reading, never in its place.
   recorded**, **Not kept**, **Not linked** (WIRE can't tie the call to one
   model request) or **Conflicting**. WIRE never fills it in from the starting
   effort.
+- **Experiment signal:** in **Call details**, whether Copilot's service marked
+  the AI request behind the call as part of an experiment. **Signal present**
+  doesn't say which experiment; Copilot doesn't record that. **No positive
+  experiment signal reported** doesn't rule one out, because Copilot records
+  the same thing when the service sent no signal. **Not available** means WIRE
+  has no record of it for that call.
 
 A missing fact is never zero:
 
