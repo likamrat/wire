@@ -6,8 +6,9 @@ import path from "node:path";
 import { privateFixture } from "../support/helpers.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { currentStatePayload } from "../../lib/server.mjs";
 import { createRunFold, retainRunEvent } from "../../lib/run-facts.mjs";
-import { runReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts } from "../../web/run-facts.mjs";
+import { runReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts, requestEffortReadings, interactionRunFacts } from "../../web/run-facts.mjs";
 
 // Invented chat, in the persisted event shapes of the Copilot SDK's session-events schema.
 const sourceId = "55555555-5555-4555-8555-555555555555";
@@ -194,4 +195,80 @@ test("an ending that later work superseded isn't the ending, and a final reply i
     const merged = mergeRunFacts(start, { ...start, seenFromPrompt: false, events: [{ eventId: "c", at: at(2), kind: "compaction", scope: "main", attemptId: "a", success: true }] });
     assert.deepEqual(merged.events.map(e => e.eventId), ["c"]);
     assert.equal(merged.seenFromPrompt, true);
+});
+
+// One request whose chat start and startup model change carry no effort, while each model request records its own.
+function effortChat({ firstEffort = "medium", secondEffort = "medium" } = {}) {
+    const now = Date.now() - 60000;
+    let n = 0;
+    const event = (id, type, data, extra = {}) => ({ id, type, timestamp: new Date(now + 100 * ++n).toISOString(), data, ...extra });
+    const usage = (id, apiCallId, reasoningEffort) => event(id, "session.usage_record", { usage: { interactionId: "run-1", apiCallId, model: "gpt-6.1-sol",
+        inputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 10, ...(reasoningEffort ? { reasoningEffort } : {}) } });
+    const call = k => [
+        event(`start-${k}`, "tool.execution_start", { toolCallId: `call-${k}`, toolName: "workiq-fetch", mcpToolName: "fetch", mcpServerName: "workiq",
+            turnId: "t1", arguments: { entityUrls: [`/me/messages/invented-${k}`] } }),
+        event(`end-${k}`, "tool.execution_complete", { toolCallId: `call-${k}`, turnId: "t1", success: true, result: { content: "{}" } }),
+    ];
+    const root = event("p1", "user.message", { content: "Read my invented mail.", messageId: "m1", interactionId: "run-1", delivery: "idle" });
+    const events = [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString(), copilotVersion: "1.0.300" }),
+        event("startup-model", "session.model_change", { newModel: "gpt-6.1-sol", source: "startup" }),
+        root,
+        event("t1-start", "assistant.turn_start", { turnId: "t1", interactionId: "run-1" }),
+        event("ask", "assistant.message", { messageId: "a1", originatingMessageId: "m1", interactionId: "run-1", turnId: "t1", apiCallId: "api-1", model: "gpt-6.1-sol",
+            content: "", toolRequests: [{ toolCallId: "call-a" }, { toolCallId: "call-b" }] }),
+        ...call("a"), ...call("b"),
+        usage("u1", "api-1", firstEffort),
+        event("t1-end", "assistant.turn_end", { turnId: "t1" }),
+        event("t2-start", "assistant.turn_start", { turnId: "t2", interactionId: "run-1" }),
+        event("answer", "assistant.message", { messageId: "a2", originatingMessageId: "m1", interactionId: "run-1", turnId: "t2", apiCallId: "api-2", model: "gpt-6.1-sol",
+            content: "Invented answer.", phase: "final_answer" }),
+        usage("u2", "api-2", secondEffort),
+        event("t2-end", "assistant.turn_end", { turnId: "t2" }),
+    ];
+    events.push(event("close", "session.completion_receipt", { schemaVersion: 1, attempt: 1, stopReason: "natural",
+        eventRange: { startEventId: "p1", endEventId: "t2-end" }, sourceEventId: "t2-end", successfulToolCount: 2, failedToolCount: 0 }));
+    return events;
+}
+
+test("each Work IQ call keeps the effort recorded on the model request behind it, apart from the chat's starting effort", async t => {
+    const app = await installation(t, effortChat());
+    const { state, byPrompt } = await settle(app);
+    const record = byPrompt.get("p1");
+    assert.ok(record.usageCalls?.length === 2, "the request's model calls are counted through the existing receipt links");
+    const reading = requestEffortReadings(state.evidence).get(record.scenarioId);
+    for (const id of ["call-a", "call-b"]) {
+        assert.deepEqual((({ status, effort, model }) => ({ status, effort, model }))(reading.calls.get(id)),
+            { status: "recorded", effort: "medium", model: "gpt-6.1-sol" }, `${id}: two calls on one model request share its effort`);
+    }
+    assert.equal(reading.calls.get("call-a").plain, "Medium effort, recorded on the model request that made this call");
+    assert.deepEqual(reading.requests.map(r => [r.effort, r.status, r.linkedCalls]), [["medium", "recorded", 2], ["medium", "recorded", 0]]);
+    assert.equal(state.evidence[0].chatSetup.reasoningEffort, null, "the chat's starting effort stays not recorded, never filled from a request");
+    const snapshot = interactionRunFacts(record, { requestEffort: reading });
+    assert.equal(snapshot.calls["call-b"].requestEffort.effort, "medium");
+    assert.equal(snapshot.requestEffort.plain, "Medium effort on each of this request's 2 model calls");
+    // The same reading reaches the reader and the WIRE agent through the snapshot.
+    const [shown] = (await currentStatePayload(app.context, state)).scenarios;
+    assert.deepEqual(shown.runFactsReading.calls["call-a"].requestEffort, snapshot.calls["call-a"].requestEffort);
+    assert.deepEqual(shown.runFactsReading.requestEffort.distinct, ["medium"]);
+});
+
+test("a model request without a recorded effort reads not recorded, a later switch stays on its own request, and an older save is filled once", async t => {
+    const app = await installation(t, effortChat({ firstEffort: null, secondEffort: "high" }));
+    const fresh = await settle(app);
+    const record = () => fresh.byPrompt.get("p1");
+    const reading = requestEffortReadings(fresh.state.evidence).get(record().scenarioId);
+    assert.equal(reading.calls.get("call-a").status, "not-recorded");
+    assert.equal(reading.calls.get("call-a").plain, "Not recorded: Copilot's record of the model request behind this call has no effort level");
+    assert.deepEqual(reading.requests.map(r => r.effort), [null, "high"], "the answer's request keeps its own effort; nothing is stamped across requests");
+    // An earlier WIRE saved these counts without the effort.
+    await replaceEvidence(app.context, records => ({ records: records.map(r => ({ ...r, usageCalls: r.usageCalls?.map(({ effort: _e, ...c }) => c) })),
+        importCoverage: fresh.state.importCoverage }));
+    const older = await loadBoardState(app.context);
+    const before = requestEffortReadings(older.evidence).get(record().scenarioId);
+    assert.equal(before.calls.get("call-a").status, "not-kept");
+    assert.equal(before.calls.get("call-a").plain, "Not kept: WIRE saved this model request before it kept effort. It's added from the chat's history while it's still on this computer");
+    const { state } = await settle(app);
+    assert.deepEqual(state.evidence[0].usageCalls, fresh.state.evidence[0].usageCalls, "filled from history exactly as a fresh read keeps it");
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
 });
