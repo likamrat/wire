@@ -487,8 +487,10 @@ function copilotAnswer(input, result) {
 const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
 const namedModel = (input, group) => Boolean(input?.modelWords && group?.label && plainWords(input.modelWords).includes(plainWords(group.label)));
 // How a request ran, from WIRE's run reading: given only when asked, in WIRE's words, never a cause of the agent's own.
-const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, or which agent made a call: "
+const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, which skill Copilot loaded, or which agent made a call: "
     + "give the matching lines of `runLines` as written (a trim's line already lists the Work IQ calls after it, by time), and each call's `agent` and `endedBy` as written. "
+    + "A skill counts as loaded only when `runLines` lists it: one loaded for this request is said apart from one loaded earlier in the chat, and never tied to a particular call. "
+    + "A skill that's installed but not listed wasn't recorded as loaded, and instructions read another way, such as a WIRE guide fetched when a skill couldn't load, aren't a load. "
     + "Asked whether a call was the next page or the same data fetched again, give that call's `fetchPattern.plain` sentences as written (order, never a cause; \"can't tell\" is never a loop). "
     + "Who ended it is only what Copilot recorded (you, Copilot, the model service, an MCP server, the Work IQ server or the network); \"Not recorded\" and \"Not kept\" are said as such, never as none or a guess. "
     + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";

@@ -360,9 +360,15 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
         return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}; ${later.length ? `Work IQ calls after it: ${shown.join(", ")}${later.length > 5 ? `, and ${later.length - 5} more` : ""}` : "no Work IQ call after it"}`;
     });
     const switches = (run.modelSwitches ?? []).map(change => `  - ${change.text}, at ${local(change.at) ?? "a time not recorded"}`);
+    // The skills Copilot recorded loading: for this request, then earlier in the chat. A load is never tied to one call.
+    const skills = reading?.skills;
+    const loads = skills?.kept ? (skills.loaded ?? []).map(load => `  - ${load.text}, at ${local(load.at) ?? "a time not recorded"}`) : [];
+    const skillLines = !skills ? [] : [loads.length ? `- Skills Copilot loaded for this request${skills.complete ? "" : " (part of this request wasn't read, so there may be more)"}:`
+        : `- Skills Copilot loaded for this request: ${skills.plain?.loaded ?? "not recorded"}`, ...loads,
+        ...(skills.kept ? [`- Skills loaded earlier in this chat: ${skills.plain?.earlier ?? "not recorded"}`] : [])];
     return [`- How it ended: ${plain.ending ?? run.ending?.text ?? "not recorded"}${derived}`, `- Who ended it: ${plain.endedBy ?? run.endedBy?.text ?? "not recorded"}`,
         trims.length ? "- Chat history trimmed:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
-        switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches].join("\n");
+        switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches, ...skillLines].join("\n");
 }
 
 // A period's reading of real paging against fetching again (WIRE's `fetchPatterns`), as ready lines: each share percentage first with
