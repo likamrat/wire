@@ -46,7 +46,9 @@ Each WIRE instance's data directory holds its own content-addressed evidence sna
 state, collection cursors, settings, consent and saved report files. Each
 directory has one writer. Concurrent WIRE instances need distinct data directories
 and reachable ports; each WIRE instance's writable state and saved reports remain separate.
-See [store ownership](collection.md#store-ownership).
+See [What WIRE saves and where](collection.md#what-wire-saves-and-where) for
+what's kept, where the folder is on each platform and what isn't copied, and
+[store ownership](collection.md#store-ownership) for the storage rules.
 
 When WSL reads Windows-owned live metadata, a bounded, short-lived Windows
 Node process runs the same fixed read-only metadata projection. History files

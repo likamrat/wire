@@ -1126,7 +1126,8 @@ See [Refresh and uncertain outcomes](collection.md#refresh-and-uncertain-outcome
   you switch to a different source, descriptions stop being saved until you
   turn the setting on again, which deletes the earlier source's descriptions.
 
-See [Deletion](collection.md#deletion) and
+See [What WIRE saves and where](collection.md#what-wire-saves-and-where),
+[Deletion](collection.md#deletion) and
 [Explicit recollection](collection.md#explicit-recollection).
 
 ### Account

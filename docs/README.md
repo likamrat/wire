@@ -28,6 +28,7 @@ Start with [installation](../README.md), then choose the task you need.
 | See how the plugin reaches your WIRE instance and what it asks first | [Plugin architecture](copilot-plugin.md#architecture) |
 | Work on the source or troubleshoot a local installation | [Development](development.md) |
 | Understand source approval, retention, deletion or recovery | [Collection and private data](collection.md) |
+| See what WIRE saves, where its data folder is and what it never copies | [What WIRE saves and where](collection.md#what-wire-saves-and-where) |
 
 To propose a fix or improvement, see [Contributing](../CONTRIBUTING.md).
 
