@@ -27,6 +27,13 @@ function recordedOf(group) {
     return group.summary ?? null;
 }
 
+// What a group's calls kept beyond its recorded line: the error text itself when WIRE says which it is (`message`, null for none),
+// each distinct text with its calls when they differ (`messages`), and statuses only a returned entry recorded, never the call's own.
+function retained(group) {
+    return { ...("message" in group && { message: group.message ?? null }), ...(Array.isArray(group.messages) && group.messages.length && { messages: group.messages }),
+        returnedStatuses: group.returnedStatuses ?? [] };
+}
+
 // The days a group's "when" names ("Oct 27", "Nov 10 to Dec 1", "Nov 9–Nov 23, 2026", "Dec 9, 2025 to Dec 9, 2026"), as dates
 // inside the period, or null. A day without its year takes the year of the next day named with one, else the one inside the period.
 const MONTH_NUMBERS = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
@@ -160,7 +167,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
             : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
                 .find(item => (item.operation ?? null) === (group.operation ?? null) && item.kind === group.kind && item.when === group.when && item.count === group.count) ?? group;
         return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", kindTitle: full.kindTitle ?? group.kindTitle ?? null, count: group.count, when: group.when ?? null,
-            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group), noMessage: full.message ? null : full.noMessage ?? null };
+            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group), noMessage: full.message ? null : full.noMessage ?? null, ...retained(full) };
     });
     // A group still without its record (WIRE lists many in brief over a long period) is read again for its own tool and
     // days alone, where it fits in full, so its code or status is never lost.
@@ -175,7 +182,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         const full = [...(read?.groups ?? []), ...(read?.otherGroups ?? [])]
             .find(item => (item.operation ?? null) === group.operation && item.kind === group.kind && item.count === group.count && Array.isArray(item.codes) && recordedOf(item));
         if (full) Object.assign(group, { kindTitle: group.kindTitle ?? full.kindTitle ?? null, httpStatus: full.httpStatus ?? null, codes: full.codes,
-            recorded: recordedOf(full), noMessage: full.message ? null : full.noMessage ?? null });
+            recorded: recordedOf(full), noMessage: full.message ? null : full.noMessage ?? null, ...retained(full) });
     }
     // Every problem pattern WIRE found, in WIRE's ranking order, with its severity and strength.
     const ranked = [...(patterns.patterns ?? [])];

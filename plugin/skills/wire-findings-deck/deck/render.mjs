@@ -21,7 +21,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 5;
+export const DECK_LAYOUT = 6;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -51,19 +51,25 @@ const listOf = items => items.length < 2 ? items.join("") : `${items.slice(0, -1
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const opLabel = item => item.operation ? `${item.tool} ${item.operation}` : item.tool;
 // The code, HTTP status or MCP error WIRE recorded for a failure, all that it kept, joined; null when it kept none.
-// Each value keeps its label with a no-break space ("HTTP 404, code itemNotFound").
+// Each value keeps its label with a no-break space ("HTTP 404, code itemNotFound"). A status only a returned entry recorded
+// is said as that ("returned entry HTTP 404"), never as the call's own. A group that carries WIRE's own fields (`message`)
+// takes its status and codes from them alone; only an older record, a line of text, has them read from that text.
 function labelOf(group, text) {
-    const nb = value => value.replace(/ /g, "\u00a0");
-    const codes = group.codes?.length ? group.codes : [/error code ([A-Z]\w*|[a-z]+[A-Z]\w*)/.exec(text)?.[1]].filter(Boolean);
-    const status = group.httpStatus ?? /HTTP (\d{3})/.exec(text)?.[1], mcp = /MCP error (-?\d+)/.exec(text)?.[1];
-    const parts = [mcp && `MCP error ${mcp}`, status && `HTTP ${status}`, codes.length && `code ${codes.join(", ")}`].filter(Boolean);
+    const nb = value => value.replace(/ /g, "\u00a0"), structured = "message" in group;
+    const codes = group.codes?.length ? group.codes : structured ? [] : [/error code ([A-Z]\w*|[a-z]+[A-Z]\w*)/.exec(text)?.[1]].filter(Boolean);
+    const status = group.httpStatus ?? (structured ? null : /HTTP (\d{3})/.exec(text)?.[1]), mcp = /MCP error (-?\d+)/.exec(text)?.[1];
+    const returned = (group.returnedStatuses ?? []).filter(value => String(value) !== String(status));
+    const parts = [mcp && `MCP error ${mcp}`, status && `HTTP ${status}`, codes.length && `code ${codes.join(", ")}`,
+        returned.length && `returned entry HTTP ${returned.join(", ")}`].filter(Boolean);
     return parts.length ? parts.map(nb).join(", ") : null;
 }
 // The error text WIRE recorded, whole, without the MCP server's internal ID or a support request ID; null when WIRE kept
-// no text (a note about the record, or a code listed without its message).
+// no text (a note about the record, or a code listed without its message). WIRE's own `message` field says which it is;
+// an older record has only its line of text to go by.
 export function messageOf(group) {
-    const text = cleanRecorded(group.recorded);
-    if (!text || NOTE.test(text) || /^(code [^;]*;|Recorded )/i.test(text) || missingOf(group)) return null;
+    const own = "message" in group;
+    const text = cleanRecorded(own ? group.message : group.recorded);
+    if (!text || NOTE.test(text) || (!own && (/^(code [^;]*;|Recorded )/i.test(text) || missingOf(group)))) return null;
     // Line breaks read as spaces on a slide.
     return text.replace(/\s+/g, " ");
 }
@@ -72,13 +78,22 @@ export function messageOf(group) {
 // Slides that summarize use this; The bad shows each recorded message whole (errorsOf).
 export function reasonOf(group) {
     const text = cleanRecorded(group.recorded);
-    if (group.codes?.length || group.httpStatus) return labelOf(group, messageOf(group) ?? "");
+    if (group.codes?.length || group.httpStatus || group.returnedStatuses?.length) return labelOf(group, messageOf(group) ?? "");
     const recordedAs = group.recordedAs?.replace(/^signal /, "");
     if (recordedAs && !/message only/i.test(recordedAs) && !NOTE.test(recordedAs)) return recordedAs;
-    if (!text || NOTE.test(text)) return null;
-    return labelOf(group, text) ?? shortMessage(text);
+    const message = messageOf(group);
+    if ("message" in group ? !message : !text || NOTE.test(text)) return null;
+    return labelOf(group, message ?? text) ?? shortMessage(message ?? text);
 }
-// A recorded message longer than a summary slide holds keeps its first sentences whole, up to about two lines, and points
+// A group whose calls kept different error texts (WIRE's `messages`, each with its calls) as one group per text, so each
+// is shown whole with its own calls; calls left without text stay together. The counts still add up to the group's.
+function byMessage(group) {
+    if (!(group.messages?.length > 1)) return [group];
+    const kept = group.messages.filter(item => item?.message && item.count > 0), counted = kept.reduce((sum, item) => sum + item.count, 0);
+    const rest = group.count - counted;
+    return [...kept.map(item => ({ ...group, message: item.message, recorded: item.message, count: item.count, messages: null })),
+        ...(rest > 0 ? [{ ...group, message: null, recorded: null, count: rest, messages: null }] : [])];
+}// A recorded message longer than a summary slide holds keeps its first sentences whole, up to about two lines, and points
 // to The bad, which shows it in full; nothing is cut mid-word.
 const MESSAGE_ROOM = 140;
 // The opening of a long message, up to about two lines: its first sentences whole, or a first sentence too long on its
@@ -323,7 +338,7 @@ function bad(f, kitFor) {
     const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
     const gap = 24, top = 236, bottom = 852, p = 30;
     const heightFor = rows => (bottom - top - gap * (rows - 1)) / rows;
-    const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind), { messages: true })
+    const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind).flatMap(byMessage), { messages: true })
         .map(entry => findingOf({ reason: entry.reason, message: entry.message, note: entry.note, aside: entry.aside, where: entry.places.join(", "), right: plural(entry.calls, "call"), short: entry.tools.join(", ") }));
     // Cards at a width: each kind's entries in cards that hold them in full at full height.
     const cardsAt = cols => {
