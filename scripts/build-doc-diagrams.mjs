@@ -380,9 +380,9 @@ const PLUGIN = {
     pages: ["panels-top-left", "WIRE pages", ["Analyze, Trends, Compare, Reports"]],
     activity: ["database", "Work IQ activity", ["Kept on your computer"]],
     lead: "Copilot asks first",
-    rest: "before the agent reads prompt text, shows Search matches or edits a draft.",
+    rest: "before the agent reads prompt text, shows Search matches, edits a draft or saves a file.",
 };
-const pluginDesc = "In GitHub Copilot, you ask in a chat in the Copilot app or CLI. The WIRE agent answers with WIRE's numbers, using one skill for each kind of question and WIRE tools that read your WIRE instance over local HTTP. The WIRE panel shows your WIRE instance beside the chat. Copilot asks your permission before the agent reads prompt text, shows Search matches or edits a report draft.";
+const pluginDesc = "In GitHub Copilot, you ask in a chat in the Copilot app or CLI. The WIRE agent answers with WIRE's numbers, using one skill for each kind of question and WIRE tools that read your WIRE instance over local HTTP. The WIRE panel shows your WIRE instance beside the chat. Copilot asks your permission before the agent reads prompt text, shows Search matches, edits a report draft or saves eval cases or a deck to a file.";
 
 function plugin(theme, narrow) {
     const id = `wire-plugin${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
@@ -405,7 +405,7 @@ function plugin(theme, narrow) {
     } else {
         activityY = rowY[2]; pagesY = panelY; wp.y = activityY - 76; wp.h = cp.y + cp.h - wp.y;
     }
-    const band = { y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, h: narrow ? 76 : 56 };
+    const band = { y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, h: narrow ? 98 : 56 };
     band.x = cp.x; band.w = Math.max(cp.x + cp.w, wp.x + wp.w) - cp.x;
     const H = band.y + band.h + (narrow ? 16 : 24);
     const bcy = band.y + band.h / 2;
@@ -439,7 +439,8 @@ function plugin(theme, narrow) {
         ...(narrow ? [
             k.icon("shield", band.x + 20, band.y + 16),
             k.text(band.x + 20 + k.I + k.G, band.y + 34, PLUGIN.lead + ".", "name"),
-            k.text(band.x + 20 + k.I + k.G, band.y + 56, "Before prompt text, Search matches or draft edits.", "body", { color: c.muted }),
+            k.text(band.x + 20 + k.I + k.G, band.y + 56, "Before prompt text, Search matches, draft edits", "body", { color: c.muted }),
+            k.text(band.x + 20 + k.I + k.G, band.y + 78, "or saved files.", "body", { color: c.muted }),
         ] : (() => {
             const bx = band.x + (band.w - (k.I + k.G + leadW + 6 + restW)) / 2;
             return [

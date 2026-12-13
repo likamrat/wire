@@ -26,13 +26,13 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
 <a href="images/wire-plugin-dark.svg#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow-dark.svg">
-    <img src="images/wire-plugin-dark.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches or edits a draft." width="982">
+    <img src="images/wire-plugin-dark.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches, edits a draft or saves eval cases or a deck to a file." width="982">
   </picture>
 </a>
 <a href="images/wire-plugin.svg#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow.svg">
-    <img src="images/wire-plugin.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches or edits a draft." width="982">
+    <img src="images/wire-plugin.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches, edits a draft or saves eval cases or a deck to a file." width="982">
   </picture>
 </a>
 
