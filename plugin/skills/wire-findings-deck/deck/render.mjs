@@ -1,6 +1,11 @@
 // Renders a findings deck (collect.mjs) as one self-contained HTML file in WIRE's report style: Asta Sans,
 // WIRE's report-facing light tokens (web/tokens.mjs), Lucide icons and the Magenta Human Path lockup. Slides are
 // 1600 x 900 SVG. A slide whose evidence is empty is left out rather than filled with something to say.
+// Before changing geometry, render invented findings at 1600 x 900 in light and dark and check them as
+// .github/skills/wire-ux-finish (Documentation visuals) says: boxes on one slide share their drawn edges and one inner
+// text inset, measured from the visible border, never from an icon's padded canvas; side-by-side boxes share a bottom
+// edge and their rows a baseline; no backdrop behind a box. wrap() estimates text width, so check that a long path or
+// label in the narrowest column stays on one line when it fits, unshrunk and unclipped.
 import { readFile } from "node:fs/promises";
 
 const ASSETS = new URL("./assets/", import.meta.url);
@@ -16,7 +21,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 2;
+export const DECK_LAYOUT = 3;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -461,7 +466,7 @@ function ugly(f, k) {
     const stuckEntry = item => findingOf({ ...patternError(f, item), where: opLabel(item), right: item.when });
     const bh = boxed ? 88 + Math.max(...stuck.map(item => entryHeight(cw, stuckEntry(item)))) + 24 : 0;
     const top = 240, gap = 28, hc = boxed ? 852 - top - 24 - bh : 852 - top;
-    const w = (R - L - gap * (weak.length - 1)) / Math.max(1, weak.length), p = 34;
+    const w = (R - L - gap * (weak.length - 1)) / Math.max(1, weak.length), p = 28;
     weak.forEach((s, i) => {
         const x = L + i * (w + gap);
         b.push(k.panel(x, top, w, hc), k.lead(SERVICE_ICONS[s.category] ?? "circle-question-mark", x + p, top + 50, 14.5));
