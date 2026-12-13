@@ -437,9 +437,9 @@ to your results.
 - Tools, requested targets and operations are separate. A search or Copilot
   request doesn't show which apps were used.
 - **Copilot's intention** on a call is Copilot's one-line description of what
-  the call was for, in its own words. It appears only when you've turned on
-  [Save what each Work IQ call was for](#privacy--saved-data), and only for
-  calls read after that.
+  the call was for, in its own words. It appears while
+  [Save what each Work IQ call was for](#privacy--saved-data) is on, which it
+  is by default, for calls recorded after WIRE began saving them.
 - **Source details** names where the interaction was recorded and its
   identifiers. For a CLI chat, the chat ID works with `copilot --resume`.
 - **Work IQ plugin** and **Work IQ MCP server** in **Source details** are what
@@ -1114,17 +1114,19 @@ See [Refresh and uncertain outcomes](collection.md#refresh-and-uncertain-outcome
   WIRE already has** can fill in a saved call's result. It can't restore
   deleted calls or prompts.
 - With several sources, both show **Sources** so you can leave one out.
-- **Save what each Work IQ call was for** is off until you turn it on. When
-  Copilot records a one-line description of a Work IQ call, WIRE then saves it
-  on this computer with its call and shows it in that call's details and to
-  the WIRE agent. Earlier calls, and calls Copilot didn't describe, have none.
-  It's what Copilot said the call was for, not the call's result or the
-  model's private reasoning. Detected credentials are left out, and
-  descriptions aren't added to Search, reports or exports. **Turn off and
-  delete descriptions** deletes every saved description; your calls and saved
-  reports stay. Deleting activity also deletes its calls' descriptions. After
-  you switch to a different source, descriptions stop being saved until you
-  turn the setting on again, which deletes the earlier source's descriptions.
+- **Save what each Work IQ call was for** is on by default. When Copilot
+  records a one-line description of a Work IQ call, WIRE keeps it with the
+  call in WIRE's local data on the computer running WIRE, and shows it in that
+  call's details and to the WIRE agent. It starts when WIRE first collects
+  from an approved Copilot source; calls from before that, and calls Copilot
+  didn't describe, have none. It's what Copilot said the call was for, not the
+  call's result or the model's private reasoning. Detected credentials are
+  left out, and descriptions aren't added to Search, reports or exports.
+  **Turn off and delete descriptions** deletes every saved description; your
+  calls and saved reports stay. Off stays off across restarts and updates, and
+  turning it back on saves from that moment only. While no Copilot source is
+  connected, it reads **Not saving right now**. Deleting activity also deletes
+  its calls' descriptions.
 
 See [What WIRE saves and where](collection.md#what-wire-saves-and-where),
 [Deletion](collection.md#deletion) and
