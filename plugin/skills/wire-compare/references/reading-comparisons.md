@@ -19,6 +19,15 @@ Wording:
 - Never say "up 4%" for a percentage-point change.
 - When a group appears in only one period, say it was absent, not "dropped to zero", unless WIRE shows zero calls.
 
+### Which group got worse (or better) the most
+
+A follow-up such as "which tool got worse the most?" is answered from the same result, its periods and filters unchanged:
+
+- Pair `baseline.topGroups` and `later.topGroups` by `label`. Each group's change is its later `successPercent` minus its baseline `successPercent`, in percentage points, one decimal.
+- Rank by that change, the largest drop first (largest rise for "better"), never by `calls` or list order: the lists are ordered by volume.
+- Give the group's change, then both periods' rates with their counts, each period named by its dates: "workiq-fetch dropped 30 percentage points: 100% (10 of 10) Dec 1 to Dec 7, 70% (7 of 10) Dec 8 to Dec 14."
+- Each list holds only that period's 10 busiest groups. A group in only one list has no change to rank: say it wasn't among the other period's busiest, never that it fell to zero.
+
 ## `wire_compare`
 
 | Field | Use it for |
