@@ -461,7 +461,7 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
-const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds", "callScenarios", "meteredRows"]);
+const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds", "meteredRows"]);
 
 // The Work IQ plugin WIRE's collection checks recorded in a source's Copilot home (collection status `sources.<origin>.workIq`), in words.
 // What WIRE recorded at one moment, by WIRE's own rule (workIqConnectionAt in WIRE's lib/workiq-connection.mjs), repeated here because
@@ -756,28 +756,29 @@ const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 &
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
 function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
+    // Each card's failure facts by the exact call (request and call ID): a call ID another request reuses never borrows its card.
+    const ref = (scenarioId, id) => `${scenarioId}\n${id}`;
     const facts = new Map(), cards = new Map();
     for (const scenario of data?.scenarios ?? []) for (const entry of scenario.failureFacts?.failures ?? []) for (const id of entry.toolCallIds ?? []) {
-        facts.set(id, entry); cards.set(id, scenario);
+        facts.set(ref(scenario.scenarioId, id), entry); cards.set(ref(scenario.scenarioId, id), scenario);
     }
+    const sentencesOf = key => (cards.get(key)?.failureFacts?.shown?.failures ?? []).find(item => item.toolCallIds?.includes(key.slice(key.indexOf("\n") + 1)))?.sentences;
     // WIRE's card sentence on how often this tool failed this way across retained activity ("Of the workiq-retrieve calls WIRE kept
     // since Oct 2, 2.5% (3 of 122) failed this way…"), for an answer about one or a few failures; withheld while cards are hidden.
-    const historyOf = id => hiding || groups.length > 3 ? null : (cards.get(id)?.failureFacts?.shown?.failures ?? [])
-        .find(item => item.toolCallIds?.includes(id))?.sentences?.filter(sentence => /WIRE kept/.test(sentence)).join(" ") || null;
+    const historyOf = key => hiding || groups.length > 3 ? null : sentencesOf(key)?.filter(sentence => /WIRE kept/.test(sentence)).join(" ") || null;
     // WIRE's card sentences about the rest of that request ("Both other workiq-retrieve calls in this request completed."), so an
     // answer about one failure says whether the request's other calls worked.
-    const inRequestOf = id => groups.length > 3 ? null : (cards.get(id)?.failureFacts?.shown?.failures ?? [])
-        .find(item => item.toolCallIds?.includes(id))?.sentences?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
+    const inRequestOf = key => groups.length > 3 ? null : sentencesOf(key)?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
     const meanings = {};
-    const named = groups.map(({ callIds, ...group }) => {
-        const id = callIds.find(item => facts.has(item));
-        const entry = id ? facts.get(id) : null;
+    const named = groups.map(({ callIds: _callIds, members = [], ...group }) => {
+        const key = members.map(call => ref(call.interactionId, call.toolCallId)).find(item => facts.has(item));
+        const entry = key ? facts.get(key) : null;
         if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
-        // A group from one request also carries that request's share of calls that completed. A group from several requests never
-        // carries one request's sentences.
-        const single = Boolean(id) && callIds.every(item => cards.get(item) === cards.get(id)), oneRequest = single && groups.length <= 3;
-        const history = id ? historyOf(id) : null, inRequest = single ? (oneRequest ? withCompletion(cards.get(id).failureFacts, inRequestOf(id)) : inRequestOf(id)) : null;
-        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(single && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
+        // A group from one request also carries that request's share of calls that completed, its card and its link. A group from
+        // several requests never carries one request's sentences or card.
+        const single = Boolean(key) && new Set(members.map(call => call.interactionId)).size === 1, oneRequest = single && groups.length <= 3;
+        const history = key ? historyOf(key) : null, inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
+        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(single && { evidenceUrl: evidenceUrl(origin, cards.get(key)) }) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
@@ -796,14 +797,15 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
             message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],
-            ...(call.failureTitle && { kindTitle: call.failureTitle }), count: 0, earliest: null, latest: null, callIds: [], callScenarios: [] };
+            ...(call.failureTitle && { kindTitle: call.failureTitle }), count: 0, earliest: null, latest: null, callIds: [], members: [] };
         // Every distinct status and Work IQ request ID the group's calls recorded; absent (never null) when none did.
         if (group.httpStatus == null && call.httpStatus != null) group.httpStatus = call.httpStatus;
         if (call.failure?.requestId && !(group.requestIds ??= []).includes(call.failure.requestId)) group.requestIds.push(call.failure.requestId);
         if (group.requestIds?.length) group.requestId = group.requestIds[0];
         for (const status of call.failure?.returnedStatuses ?? []) if (!(group.returnedStatuses ??= []).includes(status)) group.returnedStatuses.push(status);
-        // Each call's own request beside its ID, so a group's calls are never confused with another request's call of the same ID.
-        if (call.toolCallId) { group.callIds.push(call.toolCallId); group.callScenarios.push(call.interactionId ?? null); }
+        // The group's exact calls (request and call ID), so nothing about the group is ever looked up by a call ID alone.
+        if (call.toolCallId) group.callIds.push(call.toolCallId);
+        group.members.push(call);
         group.count += 1;
         if (call.model && !group.models.includes(call.model)) group.models.push(call.model);
         // Each model's own calls in the group, so a group behind several models says which model was behind which failure.
@@ -1210,8 +1212,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // line: it names each request, earliest first, with that request's own failure times, Work IQ request IDs and card.
     function requestsOnce(snapshot, failed, groups) {
         const named = new Set(), byTime = (a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""));
-        return groups.map(({ callScenarios, ...group }) => {
-            const own = callScenarios ? failed.filter(call => group.callIds.some((id, index) => id === call.toolCallId && callScenarios[index] === call.interactionId)).sort(byTime) : [];
+        return groups.map(group => {
+            // The group's own calls, as groupFailures kept them: never another group's call at the same time.
+            const own = [...(group.members ?? [])].sort(byTime);
             const requests = [...Map.groupBy(own, call => call.interactionId).values()];
             if (requests.length > 1) {
                 const lines = requests.slice(0, 3).map(calls => {
@@ -1223,7 +1226,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const { failedAt: _failedAt, ...whole } = group;
                 return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${requests.length > 3 ? `; and ${requests.length - 3} more on the cards in WIRE` : ""}` };
             }
-            const latest = own.at(-1) ?? failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
+            // No exact call: no request, never one found by tool, operation and time.
+            const latest = own.at(-1);
             const request = latest ? requestFor(snapshot, latest) : null;
             if (!request) return group;
             if (!named.has(latest.interactionId)) { named.add(latest.interactionId); return { ...group, request }; }
@@ -1504,7 +1508,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 sameFailureReason: reason ? {
                     reason,
                     count: sameReason.length,
-                    operations: groupFailures(sameReason).map(({ callScenarios: _callScenarios, ...group }) => group),
+                    operations: groupFailures(sameReason).map(({ members: _members, ...group }) => group),
                     recent: sameReason.slice(0, 5),
                 } : null,
                 ...withheld(anyHidden()),
