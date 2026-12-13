@@ -2895,6 +2895,8 @@ test("every plugin skill loads: its frontmatter is plain YAML and its references
         assert.equal(fields.name, name);
         // An unquoted ": " or " #" inside a plain YAML value breaks the whole skill, which then never loads.
         assert.doesNotMatch(fields.description, /: | #/, `${name}'s description is a plain YAML scalar`);
+        // The Agent Skills format caps a description at 1,024 characters; a longer one isn't found by the skill tool.
+        assert.ok(fields.description.length <= 1024, `${name}'s description is ${fields.description.length} characters, over the 1,024 limit`);
         // Every skill that opens with the reply rule keeps the whole of it: no message before the answer, and the answer in its own response.
         if (text.includes("**Your reply is the answer.**")) for (const part of [/Send the user no message before your first WIRE call or between calls/, /Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn/])
             assert.match(text, part, `${name}'s opening rule`);
