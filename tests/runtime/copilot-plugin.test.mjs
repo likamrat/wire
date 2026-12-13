@@ -4426,7 +4426,7 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     assert.equal(guided.copilotNotes, `- workiq-fetch, Dec 3, 9:00:10 AM: ${plain.largeResult}; chat ${plain.chatFullness}\n${plain.whyFile}`);
     assert.match(guided.present, /write `copilotNotes` as written/);
     const scenario = { userPrompt: { text: "Find the plan" }, originalModel: { status: "recorded", value: "claude-opus-5.5" }, chatSetup: { version: 1, copilotVersion: "1.0.124", reasoningEffort: "xhigh" } };
-    assert.match(requestOf(scenario, {}, null, { names: { "claude-opus-5.5": "Claude Opus 5.5" } }), / · model Claude Opus 5\.5 · Extra high effort/);
+    assert.match(requestOf(scenario, {}, null, { names: { "claude-opus-5.5": "Claude Opus 5.5" } }), / · model Claude Opus 5\.5 · Starting effort: Extra high$/);
     assert.doesNotMatch(requestOf({ ...scenario, chatSetup: { version: 1, copilotVersion: null, reasoningEffort: null } }), /effort/, "an effort not recorded adds nothing to the line");
 });
 test("a comparison's first line names the other reading for every period kind: calendar week, month, quarter or year so far against rolling days, and the reverse", async () => {
@@ -4686,6 +4686,8 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(calendarWeek("wire_get_interaction", {}, "Which Copilot version was this chat on?", evidence).workIqAsked, undefined);
         // Asked about Work IQ's SDK: the same reading, which says the SDK version isn't reported.
         assert.equal(calendarWeek("wire_collection_status", {}, "Which Work IQ SDK version am I on?", evidence).workIqAsked, true);
+        assert.equal(calendarWeek("wire_collection_status", {}, "Which Work IQ SDK version am I on?", evidence).sdkAsked, true);
+        assert.equal(calendarWeek("wire_collection_status", {}, "What Work IQ plugin version is WIRE seeing for my sources?", evidence).sdkAsked, undefined);
         // Collection status: each source's current reading as a ready line; a home with no plugin never reads as no Work IQ.
         const status = await toolResult("wire_collection_status", { workIqAsked: true }, () => evidence.collectionStatus());
         const lines = status.guided.workIqLines.split("\n");
@@ -4695,6 +4697,9 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.ok(status.guided.answerBlock.startsWith("**Work IQ plugin by source"), "the answer leads with what was asked");
         assert.equal(status.guided.closingSentence, "Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.");
         assert.equal(status.guided.status.sources["cli-wsl"].workIq, undefined, "the readings themselves stay out of the result");
+        // An SDK question closes on the SDK sentence, never on a plugin version that would read as the SDK's.
+        const noSdk = "Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.";
+        assert.equal((await toolResult("wire_collection_status", { workIqAsked: true, sdkAsked: true }, () => evidence.collectionStatus())).guided.closingSentence, noSdk);
         assert.ok(!(await toolResult("wire_collection_status", {}, () => evidence.collectionStatus())).guided.answerBlock.includes("Work IQ plugin by source"), "a status question isn't answered with it");
         // A request: what was recorded for its own source at its own time.
         const line = async id => (await evidence.getInteraction({ interactionId: id, workIqAsked: true })).workIq.line;
@@ -4713,6 +4718,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         const interaction = guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: asked1 });
         assert.match(interaction.present, /give `workIq\.line` as written/);
         assert.equal(closingOf("wire_get_interaction", interaction), asked1.finding, "the closing sentence is the finding alone: one sentence");
+        assert.equal(closingOf("wire_get_interaction", interaction, { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
     } finally { await server.close(); }
 });
@@ -4808,7 +4814,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
     const data = { revision: 1, scenarios: [scenario("1"), scenario("2")], analytics: { unit: "Work IQ tool calls", totals: { total: 2, success: 1, failure: 1, unknown: 0 },
         calls: [row("a1", "2026-12-03T10:00:00Z", "success"), row("a2", "2026-12-03T10:01:00Z", "failure", { failureReading: { requestId: workIqId, message: "Internal error." } })] } };
     const asked = [];
-    let route = true;
+    let route = true, busy = false;
     const server = await listen(async (req, res) => {
         let body = ""; for await (const chunk of req) body += chunk;
         res.setHeader("Content-Type", "application/json");
@@ -4816,6 +4822,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         if (req.url === "/api/session/release") return res.end("{}");
         if (req.url === "/api/interaction/client-ids") {
             asked.push(JSON.parse(body));
+            if (busy) { res.statusCode = 500; return res.end(JSON.stringify({ error: "Read failed." })); }
             if (!route) { res.statusCode = 404; return res.end(JSON.stringify({ error: "Not found." })); }
             return res.end(JSON.stringify({ version: 1, sessionId: session, calls: [{ toolCallId: "a1", modelRequest: { status: "recorded", id: "model-request-fixture" } }, { toolCallId: "a2", modelRequest: { status: "fingerprint-only" } }] }));
         }
@@ -4844,6 +4851,10 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         route = false;
         assert.match((await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines,
             new RegExp(`^- Copilot session ID: ${session} \\(this chat's own ID in Copilot\\)\\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not available from this WIRE; no Work IQ request ID recorded`));
+        // A read that failed this time is said to be unread, never missing from this WIRE.
+        busy = true;
+        assert.match((await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines,
+            /\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not read \(WIRE couldn't read it just now, so ask again in a moment\); no Work IQ request ID recorded/);
     } finally { await server.close(); }
 });
 

@@ -118,7 +118,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
-    if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true };
+    if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
     if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing))[ -]?ids?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
     // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
@@ -319,8 +319,9 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
     const model = row?.responseModel ?? recorded;
     const named = model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
-    // The chat's reasoning effort beside its model, as WIRE's drawer shows it ("Claude Opus 5.5 · High effort"), only when recorded.
-    const effort = effortWords(scenario.chatSetup?.reasoningEffort);
+    // The effort the chat started with beside its model, as WIRE's drawer shows it ("Claude Opus 5.5 · Starting effort: High"), only
+    // when recorded. A request can run at another effort, so the starting setting is never named as this request's effort.
+    const effort = effortWords(scenario.chatSetup?.reasoningEffort)?.replace(/^(.*) effort$/, "Starting effort: $1");
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
     if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
@@ -405,6 +406,7 @@ const MODEL_REQUEST = {
     "not-linked": "no model request linked to this call",
     conflicting: "no model request ID (Copilot's records name more than one model request for this call)",
     unavailable: "model request ID not available from this WIRE",
+    unread: "model request ID not read (WIRE couldn't read it just now, so ask again in a moment)",
 };
 export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso) {
     const sessionId = ids?.sessionId ?? fallbackSession ?? null;
@@ -418,7 +420,7 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
             + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
     return [`- Copilot session ID: ${sessionId ? `${sessionId} (this chat's own ID in Copilot)` : "not recorded"}`,
         ...timed.map(call => {
-            const request = ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
+            const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
             const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
             const workIq = call.failure?.requestId ? `Work IQ request ID ${call.failure.requestId}` : "no Work IQ request ID recorded";
             return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${model}; ${workIq}`;
@@ -1139,10 +1141,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
-    // interaction only. A WIRE without this read gives none (null), and the answer says so.
+    // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
+    // work this time ({ unread }), never said to be missing from this WIRE.
     async function clientIdsOf(scenarioId) {
         try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
-        catch { return null; }
+        catch (error) { return error?.status === 404 && /^Not found\./.test(error.message ?? "") ? null : { unread: true }; }
     }
     // The Work IQ plugin WIRE's collection checks recorded for a request's own source at the request's time, as one ready line. Status
     // carries each source's latest readings; every kept reading is read only when the request is older than those.
@@ -1161,7 +1164,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return { source, state: log ? workIqAt(log, iso).state : "not-recorded", finding, line: `${finding} ${NO_SDK}` };
             });
         } catch {
-            return { source, state: "unread", line: `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.` };
+            const finding = `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.`;
+            return { source, state: "unread", finding, line: `${finding} ${NO_SDK}` };
         }
     }
     // Each failure group's request, from its latest call, in list order. A request several groups come from (the same interaction) is

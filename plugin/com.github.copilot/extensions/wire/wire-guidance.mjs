@@ -1129,7 +1129,7 @@ export function fitted(sent, { tool, input = {} } = {}) {
 export async function toolResult(tool, input, run, { note = null } = {}) {
     try {
         const out = guide(tool, input, await run());
-        const closing = closingOf(tool, out);
+        const closing = closingOf(tool, out, input ?? {});
         let guided = leading(closing ? { ...out, closingSentence: closing } : out);
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         if (typeof note === "function") note = await note();
@@ -1150,9 +1150,11 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
 // The one sentence task_complete closes with: the answer's main finding and its figure, percentage first, in the words of lines
 // the reply already has, so a closing summary is never empty, a side fact or a figure the reply doesn't give.
 const FIGURE = /\d+(?:\.\d+)?%/g, HAS_FIGURE = /\d+(?:\.\d+)?% \(/;
-export function closingOf(tool, out) {
+export function closingOf(tool, out, input = {}) {
     if (!out || typeof out !== "object" || Array.isArray(out) || (out.responseType ?? "value") !== "value") return null;
     const p = out.say?.phrases ?? {};
+    // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
+    const sdk = input.sdkAsked ? (/Work IQ's SDK version isn't reported.*$/.exec(out.workIq?.line ?? "") ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? ""))?.at(-1) ?? null : null;
     const when = out.period?.from && out.period?.to ? range(out.period) : null;
     const lead = text => when ? `${when}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
@@ -1170,14 +1172,14 @@ export function closingOf(tool, out) {
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
-        wire_get_interaction: () => (out.workIq?.finding ?? out.workIq?.line) ?? (typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
+        wire_get_interaction: () => (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
         wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".") : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
-            ? (lines => (lines.find(line => /Work IQ plugin \S+ (version|with no version)/.test(line)) ?? lines[0]).replace(/^- /, "").replace(/\. Seen at WIRE's checks .*$/, ""))(out.workIqLines.split("\n"))
+            ? sdk ?? (lines => (lines.find(line => /Work IQ plugin \S+ (version|with no version)/.test(line)) ?? lines[0]).replace(/^- /, "").replace(/\. Seen at WIRE's checks .*$/, ""))(out.workIqLines.split("\n"))
             : out.answerBlock && typeof out.reading?.interpretation === "string"
             ? out.reading.interpretation.replace(/^(Yes|No)\.\s+/, "").split(/(?<=\.)\s+(?=[A-Z])/).map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part).replace(/\.$/, "")).join("; ") : null,
     }[tool]?.() ?? null;
