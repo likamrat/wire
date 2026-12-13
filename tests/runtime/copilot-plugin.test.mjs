@@ -3800,6 +3800,14 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.match(burst.html, /workiq-fetch \/shares\/\{id\}\/driveItem, workiq-retrieve/, "with every tool that got it");
     assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
     assert.match(burst.html, /1 problem never recovered: no retry worked/);
+    // The bad shows each recorded error whole: its status and code together, then the message WIRE recorded, never shortened;
+    // a long message with no code continues on as many cards as it needs, and summary slides point to The bad for it.
+    const rejected = "Invalid request: the path '/me/unknown' is not supported. Supported paths are " + Array.from({ length: 30 }, (_, i) => `/me/messages/{id}/part${i}`).join(", ") + ".";
+    const recorded = renderDeck({ ...base, failureGroups: [{ ...base.failureGroups[0], httpStatus: 404, codes: ["itemNotFound"] },
+        { tool: "workiq-ask", operation: null, kind: "delivery", count: 3, when: "Dec 2", recorded: rejected }], kinds: [{ ...base.kinds[0], calls: 11 }] }, assets);
+    const badText = recorded.html.slice(recorded.html.indexOf("The bad:"), recorded.html.indexOf("The ugly:")).replaceAll("\u00a0", " ").replace(/<text[^>]*text-anchor="end"[^>]*>.*?<\/text>/g, "").replace(/<[^>]+>/g, "").replaceAll("&#39;", "'").replace(/\s+/g, "");
+    for (const whole of ["HTTP 404, code itemNotFound", "HTTP 404 Not Found", rejected]) assert.ok(badText.includes(whole.replace(/\s+/g, "")), `The bad shows it whole: ${whole.slice(0, 40)}`);
+    assert.ok(!badText.includes("(infullonTheBad)") && !recorded.html.includes("full message in WIRE"));
     const spread = { ...base, days: [day("2026-12-01", 3), day("2026-12-02", 3), day("2026-12-03", 1), day("2026-12-04", 1), day("2026-12-05", 0), day("2026-12-06", 0)],
         services: [base.services[1]], patterns: [], failureGroups: [
             ...["Timeout", "BadRequest", "Forbidden", "InternalServerError"].map((code, i) => ({ tool: `workiq-t${i}`, operation: null, kind: "invalid", count: 1, when: "Dec 1", httpStatus: null, codes: [code], recorded: `Code ${code}; the error text wasn't saved.` })),
