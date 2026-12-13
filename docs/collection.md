@@ -578,6 +578,15 @@ keeps only sizes, limits, codes and versions, never result text.
   the reasoning effort the chat started with. Model and effort changes during
   the chat are kept with the request they happened in (see
   [How a request ran](#how-a-request-ran)).
+- **Per model request**, from its own usage receipt: the reasoning effort
+  Copilot recorded for that request (`reasoningEffort`), kept with its model
+  and tokens. Each Work IQ call shows the effort of the model request that made
+  it, through the same receipt links WIRE uses for that request's tokens; calls
+  made by one request share it. It's never filled from the chat's starting
+  effort, a later setting or a default: a receipt without it reads **Not
+  recorded**, one saved before WIRE kept it reads **Not kept** until the chat's
+  history fills it (`COPILOT_FACTS_READ_VERSION`), and a call WIRE can't link
+  to one main-chat request reads **Not linked**.
 - Other telemetry, such as file IDs and tool sources, isn't read.
 
 A missing fact is never zero:
