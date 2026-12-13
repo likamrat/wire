@@ -16,13 +16,20 @@ import { createExportController } from "../../lib/export.mjs";
 import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
 const output = process.env.WIRE_DOC_OUTPUT;
-// Every guide screenshot shows the Midnight palette in Light mode, in WIRE and in the plugin's framed WIRE.
-const DOC_PALETTE = "midnight";
+// Every guide screenshot shows the GitHub Primer palette in Light mode, in WIRE and in the plugin's framed WIRE.
+const DOC_PALETTE = "github";
+// GitHub Primer's Light page color (web/screen-palettes.mjs): proves the palette's paint resolved, not just its attribute.
+const DOC_PAGE_COLOR = "#eef1f4";
 async function documentationAppearance(page) {
     await page.addInitScript(palette => {
         try { localStorage.setItem("workiq-evidence.palette.v1", palette); localStorage.setItem("workiq-evidence.theme", "light"); } catch {}
     }, DOC_PALETTE);
     return page;
+}
+async function expectDocumentationAppearance(target) {
+    await expect(target.locator("html")).toHaveAttribute("data-evidence-theme", "light");
+    await expect(target.locator("html")).toHaveAttribute("data-evidence-palette", DOC_PALETTE);
+    await expect.poll(() => target.locator("html").evaluate(node => getComputedStyle(node).getPropertyValue("--page").trim())).toBe(DOC_PAGE_COLOR);
 }
 const proof = process.env.WIRE_DOC_PROOF;
 const widgetsOnly = process.env.WIRE_DOC_CAPTURE === "widgets";
@@ -236,8 +243,7 @@ test("capture documentation through the normal renderer with isolated light-them
     const compareFrame = () => ({ region: [page.locator("#pageTitle"), page.locator("#periodComparisonResults .comparison-chart")], pad: 16 });
     async function capture(name, { locator, region, pad = 16, height, privateOnly = false, top = false, hover } = {}) {
         if (reportsOnly && !name.startsWith("report-") && name !== "saved-report") return;
-        await expect(page.locator("html")).toHaveAttribute("data-evidence-theme", "light");
-        await expect(page.locator("html")).toHaveAttribute("data-evidence-palette", DOC_PALETTE);
+        await expectDocumentationAppearance(page);
         assert.equal(await page.evaluate(() => matchMedia("(prefers-color-scheme: light)").matches), true);
         await page.evaluate(() => document.fonts.ready);
         await page.waitForFunction(() => document.getAnimations().every(animation =>
@@ -642,6 +648,7 @@ test("capture first connection and the new-source review with an invented, unapp
     await page.route(url => url.origin !== origin && !["blob:", "data:"].includes(url.protocol), route => { external.push(route.request().url()); return route.abort(); });
     const images = [];
     async function capture(name, options) {
+        await expectDocumentationAppearance(page);
         await page.evaluate(() => document.fonts.ready);
         await page.mouse.move(10, 70);
         await page.waitForFunction(() => document.getAnimations().every(animation =>
@@ -726,6 +733,7 @@ test("capture the WIRE panel and Ask the WIRE agent inside a stand-in Copilot ho
         route => { outside.push(route.request().url()); return route.abort(); });
     const images = [];
     async function capture(name, options) {
+        await expectDocumentationAppearance(wire);
         await page.evaluate(() => document.fonts.ready);
         await page.mouse.move(2, 2);
         await wire.locator("body").evaluate(() => document.fonts.ready);
@@ -738,8 +746,7 @@ test("capture the WIRE panel and Ask the WIRE agent inside a stand-in Copilot ho
     await page.goto(await panels.panelUrl(null, { ready: true }));
     const wire = page.frameLocator("#wire");
     await expect(wire.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await expect(wire.locator("html")).toHaveAttribute("data-evidence-theme", "light");
-    await expect(wire.locator("html")).toHaveAttribute("data-evidence-palette", DOC_PALETTE);
+    await expectDocumentationAppearance(wire);
     await expect(wire.locator("#activityListSummary")).toContainText("16 interactions · 20 matching tool calls");
     await capture("copilot-panel", {});
 

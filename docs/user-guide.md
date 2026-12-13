@@ -1001,8 +1001,9 @@ about five seconds, then shows **WIRE v… is ready**.
 - **Restart not confirmed.** Choose **Check restart status**; don't start the
   update again.
 - **Update not installed.** General shows the reason.
-- **Reopen WIRE to install or change update settings.** Open WIRE again at its
-  usual address.
+- **Reopen WIRE at the same address.** This page couldn't confirm the
+  restarted WIRE. Open WIRE again at its usual address, or choose **Check
+  restart status**.
 - **Earliest retry.** GitHub asked WIRE to wait. **Check for updates** waits
   until the time shown.
 - **Previously verified.** WIRE couldn't reach GitHub; it keeps the last
