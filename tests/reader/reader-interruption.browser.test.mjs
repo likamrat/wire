@@ -54,7 +54,7 @@ async function setup(t, motion) {
     await page.context().route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(runtime.url).origin && (request.method() === "GET" || [
-            "/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
+            "/api/snapshot", "/api/interaction/client-ids", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
             "/api/evaluation/automatic/summary", "/api/period-comparison",
         ].includes(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();

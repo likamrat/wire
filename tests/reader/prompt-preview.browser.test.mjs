@@ -164,7 +164,7 @@ test("long prompt previews preserve exact text, author, Copy and accessible repe
             await expect(readerTime(page)).toHaveText(await cardTime(page, id));
             await expect(readerTime(page)).toBeInViewport();
             assert.equal(await content(page).textContent(), exactPrompt);
-            await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeInViewport();
+            await expect(page.locator('#requestContent > [data-reader-section]:not([hidden])').nth(1).locator(".reader-section-heading")).toBeInViewport();
             if (actor === "agent") await capture(page, "prompt-" + theme + "-collapsed");
             await promptToggle(page).focus(); await page.keyboard.press("Tab");
             const copyButton = prompt(page).getByRole("button", { name: "Copy prompt", exact: true });
@@ -190,7 +190,7 @@ test("long prompt previews preserve exact text, author, Copy and accessible repe
                 await expect(toggle).toBeFocused();
                 await collapsed(page);
                 assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop) <= 12);
-                await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeInViewport();
+                await expect(page.locator('#requestContent > [data-reader-section]:not([hidden])').nth(1).locator(".reader-section-heading")).toBeInViewport();
             }
             await page.keyboard.press("Escape");
             await expect(page.locator("#contextSidebar")).not.toBeVisible();

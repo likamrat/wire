@@ -45,7 +45,7 @@ async function setup(t, records = callInvestigationRecords()) {
     await browserContext.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin !== new URL(runtime.url).origin || request.method() !== "GET" && ![
-            "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
+            "/api/snapshot", "/api/interaction/client-ids", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
             "/api/evaluation/automatic/summary", "/api/report-artifacts/list",
         ].includes(url.pathname)) { denied.push(url.pathname); return route.abort(); }
         return route.continue();
