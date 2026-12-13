@@ -496,6 +496,8 @@ const RUN_FACTS = "When the user asks how this request ended, who stopped or end
     + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";
 // The heading over each source's Work IQ plugin in a collection status answer about it.
 const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks recorded it:**";
+// The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
+const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. Asked whether it's reachable or working, say WIRE's check reads the settings and doesn't test the connection, give the setting, and add that recorded calls show only how those calls ended at the time: one that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -816,7 +818,7 @@ const guides = {
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         return {
             present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
-                result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it.",
+                result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it. " + WORKIQ_SETTINGS,
                 result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 result.experimentLines && "Required: the question is about an experiment, so give `experimentLines` as written, one per Work IQ call: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
@@ -873,7 +875,7 @@ const guides = {
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
-            answer: `Required: write the reply yourself: ${workIqFirst ? `open with \`${WORKIQ_HEAD}\` and every line of \`workIqLines\` as written (each source's Work IQ plugin, version and address, and the checks that saw them; a source with no plugin is never said to have no Work IQ), then ` : ""}${workIqFirst ? "" : "open with "}\`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
+            answer: `Required: write the reply yourself: ${workIqFirst ? `open with \`${WORKIQ_HEAD}\` and every line of \`workIqLines\` as written (each source's Work IQ plugin, version and address, and the checks that saw them; a source with no plugin is never said to have no Work IQ; ${WORKIQ_SETTINGS}), then ` : ""}${workIqFirst ? "" : "open with "}\`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },

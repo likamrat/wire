@@ -4798,6 +4798,8 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.ok(asked1.line.startsWith(`${asked1.finding} Work IQ's SDK version isn't reported`), "the line adds the SDK sentence to the finding");
         const interaction = guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: asked1 });
         assert.match(interaction.present, /give `workIq\.line` as written/);
+        // A setting read is never a connection test, in both places the setting is given.
+        for (const text of [interaction.present, status.guided.answer]) assert.match(text, /reading them doesn't contact or test the configured server\. Never say from them that it is or was reachable/);
         assert.equal(closingOf("wire_get_interaction", interaction), asked1.finding, "the closing sentence is the finding alone: one sentence");
         assert.equal(closingOf("wire_get_interaction", interaction, { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
