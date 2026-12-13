@@ -914,7 +914,9 @@ separate approval and a fresh verification.
   for the rules every answer follows.
 - One skill per area under `skills/`, each with its own `references/`. A new skill
   needs a line in `scripts/build-plugin-skills-table.mjs`; run that script to
-  update the [plugin guide's skills table](copilot-plugin.md#skills).
+  update the [plugin guide's skills table](copilot-plugin.md#skills). Keep each
+  skill's `description` short (the Agent Skills limit is 1,024 characters) and
+  about when to use it; put rules and detail in the body or `references/`.
 - The WIRE panel's setup and start screen is WIRE's update screen, drawn from a
   copy of WIRE's own styles. After changing the update screen, its buttons or the
   screen tokens, regenerate the copy:
