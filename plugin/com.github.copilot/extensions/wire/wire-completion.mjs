@@ -126,6 +126,9 @@ export function createCompletionGuard() {
     let prompted = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
     let skillsTried = new Set(), skillsPointed = new Set();
+    // The user's turns, counted, and each recent turn's ask_user answers: an update runs only on the user's own reply to its offer.
+    let turn = 0;
+    const answerLog = new Map();
     // Whether the user's question runs in autopilot (the app's user message says so).
     let autopilot = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
@@ -162,6 +165,8 @@ export function createCompletionGuard() {
             // The follow-up the plugin's stop hook sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
             skillsTried = new Set(); skillsPointed = new Set();
+            turn++;
+            answerLog.delete(turn - 2);
             looked = wireTurn = false; pending = closing = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
         },
         // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
@@ -184,6 +189,9 @@ export function createCompletionGuard() {
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
         // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
         words() { return question; },
+        // The user's turn now, and a turn's ask_user answers as Copilot reported them ("User responded: …").
+        turn() { return turn; },
+        answers(at = turn) { return [...(answerLog.get(at) ?? [])]; },
         toolResult(text, toolName) {
             used = wireTurn = true;
             if (toolName && !SIDE.has(toolName)) looked = true;
@@ -198,6 +206,7 @@ export function createCompletionGuard() {
         // After a WIRE step, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows each later
         // WIRE step (a reference read, a skill, the WIRE canvas) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolArgs, toolResult }) {
+            if (toolName === "ask_user") answerLog.set(turn, [...(answerLog.get(turn) ?? []), String(toolResult?.textResultForLlm ?? "")]);
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);

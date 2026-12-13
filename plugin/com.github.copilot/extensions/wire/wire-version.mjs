@@ -51,13 +51,16 @@ export async function publishedVersion({ fetchImpl = fetch, cacheFile = null, no
     return latest;
 }
 
-// After either update, the agent & skills a chat already started with stay as they were: a new session loads the new ones.
+// After a confirmed update, the agent & skills a chat already started with stay as they were: a new session loads the new ones.
 const NEW_SESSION = "start a new session with the WIRE agent";
-const SELF_UPDATE = `or run \`${UPDATE_COMMAND}\` in a terminal; then ${NEW_SESSION}.`;
+const COMMAND_BLOCK = `\`\`\`\n${UPDATE_COMMAND}\n\`\`\``;
+const SELF_UPDATE = `or update them yourself by running this in a terminal:\n\n${COMMAND_BLOCK}`;
+// The steps to update by hand; a new session helps only once that update worked.
+const MANUAL = `To update them yourself, run this in a terminal:\n\n${COMMAND_BLOCK}\n\nIf that works, ${NEW_SESSION} to use the new version.`;
 const FROM_FOLDER = "installed from a folder, so Copilot can't update them. Ask me how to switch to the WIRE marketplace.";
 
-// The one line for the user, or null: a newer WIRE agent & skills first, then WIRE and its agent & skills out of step.
-// `offer`: the line offers to update them, so the user's yes to it on a later turn is their consent (no second question).
+// The note for the user, or null: a newer WIRE agent & skills first, then WIRE and its agent & skills out of step.
+// `offer`: the note offers to update them, so the user's short yes typed as their next message is their consent.
 export function versionNotice({ installed, latest, health, localCopy = null }) {
     // A test copy (0.2.16-test.N) is never told to move to the release.
     if (installed && !/-test\b/i.test(installed) && compareVersions(installed, latest) === -1)
@@ -73,17 +76,9 @@ export function versionNotice({ installed, latest, health, localCopy = null }) {
 }
 export const noticeLine = input => versionNotice(input)?.line ?? null;
 
-// The update offer a shown notice made in this chat (each chat runs its own plugin process), spent by the update it allows.
-const OFFER_MS = 30 * 60 * 1000;
-let noticeOfferedAt = null;
-export function takeNoticeOffer(now = Date.now()) {
-    const at = noticeOfferedAt;
-    noticeOfferedAt = null;
-    return Number.isFinite(at) && now - at <= OFFER_MS && now >= at;
-}
-
-// Once per session: the check starts at once and in the background; a tool result carries the line only when it's ready.
-export function createVersionNotice({ installed = installedVersion(), latest, health, localCopy = pluginSource(), now = () => Date.now() }) {
+// Once per session: the check starts at once and in the background; a tool result carries the note only when it's ready.
+// `shown(where)`: the note reached an answer in this chat's user turn `where.turn`, so it stands as an update offer.
+export function createVersionNotice({ installed = installedVersion(), latest, health, localCopy = pluginSource(), consent = consentForPlugin }) {
     let notice = null, shown = false;
     const ready = Promise.all([Promise.resolve().then(latest).catch(() => null), Promise.resolve().then(health).catch(() => null)])
         .then(([published, body]) => { notice = versionNotice({ installed, latest: published, health: body, localCopy }); }).catch(() => {});
@@ -91,12 +86,15 @@ export function createVersionNotice({ installed = installedVersion(), latest, he
     return {
         ready,
         pending: line,
-        // The line once the check is done, or what there is after `ms`: an offline check never holds an answer up for longer.
+        // The note once the check is done, or what there is after `ms`: an offline check never holds an answer up for longer.
         async settled(ms) { await Promise.race([ready, new Promise(resolve => setTimeout(resolve, ms).unref?.())]); return line(); },
-        shown() { if (!notice || shown) return; shown = true; if (notice.offer) noticeOfferedAt = now(); },
+        shown({ chat = "this chat", turn = null, answers = 0 } = {}) {
+            if (!notice || shown) return;
+            shown = true;
+            if (notice.offer) consent.offer(chat, { turn, answers });
+        },
     };
 }
-
 // The Copilot CLI to run the update with: the one the Copilot app ships (newest), else copilot on the PATH.
 export function copilotCli({ env = process.env, platform = process.platform } = {}) {
     if (env.WIRE_COPILOT_CLI) return env.WIRE_COPILOT_CLI;
@@ -113,54 +111,60 @@ export function copilotCli({ env = process.env, platform = process.platform } = 
 const runCli = (cli, args) => new Promise((resolve, reject) => execFile(cli, args, { windowsHide: true, timeout: 120000 },
     (error, stdout, stderr) => error ? reject(Object.assign(error, { said: `${stderr ?? ""}\n${stdout ?? ""}`.trim() })) : resolve(`${stdout ?? ""}${stderr ?? ""}`)));
 
-// The user's yes to an update: `userAgreed` from the agent counts only after this plugin asked in the same chat (the first call
-// returns the question) within the last half hour, and it's spent by the update it starts. Kept in a file, by chat, so a resumed
-// chat or a restarted plugin still knows it asked. Copilot's own approval isn't the consent: autopilot with every permission
-// allowed never shows it.
-export function createUpdateConsent({ file = null, now = () => Date.now() } = {}) {
-    const memory = new Map();
-    const read = async () => { if (!file) return memory; try { return new Map(Object.entries(JSON.parse(await readFile(file, "utf8")))); } catch { return new Map(); } };
-    const write = async offers => {
-        for (const [chat, at] of offers) if (!(now() - at <= OFFER_MS)) offers.delete(chat);
-        if (!file) return;
-        try { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, JSON.stringify(Object.fromEntries(offers))); } catch {}
-    };
+// An update offer this plugin made: its own question, or the update note an answer ended with. Each is kept with the user turn it
+// was made in (the completion guard counts turns) and how many ask_user answers that turn already had, so only a reply to it can
+// count as the user's yes. Copilot's own approval isn't the consent: autopilot with every permission allowed never shows it.
+const OFFER_MS = 30 * 60 * 1000;
+export function createUpdateConsent({ now = () => Date.now() } = {}) {
+    const offers = new Map();
     return {
-        async offer(chat) { const offers = await read(); offers.set(String(chat), now()); await write(offers); },
-        async take(chat) { const offers = await read(), at = offers.get(String(chat)); offers.delete(String(chat)); await write(offers); return Number.isFinite(at) && now() - at <= OFFER_MS && now() >= at; },
-        async clear(chat) { const offers = await read(); if (offers.delete(String(chat))) await write(offers); },
+        offer(chat, { turn = null, answers = 0, question = false } = {}) { offers.set(String(chat), { turn, answers, question, at: now() }); },
+        get(chat) { const offer = offers.get(String(chat)); return offer && now() - offer.at <= OFFER_MS && now() >= offer.at ? offer : null; },
+        clear(chat) { offers.delete(String(chat)); },
     };
 }
-const consentForPlugin = createUpdateConsent({ file: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "update-offers.json") : null });
+const consentForPlugin = createUpdateConsent();
 
-// Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
-// does for an existing install, and says the result in one line. It checks the published catalog first: nothing to update
-// is said at once, and an update is asked about before anything changes (a later call with the user's yes runs it).
-// The user's own message already says to go ahead without being asked ("you don't need to ask me", "go ahead", "no need to confirm"):
-// read from what they typed, never from the agent, so it's their consent.
-export const PREAPPROVED = /\b(?:(?:don'?t|do not|no need to|without|needn'?t)\s+(?:(?:need|have)\s+to\s+)?(?:ask|asking|confirm|confirming|check(?:ing)? with)\b|go ahead\b|just (?:do|update|install)\b)/i;
-// The user's own message says no ("No, thanks", "not now", "don't update it"): nothing is updated or asked, whatever else is claimed.
+// The user's own words, read at the moment of the update, never the agent's claim. Their whole message is a short yes to the
+// offer ("yes", "update it", "yes, go ahead"); a yes with anything else attached ("go ahead and show me the steps") isn't one.
+export const ACCEPTED = /^\s*(?:(?:yes|yeah|yep|sure|please)\b[\s,.!]*)*(?:(?:please\s+)?(?:go ahead and\s+)?(?:update|upgrade)(?:\s+(?:it|them|now|for me|the wire agent(?:\s*(?:&|and)\s*skills)?))*|do it|go ahead)?[\s,.!]*(?:please|thanks|thank you)?[\s.!]*$/i;
+// Their choice of "Yes, update" in the question the plugin asked, as ask_user reports it.
+const CHOSE_YES = /^User responded:\s*Yes, update\s*$/i;
+// A message that asks for the update and says not to ask first ("Update the WIRE agent, you don't need to ask me"); never one
+// that asks how, for the steps or for an explanation.
+const NO_ASK = /\b(?:don'?t|do not|no need to|without|needn'?t)\s+(?:(?:need|have)\s+to\s+)?(?:ask|asking|confirm|confirming|check(?:ing)? with)\b/i;
+const STEPS = /\b(?:how|steps?|instructions?|manual(?:ly)?|myself|show me|tell me|explain)\b/i;
+export const preapproved = words => NO_ASK.test(words) && /\b(?:update|upgrade|install)\b/i.test(words) && !STEPS.test(words) && !REFUSED.test(words);
+// The user's own message says no ("No, thanks", "not now", "don't update it"): nothing is updated or asked, and the offer is gone.
 export const REFUSED = /^\s*(?:no|nope|nah)\s*(?:[.,!]|$)|^\s*(?:not now|not yet|later|never ?mind|cancel)\b|\b(?:don'?t|do not|never)\s+(?:update|upgrade|install)\b/i;
 
+// Updates wire@wire through Copilot's own commands (the catalog first, then the plugin), the way scripts/install-plugin.mjs
+// does for an existing install, and says the result. It checks the published catalog first: nothing to update is said at once.
+// It runs only on the user's yes to an offer it made: "Yes, update" chosen after its question in the same turn, or a short yes typed
+// as the very next message after its question or update note (no other turn between), or a request that already says not to ask.
+// `turn`: the user's turn now; `answers(turn)`: that turn's ask_user results.
 export async function updatePlugin({ run = args => runCli(copilotCli(), args), installed = installedVersion(), localCopy = null, latest = () => publishedVersion(),
-    userAgreed = false, said = "", chat = "this chat", consent = consentForPlugin, noticeOffer = () => takeNoticeOffer() } = {}) {
+    said = "", turn = null, answers = () => [], chat = "this chat", consent = consentForPlugin } = {}) {
     // One command per line; the last one ends in "wire@" on purpose, which reads as cut off unless it's said.
     if (localCopy) return { updated: false, answer: `${localCopy.notice}\n\n\`\`\`\n${localCopy.fix.split(/;\s*/).join("\n")}\n\`\`\`\n\nThe last command ends in "wire@" on purpose: it removes only the local copy and keeps wire@wire.` };
+    const words = String(said ?? "");
     const declined = `Nothing changed: the WIRE agent & skills stay at ${installed ? `v${installed}` : "the version you have"}.`;
-    if (REFUSED.test(String(said ?? ""))) {
-        await consent.clear(chat);
-        noticeOffer();
+    if (REFUSED.test(words)) {
+        consent.clear(chat);
         return { updated: false, answer: declined };
     }
     const published = await Promise.resolve().then(latest).catch(() => null);
     if (installed && published && compareVersions(installed, published) >= 0) {
-        await consent.clear(chat);
+        consent.clear(chat);
         return { updated: false, to: installed, published, answer: `The WIRE agent & skills are already the newest version (v${installed}).` };
     }
-    const approved = PREAPPROVED.test(String(said ?? ""));
-    // A yes counts after this plugin offered the update in this chat: its own question, or the update note an earlier answer ended with.
-    if (!approved && !(userAgreed && (await consent.take(chat) || noticeOffer()))) {
-        await consent.offer(chat);
+    const offer = Number.isInteger(turn) ? consent.get(chat) : null;
+    const repliedIn = at => [].concat(answers(at) ?? []).slice(offer?.answers ?? 0);
+    const chose = Boolean(offer?.question && offer.turn === turn && repliedIn(turn).some(text => CHOSE_YES.test(String(text ?? "").trim())));
+    // Typed as the next message, with no answer to the offer in between (a "No" chosen in ask_user is a decline).
+    const typed = Boolean(offer && offer.turn === turn - 1 && words.trim() && ACCEPTED.test(words) && !repliedIn(offer.turn).length);
+    if (!preapproved(words) && !chose && !typed) {
+        consent.offer(chat, { turn, answers: [].concat(answers(turn) ?? []).length, question: true });
         // One plain question: what changes, then yes or no.
         const from = installed ? ` from v${installed}` : "";
         const question = published ? `This updates the WIRE agent & skills in Copilot${from} to v${published}. WIRE itself doesn't change. Update now?`
@@ -170,9 +174,8 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
             declined,
             next: "Nothing has been updated. Required, in autopilot too: ask `question` once with ask_user, offering `choices`. If no answer comes (ask_user isn't available or the user is away), your whole reply is `question` as written, "
                 + "with nothing before or after it (no line about why you ask, that nothing changed or that they weren't there), and task_complete's summary is `closingSentence`, never the question again. "
-                + "Only after they choose \"Yes, update\", call wire_update again with userAgreed true; your reply is then that call's `answer`. If they choose \"No\", your whole reply is `declined`." };
-    }
-    await consent.clear(chat);
+                + "Only after they choose \"Yes, update\", call wire_update again; your reply is then that call's `answer`. If they choose \"No\", your whole reply is `declined`." };
+    }    await consent.clear(chat);
     const versionIn = listing => /wire@wire \(v([^)\s]+)\)/.exec(String(listing ?? ""))?.[1] ?? null;
     try {
         await run(["plugin", "marketplace", "update", "wire"]);
@@ -181,7 +184,7 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         if (now && installed && compareVersions(now, installed) === 1)
             return { updated: true, from: installed, to: now, answer: `Updated the WIRE agent & skills from v${installed} to v${now}. To use them, ${NEW_SESSION}.` };
         // "Newest" only when the published catalog says so: Copilot's update can finish without installing the version it offers.
-        const manual = `\n\nTo update them yourself, run this in a terminal, then ${NEW_SESSION}:\n\n\`\`\`\n${UPDATE_COMMAND}\n\`\`\``;
+        const manual = `\n\n${MANUAL}`;
         if (now && published && compareVersions(now, published) === -1)
             return { updated: false, to: now, published, answer: `Copilot's update finished, but the WIRE agent & skills are still v${now} and v${published} is published.${manual}` };
         if (!published) return { updated: false, to: now, answer: `Copilot's update finished${now ? ` and the WIRE agent & skills are v${now}` : ""}. WIRE couldn't read the published version to check for a newer one.${manual}` };
@@ -191,6 +194,6 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         const lines = String(error?.said || error?.message || "").split(/\r?\n/).map(text => text.trim()).filter(text => text && !/(\.\.\.|…)$/.test(text) && !/^warning\b/i.test(text));
         const said = lines.filter(text => /\b(fail\w*|error|could ?n[o']t|cannot|can't|unable|denied|not found|does not exist)\b/i.test(text)).at(-1) ?? lines.at(-1);
         const reason = error?.code === "ENOENT" ? "the Copilot CLI wasn't found on this computer" : said || "the update command failed";
-        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}.\n\nTo update them yourself, run this in a terminal, then ${NEW_SESSION}:\n\n\`\`\`\n${UPDATE_COMMAND}\n\`\`\`` };
+        return { updated: false, answer: `Couldn't update the WIRE agent & skills: ${reason.replace(/\.$/, "")}.\n\n${MANUAL}` };
     }
 }
