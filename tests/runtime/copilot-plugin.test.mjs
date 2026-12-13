@@ -3784,6 +3784,11 @@ test("a saved deck shows each failure's recorded text and statuses as WIRE kept 
         ["s-1", "c-1", "workiq-fetch", "/drives/{id}/items", { ...READ, message: "Access denied: the file is in a restricted library. Work IQ request ID for support: 5e1f-77." }],
         ["s-2", "c-2", "workiq-fetch", "/drives/{id}/items", { ...READ, message: "Access denied: sharing is turned off for <this> site." }],
         ["s-3", "c-3", "workiq-fetch", "/drives/{id}/items", { ...READ, message: "Access denied: sharing is turned off for <this> site." }],
+        // The same status and code with no text kept (privacy), older than the texts above.
+        ["s-0", "c-0", "workiq-fetch", "/drives/{id}/items", { ...READ, message: null, messageStatus: "sensitive-excluded" }],
+        // One call with text and a newer one without, for another tool: one each, whichever WIRE reads first.
+        ["s-7", "c-7", "workiq-retrieve", null, { codes: ["InternalError"], status: 500, message: "Internal error while reading the index.", messageStatus: "recorded" }],
+        ["s-8", "c-8", "workiq-retrieve", null, { codes: ["InternalError"], status: 500, message: null, messageStatus: "sensitive-excluded" }],
         // A real text that starts "Recorded", and an HTTP 404 only a returned entry recorded: never the call's own status.
         ["s-4", "c-4", "workiq-ask", null, { codes: [], status: null, message: "Recorded content was blocked by the tenant's data loss prevention policy.", messageStatus: "recorded", returned: [{ status: 404 }] }],
     ];
@@ -3801,7 +3806,7 @@ test("a saved deck shows each failure's recorded text and statuses as WIRE kept 
         res.setHeader("Content-Type", "application/json");
         if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
         if (req.url === "/api/session/release") return res.end("{}");
-        res.end(JSON.stringify({ revision: 1, scenarios, analytics: { unit: "Work IQ tool calls", totals: { total: 5, success: 1, failure: 4, unknown: 0 }, calls } }));
+        res.end(JSON.stringify({ revision: 1, scenarios, analytics: { unit: "Work IQ tool calls", totals: { total: 8, success: 1, failure: 7, unknown: 0 }, calls } }));
     });
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-deck-texts-"));
     try {
@@ -3813,6 +3818,11 @@ test("a saved deck shows each failure's recorded text and statuses as WIRE kept 
         const lines = [...bad.matchAll(/<text [^>]*class="(small strong|tiny)"[^>]*>([^<]*)<\/text>/g)].map(match => match[2]).join(" ");
         assert.ok(lines.includes("HTTP 403, code accessDenied"), "the call's status and code together");
         assert.ok(lines.includes("Access denied: sharing is turned off for &lt;this&gt; site.") && !html.includes("5e1f-77"), "the text whole and escaped, without a support request ID");
+        // WIRE groups calls by their text: each text with its own calls, and calls without text apart, in either order.
+        assert.ok(lines.includes("Access denied: the file is in a restricted library."), "a second text for the same status and code is shown too");
+        const entries = [...bad.matchAll(/>(HTTP [^<]*)<\/text>\s*<text[^>]*>(\d+ calls?)<\/text>\s*<text[^>]*>([^<]*)</g)].map(match => `${match[1]} | ${match[2]} | ${match[3]}`);
+        for (const entry of ["HTTP 403, code accessDenied | 2 calls | Access denied: sharing", "HTTP 403, code accessDenied | 1 call | Access denied: the file", "HTTP 403, code accessDenied | 1 call | workiq-fetch",
+            "HTTP 500, code InternalError | 1 call | Internal error while reading", "HTTP 500, code InternalError | 1 call | workiq-retrieve"]) assert.ok(entries.some(line => line.startsWith(entry)), `${entry} in ${entries.join(" / ")}`);
         assert.ok(lines.includes("Recorded content was blocked by the tenant's data loss prevention policy."), "a real text starting \"Recorded\" is kept");
         assert.ok(lines.includes("returned entry HTTP 404") && !/>HTTP 404[,<]/.test(bad), "a returned entry's status is said as that, never as the call's");
         assert.ok(!html.includes("private words"), "no prompt text");
@@ -4770,6 +4780,26 @@ test("a failure group spanning several requests never takes one request's line: 
         const single = result.guided.groups.find(group => group.count === 1);
         assert.deepEqual([single.kind, /record=interaction-bookmark-v2-0+2(?![0-9a-f])/.test(single.evidenceUrl ?? "")], ["service", true], String(single.evidenceUrl));
         assert.doesNotMatch(result.textResultForLlm, /delivery|Hidden request|interaction-bookmark-v2-0+9/, "nothing from the hidden card");
+    } finally { await server.close(); }
+});
+
+test("failed calls with the same status but different recorded messages, or none, are counted apart, each group with its own calls' message", async () => {
+    const row = (toolCallId, startedAt, message) => ({ scenarioId: "1", sourceSessionId: "chat-1", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "failure", status: 403,
+        workload: "Files", sourceOrigin: "app", failureReading: { status: 403, codes: ["accessDenied"], ...(message && { message }) } });
+    const call = (toolCallId, message) => ({ toolCallId, toolSucceeded: false, failureEvidence: { reason: "error-code-recorded", code: "accessDenied", diagnostic: { status: message ? "recorded" : "not-recorded", code: "accessDenied", ...(message && { message }) } }, resultEvidence: { statusCode: 403 } });
+    // Newest first in WIRE's order: a call without a message is the newest, so it can't lend its absence (or take a message) by being first.
+    const rows = [row("d", "2026-12-03T10:04:00Z", null), row("c", "2026-12-03T10:03:00Z", "Access denied: the file is in a restricted library."),
+        row("b", "2026-12-03T10:02:00Z", "Access denied: sharing is turned off."), row("a", "2026-12-03T10:01:00Z", "Access denied: sharing is turned off.")];
+    const data = { revision: 1, scenarios: [{ scenarioId: "1", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, toolCalls: rows.map(item => call(item.toolCallId, item.failureReading.message)),
+        userPrompt: { text: "Share the plan", sourceTimestamp: "2026-12-03T10:00:00Z" } }],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 4, success: 0, failure: 4, unknown: 0, successRate: { percent: 0 } }, calls: rows } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const { groups = [], otherGroups = [] } = await evidence.findFailures({ days: 7 });
+        const counted = [...groups, ...otherGroups].map(group => [group.count, group.message ?? null]).sort((p, q) => q[0] - p[0] || String(p[1]).localeCompare(String(q[1])));
+        assert.deepEqual(counted, [[2, "Access denied: sharing is turned off."], [1, "Access denied: the file is in a restricted library."], [1, null]], "every call counted once, under its own message");
     } finally { await server.close(); }
 });
 

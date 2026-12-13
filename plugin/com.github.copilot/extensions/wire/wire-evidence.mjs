@@ -793,7 +793,9 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
 function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const groups = new Map();
     for (const call of calls) {
-        const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
+        // Calls that recorded different messages, or a message and none, are never one group, even with the same status or signal: each
+        // group's message and count are its own calls'. WIRE's own reason (reasonKey) is unchanged for other uses.
+        const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded", call.failure?.message ?? ""].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
             message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],

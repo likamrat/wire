@@ -85,15 +85,7 @@ export function reasonOf(group) {
     if ("message" in group ? !message : !text || NOTE.test(text)) return null;
     return labelOf(group, message ?? text) ?? shortMessage(message ?? text);
 }
-// A group whose calls kept different error texts (WIRE's `messages`, each with its calls) as one group per text, so each
-// is shown whole with its own calls; calls left without text stay together. The counts still add up to the group's.
-function byMessage(group) {
-    if (!(group.messages?.length > 1)) return [group];
-    const kept = group.messages.filter(item => item?.message && item.count > 0), counted = kept.reduce((sum, item) => sum + item.count, 0);
-    const rest = group.count - counted;
-    return [...kept.map(item => ({ ...group, message: item.message, recorded: item.message, count: item.count, messages: null })),
-        ...(rest > 0 ? [{ ...group, message: null, recorded: null, count: rest, messages: null }] : [])];
-}// A recorded message longer than a summary slide holds keeps its first sentences whole, up to about two lines, and points
+// A recorded message longer than a summary slide holds keeps its first sentences whole, up to about two lines, and points
 // to The bad, which shows it in full; nothing is cut mid-word.
 const MESSAGE_ROOM = 140;
 // The opening of a long message, up to about two lines: its first sentences whole, or a first sentence too long on its
@@ -338,7 +330,7 @@ function bad(f, kitFor) {
     const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
     const gap = 24, top = 236, bottom = 852, p = 30;
     const heightFor = rows => (bottom - top - gap * (rows - 1)) / rows;
-    const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind).flatMap(byMessage), { messages: true })
+    const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind), { messages: true })
         .map(entry => findingOf({ reason: entry.reason, message: entry.message, note: entry.note, aside: entry.aside, where: entry.places.join(", "), right: plural(entry.calls, "call"), short: entry.tools.join(", ") }));
     // Cards at a width: each kind's entries in cards that hold them in full at full height.
     const cardsAt = cols => {

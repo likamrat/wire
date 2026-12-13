@@ -27,11 +27,10 @@ function recordedOf(group) {
     return group.summary ?? null;
 }
 
-// What a group's calls kept beyond its recorded line: the error text itself when WIRE says which it is (`message`, null for none),
-// each distinct text with its calls when they differ (`messages`), and statuses only a returned entry recorded, never the call's own.
+// What a group's calls kept beyond its recorded line: the error text itself when WIRE says which it is (`message`, null for none;
+// WIRE groups calls by their text, so one group is one text), and statuses only a returned entry recorded, never the call's own.
 function retained(group) {
-    return { ...("message" in group && { message: group.message ?? null }), ...(Array.isArray(group.messages) && group.messages.length && { messages: group.messages }),
-        returnedStatuses: group.returnedStatuses ?? [] };
+    return { ...("message" in group && { message: group.message ?? null }), returnedStatuses: group.returnedStatuses ?? [] };
 }
 
 // The days a group's "when" names ("Oct 27", "Nov 10 to Dec 1", "Nov 9–Nov 23, 2026", "Dec 9, 2025 to Dec 9, 2026"), as dates
