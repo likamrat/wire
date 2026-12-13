@@ -54,9 +54,11 @@ skill and agent it ships actually loads:
 Keep this development check apart from eval validity. A skill or agent missing
 from the right, cleanly installed candidate is a product defect: it blocks
 qualification and goes to its owner, whatever chat exposed it. A trial run with
-the wrong install (an older plugin or another build) or with account context it
-didn't intend is invalid: it earns no product grade either way, and whether to
-run it again is the eval owner's decision.
+the wrong install (an older plugin or another build), on the wrong account, or
+with content the test setup injected is invalid: it earns no product grade either
+way, and whether to run it again is the eval owner's decision. What the Copilot
+app adds to every chat by itself is not grounds to invalidate a run; see
+[eval rounds](../../wire-coordination/references/eval-rounds.md#what-counts-as-contamination).
 
 ## Replace only under actual authority
 

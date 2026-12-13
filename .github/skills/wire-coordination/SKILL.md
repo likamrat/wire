@@ -1,6 +1,6 @@
 ---
 name: wire-coordination
-description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers and deciding which changes enter a combined build.
+description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers, deciding which changes enter a combined build, and running or changing plugin eval rounds.
 license: MIT
 ---
 
@@ -23,6 +23,8 @@ published source.
 
 For successor preparation, activation or worker replacement, read
 [takeover](references/takeover.md) before changing ownership.
+For running, grading or reporting a plugin eval round, or changing how rounds
+run, read [eval rounds](references/eval-rounds.md).
 Reading this skill alone neither appoints a coordinator nor grants operations.
 
 **Ready:** the outcome, responsible owner, actual authority and next action are
