@@ -4851,9 +4851,17 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         const guided = (await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read)).guided;
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
         assert.equal(guided.closingSentence, `Copilot session ID: ${session} (this chat's own ID in Copilot).`);
-        // Not asked: no IDs and no read. Hidden: refused before any ID is read.
+        // Not asked by name: the IDs are still there for a question about which request or chat something belongs to, but not required
+        // and not the closing sentence. Hidden: refused before any ID is read.
         asked.length = 0;
-        assert.equal((await evidence.getInteraction({ interactionId: "1" })).idLines, undefined);
+        assert.equal(calendarWeek("wire_get_interaction", {}, "Which error ID goes with this call?", evidence).idsAsked, true);
+        const plain = await evidence.getInteraction({ interactionId: "1" });
+        assert.equal(plain.idLines, read.idLines);
+        const unasked = (await toolResult("wire_get_interaction", { interactionId: "1" }, async () => plain)).guided;
+        assert.match(unasked.present, /`idLines` holds this request's identifiers\. When the question is about which chat, request or model call something belongs to/);
+        assert.doesNotMatch(unasked.present, /Required: the question asks for request or session IDs/);
+        assert.notEqual(unasked.closingSentence, guided.closingSentence, "an unasked ID never closes the answer");
+        asked.length = 0;
         await assert.rejects(evidence.getInteraction({ interactionId: "2", idsAsked: true }), /hid this interaction/);
         assert.deepEqual(asked, []);
         // A WIRE without this read: the session ID it already shows, and the model request said to be unavailable, never guessed.
@@ -4916,8 +4924,8 @@ test("asked for IDs, each Copilot chat error gives its own Copilot service reque
         assert.ok(!lines[1].includes("service-request-fixture"), "never on the Work IQ call's line");
         assert.match((await evidence.getInteraction({ interactionId: "2", idsAsked: true })).idLines, /\n- Copilot chat errors: none recorded in this request$/);
         assert.match((await evidence.getInteraction({ interactionId: "3", idsAsked: true })).idLines, /\n- Copilot chat errors: none seen; part of this request wasn't read$/);
-        // Not asked: neither ID reaches the result in any field.
-        assert.doesNotMatch(JSON.stringify(await evidence.getInteraction({ interactionId: "1" })), /service-request-fixture|provider-call-fixture/);
+        // Each error's IDs stay on its own line, never a Work IQ call's, whether or not the question named IDs.
+        assert.match((await evidence.getInteraction({ interactionId: "1" })).idLines, /Copilot service request ID service-request-fixture; provider call ID provider-call-fixture$/m);
     } finally { await server.close(); }
 });
 test("asked which model and effort a prompt used, a request read answers about that prompt first, from its own model requests, never the chat's starting setting", async () => {

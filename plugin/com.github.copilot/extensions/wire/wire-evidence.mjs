@@ -120,7 +120,7 @@ export function calendarWeek(name, input, words, evidence) {
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
-    if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing))[ -]?ids?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
+    if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing)|call|error)[ -]?ids?\b|\bidentifiers?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
     // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
     if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
     // Effort asked about: a request read adds the effort Copilot recorded on each model request, beside the chat's starting effort.
@@ -1387,7 +1387,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, idsAsked = false, experimentAsked = false, effortAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, workIqAsked = false, experimentAsked = false, effortAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1432,8 +1432,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
-                // Asked for request or session IDs: the IDs Copilot shows for this one interaction, read for it alone.
-                ...(idsAsked && { idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local) }),
+                // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
+                // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
+                idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
                 ...(experimentAsked && own.length && { experimentLines: [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
