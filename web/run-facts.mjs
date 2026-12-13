@@ -49,6 +49,7 @@ export function createRunFacts() {
         "agent-selected": { agentName: name, agentDisplayName: name },
         "agent-deselected": {},
         "sub-agent-ended": { agentName: name, agentDisplayName: name, toolCallId: id, outcome: code, error: message },
+        "skill-loaded": { skillName: name, source: code, trigger: code, pluginName: name },
     };
 
     function keptRunEvent(value) {
@@ -60,15 +61,28 @@ export function createRunFacts() {
             ...pick(value, EVENT_FIELDS[value.kind]) };
     }
 
+    // The skills the main agent loaded earlier in the chat, as kept with one request. Null: not kept.
+    const SKILL_LOAD = { skillName: name, source: code, trigger: code, pluginName: name };
+    function keptEarlierSkills(value) {
+        if (!plain(value) || typeof value.complete !== "boolean" || !Array.isArray(value.loads)) return null;
+        const loads = value.loads.slice(0, 64).filter(load => plain(load) && id(load.eventId) && instant(load.at) && name(load.skillName))
+            .map(load => ({ eventId: load.eventId, at: load.at, ...pick(load, SKILL_LOAD) }));
+        return { complete: value.complete, omitted: count(value.omitted) ?? 0, loads };
+    }
+
     // A run's kept facts, read back: only well-formed values survive.
     function keptRunFacts(value) {
         if (!plain(value) || value.version !== RUN_FACTS_VERSION || !Array.isArray(value.events)) return null;
         const events = value.events.slice(0, EVENT_CAP).map(keptRunEvent);
         if (events.some(event => !event)) return null;
+        const earlierSkills = keptEarlierSkills(value.earlierSkills);
         return { version: RUN_FACTS_VERSION, seenFromPrompt: value.seenFromPrompt === true, gaps: value.gaps === true,
             closedBy: ["next-prompt", "history-gap"].includes(value.closedBy) ? value.closedBy : null,
             closedAt: instant(value.closedAt) ? value.closedAt : null, lastWorkAt: instant(value.lastWorkAt) ? value.lastWorkAt : null,
-            omittedEvents: count(value.omittedEvents) ?? 0, events };
+            omittedEvents: count(value.omittedEvents) ?? 0, events,
+            // Absent: read before WIRE kept skill loads.
+            ...(typeof value.skillsFromPrompt === "boolean" ? { skillsFromPrompt: value.skillsFromPrompt } : {}),
+            ...(earlierSkills ? { earlierSkills } : {}) };
     }
 
     const AGENT_BASES = new Set(["sub-agent-start", "agent-selection", "no-selection-recorded", "selection-not-kept", "sub-agent-start-not-kept"]);
@@ -98,7 +112,9 @@ export function createRunFacts() {
         return { version: RUN_FACTS_VERSION, seenFromPrompt: a.seenFromPrompt, gaps: a.gaps || b.gaps,
             closedBy: a.closedBy ?? b.closedBy, closedAt: a.closedBy ? a.closedAt : b.closedAt,
             lastWorkAt: later(a.lastWorkAt, b.lastWorkAt),
-            omittedEvents: a.omittedEvents + b.omittedEvents + Math.max(0, events.length - EVENT_CAP), events: events.slice(0, EVENT_CAP) };
+            omittedEvents: a.omittedEvents + b.omittedEvents + Math.max(0, events.length - EVENT_CAP), events: events.slice(0, EVENT_CAP),
+            ...(a.skillsFromPrompt ?? b.skillsFromPrompt) !== undefined ? { skillsFromPrompt: a.skillsFromPrompt ?? b.skillsFromPrompt } : {},
+            ...(a.earlierSkills ?? b.earlierSkills) ? { earlierSkills: a.earlierSkills ?? b.earlierSkills } : {} };
     }
 
     // A known agent beats a call read before its agent was known; a recorded fact is never replaced by a weaker one.
@@ -399,9 +415,49 @@ export function createRunFacts() {
         return { requests, distinct, plain: plainText };
     }
 
+    // The skills Copilot recorded loading: for this request (main agent or a sub-agent), and earlier in the chat by the main agent.
+    // Only a recorded load counts. A skill that's installed but wasn't loaded, or instructions read some other way, isn't one.
+    // Copilot's record doesn't name the call a skill was loaded for, so a load is never tied to one call.
+    const SKILL_FROM = { project: "this project's skills", inherited: "a parent folder's skills", "personal-copilot": "your personal skills",
+        "personal-agents": "your personal skills", custom: "a custom skills folder", builtin: "built into Copilot", remote: "your organization's skills",
+        sdk: "supplied by the app", mcp: "an MCP server" };
+    const SKILL_BY = { "user-invoked": "you asked for it", "agent-invoked": "Copilot chose it", "context-load": "loaded with its agent" };
+    const SKILL_MEANING = "Only skills Copilot recorded loading count. An installed skill that wasn't loaded, or a guide read some other way, isn't a load.";
+    function skillLoad(event) {
+        const from = event.source === "plugin" || event.pluginName ? event.pluginName ? `plugin ${event.pluginName}` : "a plugin"
+            : event.source ? SKILL_FROM[event.source] ?? `“${words(event.source)}”` : null;
+        const by = event.trigger ? SKILL_BY[event.trigger] ?? `“${words(event.trigger)}”` : null;
+        const agent = event.scope === "sub-agent" ? `by ${event.agentName ? `sub-agent ${event.agentName}` : "a sub-agent"}` : null;
+        const notes = [from, by, agent].filter(Boolean);
+        return { eventId: event.eventId, at: event.at, skillName: event.skillName, source: event.source ?? null, trigger: event.trigger ?? null,
+            pluginName: event.pluginName ?? null, scope: event.scope ?? "main", agentName: event.agentName ?? null,
+            text: `${event.skillName}${notes.length ? ` (${notes.join(", ")})` : ""}` };
+    }
+    function skillsReading(record) {
+        const facts = keptRunFacts(record?.runFacts);
+        if (!facts || facts.skillsFromPrompt === undefined) {
+            const text = "Not kept: WIRE read this request before it kept which skills Copilot loaded";
+            return { kept: false, text, plain: { loaded: text, earlier: "Not kept" }, meaning: SKILL_MEANING };
+        }
+        const complete = facts.skillsFromPrompt && !facts.gaps && facts.closedBy !== "history-gap" && facts.omittedEvents === 0;
+        const loaded = facts.events.filter(event => event.kind === "skill-loaded" && event.skillName).map(skillLoad);
+        // The most recent load of each skill before this request.
+        const prior = facts.earlierSkills, distinct = new Map();
+        for (const load of prior?.loads ?? []) distinct.set(JSON.stringify([load.skillName, load.source ?? null, load.pluginName ?? null]), load);
+        const earlierLoads = [...distinct.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map(load => skillLoad({ ...load, scope: "main" }));
+        const earlier = !prior ? { kept: false, complete: false, loaded: [], text: "Not kept" }
+            : { kept: true, complete: prior.complete && prior.omitted === 0, loaded: earlierLoads,
+                text: earlierLoads.length ? `${earlierLoads.map(load => load.text).join("; ")}${prior.omitted ? `; ${prior.omitted} older not listed` : ""}`
+                    + `${prior.complete ? "" : "; WIRE didn't read this chat from its start, so there may be others"}`
+                    : prior.complete ? "None earlier in this chat" : "Not known: WIRE didn't read this chat from its start" };
+        return { kept: true, complete, loaded, earlier, meaning: SKILL_MEANING,
+            plain: { loaded: loaded.length ? `${loaded.map(load => load.text).join("; ")}${complete ? "" : "; part of this request wasn't read, so there may be more"}`
+                : complete ? "None recorded for this request" : "None seen; part of this request wasn't read", earlier: earlier.text } };
+    }
+
     // Everything one interaction carries, for the snapshot every surface reads: the run, its trims, and each call's agent and ender.
     function interactionRunFacts(record, { requestEffort } = {}) {
-        return { version: 1, run: runReading(record), historyTrims: historyTrims(record),
+        return { version: 1, run: runReading(record), historyTrims: historyTrims(record), skills: skillsReading(record),
             ...(requestEffort ? { requestEffort: requestEffortSummary(requestEffort) } : {}),
             calls: Object.fromEntries((record?.toolCalls ?? []).filter(call => typeof call?.toolCallId === "string")
                 .map(call => [call.toolCallId, { agent: callAgentReading(call), endedBy: callEndedBy(call),
@@ -409,9 +465,9 @@ export function createRunFacts() {
     }
 
     return { RUN_FACTS_VERSION, CALL_AGENT_VERSION, EVENT_CAP, keptRunFacts, keptRunEvent, keptCallAgent, mergeRunFacts, strongerCallAgent,
-        runEnding, historyTrims, runReading, callAgentReading, callEndedBy, rowRunFacts, summarizeRunFacts, interactionRunFacts, requestEffortReadings, requestEffortSummary };
+        runEnding, historyTrims, runReading, skillsReading, callAgentReading, callEndedBy, rowRunFacts, summarizeRunFacts, interactionRunFacts, requestEffortReadings, requestEffortSummary };
 }
 
 const facts = createRunFacts();
 export const { RUN_FACTS_VERSION, CALL_AGENT_VERSION, EVENT_CAP, keptRunFacts, keptRunEvent, keptCallAgent, mergeRunFacts, strongerCallAgent,
-    runEnding, historyTrims, runReading, callAgentReading, callEndedBy, rowRunFacts, summarizeRunFacts, interactionRunFacts, requestEffortReadings, requestEffortSummary } = facts;
+    runEnding, historyTrims, runReading, skillsReading, callAgentReading, callEndedBy, rowRunFacts, summarizeRunFacts, interactionRunFacts, requestEffortReadings, requestEffortSummary } = facts;

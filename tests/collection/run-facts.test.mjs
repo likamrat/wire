@@ -8,7 +8,7 @@ import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { createRunFold, retainRunEvent } from "../../lib/run-facts.mjs";
-import { runReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts, requestEffortReadings, interactionRunFacts } from "../../web/run-facts.mjs";
+import { runReading, skillsReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts, requestEffortReadings, interactionRunFacts } from "../../web/run-facts.mjs";
 
 // Invented chat, in the persisted event shapes of the Copilot SDK's session-events schema.
 const sourceId = "55555555-5555-4555-8555-555555555555";
@@ -168,6 +168,89 @@ test("an interaction saved before WIRE kept run facts gets them from history sti
     assert.deepEqual(state.evidence.map(kept), fresh.state.evidence.map(kept));
     assert.equal(runReading(state.evidence.find(record => record.userPrompt.sourceEventId === "p1")).complete, true);
     assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+});
+
+// Three requests: the main agent loads a plugin skill, then a sub-agent loads its own, then nothing is loaded. One skill is only installed.
+function skillChat() {
+    const now = Date.now() - 90000;
+    let n = 0;
+    const event = (id, type, data, extra = {}) => ({ id, type, timestamp: new Date(now + 100 * ++n).toISOString(), data, ...extra });
+    const call = k => [
+        event(`start-${k}`, "tool.execution_start", { toolCallId: `call-${k}`, toolName: "workiq-fetch", mcpToolName: "fetch", mcpServerName: "workiq",
+            turnId: "turn", arguments: { entityUrls: [`/me/messages/invented-${k}`] } }),
+        event(`end-${k}`, "tool.execution_complete", { toolCallId: `call-${k}`, turnId: "turn", success: true, result: { content: "{}" } }),
+    ];
+    const skill = (id, data, extra) => event(id, "skill.invoked", { content: "Invented skill instructions.", description: "Invented skill description.",
+        path: "C:\\Users\\invented\\skills\\SKILL.md", arguments: "invented arguments", allowedTools: ["invented-tool"], ...data }, extra);
+    return [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString(), copilotVersion: "1.0.300" }),
+        event("catalog", "session.skills_loaded", { skills: [{ name: "installed-only", description: "Invented.", source: "personal-copilot", enabled: true, userInvocable: true }] }),
+        event("p1", "user.message", { content: "Analyze my invented mail.", messageId: "m1" }),
+        event("t1", "assistant.turn_start", { turnId: "turn" }),
+        skill("load-1", { name: "wire-analyze", source: "plugin", pluginName: "wire", trigger: "agent-invoked" }),
+        ...call(1),
+        event("p2", "user.message", { content: "Ask a helper.", messageId: "m2" }),
+        event("t2", "assistant.turn_start", { turnId: "turn" }),
+        event("task-start", "tool.execution_start", { toolCallId: "task", toolName: "task", turnId: "turn", arguments: {} }),
+        event("sub-start", "subagent.started", { toolCallId: "task", agentName: "explore", agentDisplayName: "Explore" }, { agentId: "child" }),
+        event("sub-turn", "assistant.turn_start", { turnId: "sub", parentToolCallId: "task" }, { agentId: "child" }),
+        skill("load-2", { name: "research-notes", source: "personal-copilot", trigger: "context-load" }, { agentId: "child" }),
+        ...call(2),
+        event("p3", "user.message", { content: "One more.", messageId: "m3" }),
+        event("t3", "assistant.turn_start", { turnId: "turn" }),
+        ...call(3),
+    ];
+}
+
+test("each request keeps the skills Copilot recorded loading for it, apart from earlier loads in the chat and installed skills", async t => {
+    const app = await installation(t, skillChat());
+    const { state, byPrompt } = await settle(app);
+    const [one, two, three] = ["p1", "p2", "p3"].map(prompt => skillsReading(byPrompt.get(prompt)));
+
+    assert.deepEqual([one.plain.loaded, one.plain.earlier], ["wire-analyze (plugin wire, Copilot chose it)", "None earlier in this chat"]);
+    assert.deepEqual([two.plain.loaded, two.plain.earlier],
+        ["research-notes (your personal skills, loaded with its agent, by sub-agent explore)", "wire-analyze (plugin wire, Copilot chose it)"]);
+    assert.deepEqual([three.complete, three.plain.loaded, three.plain.earlier], [true, "None recorded for this request",
+        "wire-analyze (plugin wire, Copilot chose it)"], "a sub-agent's skill isn't the chat's; nothing loaded for this request is none, from a whole read");
+    assert.deepEqual(one.loaded.map(load => [load.skillName, load.source, load.trigger, load.pluginName, load.scope]),
+        [["wire-analyze", "plugin", "agent-invoked", "wire", "main"]]);
+
+    // The same reading reaches the reader and the WIRE agent through the snapshot.
+    const shown = (await currentStatePayload(app.context, state)).scenarios.find(item => item.userPrompt?.sourceEventId === "p2");
+    assert.deepEqual(shown.runFactsReading.skills, two);
+
+    // Only the name, where it came from, what triggered it and the plugin: never its content, description, path or arguments,
+    // and an installed skill Copilot didn't load is never a load.
+    const saved = JSON.stringify(state.evidence) + await fs.readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8");
+    for (const text of ["Invented skill instructions", "Invented skill description", "SKILL.md", "invented arguments", "invented-tool", "installed-only"]) {
+        assert.equal(saved.includes(text), false, text);
+    }
+    // Saved before WIRE kept skill loads: not kept, never none.
+    const { skillsFromPrompt: _s, earlierSkills: _e, ...older } = byPrompt.get("p3").runFacts;
+    assert.deepEqual([skillsReading({ runFacts: older }).kept, skillsReading({ runFacts: older }).plain.loaded],
+        [false, "Not kept: WIRE read this request before it kept which skills Copilot loaded"]);
+});
+
+test("a chat WIRE was already reading keeps skill loads only from requests it reads from then on", async t => {
+    const events = skillChat(), split = events.findIndex(e => e.id === "p2");
+    const app = await installation(t, events.slice(0, split));
+    await settle(app);
+    // An older WIRE kept run facts for this chat, but not skill loads; this WIRE starts after the update.
+    await app.collector.close();
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
+    const { skillsSince: _s, chatSkills: _c, ...olderState } = index.sources[sourceId].runFactsState;
+    index.sources[sourceId].runFactsState = olderState;
+    await fs.writeFile(indexFile, JSON.stringify(index));
+    await fs.appendFile(app.file, encoded(events.slice(split)));
+    const collector = await createCollector(app.context, { timers: false });
+    t.after(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    const { byPrompt } = await settle({ ...app, collector });
+    const two = skillsReading(byPrompt.get("p2"));
+    assert.deepEqual([two.complete, two.plain.loaded], [true, "research-notes (your personal skills, loaded with its agent, by sub-agent explore)"]);
+    assert.equal(two.plain.earlier, "wire-analyze (plugin wire, Copilot chose it); WIRE didn't read this chat from its start, so there may be others",
+        "with the chat's earlier loads not all kept, a load WIRE still holds is listed and the list isn't claimed complete");
 });
 
 test("an ending that later work superseded isn't the ending, and a final reply is", () => {
