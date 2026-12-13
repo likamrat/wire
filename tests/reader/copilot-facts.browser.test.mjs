@@ -217,3 +217,41 @@ test("Call details gives Copilot's experiment signal for each call: present, no 
     await expect(reader).not.toContainText(/treatment|assigned|experiment name/i);
     assert.deepEqual(errors, []);
 });
+
+test("the reader shows the effort Copilot recorded on each call's model request apart from the chat's starting effort", { timeout: 60000 }, async t => {
+    const cleanup = [];
+    let runtime, browser;
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    const [kept, older] = records();
+    // The debug-facts producer's per-request effort reading, as the snapshot carries it (its own test proves the production).
+    const effort = { large: { status: "recorded", effort: "medium", model: "invented-model", at: "2026-09-30T12:00:00.800Z", plain: "Medium effort, recorded on the model request that made this call" },
+        failed: { status: "not-recorded", effort: null, model: "invented-model", at: "2026-09-30T12:00:05.500Z", plain: "Not recorded: Copilot's record of the model request behind this call has no effort level" },
+        measured: { status: "unlinked", reason: "no-link", effort: null, model: null, at: null, plain: "Not linked: Copilot's records don't tie this call to one model request" } };
+    const summary = { requests: [{ at: "2026-09-30T12:00:00.800Z", model: "invented-model", effort: "medium", status: "recorded", linkedCalls: 1 },
+        { at: "2026-09-30T12:00:05.500Z", model: "invented-model", effort: null, status: "not-recorded", linkedCalls: 1 }],
+        distinct: ["medium"], plain: "Effort on this request's 2 model calls: medium (1), not recorded (1)" };    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [kept, older]);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/api/snapshot", async route => {
+        const response = await route.fetch(), body = await response.json();
+        await route.fulfill({ response, json: { ...body, scenarios: body.scenarios.map(s => s.scenarioId !== "facts-kept" ? s : { ...s, runFactsReading: { ...s.runFactsReading,
+            requestEffort: summary, calls: Object.fromEntries(Object.entries(s.runFactsReading.calls).map(([id, value]) => [id, { ...value, requestEffort: effort[id] }])) } }) } });
+    });
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    await page.locator('.request-row[data-view-key="request:facts-kept"] .card-glance-open').press("Enter");
+    const reader = page.locator("#requestContent"), call = id => reader.locator(`[data-tool-call-id="${id}"]`);
+    await call("large").waitFor();
+    for (const id of ["large", "failed", "measured"]) if (await call(id).locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call(id).locator(".reader-call-toggle").click();
+    await expect(call("large").locator(".reader-call-run")).toContainText("Effort usedMedium effort, recorded on the model request that made this call (invented-model)");
+    await expect(call("failed").locator(".reader-call-run")).toContainText("Effort usedNot recorded: Copilot's record of the model request behind this call has no effort level");
+    await expect(call("measured").locator(".reader-call-run")).toContainText("Effort usedNot linked: Copilot's records don't tie this call to one model request");
+    await expect(reader.locator(".reader-call-agent, .reader-large-result").filter({ hasText: /effort/i })).toHaveCount(0);
+    const source = reader.locator('[data-reader-section="source"]');
+    await source.getByRole("button", { name: "Source details", exact: true }).click();
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Starting effort: High");
+    await expect(source.locator(".reader-effort-used")).toHaveText("Effort usedEffort on this request's 2 model calls: medium (1), not recorded (1)");
+    assert.deepEqual(errors, []);
+});

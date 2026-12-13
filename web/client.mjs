@@ -7810,6 +7810,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
         if (setup) readerFacts.append(fields([["Copilot version", setup.kept ? setup.copilotVersion ?? "Not recorded" : "Not kept"]]));
+        // What the request's model calls actually ran at, only when it isn't simply the starting effort again.
+        const used = isSelected ? scenario.runFactsReading?.requestEffort : null;
+        if (used?.plain && used.distinct?.length && (!setup?.kept || !setup.reasoningEffort
+            || used.distinct.length !== 1 || used.distinct[0] !== setup.reasoningEffort)) {
+            const usedFact = fields([["Effort used", used.plain]]);
+            usedFact.classList.add("reader-effort-used");
+            modelFact.after(usedFact);
+        }
         const workIqFacts = isSelected ? workIqSourceFields(scenario, origin, selectedOrdinals) : null;
         if (workIqFacts) readerFacts.append(workIqFacts);
         // What else Copilot recorded while this request ran: history trims, model switches, its errors with the IDs its
@@ -8122,7 +8130,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 details.classList.add("reader-copilot-details");
                 expert.append(details);
             }
-            const runFields = fields([["Agent", callRun?.agent?.text], ["Ended by", callRun?.endedBy?.text], ["Next page", pattern?.plain?.nextPage]]);
+            const runFields = fields([["Agent", callRun?.agent?.text], ["Ended by", callRun?.endedBy?.text], ["Next page", pattern?.plain?.nextPage],
+                // The effort Copilot recorded on the model request that made this call, with that request's model; never the chat's starting effort.
+                ["Effort used", callRun?.requestEffort?.plain ? callRun.requestEffort.plain
+                    + (callRun.requestEffort.model ? ` (${screenModelName(callRun.requestEffort.model).label})` : "") : null]]);
             runFields.classList.add("reader-call-run");
             if (runFields.childElementCount) expert.append(runFields);
             const input = recordedInput(tool, visibility);
