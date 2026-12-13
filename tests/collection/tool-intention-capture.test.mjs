@@ -8,7 +8,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import { BOARD_ID } from "../../lib/evidence.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, resolveDataDir } from "../../lib/store.mjs";
-import { executeIntentionAction, intentionReadModel } from "../../lib/tool-intentions.mjs";
+import { captureIntentionsFor, commitToolIntentions, executeIntentionAction, intentionReadModel } from "../../lib/tool-intentions.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { selectPersonalEvaluationCleanup } from "../../lib/personal-evaluation.mjs";
 import { finalizePersonalEvaluationCleanup } from "../../lib/assessment-read-model.mjs";
@@ -120,6 +120,28 @@ test("call descriptions are saved by default from the collector's start, stay of
     await appendFile(file, lines(call("call-deleted", "SYNTH_INTENTION_DELETED_WITH_ACTIVITY")));
     await collector.collectNow();
     assert.deepEqual((await loadBoardState(context)).toolIntentions.items.map(item => item.text), ["SYNTH_INTENTION_DELETED_WITH_ACTIVITY"]);
+
+    // A source withdrawn or replaced (or an account change) after a read: nothing from that read is committed or shown.
+    state = await loadBoardState(context);
+    const cycle = captureIntentionsFor(state, source(state)), late = text => ({ sourceSessionId: sourceId, toolCallId: "call-on", text, recordedAt: new Date().toISOString() });
+    const superseded = Object.assign(new Error("Collection was superseded."), { code: "collection_acquisition_superseded" });
+    await assert.rejects(commitToolIntentions(context, [late("SYNTH_SUPERSEDED_READ")], { ...cycle, assertCurrent: () => { throw superseded; } }), superseded);
+    const replaced = { ...late("SYNTH_READ_FROM_REPLACED_SOURCE"), sourceConfigRef: `sourceconfig-${"f".repeat(32)}` };
+    assert.equal((await commitToolIntentions(context, [replaced], cycle)).counts.excluded, 1, "A description carried from another source's read is dropped");
+    for (const never of ["SYNTH_SUPERSEDED_READ", "SYNTH_READ_FROM_REPLACED_SOURCE"]) assert.deepEqual(await kept(never), [], `${never} is never written`);
+    assert.equal((await commitToolIntentions(context, [late("SYNTH_CURRENT_READ")], cycle)).counts.captured, 1, "The same call from the current source's read is kept");
+
+    // A newly approved or changed source moves the start to now: what's saved stays, and nothing that source recorded earlier is taken.
+    const prior = (await loadBoardState(context)).toolIntentions, newSource = { available: true, sourceConfigRef: `sourceconfig-${"e".repeat(32)}` };
+    const earlier = { ...late("SYNTH_NEW_SOURCE_EARLIER"), toolCallId: "call-off" };
+    const newCycle = captureIntentionsFor(await loadBoardState(context), newSource);
+    assert.equal(newCycle.start.kind, "source");
+    earlier.recordedAt = new Date(Date.parse(newCycle.start.at) - 1).toISOString();
+    assert.equal((await commitToolIntentions(context, [earlier], newCycle)).counts.excluded, 1, "A new source's description from before its start is never taken");
+    const moved = (await loadBoardState(context)).toolIntentions;
+    assert.equal(moved.consent.revision, prior.consent.revision);
+    assert.equal(moved.consent.grantedAt, newCycle.start.at, "The start moves to the new source's first read");
+    assert.deepEqual(moved.items, prior.items, "Saved descriptions stay");
     const preview = await deletion.preview("owner", { scope: "all", timeContext: { timeZone: "UTC", locale: "en-US" } });
     await deletion.confirm("owner", { operationId: preview.operationId, confirmed: true });
     state = await loadBoardState(context);
