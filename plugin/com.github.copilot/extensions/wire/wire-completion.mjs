@@ -79,7 +79,8 @@ const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own turn, never shown to the user. The app shows the
 // WIRE agent's message in the conversation, so it is the answer: posting it again would show the user the same answer twice.
 export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again or re-list it. "
-    + "Your one sentence (your message, or in autopilot task_complete's summary, with no message) is that answer's main finding with its figure: never empty or \"Done.\", never a pointer to the answer and never the answer re-listed. ";
+    + "Your one sentence (your message, or in autopilot task_complete's summary, with no message) is that answer's main finding with its figure: never empty or \"Done.\", never a pointer to the answer and never the answer re-listed. "
+    + "An answer with no finding of that kind (what WIRE can do, with prompts to try) gets one short sentence that neither repeats its opening line nor re-lists what it covers. ";
 // WIRE's first setup started under the WIRE agent (wire-setup-flow.mjs TOOL_SETUP.started, the one setup line). The WIRE agent
 // opens the WIRE panel and tells the user that line itself: then Copilot adds nothing, and in autopilot its closing summary is the
 // line's first sentence. Only a raw hand-back that told the user nothing (an empty reply, or a note written to Copilot) gets the

@@ -3004,6 +3004,9 @@ test("the WIRE agent opens only WIRE pages it could have produced", () => {
     assert.equal(safeView(views.request(BOOKMARK)), `/request?record=${BOOKMARK}`);
     for (const unsafe of ["https://example.com/analyze", "//example.com/analyze", "/api/export", "/analyze?token=x", "/request?record=../x",
         "/analyze?from=yesterday", "/analyze#x", "analyze"]) assert.equal(safeView(unsafe), null, unsafe);
+    // Opening an answer's view in WIRE is that view only: never the collection report that opening WIRE itself gets.
+    const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    assert.match(agent, /Asking to open an answer, view, period or card in WIRE \("open it in WIRE", "show me that in WIRE"\) isn't that: open that view and say in one line what it shows \(its dates\), with no collection status/);
 });
 
 test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this card' from WIRE", async () => {
@@ -4314,6 +4317,9 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: { totals: { calls: 2 } } }) })).prompts[0], active);
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /call `wire_suggest_prompts` once and call no other tool\. Reply with this list as written, then the result's `promptsBlock` as written, last/);
+    // In autopilot the closing summary is shown after the list: it never repeats the list's opening line.
+    assert.match(agent, /In autopilot, task_complete's summary never repeats the list's first line or re-lists what it covers/);
+    assert.doesNotMatch(agent, /complete with the list's first line/);
 });
 test("the plugin's version and marketplace pin follow the WIRE release", async () => {
     const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
