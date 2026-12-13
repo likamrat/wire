@@ -184,8 +184,8 @@ const handlers = {
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
     wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
-    // Asks first (wire-version.mjs): the first call returns the question; a later call with the user's yes runs the update.
-    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, userAgreed: input?.userAgreed === true, said: completion.words(), chat: session?.sessionId ?? "this chat" })) }),
+    // Asks first (wire-version.mjs): it runs only on the user's own yes to its question or update note, read from their turn.
+    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, said: completion.words(), turn: completion.turn(), answers: at => completion.answers(at), chat: session?.sessionId ?? "this chat" })) }),
 };
 // Whether a newer WIRE agent & skills is published, or WIRE and they are out of step: checked once in the background, said once.
 const versionNotice = createVersionNotice({
@@ -206,7 +206,7 @@ function tool(definition) {
             // Read after the answer is ready, waiting briefly for a check still running, so the first answer carries it.
             const note = NO_NOTICE.has(definition.name) || supporting ? null : () => versionNotice.settled(NOTICE_WAIT_MS);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}), { note });
-            if (result.resultType === "success" && result.guided?.updateNote) versionNotice.shown();
+            if (result.resultType === "success" && result.guided?.updateNote) versionNotice.shown({ chat: session?.sessionId ?? "this chat", turn: completion.turn(), answers: completion.answers().length });
             completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;
         },
