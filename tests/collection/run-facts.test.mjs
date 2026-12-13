@@ -253,6 +253,33 @@ test("a chat WIRE was already reading keeps skill loads only from requests it re
         "with the chat's earlier loads not all kept, a load WIRE still holds is listed and the list isn't claimed complete");
 });
 
+test("updating from the previous release fills skill loads through the once-per-chat read, and corrects what ordinary collection saved meanwhile", async t => {
+    const events = skillChat(), split = events.findIndex(e => e.id === "p3");
+    const app = await installation(t, events.slice(0, split));
+    const fresh = await settle(app);
+    // The previous release saved these interactions with no run facts or agents, and kept no run state for the chat.
+    await app.collector.close();
+    await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => ({ ...record,
+        toolCalls: record.toolCalls.map(({ agentAttribution: _a, ...call }) => call) })), importCoverage: fresh.state.importCoverage }));
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
+    delete index.sources[sourceId].runFactsState;
+    await fs.writeFile(indexFile, JSON.stringify(index));
+    // After the update, the chat goes on before its earlier requests are read again.
+    await fs.appendFile(app.file, encoded(events.slice(split)));
+    const collector = await createCollector(app.context, { timers: false });
+    t.after(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    const { byPrompt } = await settle({ ...app, collector });
+    const [one, two, three] = ["p1", "p2", "p3"].map(prompt => skillsReading(byPrompt.get(prompt)));
+    assert.deepEqual([one.complete, one.plain.loaded, one.plain.earlier], [true, "wire-analyze (plugin wire, Copilot chose it)", "None earlier in this chat"]);
+    assert.deepEqual([two.complete, two.plain.loaded, two.plain.earlier],
+        [true, "research-notes (your personal skills, loaded with its agent, by sub-agent explore)", "wire-analyze (plugin wire, Copilot chose it)"]);
+    assert.deepEqual([three.complete, three.plain.loaded, three.plain.earlier], [true, "None recorded for this request", "wire-analyze (plugin wire, Copilot chose it)"],
+        "the request saved before the chat was read again gets its earlier loads from that read, complete");
+    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+});
+
 test("an ending that later work superseded isn't the ending, and a final reply is", () => {
     const at = s => new Date(Date.UTC(2026, 11, 1, 0, 0, s)).toISOString();
     const event = (id, type, data, s, extra = {}) => ({ id, type, timestamp: at(s), data, ...extra });

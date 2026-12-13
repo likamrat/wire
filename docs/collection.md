@@ -645,7 +645,11 @@ aren't a load. A request read before WIRE kept skill loads shows **Not kept**;
 "none" holds only for a request read whole from its prompt. Earlier loads are
 complete only when WIRE read the chat from its start while keeping them
 (`skillsSince` and `chatSkills` in the chat's run state); otherwise WIRE lists
-those it holds and says there may be others.
+those it holds and says there may be others. Interactions saved before WIRE kept
+skill loads get them from the same once-per-chat read that fills their run
+facts. When that read is already under way, it also completes the skill loads of
+the chat's other interactions saved with only part of them. It never starts a
+read for skill loads alone.
 
 Each Work IQ call also keeps the agent that ran it: a sub-agent named by
 its own `subagent.started` (linked through the task call), or the main agent
