@@ -319,9 +319,10 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
     const model = row?.responseModel ?? recorded;
     const named = model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
-    // The effort the chat started with beside its model, as WIRE's drawer shows it ("Claude Opus 5.5 · Starting effort: High"), only
-    // when recorded. A request can run at another effort, so the starting setting is never named as this request's effort.
-    const effort = effortWords(scenario.chatSetup?.reasoningEffort)?.replace(/^(.*) effort$/, "Starting effort: $1");
+    // The effort this prompt itself ran at (its first model request, as Copilot recorded it there), beside its model, only when recorded.
+    // Never the chat's starting setting: every prompt has its own.
+    const ran = promptModelRequests(scenario.runFactsReading?.requestEffort, names)[0];
+    const effort = !ran ? null : ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
     if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
@@ -340,6 +341,25 @@ export function copilotNotesOf(calls) {
 // A chat's reasoning effort in WIRE's words ("High effort", "Extra high effort"); none when not recorded.
 export const effortWords = value => typeof value === "string" && value.trim()
     ? `${value.trim().toLowerCase() === "xhigh" ? "Extra high" : value.trim()[0].toUpperCase() + value.trim().slice(1).toLowerCase()} effort` : null;
+// One prompt's model requests in time order, each with the model and effort Copilot recorded on that request (WIRE's run reading
+// `requestEffort`), in words. The first is what the prompt ran at; a later one differs only if the model or effort changed mid-prompt.
+const EFFORT_GAP = { "not-recorded": "effort not recorded on its model request", "not-kept": "effort not kept (WIRE saved its model request before it kept effort)",
+    unreadable: "an effort WIRE can't read", conflicting: "effort not shown (WIRE has conflicting records of its model request)" };
+export function promptModelRequests(requestEffort, names = null) {
+    const name = model => typeof model === "string" && model ? typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model : "a model not recorded";
+    return [...(requestEffort?.requests ?? [])].sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? ""))).map(request => ({ at: request.at ?? null,
+        status: request.status, effort: request.status === "recorded" ? request.effort : null,
+        text: request.status === "recorded" ? `${name(request.model)} at ${effortWords(request.effort)}` : `${name(request.model)}, ${EFFORT_GAP[request.status] ?? EFFORT_GAP["not-recorded"]}` }));
+}
+// Asked which model and effort a prompt used: that prompt's own first, then any change later in it. Never the chat's starting setting,
+// a later call's effort or a guess; a gap is said as one.
+export function promptEffortLines(reading, names, local = iso => iso) {
+    if (reading && reading.requestEffort === null) return "- That prompt's model and effort: not recorded, since WIRE counted no model calls for it";
+    const runs = promptModelRequests(reading?.requestEffort, names);
+    if (!runs.length) return "- That prompt's model and effort: not kept (WIRE has no record of its model requests)";
+    const changes = runs.filter((run, index) => index && run.text !== runs[index - 1].text);
+    return [`- That prompt used ${runs[0].text}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${local(run.at) ?? "At a time not recorded"}: ${run.text}`)] : [])].join("\n");
+}
 // The chat's setup as WIRE's drawer reads it: its effort and Copilot version, each "not recorded" (null) or "not kept" (no setup).
 const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null, reasoningEffort: setup.reasoningEffort ?? null,
     effort: effortWords(setup.reasoningEffort) ?? "Effort not recorded", version: setup.copilotVersion ?? "Not recorded" }
@@ -1417,12 +1437,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
                 ...(experimentAsked && own.length && { experimentLines: [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
-                // Asked about effort: the chat's starting effort, then what Copilot recorded on this request's model calls and on each Work IQ
-                // call's own model request, in WIRE's words. Never one read as the other, and never inferred from a model name or a later setting.
-                ...(effortAsked && { effortLines: [`- Effort at chat start: ${scenario.chatSetup ? setupOf(scenario.chatSetup).effort : setupOf(null).effort}`,
-                    `- Effort recorded on this request's model calls: ${reading?.requestEffort?.plain ?? (reading && reading.requestEffort === null ? "WIRE counted no model calls for this request from the chat's history" : "Not kept: WIRE has no record of it for this request")}`,
-                    ...[...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
-                        .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${reading?.calls?.[call.toolCallId]?.requestEffort?.plain ?? "Not kept: WIRE has no record of the effort on the model request behind this call"}`)].join("\n") }),
+                // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
+                // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
+                ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },
