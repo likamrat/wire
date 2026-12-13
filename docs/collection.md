@@ -24,20 +24,22 @@ provider. WIRE reads the GitHub Copilot app and the GitHub Copilot CLI only.
 
 GitHub Copilot already keeps your chats in its own history on your computer.
 WIRE reads that history, read-only, from the sources you approved, and saves
-what it needs in the **WIRE data folder** on the computer running WIRE. Nothing
-is copied to a cloud service or an online document. WIRE never changes
-Copilot's own files.
+what it needs in the **WIRE data folder** on the computer running WIRE.
+Collection only writes there: it doesn't copy anything to a cloud service or an
+online document, and it never changes Copilot's own files. What you do with
+WIRE's data afterwards is up to you, such as asking the WIRE agent (its answer
+becomes part of your Copilot chat), or saving, downloading or sharing a report.
 
 <a href="images/wire-storage-dark.svg#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-storage-narrow-dark.svg">
-    <img src="images/wire-storage-dark.svg" alt="GitHub Copilot keeps its history on this computer. WIRE reads the approved sources read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection saves activity, optional text (Copilot replies and call descriptions) and settings and saved reports in the WIRE data folder; WIRE's pages and the WIRE agent read the same allowed facts from it. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. The data folder is %LOCALAPPDATA%\WorkIQEvidence\data on Windows, ~/.local/share/WorkIQEvidence/data on Linux and in WSL, or the folder you set." width="982">
+    <img src="images/wire-storage-dark.svg" alt="GitHub Copilot keeps its history on this computer. WIRE reads the approved sources read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection saves activity, optional text (Copilot replies and call descriptions) and settings and saved reports in the WIRE data folder; WIRE's pages and the WIRE agent read the same allowed facts from it. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. The data folder defaults to %LOCALAPPDATA%\WorkIQEvidence\data on Windows and ~/.local/share/WorkIQEvidence/data on Linux and in WSL; the key also gives the default on another system WIRE doesn't fully support, and WORKIQ_EVIDENCE_DATA_DIR sets any other folder." width="982">
   </picture>
 </a>
 <a href="images/wire-storage.svg#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-storage-narrow.svg">
-    <img src="images/wire-storage.svg" alt="GitHub Copilot keeps its history on this computer. WIRE reads the approved sources read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection saves activity, optional text (Copilot replies and call descriptions) and settings and saved reports in the WIRE data folder; WIRE's pages and the WIRE agent read the same allowed facts from it. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. The data folder is %LOCALAPPDATA%\WorkIQEvidence\data on Windows, ~/.local/share/WorkIQEvidence/data on Linux and in WSL, or the folder you set." width="982">
+    <img src="images/wire-storage.svg" alt="GitHub Copilot keeps its history on this computer. WIRE reads the approved sources read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection saves activity, optional text (Copilot replies and call descriptions) and settings and saved reports in the WIRE data folder; WIRE's pages and the WIRE agent read the same allowed facts from it. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. The data folder defaults to %LOCALAPPDATA%\WorkIQEvidence\data on Windows and ~/.local/share/WorkIQEvidence/data on Linux and in WSL; the key also gives the default on another system WIRE doesn't fully support, and WORKIQ_EVIDENCE_DATA_DIR sets any other folder." width="982">
   </picture>
 </a>
 
@@ -92,9 +94,14 @@ See [Store ownership](#store-ownership).
 | --- | --- | --- | --- |
 | **Settings > Privacy & saved data > Recorded replies** | Off | Saves Copilot's replies from chats read from then on. Replies that weren't saved aren't restored. | Deletes the saved replies. Your activity and saved reports stay. |
 | **Settings > Privacy & saved data > Save what each Work IQ call was for** | On | Saves Copilot's description of each Work IQ call recorded from then on: from WIRE's first collection with an approved source, or from when you turn it back on. Earlier calls, and calls Copilot didn't describe, have none. | Deletes the saved descriptions, including recovery copies, not the calls. Stays off across restarts and updates. |
-| **Review deletion** | Not applicable | Not applicable | Deletes the activity you choose, with its replies and descriptions. Saved reports and downloads can keep copies. |
+Two actions also change what's kept:
 
-**Hide** on an interaction only hides it; nothing is deleted.
+- **Review deletion** in **Privacy & saved data** previews the activity you
+  choose. Only a separate confirmation deletes it, with its replies and call
+  descriptions, including recovery copies. Saved reports and downloads can
+  keep copies.
+- **Hide** on an interaction only hides it from view. Nothing is deleted;
+  restore it from the **Hidden** tab in Analyze.
 
 ### Example: what ends up where
 
