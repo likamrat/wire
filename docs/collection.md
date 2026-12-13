@@ -629,7 +629,7 @@ steering stays in the request), WIRE keeps, in time order:
 | `session.shutdown` | Normal or crash, with a screened crash reason. |
 | `session.resume` | Copilot restarted the chat, with the model it resumed with. |
 | `session.compaction_start` / `_complete`, `session.truncation` | History trims: trigger, success, token and message counts and limit. Never the summary, instructions or checkpoint path. |
-| `session.model_change` | From and to model, effort, and who or what switched it (`source`, `cause`). A switch after the previous request's last work is also kept as made before this request. |
+| `session.model_change` | From and to model, effort, and who or what switched it (`source`, `cause`). A switch after a request's last work is shown on the next request, as made before it, not on the request that had already finished. |
 | `session.warning` | Warning type and a screened message. |
 | `subagent.selected` / `deselected` | The main agent's selection. |
 | `subagent.failed`, cancelled `subagent.completed` | The sub-agent's name, outcome and a screened error. |

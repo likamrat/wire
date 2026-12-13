@@ -363,6 +363,52 @@ test("each Work IQ call keeps the effort recorded on the model request behind it
     assert.deepEqual(shown.runFactsReading.requestEffort.distinct, ["medium"]);
 });
 
+// Two prompts in one chat: the first on one model and effort, then you switch, then the second on the other.
+function twoPrompts() {
+    const now = Date.now() - 60000;
+    let n = 0;
+    const event = (id, type, data, extra = {}) => ({ id, type, timestamp: new Date(now + 100 * ++n).toISOString(), data, ...extra });
+    const usage = (id, run, apiCallId, model, reasoningEffort) => event(id, "session.usage_record", { usage: { interactionId: run, apiCallId, model,
+        inputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 10, reasoningEffort } });
+    const prompt = (p, m, run, model, effort, k) => [
+        event(p, "user.message", { content: `Invented question ${p}.`, messageId: m, interactionId: run, delivery: "idle" }),
+        event(`${p}-t1`, "assistant.turn_start", { turnId: `${p}t1`, interactionId: run }),
+        event(`${p}-ask`, "assistant.message", { messageId: `${p}a1`, originatingMessageId: m, interactionId: run, turnId: `${p}t1`, apiCallId: `${p}-api-1`, model,
+            content: "", toolRequests: [{ toolCallId: `call-${k}` }] }),
+        event(`start-${k}`, "tool.execution_start", { toolCallId: `call-${k}`, toolName: "workiq-fetch", mcpToolName: "fetch", mcpServerName: "workiq",
+            turnId: `${p}t1`, arguments: { entityUrls: [`/me/messages/invented-${k}`] } }),
+        event(`end-${k}`, "tool.execution_complete", { toolCallId: `call-${k}`, turnId: `${p}t1`, success: true, result: { content: "{}" } }),
+        usage(`${p}-u1`, run, `${p}-api-1`, model, effort),
+        event(`${p}-t1-end`, "assistant.turn_end", { turnId: `${p}t1` }),
+        event(`${p}-t2`, "assistant.turn_start", { turnId: `${p}t2`, interactionId: run }),
+        event(`${p}-answer`, "assistant.message", { messageId: `${p}a2`, originatingMessageId: m, interactionId: run, turnId: `${p}t2`, apiCallId: `${p}-api-2`, model,
+            content: "Invented answer.", phase: "final_answer" }),
+        usage(`${p}-u2`, run, `${p}-api-2`, model, effort),
+        event(`${p}-t2-end`, "assistant.turn_end", { turnId: `${p}t2` }),
+        event(`${p}-close`, "session.completion_receipt", { schemaVersion: 1, attempt: 1, stopReason: "natural",
+            eventRange: { startEventId: p, endEventId: `${p}-t2-end` }, sourceEventId: `${p}-t2-end`, successfulToolCount: 1, failedToolCount: 0 }),
+    ];
+    return [
+        event("startup", "session.start", { sessionId: sourceId, version: 1, producer: "copilot-agent", startTime: new Date(now).toISOString(), copilotVersion: "1.0.300",
+            selectedModel: "gpt-6.1-sol", reasoningEffort: "low" }),
+        ...prompt("p1", "m1", "run-1", "gpt-6.1-sol", "high", "a"),
+        event("switch", "session.model_change", { previousModel: "gpt-6.1-sol", newModel: "claude-opus-5.5", source: "model_picker", previousReasoningEffort: "high", reasoningEffort: "medium" }),
+        ...prompt("p2", "m2", "run-2", "claude-opus-5.5", "medium", "b"),
+    ];
+}
+test("each prompt keeps the model and effort of its own first model request, and a switch between prompts belongs to the next one", async t => {
+    const app = await installation(t, twoPrompts());
+    const { state, byPrompt } = await settle(app);
+    const shown = (await currentStatePayload(app.context, state)).scenarios;
+    const reading = p => shown.find(s => s.scenarioId === byPrompt.get(p).scenarioId).runFactsReading;
+    const first = p => (({ model, effort, status }) => ({ model, effort, status }))(reading(p).requestEffort.requests[0]);
+    assert.deepEqual(first("p1"), { model: "gpt-6.1-sol", effort: "high", status: "recorded" });
+    assert.deepEqual(first("p2"), { model: "claude-opus-5.5", effort: "medium", status: "recorded" });
+    assert.equal(state.evidence[0].chatSetup.reasoningEffort, "low", "the chat's starting effort stays its own fact");
+    assert.deepEqual(reading("p1").run.modelSwitches, [], "the first prompt ran wholly before the switch");
+    assert.deepEqual(reading("p2").run.modelSwitches.map(change => change.text),
+        ["Before this request, model switched from gpt-6.1-sol to claude-opus-5.5, effort high → medium, by you"]);
+});
 test("a model request without a recorded effort reads not recorded, a later switch stays on its own request, and an older save is filled once", async t => {
     const app = await installation(t, effortChat({ firstEffort: null, secondEffort: "high" }));
     const fresh = await settle(app);

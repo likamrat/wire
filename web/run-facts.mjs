@@ -260,7 +260,10 @@ export function createRunFacts() {
         const warnings = ofKind("warning").map(event => ({ at: event.at, eventId: event.eventId, warningType: event.warningType ?? null,
             text: `${capital(event.warningType ? words(event.warningType) : "Copilot")} warning${text(event.message) ? `: ${text(event.message)}` : ""}` }));
         const trims = facts.events.filter(event => ["compaction", "truncation"].includes(event.kind)).map(trimReading);
-        const modelSwitches = ofKind("model-switch").map(switchReading);
+        // A switch after this request's last work was made for the next request, which keeps it as "Before this request".
+        const forNext = event => facts.closedBy === "next-prompt" && event.scope === "main" && !event.beforeRequest
+            && (!facts.lastWorkAt || Date.parse(event.at) > Date.parse(facts.lastWorkAt));
+        const modelSwitches = ofKind("model-switch").filter(event => !forNext(event)).map(switchReading);
         const subAgents = ofKind("sub-agent-ended").map(event => ({ at: event.at, eventId: event.eventId, agentName: event.agentName ?? null,
             outcome: event.outcome ?? null, text: `Sub-agent ${event.agentDisplayName ?? event.agentName ?? "(name not recorded)"} ${event.outcome === "cancelled" ? "was cancelled" : "failed"}`
                 + `${text(event.error) ? `: ${text(event.error)}` : ""}` }));
