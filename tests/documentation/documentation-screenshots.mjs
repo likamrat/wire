@@ -354,9 +354,12 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: "Tokens", exact: true }).click();
         const usage = page.locator('#contextSidebar [data-reader-section="usage"]');
         await expect(usage).toContainText("5,980");
-        await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
+        // Measured from the reader's own scroll box, so the drawer's wrappers don't shift where Token usage lands.
+        await usage.evaluate(n => { const body = n.closest("#contextSidebarBody");
+            body.scrollTo({ top: body.scrollTop + n.getBoundingClientRect().top - body.getBoundingClientRect().top - 8, behavior: "instant" }); });
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
-        await capture("interaction-tokens", { region: "workspace", pad: 0, height: 760 });
+        // Framed on Token usage itself: the reader's end can't scroll it to the top, and a sticky section header would cut a line.
+        await capture("interaction-tokens", { region: [usage], pad: 10 });
         if (analyzeOnly) { await finish(); return; }
         await page.getByRole("button", { name: "Maximize interaction", exact: true }).click();
         await expect(page.getByRole("button", { name: "Restore reader width", exact: true })).toBeVisible();
