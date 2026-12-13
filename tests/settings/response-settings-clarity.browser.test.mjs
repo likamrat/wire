@@ -46,6 +46,8 @@ test("response settings has one explained switch row, native draft semantics and
     await page.locator("#sourceDatabase").fill(f.dbPath + ".unsaved");
     await page.locator("#cancelSource").click();
     await navigateSettings(page, "privacy");
+    await expect(page.locator("#intentionSetup").getByRole("switch", { name: "Save what each Work IQ call was for", exact: true }))
+        .toBeChecked({ timeout: 10000 });
     const pane = page.locator("#assessmentSetup");
     await pane.locator("input[type=checkbox]").waitFor();
     if (proofs) await mkdir(proofs, { recursive: true });

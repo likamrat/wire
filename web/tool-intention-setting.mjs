@@ -1,4 +1,4 @@
-// Settings > Privacy & saved data: saving Copilot's one-line description of what each Work IQ call was for. A peer of Recorded
+// Settings > Privacy & saved data: saving Copilot's one-line description of what each Work IQ call was for, on by default. A peer of Recorded
 // replies with its own draft and confirmation; it never changes reply saving. Self-contained: the inline renderer
 // serializes this function.
 export function createToolIntentionSetting({ api, refresh, onSaved }) {
@@ -54,14 +54,15 @@ export function createToolIntentionSetting({ api, refresh, onSaved }) {
         events = new AbortController();
         const doc = host.ownerDocument, signal = events.signal;
         if (!model) { host.replaceChildren(el(doc, "p", "Call-description settings are unavailable. Use Refresh.")); return; }
-        const enabled = model.consent.state === "enabled", active = model.consent.active;
+        // On by default: "on" is true unless the user turned it off; "active" also needs a connected Copilot source.
+        const on = model.consent.on, active = model.consent.active;
         const sourceMissing = !model.source.available;
-        if (sourceMissing && !enabled) { host.replaceChildren(el(doc, "p", "Connect a supported local Copilot source to save call descriptions.")); return; }
+        if (sourceMissing && !on) { host.replaceChildren(el(doc, "p", "Connect a supported local Copilot source to save call descriptions.")); return; }
         const busy = pending || ["pending", "checking"].includes(phase), blocked = phase === "unknown" || busy;
         const section = el(doc, "section"), form = el(doc, "form"), option = el(doc, "div", undefined, "settings-choice-row");
         const copy = el(doc, "div", undefined, "settings-row-copy"), heading = el(doc, "h3");
         const input = el(doc, "input"), label = el(doc, "label", "Save what each Work IQ call was for");
-        const help = el(doc, "p", "When Copilot records a one-line description of a call, save it on this computer. Off by default. Turning this off deletes the saved descriptions, not the calls.", "settings-reply-help");
+        const help = el(doc, "p", "When Copilot records a one-line description of a call, WIRE keeps it with the call in WIRE's local data on the computer running WIRE. Turning this off deletes the descriptions, not the calls.", "settings-reply-help");
         const applied = el(doc, "p", "", "assessment-applied");
         input.id = "intentionSetup-choice"; help.id = "intentionSetup-choice-help"; applied.id = "intentionSetup-state";
         input.type = "checkbox"; input.setAttribute("role", "switch");
@@ -71,51 +72,44 @@ export function createToolIntentionSetting({ api, refresh, onSaved }) {
         const target = el(doc, "label", undefined, "settings-switch"), track = el(doc, "span", undefined, "switch-track");
         track.setAttribute("aria-hidden", "true"); track.append(el(doc, "span", undefined, "switch-thumb"));
         target.append(input, track); option.append(copy, target);
-        input.checked = draft ? draft.enabled : active;
-        input.disabled = blocked || sourceMissing && !enabled;
+        input.checked = draft ? draft.enabled : on;
+        input.disabled = blocked;
         applied.setAttribute("role", "status");
         applied.textContent = phase === "pending" ? draft?.enabled ? "Turning on description saving." : "Turning off and deleting saved descriptions."
-            : enabled && !active ? model.consent.inactiveReason === "source-unavailable"
-                ? "Not saving: the Copilot source is unavailable."
-                : "Not saving: the approved Copilot source changed. Turn this on again to save for the current source."
-            : model.consent.state === "revoked" && !draft ? "Off. Saved descriptions were deleted."
-            : draft ? "This change is not saved yet." : "";
+            : draft ? "This change is not saved yet."
+            : on && !active ? "Not saving right now: WIRE isn't connected to a Copilot source."
+            : model.consent.state === "revoked" ? "Off. Saved descriptions were deleted." : "";
         applied.hidden = !applied.textContent;
         const details = el(doc, "div", undefined, "assessment-capture-details");
-        details.append(el(doc, "p", "From now on, WIRE saves each description with its call and shows it in that call's details and to the WIRE agent. Earlier calls, and calls Copilot didn't describe, have none."),
-            el(doc, "p", "It's what Copilot said the call was for, not the call's result or the model's private reasoning. Detected credentials are left out. Descriptions stay on this computer and aren't added to Search, reports or exports."));
+        details.append(el(doc, "p", "From now on, each description is kept with its call and shown in that call's details and to the WIRE agent. Calls from before, and calls Copilot didn't describe, have none."),
+            el(doc, "p", "It's what Copilot said the call was for, not the call's result or the model's private reasoning. Detected credentials are left out. Descriptions aren't added to Search, reports or exports."));
         details.hidden = draft?.enabled !== true;
-        const renewal = el(doc, "p", "Turning this on for the current source deletes the descriptions saved from the earlier one.");
-        renewal.hidden = !(draft?.enabled && enabled && !active);
-        const revoke = el(doc, "p", "Turning this off deletes every saved call description, including WIRE's recovery copies. Your activity and saved reports stay.");
+        const revoke = el(doc, "p", "Turning this off deletes every saved description, including WIRE's recovery copies. Your calls and saved reports stay.");
         revoke.hidden = draft?.enabled !== false;
         const actions = el(doc, "div", undefined, "assessment-control-actions");
         const confirm = el(doc, "button", phase === "pending" ? "Saving..." : draft?.enabled ? "Turn on description saving" : "Turn off and delete descriptions");
         const cancel = el(doc, "button", "Discard change"), checkButton = el(doc, "button", "Check update result");
-        const removePrior = el(doc, "button", "Delete saved descriptions", "danger");
-        confirm.type = "submit"; cancel.type = checkButton.type = removePrior.type = "button";
+        confirm.type = "submit"; cancel.type = checkButton.type = "button";
         confirm.hidden = !draft; confirm.disabled = blocked;
         confirm.classList.toggle("danger", draft?.enabled === false);
         cancel.hidden = !draft || blocked;
         checkButton.hidden = !["unknown", "checking"].includes(phase) || !storedReceipt(); checkButton.disabled = busy;
-        removePrior.hidden = !(enabled && !active) || Boolean(draft) || blocked;
-        actions.append(confirm, cancel, removePrior, checkButton);
+        actions.append(confirm, cancel, checkButton);
         const status = el(doc, "p", message);
         status.setAttribute("role", ["error", "unknown"].includes(phase) ? "alert" : "status");
         status.hidden = !message;
         form.setAttribute("aria-busy", String(busy));
-        form.append(option, applied, details, renewal, revoke, actions, status);
+        form.append(option, applied, details, revoke, actions, status);
         section.append(form);
         const focused = host.contains(doc.activeElement) ? doc.activeElement : null;
         const restore = focused ? focused.id || focused.textContent : null;
         host.replaceChildren(section);
-        if (restore) ([input, confirm, cancel, checkButton, removePrior].find(node => !node.hidden && (node.id === restore || node.textContent === restore)) ?? input).focus();
+        if (restore) ([input, confirm, cancel, checkButton].find(node => !node.hidden && (node.id === restore || node.textContent === restore)) ?? input).focus();
         input.addEventListener("change", () => {
             message = ""; phase = "view";
-            draft = input.checked === active ? null : { enabled: input.checked };
+            draft = input.checked === on ? null : { enabled: input.checked };
             render();
         }, { signal });
-        removePrior.addEventListener("click", () => { message = ""; draft = { enabled: false }; render(); }, { signal });
         cancel.addEventListener("click", () => { draft = null; message = ""; phase = "view"; render(); }, { signal });
         checkButton.addEventListener("click", () => void check(), { signal });
         form.addEventListener("submit", event => { event.preventDefault(); void submit(); }, { signal });

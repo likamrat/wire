@@ -23,8 +23,8 @@ async function filesContaining(root, needle) {
     return found;
 }
 
-// Synthetic, invented text only. The intention is Copilot's documented one-line note on a tool request.
-test("call intentions are kept only with their own consent, for the kept call, and removed everywhere when withdrawn or deleted", async t => {
+// Synthetic, invented text only. The description is Copilot's documented one-line note on a tool request.
+test("call descriptions are saved by default from the collector's start, stay off once turned off, and are removed everywhere when turned off or deleted", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-intention-"));
     const dbPath = path.join(root, "data.db"), sourceRoot = path.join(root, "session-state"), sourceId = randomUUID();
     const db = new DatabaseSync(dbPath);
@@ -41,39 +41,38 @@ test("call intentions are kept only with their own consent, for the kept call, a
         event("tool.execution_complete", { toolCallId, success: true }),
     ];
     const lines = events => events.map(e => JSON.stringify(e) + "\n").join("");
+    const reread = async () => writeFile(file, (await readFile(file, "utf8")).replace(/"success":true\}/, `"success":true,"rewritten":"${randomUUID()}"}`));
     await writeFile(file, lines([event("session.start", { sessionId: sourceId, version: 1 }), event("user.message", { content: "Artificial request" }, "prompt"),
-        ...call("call-before", "SYNTH_INTENTION_BEFORE_CONSENT")]));
-    const collector = await createCollector(context, { timers: false });
+        ...call("call-before", "SYNTH_INTENTION_BEFORE_START")]));
+    const config = { appDbPath: dbPath, sessionRoot: sourceRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 };
+    let collector = await createCollector(context, { timers: false });
     t.after(async () => { await collector.close(); db.close(); await rm(root, { recursive: true, force: true }); });
-    await collector.configure({ appDbPath: dbPath, sessionRoot: sourceRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    await collector.configure(config);
+    const source = state => collector.assessmentSource(state);
+    assert.deepEqual((({ state, on, active }) => ({ state, on, active }))(intentionReadModel({}, { available: true, sourceConfigRef: "sourceconfig-" + "0".repeat(32) }, []).consent),
+        { state: "default", on: true, active: true }, "With no stored choice the setting reads as on");
     await collector.collectNow();
     const deletion = createDeletionController(context, { selectPersonalEvaluationCleanup, finalizePersonalEvaluationCleanup });
-    const options = { source: state => collector.assessmentSource(state), commitIntentionRevocation: deletion.commitIntentionRevocation };
-    const read = async () => { const state = await loadBoardState(context); return intentionReadModel(state, collector.assessmentSource(state), state.evidence); };
+    const options = { source, commitIntentionRevocation: deletion.commitIntentionRevocation };
+    const read = async () => { const state = await loadBoardState(context); return intentionReadModel(state, source(state), state.evidence); };
     const kept = needle => filesContaining(resolveDataDir(context), needle);
     const change = async enabled => {
         const state = await loadBoardState(context);
         const input = { schemaVersion: 1, mutationRef: `mutation-${randomBytes(16).toString("hex")}`, receiptToken: randomBytes(32).toString("hex"),
             enabled, expectedRevision: state.toolIntentions?.consent.revision ?? 0,
-            sourceConfigRef: enabled ? collector.assessmentSource(state).sourceConfigRef : null, confirmed: true };
+            sourceConfigRef: enabled ? source(state).sourceConfigRef : null, confirmed: true };
         return { input, receipt: await executeIntentionAction(context, "owner", "set_tool_intention_consent", input, options) };
     };
 
     let state = await loadBoardState(context);
     assert.equal(state.evidence.length, 1, "The synthetic Work IQ call is collected");
-    assert.equal(state.toolIntentions, undefined, "Off by default: nothing is kept");
-    assert.deepEqual((await read()).calls, {});
-    assert.deepEqual(await kept("SYNTH_INTENTION_BEFORE_CONSENT"), []);
-
-    const on = await change(true);
-    assert.equal(on.receipt.phase, "complete");
-    assert.equal(on.receipt.consent.state, "enabled");
+    assert.equal(state.toolIntentions.consent.state, "enabled", "A fresh setup saves descriptions without an extra opt-in");
+    assert.ok(Number.isFinite(Date.parse(state.toolIntentions.consent.grantedAt)), "Its start is recorded");
+    assert.equal(state.toolIntentions.items.length, 0, "The first run keeps nothing Copilot recorded before the start (no backfill)");
+    await reread();
     await collector.collectNow();
-    assert.equal((await loadBoardState(context)).toolIntentions.items.length, 0, "Turning it on doesn't read history again (no backfill)");
-    // A rewritten log is reread from the start; the call from before consent still gets no intention.
-    await writeFile(file, (await readFile(file, "utf8")).replace(/"success":true\}/, '"success":true,"rewritten":true}'));
-    await collector.collectNow();
-    assert.equal((await loadBoardState(context)).toolIntentions.items.length, 0, "A reread never adds an intention recorded before consent");
+    assert.equal((await loadBoardState(context)).toolIntentions.items.length, 0, "A reread never adds a description recorded before the start");
+    await assert.rejects(change(true), { status: 409 }, "On by default: there is nothing to turn on");
 
     await appendFile(file, lines(call("call-on", "  SYNTH_INTENTION_KEPT  ")));
     await collector.collectNow();
@@ -82,7 +81,7 @@ test("call intentions are kept only with their own consent, for the kept call, a
     const scenario = state.evidence.find(record => record.toolCalls.some(c => c.toolCallId === "call-on")).scenarioId;
     assert.deepEqual((await read()).calls, { [scenario]: { "call-on": { text: "SYNTH_INTENTION_KEPT", completeness: "full-record" } } },
         "Shown only for the call it belongs to");
-    for (const never of ["SYNTH_REASONING_NEVER_KEPT", "SYNTH_OTHER_TOOL_INTENTION", "SYNTH_INTENTION_BEFORE_CONSENT"]) {
+    for (const never of ["SYNTH_REASONING_NEVER_KEPT", "SYNTH_OTHER_TOOL_INTENTION", "SYNTH_INTENTION_BEFORE_START"]) {
         assert.deepEqual(await kept(never), [], `${never} is never written`);
     }
 
@@ -92,7 +91,8 @@ test("call intentions are kept only with their own consent, for the kept call, a
     const off = await change(false);
     assert.equal(off.receipt.phase, "complete");
     assert.equal(off.receipt.consent.state, "revoked");
-    assert.deepEqual(await kept("SYNTH_INTENTION_KEPT"), [], "Withdrawal leaves no copy");
+    assert.deepEqual(await kept("SYNTH_INTENTION_KEPT"), [], "Turning it off leaves no copy");
+    assert.ok((await loadBoardState(context)).evidence.some(record => record.toolCalls.some(c => c.toolCallId === "call-on")), "Turning it off keeps the calls");
     assert.deepEqual((await read()).calls, {});
     await assert.rejects(executeIntentionAction(context, "another-panel", "get_tool_intention_mutation_status",
         { schemaVersion: 1, mutationRef: off.input.mutationRef }, options), { status: 403 });
@@ -101,14 +101,29 @@ test("call intentions are kept only with their own consent, for the kept call, a
     assert.deepEqual(await executeIntentionAction(context, "owner", "set_tool_intention_consent", off.input, options), off.receipt,
         "A repeated request returns the original receipt; nothing runs twice");
 
+    // Reopened (a restart or an update): an explicit off stays off and nothing is saved.
+    await collector.close();
+    collector = await createCollector(context, { timers: false });
+    await collector.configure(config);
+    await appendFile(file, lines(call("call-off", "SYNTH_INTENTION_WHILE_OFF")));
+    await collector.collectNow();
+    state = await loadBoardState(context);
+    assert.equal(state.toolIntentions.consent.state, "revoked", "WIRE never turns an explicit off back on");
+    assert.deepEqual((await read()).consent.on, false);
+    assert.deepEqual(await kept("SYNTH_INTENTION_WHILE_OFF"), []);
+
+    // Turned back on: a new start, so a call made while it was off still gets none, even on a reread.
     await change(true);
+    await reread();
+    await collector.collectNow();
+    assert.deepEqual(await kept("SYNTH_INTENTION_WHILE_OFF"), [], "Turning it back on doesn't reach back");
     await appendFile(file, lines(call("call-deleted", "SYNTH_INTENTION_DELETED_WITH_ACTIVITY")));
     await collector.collectNow();
-    assert.equal((await loadBoardState(context)).toolIntentions.items.length, 1);
+    assert.deepEqual((await loadBoardState(context)).toolIntentions.items.map(item => item.text), ["SYNTH_INTENTION_DELETED_WITH_ACTIVITY"]);
     const preview = await deletion.preview("owner", { scope: "all", timeContext: { timeZone: "UTC", locale: "en-US" } });
     await deletion.confirm("owner", { operationId: preview.operationId, confirmed: true });
     state = await loadBoardState(context);
-    assert.equal(state.toolIntentions.items.length, 0, "Deleting the activity deletes its intention");
+    assert.equal(state.toolIntentions.items.length, 0, "Deleting the activity deletes its description");
     assert.equal(state.toolIntentions.consent.state, "enabled", "Deleting activity doesn't change the setting");
     assert.deepEqual(await kept("SYNTH_INTENTION_DELETED_WITH_ACTIVITY"), []);
 });
