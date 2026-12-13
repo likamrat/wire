@@ -545,8 +545,10 @@ details** names the agent for every call, and for a failed or stopped call
 **Ended by**, such as **The Work IQ server** for a server error or **The
 network** for a connection failure.
 
-**Not kept** means WIRE read the request before it kept these facts. Unlike the
-call facts above, WIRE doesn't add them to requests it read earlier.
+**Not kept** means WIRE read the request before it kept these facts. Like the
+call facts above, WIRE adds them from the chat's history while it's still on
+this computer. A request whose history is gone, or has a gap, stays **Not
+kept**.
 
 ### Next page or fetched again
 
