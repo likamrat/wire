@@ -1384,7 +1384,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(resultData((await toolResult("wire_collection_status", { yesNo: true }, async () => status)).textResultForLlm).verdict, "Yes");
 });
 
-test("a relative period with almost no calls also gets WIRE's last 7 days; a named day or range is answered as named", async () => {
+test("a relative period with almost no calls also gets WIRE's last 7 days; a named day or range is answered as named", async t => {
     const wire = await fakeWire({ byPeriod: true });
     try {
         // A day or range the user named is never replaced, even when it's nearly empty or empty.
@@ -1578,10 +1578,15 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
         assert.equal(sides.groupLines, "- workiq-ask: 53.8% (7 of 13) succeeded; 46.2% (6 of 13) failed; typical 12 s, slowest 5% 1 min\n- workiq-retrieve: 93.4% (114 of 122) succeeded; 6.6% (8 of 122) failed");
         assert.ok(sides.answerBlock.includes(sides.groupLines), "the sides are part of the ready answer");
-        // Two rolling weeks ending today also name the calendar weeks as the other reading (unless today is Monday).
-        const weekday = (new Date(`${utcToday}T00:00:00Z`).getUTCDay() + 6) % 7;
-        const back = days => new Date(Date.parse(`${utcToday}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
-        const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: back(13), to: back(7), totals: { calls: 10, succeeded: 9, failed: 1 } }, later: { from: back(6), to: utcToday, totals: { calls: 5, succeeded: 4, failed: 1 } } });
+        // Two rolling weeks ending today also name the calendar weeks as the other reading, except on Sunday, the week's last day,
+        // when they're the same dates. Today is fixed, so neither case depends on the day the test runs.
+        const rollingWeeks = today => {
+            const back = days => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+            t.mock.timers.enable({ apis: ["Date"], now: Date.parse(`${today}T12:00:00Z`) });
+            try { return guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: back(13), to: back(7), totals: { calls: 10, succeeded: 9, failed: 1 } }, later: { from: back(6), to: today, totals: { calls: 5, succeeded: 4, failed: 1 } } }); }
+            finally { t.mock.timers.reset(); }
+        };
+        const [midweek, sunday] = [rollingWeeks("2026-12-09"), rollingWeeks("2026-12-13")];
         // A success rate over time is a ready line: a day without calls is left out, not drawn as 0, and today stays "so far".
         const point = (bucket, label, calls, succeeded) => ({ bucket, label, calls, succeeded, failed: calls - succeeded });
         const byResult = guide("wire_trends", { days: 3, splitBy: "outcome", bucket: "day" }, { period: { from: "2026-12-06", to: "2026-12-08", timeZone: "UTC" }, splitBy: "outcome", bucket: "day", countUnit: "Work IQ tool calls",
@@ -1655,7 +1660,10 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(flags("wire_query", { bucket: "week" }, "Show my Work IQ calls week by week in November.", monday).countsAsked, true);
         // "Errors" read as failed calls names the other reading in the answer itself.
         assert.equal(flags("wire_find_failures", { days: 7 }, "What errors did I have last week?", monday).errorsAsked, true);
-        if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
+        assert.ok(midweek.nextBlock.includes('- "Compare my Work IQ reliability from Nov 30 to Dec 6 with Dec 7 to Dec 9." (other reading: the calendar weeks Nov 30 to Dec 6 (last week) and Dec 7 to Dec 9 (this week so far))'), midweek.nextBlock);
+        assert.match(sunday.reading.interpretation, /^This week so far \(Dec 7 to Dec 13\) against last week \(Nov 30 to Dec 6\), UTC;/);
+        assert.doesNotMatch(sunday.reading.interpretation + sunday.nextBlock, /other reading/, "the same dates aren't offered again as another reading");
+        assert.deepEqual(sunday.reading.alternatives, []);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
         const failedOnly = guide("wire_query", { days: 30, groupBy: "model" }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "model", filters: { outcomes: ["failure"] },
             totals: { calls: 19, succeeded: 0, failed: 19 }, groups: [{ label: "GPT-6.1 Sol", calls: 11, succeeded: 0, failed: 11, allCalls: 99 }, { label: "GPT-6.2 Astra", calls: 8, succeeded: 0, failed: 8, allCalls: 19 }] });
@@ -4335,7 +4343,7 @@ test("a call made again after a problem is counted from the first problem, so th
     assert.equal(evalSummary(analysis, { kind: "access" }).afterProblems.sameCallLater, "0% (0 of 1 interaction)", "nothing after the last call");
 });
 
-test("answers say each fact once: requests asked again name their own words and share their common facts once; links name their dates; nothing failed is one line", async () => {
+test("answers say each fact once: requests asked again name their own words and share their common facts once; links name their dates; nothing failed is one line", async t => {
     const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
     const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const { guide, answerText } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -4367,13 +4375,19 @@ test("answers say each fact once: requests asked again name their own words and 
         failures: { groups: [{ tool: "workiq-ask", count: 1, message: "Timed out" }], wireUrl: "http://127.0.0.1:4000/analyze?from=2026-11-30&to=2026-12-06&result=failure" } });
     assert.match(failing.failureLines, /\[All failed calls from Nov 30 to Dec 6 in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/analyze\?from=2026-11-30&to=2026-12-06&result=failure\)/);
 
-    // Calendar weeks asked for: the first line names the last 7 days as the other reading (any day but Monday, when this week is today alone).
-    const today = new Date().toISOString().slice(0, 10), shift = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-    const monday = shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
-    if (monday !== today) {
-        const weeks = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(shift(monday, -7), shift(monday, -1), 40, 36), later: side(monday, today, 30, 21) });
-        assert.match(weeks.reading.interpretation, /^This week so far \(.*\) against last week \(.*\), UTC; the other reading is the last 7 days \(.*\) against the 7 days before \(.*\)[;.]/);
-    }
+    // Calendar weeks asked for: the first line names the last 7 days as the other reading, except on Sunday, the week's last day,
+    // when they're the same dates. Today is fixed, so neither case depends on the day the test runs.
+    const calendarWeeks = today => {
+        t.mock.timers.enable({ apis: ["Date"], now: Date.parse(`${today}T12:00:00Z`) });
+        try { return guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side("2026-11-30", "2026-12-06", 40, 36), later: side("2026-12-07", today, 30, 21) }); }
+        finally { t.mock.timers.reset(); }
+    };
+    assert.equal(calendarWeeks("2026-12-09").reading.interpretation,
+        "This week so far (Dec 7 to Dec 9) against last week (Nov 30 to Dec 6), UTC; the other reading is the last 7 days (Dec 3 to Dec 9) against the 7 days before (Nov 26 to Dec 2); your calls succeeded less often from Dec 7 to Dec 9. The periods differ in length (7 and 3 days), so compare rates, not counts.");
+    const sundayWeeks = calendarWeeks("2026-12-13");
+    assert.equal(sundayWeeks.reading.interpretation, "This week so far (Dec 7 to Dec 13) against last week (Nov 30 to Dec 6), UTC; your calls succeeded less often from Dec 7 to Dec 13.",
+        "the last 7 days are this week, so no second reading names the same dates");
+    assert.deepEqual(sundayWeeks.reading.alternatives, []);
 
     // Nothing failed: one ready line, and none of a failure answer's sections to fill.
     const none = guide("wire_find_failures", { from: "2026-12-07", to: "2026-12-11" }, { period: { from: "2026-12-07", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 }, groups: [],
