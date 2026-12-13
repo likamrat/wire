@@ -191,6 +191,13 @@ const MODELS = "Required: open with the limit in one line: WIRE records which mo
 // had a token count, and the largest interaction with its link.
 function tokenAnswer(result, named = "", costAsked = false) {
     const tokens = result.tokens, n = value => value.toLocaleString("en-US");
+    // No interaction in the period has a token count: unknown, never zero tokens.
+    if (tokens?.total == null && tokens?.interactions > 0 && !tokens.withTokens) {
+        const lines = [...(costAsked ? ["WIRE doesn't record prices, so it can't tell you what this cost in money. What it records is tokens:", ""] : []),
+            `**No token count**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}: WIRE has no token record for any of the ${n(tokens.interactions)} interaction${tokens.interactions === 1 ? "" : "s"} that called Work IQ (0% (0 of ${n(tokens.interactions)} interactions) had a token count). That's unknown, not zero tokens.`];
+        return { answerBlock: lines.join("\n"), mustContain: ["not zero tokens"],
+            answer: "Required: your reply starts with answerBlock as written: WIRE has no token count for this period, which is unknown, never 0 tokens; no figure of your own and no chart." };
+    }
     if (!tokens?.total) return null;
     const share = (part, whole) => `${tenth(part / whole * 100)}%`;
     const top = tokens.largest?.[0];

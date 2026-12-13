@@ -3151,6 +3151,9 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
         assert.match(plain.reading.rule, /^Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once/, "the other reading is said once, in the answer's own first line");
+        // No interaction with a token count: a ready answer that it's unknown, never "0 tokens".
+        const none = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined, tokens: { total: null, interactions: 2, withTokens: 0 } });
+        assert.match(none.answerBlock, /^\*\*No token count\*\*, .*: WIRE has no token record for any of the 2 interactions that called Work IQ \(0% \(0 of 2 interactions\) had a token count\)\. That's unknown, not zero tokens\.$/);
         // A cost question gets the period's tokens, opened by a plain line that WIRE has no prices; a split by model only when asked for.
         const { calendarWeek: periodOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const byModel = { days: 14, measures: ["usage"], usageBy: "model" };
