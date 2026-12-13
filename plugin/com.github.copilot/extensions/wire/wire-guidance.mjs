@@ -442,7 +442,8 @@ function copilotAnswer(input, result) {
     if (!f) return { ...base, answerBlock: [reading, "While some activity is hidden in WIRE, it doesn't give Copilot's own record of calls across a period. Ask about one interaction to see Copilot's record for it."].join("\n\n") };
     const of = (n, whole) => `${pct(n, whole)}% (${n})`, plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
     const asked = new Set(input.copilotAsked), parts = [reading];
-    if (["file", "context", "failure", "limits"].some(topic => asked.has(topic))) {
+    const coverage = ["file", "context", "failure", "limits"].some(topic => asked.has(topic));
+    if (coverage) {
         parts.push(`WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
@@ -481,7 +482,9 @@ function copilotAnswer(input, result) {
             `- Marked by Copilot's service as part of an experiment: ${ex.on.text}`, `- Not marked, or not reported: ${ex.offOrNotReported.text}`,
             ...(ex.notAvailable.count ? [`- No signal recorded: ${ex.notAvailable.text}`] : []),
             `${ex.meaning ?? "Copilot records whether its service marked each AI request as part of an experiment, never which experiment."} "Not marked" doesn't rule one out.`].join("\n"));
-    return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6) };
+    return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6),
+        // The answer's finding for the closing sentence: the first figure after the reading and coverage lines, never coverage itself.
+        ...((finding => finding && { finding })(parts.slice(coverage ? 2 : 1).join("\n").split("\n").map(line => line.replace(/\*\*/g, "").replace(/^[-•]\s*/, "").trim()).find(line => /\d+(?:\.\d+)?% \(/.test(line)))) };
 }
 // Whether a breakdown group is the model the question names ("when Claude Opus 5.5 was answering").
 const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
@@ -1167,26 +1170,42 @@ export function closingOf(tool, out, input = {}) {
     const lead = text => when ? `${when}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
     // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
-    const shown = [out.answerBlock, tool === "wire_find_failures" && p.failed, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine,
+    const shown = [out.answerBlock, tool === "wire_find_failures" && p.failed, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
         ...(Array.isArray(out.parts) ? out.parts.map(part => part?.line) : [])].filter(text => typeof text === "string").join("\n");
     const said = text => text && (text.match(FIGURE) ?? []).every(figure => shown.includes(figure));
+    // A question about one recorded dimension (fetching again, endings, who ended, trims and switches, agents) closes on that dimension's
+    // own line, never the period's overall success rate.
+    const asked = (() => {
+        if (tool !== "wire_query" || !input.dimension) return null;
+        const lines = String((input.dimension === "fetch" ? out.fetchLines : out.runFactLines) ?? "").split("\n").filter(line => HAS_FIGURE.test(line));
+        const want = { fetch: /repeating an operation/i, endings: /\bend/i, endedBy: /\bwho\b|ended by/i, changes: /trim|switch/i, agents: /agent/i }[input.dimension];
+        return lines.find(line => want?.test(line)) ?? lines[0] ?? null;
+    })();
     const thin = typeof out.standout === "string" && /Too little data to judge/.test(out.standout) ? clean(out.standout).replace(/^Too little data to judge\.\s*/, "Too little data to judge: ") : null;
-    const deck = (out.slideTitles ?? []).slice(1).map(title => String(title).replace(/^[^:]{1,40}:\s*/, "")).find(title => HAS_FIGURE.test(title));
-    const main = /- Main reasons: ([^,\n]+)/.exec(out.whereLine ?? "")?.[1];
+    // A deck's finding: its first slide title with a share, or, in a period with no failure, the slide that says every call succeeded.
+    const titles = (out.slideTitles ?? []).slice(1).map(title => String(title).replace(/^[^:]{1,40}:\s*/, ""));
+    const deck = titles.find(title => HAS_FIGURE.test(title)) ?? titles.find(title => /\b\d[\d,]*\b.*\bsucceeded\b/i.test(title));
+    // The main reason only when one leads: reasons tied for the most are named as tied, never one of them as "the" main reason.
+    const reasons = [.../- Main reasons: ([^\n]+)/.exec(out.whereLine ?? "")?.[1]?.matchAll(/([^,]+?) (\d+(?:\.\d+)?% \((\d+)\))(?:, |$)/g) ?? []].map(match => ({ text: `${match[1].trim()} ${match[2]}`, count: Number(match[3]) }));
+    const leading = reasons.filter(reason => reason.count === reasons[0]?.count);
+    const main = !reasons.length ? null : leading.length === 1 ? `main reason: ${leading[0].text}` : `main reasons, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
     const own = {
-        wire_find_failures: () => out.totals?.failed && p.failed ? lead(`${p.failed}${main ? `; main reason: ${main}` : ""}`) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null,
-        wire_query: () => out.askedLine ? clean(out.askedLine) : p.overall ? lead(p.overall) : null,
+        wire_find_failures: () => out.totals?.failed && p.failed ? lead(`${p.failed}${main ? `; ${main}` : ""}`) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null,
+        wire_query: () => typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : asked ? clean(asked) : out.askedLine ? clean(out.askedLine) : p.overall ? lead(p.overall) : null,
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_get_interaction: () => (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
-            ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
+            // An experiment question closes on its first line; otherwise how the request ended. Never the request's completion rate, which
+            // answers none of these questions; with no fitting line, no closing sentence.
+            ?? (typeof out.experimentLines === "string" ? out.experimentLines.split("\n")[0].replace(/^- /, "") : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
-        wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".") : null,
+        wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".")
+            : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}".` : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
             ? sdk ?? (lines => (lines.find(line => /Work IQ plugin \S+ (version|with no version)/.test(line)) ?? lines[0]).replace(/^- /, "").replace(/\. Seen at WIRE's checks .*$/, ""))(out.workIqLines.split("\n"))
             : out.answerBlock && typeof out.reading?.interpretation === "string"
@@ -1194,7 +1213,8 @@ export function closingOf(tool, out, input = {}) {
     }[tool]?.() ?? null;
     // Otherwise the answer's first line with a figure after its reading line.
     const first = () => { const line = String(out.answerBlock ?? "").split("\n").slice(1).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
-    const sentence = [own, own === null || !said(own) ? first() : null].find(text => text && said(text));
+    // A request read has no general fallback: its figure lines (the share of calls that completed) answer none of its questions.
+    const sentence = [own, (own === null || !said(own)) && tool !== "wire_get_interaction" ? first() : null].find(text => text && said(text));
     const line = sentence?.replace(/\s*\n+\s*/g, " ");
     return line ? (/[.!?]$/.test(line) ? line : `${line}.`) : null;
 }
@@ -1942,7 +1962,7 @@ export function guide(tool, input, result) {
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
-        ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
+        ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer, ...(extra.finding && { finding: extra.finding }) }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `

@@ -4685,6 +4685,20 @@ test("a failures question that names no period, whose short default window has n
 test("every WIRE answer hands task_complete one ready closing sentence from its own lines, and counts read as shares", async () => {
     const { guide, toolResult, closingOf, CLOSING_MARK, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const period = { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" };
+    // The closing answers the question asked, or there is none: never a tie named as "the" main reason, a request's completion rate
+    // for a question about its ending, coverage for a finding, the overall rate for a fetch question, or nothing for an empty search.
+    const failedPhrase = { totals: { failed: 4 }, period, say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } }, answerBlock: "40% (4 of 10 Work IQ tool calls) failed" };
+    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
+    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason: Blocked 75% \(3\)\.$/);
+    assert.equal(closingOf("wire_get_interaction", { say: { phrases: { "this request": "66.7% (2 of 3) completed" } }, answerBlock: "x\n- Tool calls completed in this request: 66.7% (2 of 3)" }), null);
+    assert.equal(closingOf("wire_get_interaction", { runEnding: "Stopped: you stopped it", say: { phrases: { "this request": "66.7% (2 of 3) completed" } } }), "Stopped: you stopped it.");
+    assert.equal(closingOf("wire_search", { query: "atlsa", total: 0, matches: [] }), "WIRE Search found no matches for \"atlsa\".");
+    assert.equal(closingOf("wire_save_findings_deck", { slideTitles: ["Your week", "Reliability: All 12 Work IQ tool calls succeeded"] }), "Your findings deck: All 12 Work IQ tool calls succeeded.");
+    assert.match(closingOf("wire_query", { period, say: { phrases: { overall: "90% (9 of 10) succeeded" } }, answerBlock: "Overall, 90% (9 of 10) succeeded",
+        fetchLines: "- Next-page marker, of the results WIRE could read for one: present in 25% (2)\n- Calls repeating an operation an earlier call in the same request already fetched: 40% (4) of 10 Work IQ tool calls" }, { dimension: "fetch" }), /^Calls repeating an operation/);
+    const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
+    const fileAnswer = guide("wire_query", { days: 7, copilotAsked: ["file"] }, { period, copilotFacts: { version: 2, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(3, 8), savedToFile: share(2, 8) } });
+    assert.match(closingOf("wire_query", fileAnswer, { copilotAsked: ["file"] }), /Saved to a file instead of shown in the chat: 25% \(2\)/);
     // A deck closes on its first headline with a figure, with the period it covers.
     const deck = await toolResult("wire_save_findings_deck", { days: 30 }, async () => ({ responseType: "value", period: { ...period, label: "Nov 12 to Dec 11, 2026" },
         answerBlock: "Saved your Work IQ findings deck for Nov 12 to Dec 11, 2026 to C:\\decks\\d.html.\n\n- Work IQ calls succeeded more often than before\n- 7.2% (7 of 97) of calls failed in 4 ways\n\nNothing was saved in WIRE.",
