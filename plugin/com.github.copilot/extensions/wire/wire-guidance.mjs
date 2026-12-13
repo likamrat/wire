@@ -487,8 +487,8 @@ function copilotAnswer(input, result) {
 const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
 const namedModel = (input, group) => Boolean(input?.modelWords && group?.label && plainWords(input.modelWords).includes(plainWords(group.label)));
 // How a request ran, from WIRE's run reading: given only when asked, in WIRE's words, never a cause of the agent's own.
-const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, which skill Copilot loaded, or which agent made a call: "
-    + "give the matching lines of `runLines` as written (a trim's line already lists the Work IQ calls after it, by time), and each call's `agent` and `endedBy` as written. "
+const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, whether Copilot hit an error or warning, whether a sub-agent failed or was cancelled, which skill Copilot loaded, or which agent made a call: "
+    + "give the matching lines of `runLines` as written (a trim's line already lists the Work IQ calls after it, by time; an error's IDs belong to that error, never to a Work IQ call), and each call's `agent` and `endedBy` as written. "
     + "A skill counts as loaded only when `runLines` lists it: one loaded for this request is said apart from one loaded earlier in the chat, and never tied to a particular call. "
     + "A skill that's installed but not listed wasn't recorded as loaded, and instructions read another way, such as a WIRE guide fetched when a skill couldn't load, aren't a load. "
     + "Asked whether a call was the next page or the same data fetched again, give that call's `fetchPattern.plain` sentences as written (order, never a cause; \"can't tell\" is never a loop). "
@@ -817,9 +817,10 @@ const guides = {
         return {
             present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
                 result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it.",
-                result.idLines && "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have.",
+                result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
+                    : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 result.experimentLines && "Required: the question is about an experiment, so give `experimentLines` as written, one per Work IQ call: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
-                result.effortLines && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call intentions, and never fill a gap a line names from the chat's start, a later call or the model name.",
+                result.effortLines && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call intentions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 RUN_FACTS].filter(Boolean).join(" "),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
@@ -1175,7 +1176,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_get_interaction: () => (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
-            ?? (typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
+            ?? (input.idsAsked && typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
