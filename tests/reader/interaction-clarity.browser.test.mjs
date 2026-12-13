@@ -61,7 +61,7 @@ async function setup(t, record = clarityRecord()) {
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(runtime.url).origin && (request.method() === "GET"
-            || ["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(url.pathname))) return route.continue();
+            || ["/api/snapshot", "/api/interaction/client-ids", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(url.pathname))) return route.continue();
         blocked.push(url.pathname);
         return route.abort();
     });
@@ -117,7 +117,7 @@ test("model recording reasons compose one qualified statement without losing any
         await expect(note).toHaveCount(1);
         await expect(note).toHaveText(expected);
         await expect(page.locator("#requestContent .model-identity")).toHaveText("recorded-model");
-        const source = page.getByRole("button", { name: "Source details" });
+        const source = page.getByRole("button", { name: "Interaction details" });
         if (await source.getAttribute("aria-expanded") === "false") await source.click();
         assert.ok(((await note.textContent()).match(/Model history/g) ?? []).length <= 1);
         if (reasons.length > 1) for (const theme of ["light"]) {

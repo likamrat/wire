@@ -411,7 +411,7 @@ test("theme changes retain a filtered activity selection without touching source
     await ready(page);
     // Add to report lives in the reader's section strip, opened from the filtered row.
     await page.locator("#activityList article").first().locator(".card-glance-open").press("Enter");
-    const strip = page.locator("#contextSidebar .reader-section-jumps");
+    const strip = page.locator("#contextSidebar .reader-toolbar");
     await strip.getByRole("button", { name: "Add to report", exact: true }).click();
     const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
     await picker.getByRole("button", { name: "New draft", exact: true }).click();

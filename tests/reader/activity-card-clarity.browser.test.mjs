@@ -60,7 +60,7 @@ async function setup(t, evidence = records()) {
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(runtime.url).origin && (request.method() === "GET" || [
-            "/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
+            "/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail", "/api/interaction/client-ids",
             "/api/evaluation/automatic/summary",
         ].includes(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();
@@ -906,12 +906,14 @@ test("Reader call disclosure groups identity and result without a blank target r
     await expect(call.locator(".reader-call-identity .reader-call-duration")).toContainText("Call duration:");
     await expect(toggle.locator("button,a,input")).toHaveCount(0);
     const geometry = await toggle.evaluate(toggle => {
-        const identity = toggle.querySelector(".reader-call-identity-line").getBoundingClientRect();
-        const result = toggle.querySelector(".reader-call-summary").getBoundingClientRect();
-        return { height: toggle.getBoundingClientRect().height, gap: result.top - identity.bottom };
+        // In the calls table the outcome shares the tool's row; a narrow reader puts it directly under the tool.
+        const identity = toggle.querySelector(".reader-tool-name").getBoundingClientRect();
+        const result = toggle.querySelector(".reader-call-summary .recorded-results").getBoundingClientRect();
+        const sameRow = Math.abs((result.top + result.bottom) / 2 - (identity.top + identity.bottom) / 2) <= 12 && result.left >= identity.right;
+        return { height: toggle.getBoundingClientRect().height, sameRow, gap: result.top - identity.bottom };
     });
     assert.ok(geometry.height >= 44);
-    assert.ok(geometry.gap >= 5 && geometry.gap <= 7);
+    assert.ok(geometry.sameRow || geometry.gap >= 0 && geometry.gap <= 8, JSON.stringify(geometry));
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");

@@ -183,7 +183,7 @@ test("retained origin causes reach the reader without changing author shares or 
         const firstCall = page.locator("#contextSidebar .reader-call-toggle").first();
         await expect(firstCall).toContainText("Call #1");
         await expect(firstCall).toContainText(index === 14 ? "1 tool call completed" : "1 tool call failed");
-        await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", { name: "Source", exact: true }).click();
+        await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", { name: "Details", exact: true }).click();
         await expect(page.locator('[data-reader-section="source"]')).toContainText(index === 14 ? "Saved author rule v10" : "Author rule version unavailable");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await capture(page, `origin-issue-${index}-${width}`);
@@ -196,7 +196,7 @@ test("a direct link for one call does not verify the sender or the other calls i
     const { page } = await setup(t, { mixedLinks: true });
     await (await revealCard(page, 2)).locator(".card-glance-open").press("Enter");
     const reader = page.locator("#contextSidebar");
-    await reader.locator(".reader-section-jumps").getByRole("button", { name: "Source", exact: true }).click();
+    await reader.locator(".reader-toolbar").getByRole("button", { name: "Details", exact: true }).click();
     await expect(reader.locator(".reader-record-limits").first()).toContainText("Copilot linked 1 of 3 tool calls directly to the prompt.");
     await expect(reader.locator(".reader-record-limits").first()).toContainText("No direct link was retained for the others.");
     await page.locator("#closeContextSidebar").click();

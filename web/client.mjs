@@ -7313,12 +7313,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : null;
         const contextNote = contextLimit ? el("p", "request-context-note", contextLimit) : null;
         const currentReader = () => workspaceState.route.view === "request" && requestRenderKey === renderKey && !requestInvalidated;
+        let paintFoldAll = null;
         const sections = assessmentFactories.readerSections({
-            root: body, presentation, ux, isCurrent: currentReader,
+            root: body, presentation, ux, isCurrent: currentReader, onChange: snapshot => paintFoldAll?.(snapshot),
         });
         readerSections = sections;
         const sectionKey = name => JSON.stringify(["reader", workspaceState.route.request, name]);
+        // One reading order: what was asked, how it went, the calls, their tokens, then the interaction's details.
         const promptSection = sections.add("prompt", "Prompt", { key: sectionKey("prompt") });
+        const resultSection = sections.add("result", "Result", { key: sectionKey("result") });
         const activitySection = sections.add("activity", countedTitle || "Recorded activity", { key: sectionKey("activity") });
         const usageSection = sections.add("usage", "Token usage", { key: sectionKey("usage") });
         const selectedScenario = context.groups.find(group => group.relation === "selected").scenario;
@@ -7378,11 +7381,37 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             node.tabIndex = 0;
             ux.tooltip(node, `${node.dataset.modelName}\nRecorded as ${node.dataset.recordedModel}`, { tone: "chart" });
         }
-        const sourceSection = sections.add("source", "Source details", { key: sectionKey("source"), initialOpen: false });
-        let responseSection, responseList;
+        const sourceSection = sections.add("source", "Interaction details", { key: sectionKey("source"), initialOpen: false });
+        let responseList = null, responseActions = null;
         const jumps = el("nav", "wire-section-nav reader-section-jumps");
         jumps.setAttribute("aria-label", "In this interaction");
-        function sectionJump(section, label, role) {
+        // After a jump from inside the reading, Back returns to the same line with focus on the link that was used.
+        const readerReturn = el("div", "reader-return");
+        readerReturn.hidden = true;
+        let returnPlace = null;
+        function clearReturn() { returnPlace = null; readerReturn.hidden = true; readerReturn.replaceChildren(); }
+        function rememberPlace(origin, label, destination) {
+            returnPlace = { top: contextBody.scrollTop, origin, destination };
+            const back = button(`Back to ${label}`, () => {
+                const place = returnPlace;
+                clearReturn();
+                if (!place || !currentReader()) return;
+                contextBody.scrollTop = place.top;
+                if (place.origin.isConnected) place.origin.focus({ preventScroll: true });
+            }, "quiet reader-return-back");
+            back.prepend(ux.icon("back"));
+            const dismiss = button("", () => {
+                const place = returnPlace;
+                clearReturn();
+                if (place?.destination?.isConnected) place.destination.focus({ preventScroll: true });
+            }, "quiet icon-only");
+            dismiss.setAttribute("aria-label", `Dismiss Back to ${label}`);
+            dismiss.append(ux.icon("close"));
+            ux.tooltip(dismiss, "Dismiss");
+            readerReturn.replaceChildren(back, dismiss);
+            readerReturn.hidden = false;
+        }
+        function sectionJump(section, label, role, cue) {
             const control = button(label, () => {
                 if (!currentReader()) return;
                 if (!section.isOpen()) section.apply(true, false);
@@ -7393,22 +7422,68 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 contextBody.scrollTop += heading.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - 8;
             });
             control.prepend(ux.icon(role));
+            // The count stays inside the label, in parentheses, so the control reads "Calls (3 failed)".
+            if (cue) control.append(" ", el("span", "reader-jump-cue", cue));
             section.element.addEventListener("focusin", () => control.setAttribute("aria-current", "location"));
             section.element.addEventListener("focusout", event => {
                 if (!section.element.contains(event.relatedTarget)) control.removeAttribute("aria-current");
             });
             return control;
         }
-        const sourceJump = sectionJump(sourceSection, "Source", "section-source");
-        jumps.append(sectionJump(promptSection, "Prompt", "section-prompt"), sectionJump(activitySection, "Activity", "section-activity"),
-            sectionJump(usageSection, "Tokens", "section-charts"), sourceJump);
+        const failedCallCount = (fullRowsFor(selectedScenario.scenarioId, "tool") ?? []).filter(row => row.outcome === "failure").length;
+        const resultJump = sectionJump(resultSection, "Result", "section-reply");
+        jumps.append(sectionJump(promptSection, "Prompt", "section-prompt"), resultJump,
+            sectionJump(activitySection, "Calls", "section-activity", failedCallCount ? `(${count(failedCallCount)} failed)` : null),
+            sectionJump(usageSection, "Tokens", "section-charts"), sectionJump(sourceSection, "Details", "section-source"));
+        // Collapse all and Expand all, as in Settings and on Analyze: one control that says what it will do.
+        const foldAll = el("button", "quiet reader-fold-all");
+        foldAll.type = "button";
+        paintFoldAll = snapshot => {
+            const collapse = snapshot.canCollapse, label = collapse ? "Collapse all" : "Expand all";
+            foldAll.hidden = !snapshot.total;
+            if (foldAll.dataset.state === (collapse ? "expanded" : "collapsed")) return;
+            foldAll.dataset.state = collapse ? "expanded" : "collapsed";
+            foldAll.replaceChildren(ux.icon(collapse ? "collapse-sections" : "expand-sections"), el("span", "", label));
+        };
+        foldAll.addEventListener("click", () => {
+            if (!currentReader()) return;
+            const open = foldAll.dataset.state === "collapsed", top = contextBody.getBoundingClientRect().top;
+            // The section being read stays where it is while the others fold or open around it.
+            const anchor = [...body.querySelectorAll(":scope > .reader-section")].find(node => node.getBoundingClientRect().bottom > top + 4);
+            const before = anchor?.getBoundingClientRect().top;
+            sections.setAll(open);
+            sections.settle();
+            if (anchor?.isConnected) contextBody.scrollTop += anchor.getBoundingClientRect().top - before;
+        });
+        paintFoldAll(sections.snapshot());
+        // Where to go, then what to do: the jumps wrap as one group, the actions as another, at every width.
+        const jumpActions = el("div", "reader-jump-actions");
+        jumpActions.append(foldAll);
         const quickReport = underlyingRoute().view === "analyze" && namedRequest(workspaceState.route.request);
-        if (quickReport) jumps.append(namedDrafts.make(quickReport.scenarioId, { reader: true }));
+        if (quickReport) {
+            // Quiet like its neighbours: the three actions read as one group.
+            const trigger = namedDrafts.make(quickReport.scenarioId, { reader: true });
+            trigger.classList.add("quiet");
+            jumpActions.append(trigger);
+        }
         if (hiddenCards.available(workspaceState.route.request)) {
             const id = workspaceState.route.request;
-            jumps.append(visibilityButton("Hide", "hide", () => setCardVisibility(id)));
+            jumpActions.append(visibilityButton("Hide", "hide", () => setCardVisibility(id)));
         }
-        body.append(jumps, promptSection.element, activitySection.element, usageSection.element, sourceSection.element);
+        const readerToolbar = el("div", "reader-toolbar");
+        readerToolbar.append(jumps, jumpActions);
+        // A longer report label can wrap the actions; the line being read stays where it is while the toolbar grows or shrinks.
+        let toolbarHeight = null, toolbarWidth = null;
+        const toolbarSize = new ResizeObserver(() => {
+            if (!readerToolbar.isConnected) { toolbarSize.disconnect(); return; }
+            const box = readerToolbar.getBoundingClientRect();
+            // A width change belongs to resizing the reader, which keeps its own reading anchor.
+            if (toolbarHeight !== null && box.width === toolbarWidth && box.height !== toolbarHeight && contextBody.scrollTop > 0)
+                contextBody.scrollTop += box.height - toolbarHeight;
+            toolbarHeight = box.height; toolbarWidth = box.width;
+        });
+        toolbarSize.observe(readerToolbar);
+        body.append(readerToolbar, promptSection.element, resultSection.element, activitySection.element, usageSection.element, sourceSection.element, readerReturn);
         const promptList = el("ol", "journey reader-prompt-list");
         promptSection.body.append(promptList);
         const journey = el("ol", "journey request-context-timeline");
@@ -7433,7 +7508,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         };
         bindDetails(linkedContext, sectionKey("linked-context"), updateLinked);
         sourceSection.visibility.subscribe(updateLinked);
-        const entries = [], seen = new Set(), rendered = [], responseHosts = [], sourceHomes = new Map(), entryLabels = new Map();
+        const entries = [], seen = new Set(), rendered = [], responseHosts = [], sourceHomes = new Map(), entryLabels = new Map(), resultFailures = [];
+        // One read of this interaction's model request IDs, shared by its calls' details; a failed read can be tried again.
+        let clientIdsRead = null;
+        const readClientIds = () => clientIdsRead ??= api("/api/interaction/client-ids", { scenarioId: selectedScenario.scenarioId })
+            .then(ids => ids?.version === 1 ? ids : null)
+            .catch(error => { clientIdsRead = null; throw error; });
         let commonToolTiming = false;
         const timeContext = workspaceState.scope.timeContext;
         function moment(value) {
@@ -7750,16 +7830,21 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
         } else if (!sameScope) intro.append(el("p", "reader-scope", full
             ? `${count(rows.length)} of ${count(full.length)} ${results.unit(workspaceState.scope.layer, full.length)} match the current view. The full recorded interaction follows.`
-            : "Matching context unavailable. The retained interaction follows."));        // The card's badge counts the failures; the reader keeps WIRE's completion sentence, word for word as the WIRE agent reads it.
+            : "Matching context unavailable. The retained interaction follows."));
+        // Result leads with how the request went: WIRE's completion sentence, word for word as the WIRE agent reads it,
+        // then how the run ended and who ended it, in the agent's words; a derived ending says so itself.
         const completion = isSelected ? results.runCompletion(scenario.failureFacts) : null;
-        if (completion) intro.prepend(el("p", "reader-scope reader-failure-run", completion));
-        // How the request's run ended and who ended it, in the words the WIRE agent uses; a derived ending says so itself.
+        if (completion) {
+            const lead = el("p", "reader-scope reader-failure-run reader-result-lead", completion);
+            lead.prepend(ux.icon(failedCallCount ? "result-failure" : "result-success"));
+            lead.dataset.outcome = failedCallCount ? "failure" : "success";
+            resultSection.body.append(lead);
+        }
         const requestRun = isSelected ? scenario.runFactsReading?.run : null;
         if (requestRun) {
             const ending = fields(requestRun.kept ? [["How it ended", requestRun.plain.ending], ["Ended by", requestRun.plain.endedBy]] : [["How it ended", requestRun.text]]);
             ending.classList.add("reader-run-ending");
-            const anchor = intro.querySelector(".reader-failure-run");
-            if (anchor) anchor.after(ending); else intro.prepend(ending);
+            resultSection.body.append(ending);
         }
         const requestText = el("section", isSelected ? "request-original" : "request-context-prompt");
         requestText.append(readerText(scenario.userPrompt, {
@@ -7787,11 +7872,30 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const modelFact = el("dl", "reader-fields interaction-model-fact"), model = originalModelFact(scenario);
         model.firstElementChild.textContent = model.firstElementChild.textContent.replace(/:$/, "");
         modelFact.append(model);
-        // The effort setting the chat started with sits beside the model; the Copilot version is its own quiet fact.
-        const setup = scenario.toolCalls?.length || scenario.graphActivities?.length ? assessmentFactories.copilotFacts?.chat(scenario) : null;
-        if (setup) {
-            model.querySelector("dd")?.append(el("span", "reader-model-effort", ` · ${setup.effort}`));
+        // The model and effort this prompt used, read together from its first main-chat model request, so both describe
+        // the same request. Without that request WIRE shows the interaction's model and says the effort wasn't recorded;
+        // the chat's starting setting is never substituted.
+        const requestEffort = isSelected ? scenario.runFactsReading?.requestEffort : null;
+        const initial = requestEffort?.requests?.[0] ?? null;
+        const effortWords = value => value === "xhigh" ? "Extra high" : value[0].toUpperCase() + value.slice(1).replaceAll(/[_-]/g, " ");
+        const initialEffort = !initial ? "effort not recorded" : initial.status === "recorded" && initial.effort ? `${effortWords(initial.effort)} effort`
+            : { "not-recorded": "effort not recorded", "not-kept": "effort not kept", unreadable: "effort not readable", conflicting: "effort records conflict" }[initial.status] ?? "effort not recorded";
+        if (isSelected && (scenario.toolCalls?.length || scenario.graphActivities?.length || initial)) {
+            const value = model.querySelector("dd:not(.model-recording-note)");
+            const names = [...value.querySelectorAll(".model-name[data-recorded-model]")].map(node => node.dataset.recordedModel);
+            const single = !initial || (names.length ? names.length === 1 && names[0] === initial.model : !initial.model || value.textContent.trim() === initial.model);
+            // The pair names one request: beside the interaction's model when it is that same model, otherwise on its own line.
+            if (single) value.append(el("span", "reader-model-effort", `, ${initialEffort}`));
+            else if (initial?.model) {
+                const own = el("span", "reader-model-request-pair");
+                own.append(modelNameNode(initial.model), `, ${initialEffort}`);
+                const row = cardFact("First model request", own);
+                row.firstElementChild.textContent = "First model request";
+                modelFact.append(row);
+            }
         }
+        // The effort setting the chat started with, and the Copilot version, stay secondary facts.
+        const setup = scenario.toolCalls?.length || scenario.graphActivities?.length ? assessmentFactories.copilotFacts?.chat(scenario) : null;
         const readerFacts = el("div", "reader-facts");
         const sourceFacts = el("dl", "reader-fields reader-source");
         const identity = filterState.sourceIdentity(rows);
@@ -7809,12 +7913,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const stateNote = isSelected && chatStateCopy(scenario.chatState, scenario.chatArchivedAt, scenario.sourceOrigin)?.note;
         if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
-        if (setup) readerFacts.append(fields([["Copilot version", setup.kept ? setup.copilotVersion ?? "Not recorded" : "Not kept"]]));
-        // What the request's model calls actually ran at, only when it isn't simply the starting effort again.
-        const used = isSelected ? scenario.runFactsReading?.requestEffort : null;
-        if (used?.plain && used.distinct?.length && (!setup?.kept || !setup.reasoningEffort
-            || used.distinct.length !== 1 || used.distinct[0] !== setup.reasoningEffort)) {
-            const usedFact = fields([["Effort used", used.plain]]);
+        if (setup) readerFacts.append(fields([["Starting effort", setup.kept ? setup.reasoningEffort ? effortWords(setup.reasoningEffort) : "Not recorded" : "Not kept"],
+            ["Copilot version", setup.kept ? setup.copilotVersion ?? "Not recorded" : "Not kept"]]));
+        // When this prompt's model requests didn't all use the same model and effort, the full count follows as a secondary line.
+        const pairs = new Set((requestEffort?.requests ?? []).map(request => JSON.stringify([request.model, request.status === "recorded" ? request.effort : request.status])));
+        if (requestEffort?.plain && pairs.size > 1) {
+            const usedFact = fields([["Model requests", requestEffort.plain]]);
             usedFact.classList.add("reader-effort-used");
             modelFact.after(usedFact);
         }
@@ -7835,15 +7939,24 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 ["History trimmed", runFacts.trims.length ? timed(runFacts.trims) : runFacts.plain.trims],
                 ["Model switches", runFacts.modelSwitches.length ? timed(runFacts.modelSwitches) : runFacts.plain.modelSwitches],
                 ["Skills loaded", loaded],
-                ["Loaded earlier in this chat", skills?.kept && skills.earlier.loaded.length ? skills.plain.earlier : null],
-                ["Copilot errors", runFacts.errors.length ? runFacts.errors.map(error => at(error.at) + error.text + (ids(error) ? ` (${ids(error)})` : "")).join("; ") : null],
-                ["Copilot warnings", timed(runFacts.warnings)],
-                ["Sub-agents that didn't finish", timed(runFacts.subAgents)]]);
+                ["Loaded earlier in this chat", skills?.kept && skills.earlier.loaded.length ? skills.plain.earlier : null]]);
             details.classList.add("reader-run-facts");
             readerFacts.append(details);
+            // What went wrong in the run itself belongs with how it ended, in Result, not with the interaction's details.
+            const problems = runFacts.kept ? fields([
+                ["Copilot errors", runFacts.errors.length ? runFacts.errors.map(error => at(error.at) + error.text + (ids(error) ? ` (${ids(error)})` : "")).join("; ") : null],
+                ["Copilot warnings", timed(runFacts.warnings)],
+                ["Sub-agents that didn't finish", timed(runFacts.subAgents)]]) : null;
+            if (problems?.childElementCount) {
+                problems.classList.add("reader-run-problems");
+                resultSection.body.append(problems);
+            }
         }
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
             : sourceProject.sessionId || sourceProject.sourceSessionId ? "No project associated" : "Not recorded"]]));
+        // Copilot's own ID for this chat, once, with the interaction's other details; the record's technical IDs stay below.
+        const chatSessionId = scenario.sourceSessionId?.replace(/^cli-(?:windows|wsl)\./, "");
+        if (isSelected) readerFacts.append(fields([["Session ID", chatSessionId ? identifier(chatSessionId) : "Not recorded"]]));
         (isSelected ? sourceSection.body : requestText).append(readerFacts);
         if (isSelected) {
             const timing = el("div", "reader-prompt-timing");
@@ -7873,12 +7986,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             recordedTimingHome: isSelected && !responseTime.hidden ? responseTime : null,
             placeResponse: (node, observation, position) => {
             if (!journey.isConnected || !currentReader()) return;
-            if (isSelected && !responseSection) {
-                responseSection = sections.add("response", "Copilot reply", { key: sectionKey("response") });
+            if (isSelected && !responseList) {
+                // Copilot's reply is part of the result, under its own heading, with Copy beside that heading.
+                const reply = el("div", "reader-reply");
+                reply.dataset.readerBlock = "response";
+                const heading = el("div", "reader-reply-heading");
+                responseActions = el("div", "reader-section-actions reader-reply-actions");
+                heading.append(el("h3", "reader-reply-title", "Copilot reply"), responseActions);
                 responseList = el("ol", "journey reader-response-list");
-                responseSection.body.append(responseList);
-                sourceSection.element.before(responseSection.element);
-                sourceJump.before(sectionJump(responseSection, "Reply", "section-reply"));
+                reply.append(heading, responseList);
+                resultSection.body.append(reply);
             }
             const responseName = (isSelected ? "Response" : group.relation === "preceding" ? "Earlier linked response" : "Following linked response")
                 + (position?.total > 1 ? " " + (position.index + 1) : "");
@@ -7889,8 +8006,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     return item;
                 } });
             sections.refresh();
-            return { eager: isSelected, visibility: isSelected ? responseSection.visibility : linkedVisibility,
-                actionsHost: isSelected && position?.total === 1 ? responseSection.actions : undefined,
+            return { eager: isSelected, visibility: isSelected ? resultSection.visibility : linkedVisibility,
+                actionsHost: isSelected && position?.total === 1 ? responseActions : undefined,
                 copyLabel: isSelected && position?.total === 1 ? undefined : "Copy " + responseName.toLowerCase(),
                 headingLabel: responseName };
         } });
@@ -7906,7 +8023,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ? "These records show Work IQ calls, not Graph traffic or returned content." : scenario.coverageNote;
         const identifiers = [
             ["Source event", original?.sourceEventId ?? "Not recorded"],
-            ["Chat ID", scenario.sourceSessionId?.replace(/^cli-(?:windows|wsl)\./, "") ?? "Not recorded"],
+            ...(isSelected ? [] : [["Chat ID", scenario.sourceSessionId?.replace(/^cli-(?:windows|wsl)\./, "") ?? "Not recorded"]]),
         ];
         const limits = el("div", "reader-record-limits");
         if (callLinks?.next) limits.append(ux.problemMessage({ what: association, next: callLinks.next, tone: "unknown" }));
@@ -7959,6 +8076,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 continue;
             }
             const owned = row?.outcome === "failure" ? factsGroup(tool) : null;
+            if (isSelected && row?.outcome === "failure") resultFailures.push({ tool, row, ordinal });
             if (owned && !factsOwners.has(owned)) factsOwners.set(owned, tool);
             const hasInputReferences = Array.isArray(tool.requestArgs?.fileUrls) && tool.requestArgs.fileUrls.length > 0;
             const attribution = categories.attributionReading(row ? { ...row, tool: tool.tool } : undefined, "tool", { hasInputReferences });
@@ -8036,7 +8154,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const intention = workspaceState.evidence?.toolIntentions?.calls?.[scenario.scenarioId]?.[tool.toolCallId];
             if (intention?.text) {
                 const line = el("div", "card-identity-field reader-call-intention");
-                line.append(el("dt", "", "Copilot's intention"),
+                line.append(el("dt", "", "What Copilot said it was for"),
                     el("dd", "card-identity-values", intention.completeness === "bounded-fragment" ? `${intention.text}…` : intention.text));
                 serviceValues.append(line);
             }
@@ -8142,6 +8260,27 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     + (callRun.requestEffort.model ? ` (${screenModelName(callRun.requestEffort.model).label})` : "") : null]]);
             runFields.classList.add("reader-call-run");
             if (runFields.childElementCount) expert.append(runFields);
+            // The model request that started this Work IQ call, read once for the open interaction when a call's details first
+            // open, through the signed-in IDs route; a reply after the reader moved on or access changed is dropped.
+            if (isSelected && tool.tool?.startsWith("workiq-") && tool.toolCallId) {
+                const idRow = fields([["Model request ID", "Reading"]]);
+                idRow.classList.add("reader-model-request");
+                expert.append(idRow);
+                const value = idRow.querySelector("dd");
+                const gap = { "not-linked": "Not shown: Copilot's records don't tie this call to one model request",
+                    conflicting: "Not shown: Copilot's records name more than one model request for this call",
+                    "fingerprint-only": "Not kept: WIRE keeps only a fingerprint of this ID",
+                    "not-confirmed": "Not shown: no recorded model response carries this ID, so it may be another kind of ID" };
+                readClientIds().then(ids => {
+                    if (!idRow.isConnected || !currentReader() || !api.isCurrent(publication)) return;
+                    const request = ids?.calls?.find(entry => entry.toolCallId === tool.toolCallId)?.modelRequest;
+                    value.replaceChildren(request?.status === "recorded" ? identifier(request.id) : gap[request?.status] ?? "Not shown: no model request is linked to this call");
+                }).catch(error => {
+                    if (!idRow.isConnected || !currentReader() || !api.isCurrent(publication) || error?.status === 409) { idRow.remove(); return; }
+                    value.textContent = error?.status === 404 ? "Not available from this WIRE"
+                        : "Not read: WIRE couldn't read it just now. Close and reopen this call's details in a moment.";
+                });
+            }
             const input = recordedInput(tool, visibility);
             if (!input.targets) {
                 const targets = actionFields(tool, row, { includeTool: false, includeService: false, includePurpose: false, includeMissing: false });
@@ -8251,6 +8390,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         commonToolTiming = workspaceState.scope.layer === "tool" && selectedActions.length > 0 && selectedActions.every(entry => entry.recordKind === "tool");
         body.classList.toggle("tool-activity-log", commonToolTiming);
         if (commonToolTiming) {
+            // The calls read as one table: these names head its columns, and each call's toggle still names them for assistive technology.
+            const columns = el("div", "reader-calls-columns");
+            columns.setAttribute("aria-hidden", "true");
+            columns.append(el("span", "", "Call"), el("span", "", "Tool"), el("span", "", "Outcome"), el("span", "", "Time"));
+            journey.before(columns);
+        }
+        if (commonToolTiming) {
             const heading = activitySection.element.querySelector(".reader-section-heading");
             const measureHeading = () => {
                 if (!currentReader() || !heading.isConnected) return;
@@ -8286,7 +8432,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             insertEntry(entry);
         }
         for (const { scenarioId, relation, host } of responseHosts) {
-            if (relation === "selected") sourceSection.element.before(host);
+            if (relation === "selected") resultSection.body.append(host);
             else {
                 const last = rendered.filter(entry => entry.scenarioId === scenarioId && ["prompt", "action"].includes(entry.kind)).at(-1);
                 const item = el("li", "journey-item reader-context-response");
@@ -8304,6 +8450,52 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const evidenceScope = el("p", "reader-evidence-scope");
         evidenceScope.append(link("Collection coverage", "collection-status", { setting: "collection-details" }, "text-link"));
         sourceSection.body.append(evidenceScope);
+        // Result names each failed call with its recorded reason; its label opens that call in Calls, and Back returns here.
+        if (resultFailures.length) {
+            const failures = el("div", "reader-result-failures");
+            const list = el("ul", "reader-result-failure-list");
+            failures.append(el("h3", "reader-result-subheading", resultFailures.length === 1 ? "Failed call" : `Failed calls (${count(resultFailures.length)})`), list);
+            for (const { tool, row, ordinal } of resultFailures) {
+                const item = el("li", "reader-result-failure"), label = Number.isSafeInteger(ordinal) ? results.callLabel(ordinal) : "Call";
+                const rowNode = [...activitySection.body.querySelectorAll(".reader-call-row[data-action-id]")].find(node => node.dataset.actionId === row.id);
+                let name;
+                if (rowNode) {
+                    name = button(label, () => {
+                        if (!currentReader() || !rowNode.isConnected) return;
+                        if (!activitySection.isOpen()) activitySection.apply(true, false);
+                        const toggle = rowNode.querySelector(".reader-call-toggle") ?? rowNode;
+                        rememberPlace(name, "Result", toggle);
+                        contextBody.scrollTop += rowNode.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(rowNode);
+                        if (toggle === rowNode) rowNode.tabIndex = -1;
+                        toggle.focus({ preventScroll: true });
+                    }, "reader-result-call");
+                    name.setAttribute("aria-label", `${label}, ${tool.tool}: open in Calls`);
+                } else name = el("span", "reader-result-call", label);
+                const guide = results.failureGuide(tool);
+                const apiRows = fullRowsFor(selectedScenario.scenarioId, "reported-api")?.filter(entry => entry.parentCallId === row.id);
+                const why = el("p", "reader-result-why");
+                if (guide) why.append(el("strong", "reader-result-kind", guide.title + "."), " ", guide.reported);
+                else {
+                    // Without a recognized reason, the call's own recorded cue, else each returned entry's.
+                    const issue = results.cardIssues([row], apiRows, () => tool)[0];
+                    const entries = (issue?.entries ?? []).map(entry => entry.detail ?? entry.code).filter(Boolean);
+                    const own = issue?.detail && !(entries.length && issue.detail === "No separate failure reason was recorded.") ? [issue.detail] : [];
+                    why.append([...own, ...entries].join("; ") || "No separate failure reason was recorded.");
+                }
+                item.append(name, el("span", "reader-result-tool", tool.tool), why);
+                list.append(item);
+            }
+            const reply = resultSection.body.querySelector(":scope > :is(.reader-reply,.interaction-response)");
+            resultSection.body.insertBefore(failures, reply);
+        }
+        // A request with nothing recorded about how it went has no Result until a reply arrives.
+        const resultEmpty = () => ![...resultSection.body.children].some(node => node.textContent.trim());
+        resultSection.element.hidden = resultJump.hidden = resultEmpty();
+        if (resultEmpty()) new MutationObserver((changes, observer) => {
+            if (resultEmpty() || !currentReader()) return;
+            resultSection.element.hidden = resultJump.hidden = false;
+            observer.disconnect();
+        }).observe(resultSection.body, { childList: true, subtree: true, characterData: true });
         detailOwner = "request:" + workspaceState.route.request;
         for (const layout of callHeaderLayouts) layout(contextSidebar.dataset.mode === "expanded");
         sections.refresh();

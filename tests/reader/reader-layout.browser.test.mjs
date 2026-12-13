@@ -159,7 +159,7 @@ async function readerSettled(page) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-const sourceToggle = page => page.getByRole("button", { name: "Source details", exact: true });
+const sourceToggle = page => page.getByRole("button", { name: "Interaction details", exact: true });
 
 async function readerShot(page, name) {
     if (!proofs) return;
@@ -182,9 +182,11 @@ for (const withReply of [false, true]) test(`reader section jumps pair named ico
         await expect(activity.locator("h2 > button").first()).toHaveText("4 recorded calls");
         await expect(activity.locator(".reader-call-row")).toHaveCount(4);
     }
-    const destinations = [["Prompt", "prompt", "message-square"], ["Activity", "activity", "rotate-ccw-clock"], ["Tokens", "usage", "layers"],
-        ...(withReply ? [["Reply", "response", "message-square-reply"]] : []), ["Source", "source", "list-tree"]];
-    if (withReply) await expect(page.locator('[data-reader-section=response] pre')).toBeVisible();
+    // Prompt, Result, Calls, Tokens, Details: the reading order, with the failed count inside the Calls label.
+    // Result is present either way: it holds the reply, or says why no reply was kept.
+    const destinations = [["Prompt", "prompt", "message-square"], ["Result", "result", "message-square-reply"],
+        [withReply ? "Calls (1 failed)" : "Calls", "activity", "rotate-ccw-clock"], ["Tokens", "usage", "layers"], ["Details", "source", "list-tree"]];
+    if (withReply) await expect(page.locator('[data-reader-section=result] pre')).toBeVisible();
     await chooseTheme(page, withReply ? "light" : "dark");
     for (const [width, scale] of [[1440, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 950 });
@@ -192,8 +194,10 @@ for (const withReply of [false, true]) test(`reader section jumps pair named ico
         await readerSettled(page);
         await jumps.scrollIntoViewIfNeeded();
         await readerShot(page, `section-jumps-${withReply ? "with-reply" : "ordinary"}-${width}`);
-        await expect(jumps.getByRole("button")).toHaveText([...destinations.map(([label]) => label), "Add to report", "Hide"]);
-        await expect(jumps.getByRole("button", { name: "Add to report" })).toHaveAttribute("aria-haspopup", "dialog");
+        await expect(jumps.getByRole("button")).toHaveText(destinations.map(([label]) => label));
+        const actions = page.locator("#requestContent>.reader-toolbar>.reader-jump-actions");
+        await expect(actions.getByRole("button")).toHaveText(["Collapse all", "Add to report", "Hide"]);
+        await expect(actions.getByRole("button", { name: "Add to report" })).toHaveAttribute("aria-haspopup", "dialog");
         for (const [label, name, icon] of destinations) {
             const control = jumps.getByRole("button", { name: label, exact: true });
             await expect(control.locator("svg")).toHaveAttribute("data-lucide-icon", icon);
@@ -391,7 +395,7 @@ test("Source identifiers can be selected without copying or folding the prompt",
 test("retained response has one section owner that clears and restores exact text and Copy", { timeout: 20000 }, async t => {
     const exact = "Invented retained response.\n  Keep these spaces and the ending newline.\n";
     const { page } = await setup(t, [readerRecord()], { responseText: exact });
-    const response = page.locator('[data-reader-section="response"]');
+    const response = page.locator('[data-reader-section="result"]');
     await expect(response.locator("pre")).toHaveText(exact);
     assert.equal(await response.getByRole("button", { name: "Hide response", exact: true }).count(), 0);
     await response.getByRole("button", { name: "Copy response", exact: true }).click();
@@ -421,7 +425,7 @@ test("a recorded code argument and its enclosing call copy independently, byte f
 test("response folding fences a late read and keeps failed reads behind explicit Retry", { timeout: 25000 }, async t => {
     const text = "Invented exact response with trailing spaces.  \n";
     const { page } = await setup(t, [readerRecord()], { responseText: text });
-    const response = page.locator('[data-reader-section="response"]'), toggle = response.locator(".reader-section-toggle");
+    const response = page.locator('[data-reader-section="result"]'), toggle = response.locator(".reader-section-toggle");
     await expect(response.locator("pre")).toHaveText(text);
     const oldCopy = await response.getByRole("button", { name: "Copy response", exact: true }).elementHandle();
     let release, arrive, reads = 0;
@@ -476,7 +480,7 @@ test("response folding fences a late read and keeps failed reads behind explicit
 test("capture revocation scrubs response text and fences an in-flight old-basis read", { timeout: 25000 }, async t => {
     const text = "Invented response revoked before its delayed read completed.";
     const { page, assessmentView } = await setup(t, [readerRecord()], { responseText: text });
-    const response = page.locator('[data-reader-section="response"]');
+    const response = page.locator('[data-reader-section="result"]');
     await expect(response.locator("pre")).toHaveText(text);
     const oldCopy = await response.getByRole("button", { name: "Copy response", exact: true }).elementHandle();
     let release, arrive;
@@ -516,7 +520,7 @@ test("capture revocation scrubs response text and fences an in-flight old-basis 
 test("plural responses keep separate exact subjects beneath one shared section owner", { timeout: 20000 }, async t => {
     const texts = ["Invented first response.\n  Its own spacing.\n", "Invented second response, not a replacement final answer.  \n"];
     const { page, assessmentView } = await setup(t, [readerRecord()], { responseText: texts });
-    const response = page.locator('[data-reader-section="response"]');
+    const response = page.locator('[data-reader-section="result"]');
     await expect(response.locator("pre")).toHaveCount(2);
     await expect(response.locator(".reader-section-toggle")).toHaveCount(1);
     for (let index = 0; index < texts.length; index++) {
@@ -750,7 +754,8 @@ for (const [reason, label, captureOff] of [
     contract.validateInteractionView(view);
     const { page } = await setup(t, [record], { assessmentFixture: view });
     await expect(page.locator("#requestContent").getByText(label, { exact: true })).toHaveCount(1);
-    await expect(page.locator('[data-reader-section="response"]')).toHaveCount(0);
+    // The reason stays in Result; there is no reply text to read or copy.
+    await expect(page.locator('[data-reader-section="result"] .reader-reply')).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy response", exact: true })).toHaveCount(0);
     await captureCorrection(page, reason, "activity", `[data-reason="${reason}"]`);
 });
@@ -956,12 +961,13 @@ test("EC92 final assembly keeps timing with its subject and only useful reading 
     record.userPrompt.sourceTimestamp = "2026-09-30T12:00:00.321Z";
     const { page, assessmentView } = await setup(t, [record], { responseText: exact });
     const reader = page.locator("#requestContent");
-    const response = reader.locator('[data-reader-section="response"]');
+    const response = reader.locator('[data-reader-section="result"]');
     await expect(response.locator(".full-text-content")).toHaveText(exact);
     assert.deepEqual(await reader.locator(":scope > [data-reader-section]").evaluateAll(nodes => nodes.map(node => node.dataset.readerSection)),
-        ["prompt", "activity", "usage", "response", "source"]);
-    await expect(response.locator(".reader-section-toggle")).toHaveText("Copilot reply");
-    await expect(reader.locator('[data-reader-section="source"] .reader-section-toggle')).toHaveText("Source details");
+        ["prompt", "result", "activity", "usage", "source"]);
+    await expect(response.locator(".reader-section-toggle")).toHaveText("Result");
+    await expect(response.locator(".reader-reply-title")).toHaveText("Copilot reply");
+    await expect(reader.locator('[data-reader-section="source"] .reader-section-toggle')).toHaveText("Interaction details");
     await sourceToggle(page).click();
     await expect(reader.locator('[data-reader-section="source"] time')).toHaveAttribute("datetime", record.userPrompt.sourceTimestamp);
     const answer = assessmentView.observations.find(item => item.kind === "answer");
@@ -974,15 +980,15 @@ test("EC92 final assembly keeps timing with its subject and only useful reading 
     await page.setViewportSize({ width: 375, height: 1000 });
     await page.evaluate(() => document.documentElement.style.fontSize = "200%");
     await expect(page.locator("#contextSidebar")).toHaveAttribute("data-mode", "overlay");
-    const targets = await response.locator(".reader-section-heading").evaluate(node => {
-        const toggle = node.querySelector(".reader-section-toggle").getBoundingClientRect();
+    const targets = await response.locator(".reader-reply-heading").evaluate(node => {
+        const toggle = node.querySelector(".reader-reply-title").getBoundingClientRect();
         const copy = node.querySelector(".ux-copy").getBoundingClientRect();
         return { separate: copy.left >= toggle.right, aligned: Math.abs(copy.top + copy.height / 2 - toggle.top - toggle.height / 2) <= 1,
             copyWidth: copy.width, copyHeight: copy.height };
     });
     assert.ok(targets.separate && targets.aligned && targets.copyWidth >= 44 && targets.copyHeight >= 44, JSON.stringify(targets));
     await captureCorrection(page, "ec92-final-prompt", "prompt");
-    await captureCorrection(page, "ec92-final-response", "response");
+    await captureCorrection(page, "ec92-final-response", "result");
 });
 
 test("following message Copy belongs only to the open linked context", { timeout: 25000 }, async t => {

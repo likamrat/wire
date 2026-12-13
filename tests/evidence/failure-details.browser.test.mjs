@@ -47,7 +47,7 @@ test("reader shows the recorded processing failure separately from the default u
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(runtime.url).origin && (request.method() === "GET"
-            || ["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(url.pathname))) return route.continue();
+            || ["/api/snapshot", "/api/interaction/client-ids", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(url.pathname))) return route.continue();
         unexpected.push(url.pathname); return route.abort();
     });
     await page.goto(runtime.url);

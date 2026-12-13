@@ -66,7 +66,7 @@ async function setup(t, record = activityRecord(), { namedDraft = false } = {}) 
     await page.context().route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin !== new URL(runtime.url).origin || request.method() !== "GET" && ![
-            "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
+            "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview", "/api/interaction/client-ids",
             "/api/preview", "/api/cancel-preview", "/api/evaluation/automatic/summary",
             "/api/search/query", "/api/search/status", "/api/search/events", "/api/search/cancel", "/api/search/open", "/api/search/membership",
             ...(namedDraft ? ["/api/report-drafts/list", "/api/report-drafts/edit"] : []),
