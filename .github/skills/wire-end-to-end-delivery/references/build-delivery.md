@@ -33,6 +33,30 @@ Record the server build, loaded client and renderer, access binding, and whether
 the store is a disposable fixture or the authorized delivery store. A tab may
 still have the previous client loaded. Report fixture results as such.
 
+### Plugin skills and agents load
+
+A candidate that changes or ships the WIRE plugin qualifies only when every
+skill and agent it ships actually loads:
+
+1. **Check every entry's metadata against its format.** Inventory every
+   `SKILL.md` and `*.agent.md` under `plugin/`, not only the changed ones. A
+   skill follows the [Agent Skills specification](https://agentskills.io/specification):
+   `name` matches its folder (lowercase letters, digits and single hyphens, at
+   most 64 characters) and `description` is 1 to 1,024 characters. An agent
+   file has its own format; don't apply the skill limit to it without evidence
+   from that format's documentation or loader.
+2. **Check the installed candidate, not the checkout.** Install the candidate
+   into a disposable Copilot home and list what the normal client loader exposes:
+   every expected skill and agent must appear by name. One missing entry blocks
+   qualification. Matching bytes or one working answer doesn't prove the others
+   loaded.
+
+Keep this development check apart from eval validity. When an eval chat ran
+with context that changes what loads, such as a missing skill, an older plugin
+or a signed-in account the trial didn't intend, that trial is invalid and is
+rerun in a clean chat; it isn't a product grade, and its result doesn't stand
+in for this check.
+
 ## Replace only under actual authority
 
 Recover any applicable standing same-address/port update grant and later holds.
