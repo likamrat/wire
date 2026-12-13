@@ -1893,7 +1893,7 @@ test("the WIRE agent reads Copilot's kept intention for the right call, and only
     try {
         const result = await off.evidence.getInteraction({ interactionId: "s-2" });
         assert.equal(result.calls[0].copilotIntention, undefined);
-        assert.match(result.callIntentions, /isn't saving.*Settings > Privacy & saved data/);
+        assert.match(result.callIntentions, /isn't saving call descriptions.*"Save what each Work IQ call was for" in WIRE Settings > Privacy & saved data/);
     } finally { await off.close(); }
 });
 
