@@ -160,11 +160,13 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
   **Settings > General**; choose **Update and restart**. To update the plugin,
   ask the WIRE agent or see [Use WIRE in GitHub Copilot](docs/copilot-plugin.md). For
   other installations, see [Updating WIRE](docs/development.md#updating-wire).
-- Activity and reports stay in a [per-user data folder](docs/collection.md#store-ownership)
-  outside the repository. To run more than one WIRE instance, see
+- Activity and reports stay in WIRE's data folder on the computer running
+  WIRE, outside the repository. [What WIRE saves and where](docs/collection.md#what-wire-saves-and-where)
+  shows what's kept and the folder for each platform. To run more than one WIRE instance, see
   [platform setup](docs/development.md#windows-wsl-and-linux).
-- Saving Copilot's replies, or what Copilot said each Work IQ call was for,
-  needs your separate approval. Review report copies
+- Saving Copilot's replies needs your separate approval. What Copilot said
+  each Work IQ call was for is kept by default, in WIRE's data folder; you can
+  turn that off. Review report copies
   before sharing; local masking can miss confidential information.
 
 ### Remove WIRE

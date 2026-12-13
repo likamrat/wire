@@ -6,6 +6,7 @@ For setup, see [Connect local history](user-guide.md#connect-local-history).
 
 **Contents**
 
+- [What WIRE saves and where](#what-wire-saves-and-where)
 - [Operations and permissions](#operations-and-permissions)
 - [Store ownership](#store-ownership)
 - [Source mapping and bounded reads](#source-mapping-and-bounded-reads)
@@ -18,6 +19,101 @@ For setup, see [Connect local history](user-guide.md#connect-local-history).
 
 Collection does not rerun Work IQ requests or read remote-only chats through a
 provider. WIRE reads the GitHub Copilot app and the GitHub Copilot CLI only.
+
+## What WIRE saves and where
+
+GitHub Copilot already keeps your chats in its own history on your computer.
+WIRE reads that history, read-only, from the sources you approved, and saves
+what it needs in the **WIRE data folder** on the computer running WIRE. Nothing
+is copied to a cloud service or an online document. WIRE never changes
+Copilot's own files.
+
+<a href="images/wire-storage-dark.svg#gh-dark-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-storage-narrow-dark.svg">
+    <img src="images/wire-storage-dark.svg" alt="GitHub Copilot keeps its history on this computer. WIRE reads the approved sources read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection saves activity, optional text (Copilot replies and call descriptions) and settings and saved reports in the WIRE data folder; WIRE's pages and the WIRE agent read the same allowed facts from it. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. The data folder is %LOCALAPPDATA%\WorkIQEvidence\data on Windows, ~/.local/share/WorkIQEvidence/data on Linux and in WSL, or the folder you set." width="982">
+  </picture>
+</a>
+<a href="images/wire-storage.svg#gh-light-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-storage-narrow.svg">
+    <img src="images/wire-storage.svg" alt="GitHub Copilot keeps its history on this computer. WIRE reads the approved sources read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection saves activity, optional text (Copilot replies and call descriptions) and settings and saved reports in the WIRE data folder; WIRE's pages and the WIRE agent read the same allowed facts from it. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. The data folder is %LOCALAPPDATA%\WorkIQEvidence\data on Windows, ~/.local/share/WorkIQEvidence/data on Linux and in WSL, or the folder you set." width="982">
+  </picture>
+</a>
+
+### What WIRE keeps
+
+| What | Kept in the WIRE data folder |
+| --- | --- |
+| Activity | Each prompt's text, who sent it and when. Each Work IQ call's tool, operation, target, timing and outcome, with returned status codes, screened error text and sizes. Token counts. What Copilot recorded about each call and request, such as its effort, how the request ended and the skills it loaded. Each source's Work IQ plugin version and address. |
+| Optional text | Copilot's replies, only while **Recorded replies** is on. Copilot's one-line description of each Work IQ call, while **Save what each Work IQ call was for** is on (the default). |
+| Settings and reports | Source approvals and consent, collection progress, named report drafts and the files of every report you save (in its `exports` folder). |
+
+WIRE doesn't keep what Work IQ returned (the mail, files, chats or meetings it
+found), the model's private reasoning, the contents of attachments, or
+detected credentials. Search builds its index in memory while WIRE runs and
+doesn't save it. Theme and palette choices stay in each browser.
+
+When an update changes how WIRE stores its data, it keeps a recovery copy in a
+`backups` folder next to the data folder. Deleting activity, replies or call
+descriptions deletes them from recovery copies too.
+
+### Where the data folder is
+
+The data folder is on the computer running WIRE, not on the computer that
+made the chats:
+
+<!-- macos-support:start -->
+
+| WIRE runs on | Default data folder |
+| --- | --- |
+| Windows with `LOCALAPPDATA` set | `%LOCALAPPDATA%\WorkIQEvidence\data` |
+| Linux, or Linux Node in WSL, with `LOCALAPPDATA` unset | `~/.local/share/WorkIQEvidence/data` |
+| macOS, with `LOCALAPPDATA` unset | `~/Library/Application Support/WorkIQEvidence/data` |
+
+WIRE uses `LOCALAPPDATA` when set; otherwise `~/Library/Application Support`
+on macOS and `.local/share` under the home directory on Linux and WSL. In WSL,
+that's the Linux user's home, not the Windows profile.
+WIRE doesn't fully support macOS.
+
+<!-- macos-support:end -->
+
+To choose another folder, set `WORKIQ_EVIDENCE_DATA_DIR` to an absolute path
+outside the source directory. It takes precedence over the defaults above.
+
+A WIRE running on Windows that reads a Copilot CLI source in WSL keeps
+everything in its Windows data folder; reading a WSL source doesn't move it.
+A WIRE running inside WSL has its own data folder under the Linux user's home.
+See [Store ownership](#store-ownership).
+
+### Settings that change what's kept
+
+| Setting | Default | Turning it on | Turning it off |
+| --- | --- | --- | --- |
+| **Settings > Privacy & saved data > Recorded replies** | Off | Saves Copilot's replies from chats read from then on. Replies that weren't saved aren't restored. | Deletes the saved replies. Your activity and saved reports stay. |
+| **Settings > Privacy & saved data > Save what each Work IQ call was for** | On | Saves Copilot's description of each Work IQ call recorded from then on: from WIRE's first collection with an approved source, or from when you turn it back on. Earlier calls, and calls Copilot didn't describe, have none. | Deletes the saved descriptions, including recovery copies, not the calls. Stays off across restarts and updates. |
+| **Review deletion** | Not applicable | Not applicable | Deletes the activity you choose, with its replies and descriptions. Saved reports and downloads can keep copies. |
+
+**Hide** on an interaction only hides it; nothing is deleted.
+
+### Example: what ends up where
+
+You ask Copilot in the app to list the open questions in a review thread.
+Copilot calls Work IQ twice and answers.
+
+- **Copilot's history** (Copilot's own files on your computer) holds your
+  prompt, both calls with everything Work IQ returned, and Copilot's reply.
+- **The WIRE data folder**, after WIRE's next check, holds your prompt, both
+  calls with their tool, target, timing and outcome, the token counts and how
+  the request ended. It holds Copilot's description of each call (on by default),
+  and Copilot's reply only while **Recorded replies** is on. It
+  never holds the messages Work IQ returned.
+- **A saved report** adds its files to the data folder's `exports` folder.
+  Downloads and copies you make are files wherever you put them.
+- **Asking the WIRE agent** about the request reads those saved facts through
+  WIRE, and its answer becomes part of your Copilot chat. Eval cases or a
+  findings deck it saves at your request go to `Documents/WIRE eval cases` or
+  `Documents/WIRE decks` in your home folder on the computer running Copilot.
 
 ## Operations and permissions
 
@@ -40,28 +136,10 @@ disclosure do not grant collection or reply-saving permission.
 
 ## Store ownership
 
-The default data folder follows the environment running Node.js:
-
-<!-- macos-support:start -->
-
-| Environment | Default data folder |
-| --- | --- |
-| Windows with `LOCALAPPDATA` set | `%LOCALAPPDATA%\WorkIQEvidence\data` |
-| Linux or Linux Node in WSL, with `LOCALAPPDATA` unset | `~/.local/share/WorkIQEvidence/data` |
-| macOS, with `LOCALAPPDATA` unset | `~/Library/Application Support/WorkIQEvidence/data` |
-
-WIRE uses `LOCALAPPDATA` when set; otherwise `~/Library/Application Support`
-on macOS and `.local/share` under the home directory on Linux and WSL. In WSL,
-that's the Linux user's home, not the Windows profile.
-WIRE doesn't fully support macOS.
-
-<!-- macos-support:end -->
-
-These are storage defaults, not a guarantee that Copilot history is available
-in that environment; source paths still need review and approval.
-
-To choose another folder, set `WORKIQ_EVIDENCE_DATA_DIR` to an absolute path
-outside the source directory.
+The default data folder follows the environment running Node.js; see
+[Where the data folder is](#where-the-data-folder-is). These are storage
+defaults, not a guarantee that Copilot history is available in that
+environment; source paths still need review and approval.
 
 - A store has one writer, regardless of its port or checkout.
 - On the same host, a replacement checkout can use that store after its current
@@ -1985,13 +2063,20 @@ than choosing a convenient default.
 ## Optional call descriptions
 
 **Settings > Privacy & saved data > Save what each Work IQ call was for** is
-a peer of Recorded replies with its own consent, draft and confirmation. Reply
-consent never covers it. It is off by default.
+a peer of Recorded replies with its own choice, separate from reply consent.
+It is on by default. With no stored choice, the collector records the on
+setting and its start time before it first reads an approved source, either
+on a fresh setup or on the first run after an update. An explicit off stays off
+across restarts and updates; WIRE never turns it back on. Descriptions are
+kept in WIRE's main state file in the data folder (see
+[What WIRE saves and where](#what-wire-saves-and-where)), not in a separate
+file.
 
 - The supported field is the one-line `intentionSummary` Copilot records on a
   tool request in an assistant message. WIRE never reads reasoning, thinking or
   encrypted content, and doesn't derive a description when the field is absent.
-- Only descriptions Copilot recorded after the setting was turned on, for Work IQ
+- Only descriptions Copilot recorded after that start (or after it was turned
+  back on), for Work IQ
   calls WIRE keeps, are saved. There is no backfill: a reread of an earlier log
   (a rewritten file, a one-time requalification, a chat read for the first
   time) never adds an earlier one, nor one without a usable time. A call that
@@ -1999,14 +2084,14 @@ consent never covers it. It is off by default.
   memory only.
 - Each item is bounded to 512 bytes (a longer one is kept as a marked
   fragment), 10,000 items in all. Detected credentials are excluded.
-- The setting is bound to the approved source. After a source change it is
-  inactive and nothing shows until it's turned on again for the new source,
-  which deletes the earlier grant's items.
+- Saving pauses while no Copilot source is connected; Settings then reads
+  **Not saving right now: WIRE isn't connected to a Copilot source.**
 - The reader shows a description under its own call, and `wire_get_interaction`
-  gives it to the WIRE agent, only while the current grant is active. It isn't
+  gives it to the WIRE agent, only while the setting is on. It isn't
   added to Search, reports, comparisons or exports.
 - Turning it off deletes every saved description, including WIRE's recovery
-  copies, through the same sealed cleanup as reply withdrawal. Deleting
+  copies, through the same sealed cleanup as reply withdrawal, not the calls.
+  Turning it back on saves from that moment only. Deleting
   activity deletes the descriptions of the deleted calls. An uncertain change is
   checked with its original receipt, never repeated.
 

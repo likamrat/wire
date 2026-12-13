@@ -454,6 +454,82 @@ function plugin(theme, narrow) {
     return shell(id, W, H, "WIRE plugin architecture", pluginDesc, k, body);
 }
 
+// What WIRE keeps and where: the approved sources it reads, what it saves in its data folder on the computer
+// running it, what it never copies, and who reads the saved facts. Named as collection.md names them.
+const STORAGE = {
+    sources: [["github", "Copilot app", ["History and token records"]], ["github", "Copilot CLI (Windows)", ["Chat history"]],
+        ["github", "Copilot CLI (WSL)", ["Chat history"]]],
+    notCopied: ["Work IQ result contents", "The model's private reasoning", "Attachment contents", "Detected credentials"],
+    collect: ["layers", "Collection", ["Screens and keeps records"]],
+    kept: [["database", "Activity", ["Prompts, calls, outcomes, timing"]], ["message-square", "Optional text", ["Copilot replies, call descriptions"]],
+        ["files", "Settings and reports", ["Approvals, progress, saved reports"]]],
+    readers: ["panels-top-left", "WIRE pages and WIRE agent", ["Read the same allowed facts"]],
+    title: "WIRE data folder, on the computer running WIRE",
+    key: [["Windows", "%LOCALAPPDATA%\\WorkIQEvidence\\data"], ["Linux and WSL", "~/.local/share/WorkIQEvidence/data"],
+        ["Any folder you choose", "WORKIQ_EVIDENCE_DATA_DIR"]],
+};
+const storageDesc = "GitHub Copilot records prompts, Work IQ calls, results and replies in its own history on this computer. WIRE reads each approved source read-only: the Copilot app's history and token records, and the Copilot CLI's chat history on Windows and in WSL. Collection screens what it reads and saves activity (prompts, calls, outcomes and timing), optional text (Copilot replies and call descriptions, when those settings are on) and settings and saved reports in the WIRE data folder on the computer running WIRE. Work IQ result contents, the model's private reasoning, attachment contents and detected credentials aren't copied. WIRE's pages and the WIRE agent read the same allowed facts from that folder. The data folder is %LOCALAPPDATA%\\WorkIQEvidence\\data on Windows, ~/.local/share/WorkIQEvidence/data on Linux and in WSL, or the folder set in WORKIQ_EVIDENCE_DATA_DIR.";
+
+function storage(theme, narrow) {
+    const id = `wire-storage${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
+    const RH = 56, RG = 10, BH = 64, AG = 44, W = narrow ? 460 : 982;
+    const srcH = 44 + STORAGE.sources.length * RH + (STORAGE.sources.length - 1) * RG + 16;
+    const notH = 44 + STORAGE.notCopied.length * 24 + 8;
+    const keptH = 44 + STORAGE.kept.length * RH + (STORAGE.kept.length - 1) * RG + 16;
+    const cpH = 56 + srcH + 24 + notH + 24;
+    const wpH = 56 + BH + AG + keptH + AG + BH + 24;
+    const cp = narrow ? { x: 28, y: 16, w: W - 44, h: cpH } : { x: 32, y: 24, w: 310 };
+    const wp = narrow ? { x: 28, y: cp.y + cpH + 56, w: W - 44, h: wpH } : { x: 506, y: 24, w: 444, h: wpH };
+    if (!narrow) { cp.h = wp.h; }
+    const src = { x: cp.x + 24, y: cp.y + 56, w: cp.w - 48, h: srcH };
+    const not = { x: cp.x + 24, y: src.y + srcH + 24, w: cp.w - 48, h: notH };
+    const ix = wp.x + 24, iw = wp.w - 48;
+    const collectY = wp.y + 56, kept = { x: ix, y: collectY + BH + AG, w: iw, h: keptH }, readersY = kept.y + keptH + AG;
+    const keyRow = narrow ? 46 : 28;
+    const titleLines = narrow ? ["WIRE data folder,", "on the computer running WIRE"] : [STORAGE.title], titleH = 22 * (titleLines.length - 1);
+    const band = { x: cp.x, y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, w: wp.x + wp.w - cp.x, h: 56 + titleH + STORAGE.key.length * keyRow + 8 };
+    const H = band.y + band.h + (narrow ? 16 : 24);
+    const srcSpan = k.span(...STORAGE.sources), wireSpan = k.span(STORAGE.collect, STORAGE.readers, ...STORAGE.kept);
+    const midY = collectY + BH / 2, srcCy = src.y + src.h / 2;
+    const body = [
+        k.background(W, H),
+        k.panel(cp.x, cp.y, cp.w, cp.h, "copilot"),
+        k.heading(cp.x + cp.w / 2, cp.y + 30, "github", "GitHub Copilot"),
+        k.group(src.x, src.y, src.w, src.h, "Approved sources"),
+        ...STORAGE.sources.map((row, i) => {
+            const y = src.y + 44 + i * (RH + RG);
+            return k.row(src.x + 16, y, src.w - 32, RH) + k.unit(src.x + 16, y, src.w - 32, RH, ...row, srcSpan);
+        }),
+        k.group(not.x, not.y, not.w, not.h, "Not copied to WIRE"),
+        ...STORAGE.notCopied.map((line, i) => k.text(not.x + not.w / 2, not.y + 50 + i * 24, line, "body", { anchor: "middle", color: c.muted })),
+
+        k.panel(wp.x, wp.y, wp.w, wp.h, "wire"),
+        k.heading(wp.x + wp.w / 2, wp.y + 30, "wire", "WIRE instance"),
+        k.row(ix, collectY, iw, BH) + k.unit(ix, collectY, iw, BH, ...STORAGE.collect, wireSpan),
+        k.arrow([[wp.x + wp.w / 2, collectY + BH + 4], [wp.x + wp.w / 2, kept.y - 6]]), k.label(wp.x + wp.w / 2 + 14, collectY + BH + AG / 2 + 4.5, "Saves", "start"),
+        k.group(kept.x, kept.y, kept.w, kept.h, "WIRE data folder"),
+        ...STORAGE.kept.map((row, i) => {
+            const y = kept.y + 44 + i * (RH + RG);
+            return k.row(kept.x + 16, y, kept.w - 32, RH) + k.unit(kept.x + 16, y, kept.w - 32, RH, ...row, wireSpan);
+        }),
+        k.arrow([[wp.x + wp.w / 2, kept.y + kept.h + 4], [wp.x + wp.w / 2, readersY - 6]]), k.label(wp.x + wp.w / 2 + 14, kept.y + kept.h + AG / 2 + 4.5, "Reads", "start"),
+        k.row(ix, readersY, iw, BH, "wire") + k.unit(ix, readersY, iw, BH, ...STORAGE.readers, wireSpan),
+        narrow
+            ? k.arrow([[src.x - 4, srcCy], [14, srcCy], [14, midY], [ix - 6, midY]])
+            : k.arrow([[src.x + src.w + 4, srcCy], [(cp.x + cp.w + wp.x) / 2, srcCy], [(cp.x + cp.w + wp.x) / 2, midY], [ix - 6, midY]]),
+        narrow ? k.label(24, cp.y + cp.h + 33, "Read-only", "start") : k.label((cp.x + cp.w + wp.x) / 2, srcCy + 26, "Read-only"),
+
+        k.panel(band.x, band.y, band.w, band.h, "band", 12),
+        k.icon("folder", band.x + 24, band.y + 18),
+        ...titleLines.map((line, i) => k.text(band.x + 24 + k.I + k.G, band.y + 36 + i * 22, line, "name")),
+        ...STORAGE.key.flatMap(([where, folder], i) => narrow
+            ? [k.label(band.x + 24 + k.I + k.G, band.y + 66 + titleH + i * keyRow, where, "start"), k.text(band.x + 24 + k.I + k.G, band.y + 88 + titleH + i * keyRow, folder, "body")]
+            : [k.label(band.x + 24 + k.I + k.G, band.y + 70 + i * keyRow, where, "start"), k.text(band.x + 300, band.y + 70 + i * keyRow, folder, "body")]),
+    ];
+    aligned(id, cp, wp, band, narrow);
+    return shell(id, W, H, "What WIRE saves and where", storageDesc, k, body);
+}
+
 const render = () => ["light", "dark"].flatMap(theme => {
     const suffix = theme === "dark" ? "-dark" : "";
     return [
@@ -464,6 +540,8 @@ const render = () => ["light", "dark"].flatMap(theme => {
         [`wire-journey-narrow${suffix}.svg`, journey(theme, true)],
         [`wire-plugin${suffix}.svg`, plugin(theme, false)],
         [`wire-plugin-narrow${suffix}.svg`, plugin(theme, true)],
+        [`wire-storage${suffix}.svg`, storage(theme, false)],
+        [`wire-storage-narrow${suffix}.svg`, storage(theme, true)],
     ];
 });
 
