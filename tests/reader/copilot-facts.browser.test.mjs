@@ -145,7 +145,8 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
         { eventId: "trim", at: "2026-09-30T12:00:07.000Z", kind: "compaction", scope: "main", trigger: "threshold", success: true, preTokens: 150000, postTokens: 40000 },
         { eventId: "limit", at: "2026-09-30T12:00:13.000Z", kind: "error", scope: "main", errorType: "rate_limit", errorCode: "user_model_rate_limited", statusCode: 429,
             serviceRequestId: "invented-service-request", message: { status: "recorded", text: "Invented rate limit." } },
-    ] };
+        { eventId: "skill", at: "2026-09-30T12:00:00.800Z", kind: "skill-loaded", scope: "main", skillName: "wire-analyze", source: "plugin", trigger: "agent-invoked", pluginName: "wire" },
+    ], skillsFromPrompt: true, earlierSkills: { complete: true, omitted: 0, loads: [{ eventId: "earlier-skill", at: "2026-09-30T11:00:00.000Z", skillName: "workiq", source: "plugin", trigger: "agent-invoked", pluginName: "workiq" }] } };
     kept.toolCalls = kept.toolCalls.map(call => ({ ...call, ...(call.toolCallId === "large" ? { nextPage: { version: 1, status: "unavailable", reason: "saved-to-file" } } : {}),
         agentAttribution: call.toolCallId === "measured"
         ? { version: 1, scope: "sub-agent", basis: "sub-agent-start", agentName: "explore", agentDisplayName: "Explore" }
@@ -183,11 +184,14 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
     await expect(facts).toContainText("Copilot summarized the chat history because the chat was getting full (150,000 → 40,000 tokens)");
     await expect(facts).toContainText("Model switched from invented-model-a to invented-model-b, by you");
     await expect(facts).toContainText("(request ID invented-service-request)");
+    // The skill Copilot loaded for this request, apart from one loaded earlier in the chat; never on a call.
+    await expect(facts).toContainText(/Skills loaded[^;]*: wire-analyze \(plugin wire, Copilot chose it\)Loaded earlier in this chatworkiq \(plugin workiq, Copilot chose it\)/);
+    await expect(reader.locator("[data-tool-call-id]").filter({ hasText: "wire-analyze" })).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
     await open("facts-older");
     await expect(reader.locator(".reader-run-ending")).toHaveText("How it endedNot kept: WIRE read this request before it kept how runs end");
     await reader.locator('[data-reader-section="source"]').getByRole("button", { name: "Source details", exact: true }).click();
-    await expect(reader.locator(".reader-run-facts")).toHaveText("History trimmedNot keptModel switchesNot kept");
+    await expect(reader.locator(".reader-run-facts")).toHaveText("History trimmedNot keptModel switchesNot keptSkills loadedNot kept");
     assert.deepEqual(errors, []);
 });
 

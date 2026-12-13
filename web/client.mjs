@@ -7823,13 +7823,19 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         // What else Copilot recorded while this request ran: history trims, model switches, its errors with the IDs its
         // server logs use, warnings and sub-agents that failed. "None" holds only when WIRE read the whole run.
         const runFacts = isSelected ? scenario.runFactsReading?.run : null;
+        // The skills Copilot recorded loading for this request, and earlier in the chat; never tied to one call.
+        const skills = isSelected ? scenario.runFactsReading?.skills : null;
         if (runFacts) {
             const at = value => value ? `${time.formatTime(value, workspaceState.scope.timeContext)}: ` : "";
             const timed = items => items.length ? items.map(item => at(item.at) + item.text).join("; ") : null;
             const ids = error => [error.serviceRequestId && `request ID ${error.serviceRequestId}`, error.providerCallId && `provider call ID ${error.providerCallId}`].filter(Boolean).join(", ");
-            const details = fields(!runFacts.kept ? [["History trimmed", "Not kept"], ["Model switches", "Not kept"]] : [
+            const loaded = !skills ? null : !skills.kept ? "Not kept" : skills.loaded.length
+                ? timed(skills.loaded) + (skills.complete ? "" : "; part of this request wasn't read, so there may be more") : skills.plain.loaded;
+            const details = fields(!runFacts.kept ? [["History trimmed", "Not kept"], ["Model switches", "Not kept"], ["Skills loaded", loaded]] : [
                 ["History trimmed", runFacts.trims.length ? timed(runFacts.trims) : runFacts.plain.trims],
                 ["Model switches", runFacts.modelSwitches.length ? timed(runFacts.modelSwitches) : runFacts.plain.modelSwitches],
+                ["Skills loaded", loaded],
+                ["Loaded earlier in this chat", skills?.kept && skills.earlier.loaded.length ? skills.plain.earlier : null],
                 ["Copilot errors", runFacts.errors.length ? runFacts.errors.map(error => at(error.at) + error.text + (ids(error) ? ` (${ids(error)})` : "")).join("; ") : null],
                 ["Copilot warnings", timed(runFacts.warnings)],
                 ["Sub-agents that didn't finish", timed(runFacts.subAgents)]]);
