@@ -1681,7 +1681,9 @@ const idsOnce = item => [...new Set([...(item.requestIds ?? []), ...(item.reques
 function supportIds(item) {
     const text = String(item.recorded ?? "");
     const ids = [...new Set([...(item.requestIds ?? []), ...(item.requestId ? [item.requestId] : [])])];
-    const unsaid = ids.filter(id => !text.includes(id));
+    // An ID the line's request text already gives, beside its own request (a group from several requests), isn't listed again
+    // beside the last of them.
+    const unsaid = ids.filter(id => !text.includes(id) && !String(item.request ?? "").includes(id));
     if (!ids.length) return /request id/i.test(text) ? ` For support, give the card's link and the time the call failed${item.failedAt ? ` (${item.failedAt})` : ""}.` : "";
     if (!unsaid.length) return "";
     const shown = unsaid.slice(0, 5), more = unsaid.length - shown.length;
