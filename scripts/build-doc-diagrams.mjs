@@ -497,6 +497,9 @@ function storage(theme, narrow) {
     const not = { x: cp.x + 24, y: src.y + srcH + 24, w: cp.w - 48, h: notH };
     const ix = wp.x + 24, iw = wp.w - 48;
     const collectY = wp.y + 56, kept = { x: ix, y: collectY + BH + AG, w: iw, h: keptH }, readersY = kept.y + keptH + AG;
+    // Side by side, the left column ends level with the bottom box on the right, its lines centered in the space.
+    if (!narrow) not.h = readersY + BH - not.y;
+    const notTop = not.y + 26 + (not.h - 26 - STORAGE.notCopied.length * 24) / 2 + 17;
     const keyRow = narrow ? 46 : 28, noteRow = 22, key = STORAGE.key();
     // On a phone a long folder breaks after a "/" so it stays inside the band.
     const room = W - 44 - 2 * (24 + k.I + k.G);
@@ -507,7 +510,7 @@ function storage(theme, narrow) {
         return [folder.slice(0, cut + 1), folder.slice(cut + 1)];
     };
     const titleLines = narrow ? ["WIRE data folder,", "on the computer running WIRE"] : [STORAGE.title], titleH = 22 * (titleLines.length - 1);
-    const band = { x: cp.x, y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, w: wp.x + wp.w - cp.x, h: 56 + titleH + key.reduce((sum, item) => sum + keyRow + (item.note ? noteRow : 0) + (narrow ? folderLines(item.folder).length - 1 : 0) * noteRow, 0) + 8 };
+    const band = { x: cp.x, y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, w: wp.x + wp.w - cp.x, h: 56 + titleH + key.reduce((sum, item) => sum + keyRow + (narrow && item.note ? noteRow : 0) + (narrow ? folderLines(item.folder).length - 1 : 0) * noteRow, 0) + 8 };
     const H = band.y + band.h + (narrow ? 16 : 24);
     const srcSpan = k.span(...STORAGE.sources), wireSpan = k.span(STORAGE.collect, STORAGE.readers, ...STORAGE.kept);
     const midY = collectY + BH / 2, srcCy = src.y + src.h / 2;
@@ -521,7 +524,7 @@ function storage(theme, narrow) {
             return k.row(src.x + 16, y, src.w - 32, RH) + k.unit(src.x + 16, y, src.w - 32, RH, ...row, srcSpan);
         }),
         k.group(not.x, not.y, not.w, not.h, "Not copied to WIRE"),
-        ...STORAGE.notCopied.map((line, i) => k.text(not.x + not.w / 2, not.y + 50 + i * 24, line, "body", { anchor: "middle", color: c.muted })),
+        ...STORAGE.notCopied.map((line, i) => k.text(not.x + not.w / 2, notTop + i * 24, line, "body", { anchor: "middle", color: c.muted })),
 
         k.panel(wp.x, wp.y, wp.w, wp.h, "wire"),
         k.heading(wp.x + wp.w / 2, wp.y + 30, "wire", "WIRE instance"),
@@ -550,10 +553,12 @@ function storage(theme, narrow) {
                 const parts = narrow
                     ? [k.label(tx, y, item.where, "start"), ...lines.map((line, j) => k.text(tx, y + 22 + j * noteRow, line, "body"))]
                     : [k.label(tx, y, item.where, "start"), k.text(band.x + 300, y, item.folder, "body")];
-                if (item.note) parts.push(k.text(narrow ? tx : band.x + 300, y + (narrow ? 22 : 0) + extra + noteRow, item.note, "body", { color: c.muted }));
+                // Wide: the caveat follows its folder on the same row, so every row keeps one rhythm. Narrow: on its own line.
+                if (item.note) parts.push(narrow ? k.text(tx, y + 22 + extra + noteRow, item.note, "body", { color: c.muted })
+                    : k.text(band.x + 300 + measure(item.folder, "body") + 16, y, item.note, "body", { color: c.muted }));
                 // A support note stays inside its markers, so the figure never names that system outside its caveat.
                 out.push(item.supportNote ? noteStart + parts.join("") + noteEnd : parts.join(""));
-                y += keyRow + extra + (item.note ? noteRow : 0);
+                y += keyRow + extra + (narrow && item.note ? noteRow : 0);
             }
             return out;
         })(),
