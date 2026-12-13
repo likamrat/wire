@@ -51,7 +51,7 @@ async function setup(t, record = source(), otherRecords = [], { enforced = false
         const updateStatus = url.pathname === "/api/app-update" && request.method() === "POST" && request.postDataJSON()?.action === "status";
         if (url.origin !== new URL(runtime.url).origin || (request.method() !== "GET" && !updateStatus && ![
             "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
-            "/api/evaluation/automatic/summary", ...(enforced ? ["/api/access/watch", "/api/profile/github",
+            "/api/evaluation/automatic/summary", "/api/interaction/client-ids", ...(enforced ? ["/api/access/watch", "/api/profile/github",
                 "/api/access/status", "/api/collection/sources/status", "/api/report-drafts/list","/api/assessment/consent"] : []),
         ].includes(url.pathname))) { mutations.push(url.pathname); t.diagnostic(`Blocked fixture request: ${url.pathname}`); return route.abort(); }
         return route.continue();
@@ -229,7 +229,7 @@ test("only action and missing details retain explicit absence and independent re
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
         assertGrouped(await geometry(page), `only long-path action/${width}/${scale}`);
     }
-    await page.getByRole("button", { name: "Source details", exact: true }).click();
+    await page.getByRole("button", { name: "Interaction details", exact: true }).click();
     await page.getByRole("button", { name: "Record identifiers", exact: true }).click();
     await expect(page.locator(".reader-identifiers")).toContainText("grouping-call-0");
     assert.equal(await page.locator(".request-original .full-text-content").textContent(), original);

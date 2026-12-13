@@ -75,7 +75,7 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
     await row.locator(".card-glance-open").press("Enter");
     await expect(page.locator("#requestContent")).toContainText("physician");
     const original = page.url();
-    const readerAction = page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    const readerAction = page.locator("#contextSidebar .reader-toolbar .report-draft-trigger");
     await readerAction.click();
     const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
     await picker.getByRole("button", { name: "New draft", exact: true }).click();
@@ -195,7 +195,7 @@ test("Hide stays aligned with Add to report across states, text sizes and palett
     await page.evaluate(theme => { if (theme == null) delete document.documentElement.dataset.evidenceTheme; else document.documentElement.dataset.evidenceTheme = theme; }, startTheme);
     // Add to report and the labelled Hide sit together in the reader the row opens.
     await row.locator(".card-glance-open").press("Enter");
-    const jumps = page.locator("#contextSidebar .reader-section-jumps");
+    const jumps = page.locator("#contextSidebar .reader-toolbar");
     const hide = jumps.getByRole("button", { name: "Hide", exact: true }), add = jumps.locator(".report-draft-trigger");
     await expect(hide).toBeVisible();
     await page.evaluate(() => document.fonts.ready);

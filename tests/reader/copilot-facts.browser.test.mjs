@@ -61,14 +61,16 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(measured.locator(".technical-detail")).toContainText("Returned text869 bytes (~217 tokens) in the chat; the full result (1.3 MB) went to a file");
     await expect(failed.locator(".technical-detail")).toContainText("Returned textSize unavailable");
     const usage = reader.locator('[data-reader-section="usage"]');
-    const jump = page.locator(".reader-section-jumps").getByRole("button", { name: "Tokens", exact: true });
+    const jump = page.locator(".reader-toolbar").getByRole("button", { name: "Tokens", exact: true });
     await jump.focus(); await jump.press("Enter");
     await expect(usage.locator("h2")).toBeFocused();
     await expect(usage).toContainText("Work IQ calls put 869 bytes (~217 tokens) of text in the chat. Measured for 1 of 3 calls. 2 calls' full results went to a file instead of the chat.");
     await expect(usage.locator(".usage-timeline")).toContainText("869 bytes (~217 tokens) of returned text in the chat; the full result (1.3 MB) went to a file");
     const source = reader.locator('[data-reader-section="source"]');
-    await source.getByRole("button", { name: "Source details", exact: true }).click();
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Starting effort: High");
+    await source.getByRole("button", { name: "Interaction details", exact: true }).click();
+    // No counted model request: the prompt's effort reads as not recorded, and the chat's starting setting is its own row.
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(", effort not recorded");
+    await expect(source).toContainText("Starting effortHigh");
     await expect(source).toContainText("Copilot version1.0.200");
     await page.locator("#closeContextSidebar").click();
     await open("facts-older");
@@ -76,7 +78,7 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(older.locator(".reader-large-result")).toHaveCount(0);
     if (await older.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await older.locator(".reader-call-toggle").click();
     await expect(older.locator(".reader-copilot-details")).toContainText("Not kept: WIRE saved this call before it kept these details.");
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Starting effort not kept");
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(", effort not recorded");
     await expect(source).toContainText("Copilot versionNot kept");
     assert.deepEqual(errors, []);
 });
@@ -119,7 +121,7 @@ test("Settings and the reader show each source's Work IQ plugin as collection ch
     };
     const reader = page.locator("#requestContent"), source = reader.locator('[data-reader-section="source"]');
     await open("facts-kept");
-    await source.getByRole("button", { name: "Source details", exact: true }).click();
+    await source.getByRole("button", { name: "Interaction details", exact: true }).click();
     // The calls ran before the latest check the summary names, so the reader reads the full record instead of guessing.
     await expect(source.locator(".reader-workiq")).toContainText("Work IQ pluginworkiq@copilot-plugins 3.0.0");
     await expect(source.locator(".reader-workiq")).toContainText("Work IQ MCP serverworkiq · HTTP · https://workiq.example.test/mcp · on in Copilot's MCP settings");
@@ -179,18 +181,18 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
     await expect(call("failed").locator(".reader-call-toggle")).toBeFocused();
     await expect(call("failed").locator(".reader-call-run")).toContainText("Ended byThe Work IQ server");
     const source = reader.locator('[data-reader-section="source"]');
-    await source.getByRole("button", { name: "Source details", exact: true }).click();
+    await source.getByRole("button", { name: "Interaction details", exact: true }).click();
     const facts = source.locator(".reader-run-facts");
     await expect(facts).toContainText("Copilot summarized the chat history because the chat was getting full (150,000 → 40,000 tokens)");
     await expect(facts).toContainText("Model switched from invented-model-a to invented-model-b, by you");
-    await expect(facts).toContainText("(request ID invented-service-request)");
+    // Copilot's own error, with the IDs its server logs use, reads with how the run ended.
     // The skill Copilot loaded for this request, apart from one loaded earlier in the chat; never on a call.
     await expect(facts).toContainText(/Skills loaded[^;]*: wire-analyze \(plugin wire, Copilot chose it\)Loaded earlier in this chatworkiq \(plugin workiq, Copilot chose it\)/);
     await expect(reader.locator("[data-tool-call-id]").filter({ hasText: "wire-analyze" })).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
     await open("facts-older");
     await expect(reader.locator(".reader-run-ending")).toHaveText("How it endedNot kept: WIRE read this request before it kept how runs end");
-    await reader.locator('[data-reader-section="source"]').getByRole("button", { name: "Source details", exact: true }).click();
+    await reader.locator('[data-reader-section="source"]').getByRole("button", { name: "Interaction details", exact: true }).click();
     await expect(reader.locator(".reader-run-facts")).toHaveText("History trimmedNot keptModel switchesNot keptSkills loadedNot kept");
     assert.deepEqual(errors, []);
 });
@@ -254,8 +256,10 @@ test("the reader shows the effort Copilot recorded on each call's model request 
     await expect(call("measured").locator(".reader-call-run")).toContainText("Effort usedNot linked: Copilot's records don't tie this call to one model request");
     await expect(reader.locator(".reader-call-agent, .reader-large-result").filter({ hasText: /effort/i })).toHaveCount(0);
     const source = reader.locator('[data-reader-section="source"]');
-    await source.getByRole("button", { name: "Source details", exact: true }).click();
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(" · Starting effort: High");
-    await expect(source.locator(".reader-effort-used")).toHaveText("Effort usedEffort on this request's 2 model calls: medium (1), not recorded (1)");
+    await source.getByRole("button", { name: "Interaction details", exact: true }).click();
+    // The prompt's model and effort come from its first model request; the chat's start and the differing requests stay secondary.
+    await expect(source.locator(".interaction-model-fact")).toContainText("invented-model, Medium effort");
+    await expect(source).toContainText("Starting effortHigh");
+    await expect(source.locator(".reader-effort-used")).toHaveText("Model requestsEffort on this request's 2 model calls: medium (1), not recorded (1)");
     assert.deepEqual(errors, []);
 });

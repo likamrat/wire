@@ -100,13 +100,13 @@ async function proof(page, name) {
     const directory = process.env.WIRE_MESSAGE_PROOFS;
     if (!directory) return;
     await mkdir(directory, { recursive: true });
-    await page.locator('[data-reader-section="response"]').scrollIntoViewIfNeeded();
+    await page.locator('[data-reader-section="result"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(directory, name + ".png") });
 }
 
 for (const frontend of [undefined, "bundled"]) test(`Copilot reply Markdown reads as formatted, inert prose while Copy keeps the original (${frontend ?? "standalone"})`, { timeout: 40000 }, async t => {
     const page = await setup(t, reply, undefined, frontend);
-    const response = page.locator('[data-reader-section="response"]');
+    const response = page.locator('[data-reader-section="result"]');
     const body = response.locator(".full-text-content");
     await expect(body).toHaveAttribute("data-message-format", "markdown");
     await expect(response).toContainText("Final-answer status unverified");
@@ -192,7 +192,7 @@ test("resizing the interaction reader gives the reply and its table more room", 
     await page.setViewportSize({ width: 1800, height: 1600 });
     await chooseTheme(page, "dark");
     const panel = page.locator("#contextSidebar"), resize = page.locator("#readerResize"), scroller = page.locator("#contextSidebarBody");
-    const response = page.locator('[data-reader-section="response"]'), body = response.locator(".full-text-content");
+    const response = page.locator('[data-reader-section="result"]'), body = response.locator(".full-text-content");
     const paragraph = body.locator("p").last(), table = body.locator("table");
     const measure = async () => ({
         panel: (await panel.boundingBox()).width,
@@ -261,7 +261,7 @@ test("structured prompts format in the reader and read as plain words on the car
 test("a plain reply keeps its exact spacing and incomplete Markdown is not invented", async t => {
     const text = "Invented first response.\n  Its own spacing.\n**unclosed emphasis\n| a | b |\n|---|\n";
     const page = await setup(t, text);
-    const body = page.locator('[data-reader-section="response"] .full-text-content');
+    const body = page.locator('[data-reader-section="result"] .full-text-content');
     await expect(body).toHaveAttribute("data-message-format", "plain");
     assert.equal(await body.evaluate(node => node.textContent), text);
     await expect(body.locator("table,strong")).toHaveCount(0);

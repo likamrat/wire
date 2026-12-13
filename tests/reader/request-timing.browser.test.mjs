@@ -46,7 +46,7 @@ test("the reader distinguishes two calls at the same local time, an untimed end,
     await expect(fact(rows.nth(1), "Recorded start")).toHaveText("Nov 1, 2026, 1:30:00 AM GMT-8");
     await expect(fact(rows.nth(0), "Recorded end")).toHaveText("Nov 1, 2026, 1:30:00 AM GMT-7");
     await expect(rows.last().getByText("Recorded end", { exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Source details" }).press("Space");
+    await page.getByRole("button", { name: "Interaction details" }).press("Space");
     await expect(page.locator(".reader-recorded-at time")).toHaveAttribute("datetime", "2026-11-01T08:29:30Z");
     await expect(page.locator(".reader-recorded-at time")).toHaveText("Nov 1, 2026, 1:29:30 AM GMT-7");
 });

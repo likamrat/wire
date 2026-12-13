@@ -71,7 +71,7 @@ async function setup(t, { responses = true, missing = false, extraReplies = [] }
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         const updateStatus = url.pathname === "/api/app-update" && request.method() === "POST" && request.postDataJSON()?.action === "status";
-        const allowed = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
+        const allowed = ["/api/snapshot", "/api/interaction/client-ids", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
             "/api/assessment/evidence", "/api/evaluation/automatic/summary"];
         if (url.origin !== new URL(runtime.url).origin || request.method() !== "GET" && !updateStatus && !allowed.includes(url.pathname)) {
             denied.push(url.pathname); return route.abort();
@@ -112,7 +112,7 @@ test("normal isolated source opens retained context and reads its reply on reque
     await open.focus(); await frames(page);
     const origin = page.url(), position = await open.boundingBox();
     await page.keyboard.press("Enter"); await ready(page);
-    await page.getByRole("button", { name: "Source details", exact: true }).click();
+    await page.getByRole("button", { name: "Interaction details", exact: true }).click();
     await page.locator(".reader-linked-context > summary").click();
     const readLinked = page.locator(".reader-linked-context").getByRole("button", { name: "Read response", exact: true });
     await expect(readLinked).toBeVisible();
@@ -256,7 +256,7 @@ for (const ending of ["complete", "replacement", "revocation", "visibility"]) te
     const reply = page.locator(".interaction-response .full-text-content").filter({ hasText: "Here are three synthetic documents:" });
     await expect(reply).toHaveText(bodyText);
     await expect(page.locator("#requestContent .interaction-insights[aria-busy=true]")).toHaveCount(0);
-    const copy = await page.locator('[data-reader-section="response"]').getByRole("button", { name: "Copy response", exact: true }).elementHandle();
+    const copy = await page.locator('[data-reader-section="result"]').getByRole("button", { name: "Copy response", exact: true }).elementHandle();
     const before = await page.locator("#requestContent").textContent();
     const footer = await page.locator("#contextSidebarFooter").textContent();
     await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -367,7 +367,7 @@ for (const interruption of ["reading", "switch", "revocation"]) test(`pending re
     try {
         await a.press("Enter"); await pending;
         if (interruption === "reading") {
-            await page.locator(".reader-section-jumps").getByRole("button", { name: "Prompt", exact: true }).focus();
+            await page.locator(".reader-toolbar").getByRole("button", { name: "Prompt", exact: true }).focus();
             await page.keyboard.press("Control+Home");
             await expect.poll(() => page.locator("#contextSidebarBody").evaluate(node => node.scrollTop)).toBe(0);
         } else if (interruption === "switch") await b.press("Enter");
@@ -455,7 +455,7 @@ test("off capture, missing retained text and unmatched same-chat records remain 
     await expect(page.locator(".interaction-response:visible")).toHaveCount(1);
     await expect(page.locator(".interaction-response:visible")).toContainText("No assistant reply was saved");
     const linked = page.locator(".reader-linked-context");
-    await page.getByRole("button", { name: "Source details" }).click();
+    await page.getByRole("button", { name: "Interaction details" }).click();
     await linked.locator("summary").click();
     await expect(linked).toContainText("Prompt text unavailable");
     assert.doesNotMatch(await page.locator("#requestContent").innerText(), /EXCLUDED_UNAVAILABLE_TEXT|UNRELATED_RECORD/);
@@ -513,7 +513,7 @@ test("reconnect rejects an already authorized reply delivered after consent revo
     await (await revokedSnapshot).finished();
     await ready(page);
     await expect(page.locator("#promptAuthorSummary")).toHaveAttribute("data-revision", String(revoked.revision));
-    const revokedResponse = page.locator("#requestContent > .interaction-response");
+    const revokedResponse = page.locator("#requestContent [data-reader-section=result] .interaction-response");
     await expect(revokedResponse).toContainText("No assistant reply was saved");
     await expect(page.locator(".interaction-response .full-text-content")).toHaveCount(0);
     const staleResponse = page.waitForResponse(response => response.url().endsWith("/api/assessment/evidence"));

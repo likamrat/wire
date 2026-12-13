@@ -50,7 +50,7 @@ test("chat filters opened from Source or an unavailable chat preserve the remain
     await page.goto(app.runtime.url + "#analyze?authors=user"); await ready(page);
     const primary = page.locator(`#activityList [data-view-key="request:${records[0].scenarioId}"] .card-glance-open`);
     await primary.press("Enter");
-    await page.getByRole("button", { name: "Source details" }).click();
+    await page.getByRole("button", { name: "Interaction details" }).click();
     await page.getByRole("link", { name: "Filter to chat: Invented reader source" }).press("Enter");
     await ready(page);
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);

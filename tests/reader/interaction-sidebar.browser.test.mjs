@@ -439,7 +439,7 @@ test("the outcome opens an anchored reader without replacing the Analyze list", 
     const mainWidth = await page.locator("#main").evaluate(node => node.clientWidth);
     await outcome.click();
     await page.locator("#contextSidebar[open]").waitFor();
-    await expect(page.locator("#contextSidebar .reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+    await expect(page.locator("#contextSidebar .reader-toolbar").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
     await page.waitForFunction(sidebarMotionSettled, { selector: "#contextSidebar" });
     assert.equal(await page.locator("#homeView").isVisible(), true);
     assert.equal(await page.evaluate(() => window.originalActivityList === document.querySelector("#activityList").firstElementChild), true);
@@ -489,7 +489,7 @@ test("sidebar adapts the actual columns and remains readable with fixed actions 
             const rect = node => { const { x, y, width, height } = node.getBoundingClientRect(); return { x, y, width, height }; };
             return { modal: panel.matches(":modal"), overflow: document.documentElement.scrollWidth - innerWidth,
                 panel: rect(panel), close: rect(close), body: rect(body),
-                jumpAction: rect(panel.querySelector(".reader-section-jumps .report-draft-trigger")),
+                jumpAction: rect(panel.querySelector(".reader-toolbar .report-draft-trigger")),
                 main: rect(document.querySelector("#main")), documentY: scrollY,
                 promptWeight: getComputedStyle(document.querySelector(".request-original pre")).fontWeight,
                 promptStyle: getComputedStyle(document.querySelector(".request-original pre")).fontStyle,
@@ -548,7 +548,7 @@ test("switching prompts keeps each disclosure with its interaction and does not 
     await a.press("Enter");
     const reader = page.locator("#requestContent");
     await expect(reader).toHaveAttribute("data-view-key", "request:sidebar-0");
-    const disclosure = page.getByRole("button", { name: "Source details", exact: true });
+    const disclosure = page.getByRole("button", { name: "Interaction details", exact: true });
     await disclosure.click();
     await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop = 220);
     const reads = requests.filter(url => url.pathname === "/api/snapshot").length;

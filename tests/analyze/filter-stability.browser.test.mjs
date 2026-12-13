@@ -340,7 +340,7 @@ test("Reset and private-link reload preserve theme and named report membership w
     await chooseTheme(page, "dark");
     const saved = page.locator('#activityList [data-view-key="request:stability-1"]');
     // Add to report lives in the reader, so the row's draft membership is read from the reader it opens.
-    const readerAction = page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    const readerAction = page.locator("#contextSidebar .reader-toolbar .report-draft-trigger");
     const inDraft = async () => {
         await saved.locator(".card-glance-open").press("Enter");
         await expect(readerAction).toHaveText("In draft: Filter reading");

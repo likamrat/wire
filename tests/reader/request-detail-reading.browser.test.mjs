@@ -70,7 +70,7 @@ async function setup(t, { text = "Find the synthetic planning note.", status = "
                 assert.deepEqual(errors, []);
                 assert.ok(requests.every(request => new URL(request.url).origin === new URL(runtime.url).origin), "No external requests");
                 const unexpected = requests.filter(request => request.method === "POST" &&
-                    !["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
+                    !["/api/snapshot", "/api/interaction/client-ids", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
                         "/api/assessment/evidence"].includes(new URL(request.url).pathname));
                 assert.deepEqual(unexpected.map(request => new URL(request.url).pathname), [],
                     "Only local synthetic reads; no capture, collection, report, feedback or consent changes");
@@ -258,7 +258,7 @@ test("reader exposes exact operations and useful evidence without identifier but
     await expect(call.locator(".reader-entry-label")).toHaveText("Call #1");
     assert.equal(await call.locator(".reader-tool-name").innerText(), "workiq-ask");
     await expect(call.locator(".interaction-response")).toHaveCount(0);
-    assert.match(await reader.locator(":scope > .reader-response-availability").innerText(), /No assistant reply was saved.*Saving is off by default/s);
+    assert.match(await reader.locator('[data-reader-section="result"] .reader-response-availability').innerText(), /No assistant reply was saved.*Saving is off by default/s);
     assert.equal(await reader.locator(".request-context-summaries>summary").count(), 0);
     await expect(reader.getByRole("heading", { name: "Reviews", exact: true })).toHaveCount(0);
     const details = call.locator(".technical-detail"), source = await openSource(page);
@@ -326,7 +326,7 @@ test("reader distillation keeps a legible story without repeated empty fields or
     await expect(timeline.getByText("Matches current view", { exact: true })).toHaveCount(1);
     assert.match(visible, /No failure reason was saved/);
     assert.doesNotMatch(visible, /Historical call evidence only/);
-    assert.match(await page.locator("#requestContent > .reader-response-availability").innerText(), /No assistant reply was saved.*Saving is off by default/s);
+    assert.match(await page.locator("#requestContent [data-reader-section=result] .reader-response-availability").innerText(), /No assistant reply was saved.*Saving is off by default/s);
     assert.match(await page.locator(".reader-scope:not(.reader-failure-run)").innerText(), /1 of 7.*match/);
     assert.equal(await timeline.locator(".context-selected-label").count(), 0, "A direct interaction entry needs no Selected prompt badge");
     const action = timeline.locator("[data-tool-call-id=synthetic-reading-call-0]");
@@ -569,7 +569,7 @@ test("normal response reader opens retained text immediately with explicit Retry
     const responseText = "SYNTHETIC RESPONSE ONLY\r\n  exact response spaces  \n"
         + exact.replace("SYNTHETIC original prompt", "A retained response fragment") + "END OF RESPONSE";
     const { page, requests, responseState } = await setup(t, { responseText, responseMode: "pending", neighbor: true });
-    const owner = section(page, "response"), host = owner.locator(".interaction-response");
+    const owner = section(page, "result"), host = owner.locator(".reader-reply .interaction-response");
     const evidenceReads = () => requests.filter(request => new URL(request.url).pathname === "/api/assessment/evidence").length;
     const read = host.getByRole("button", { name: "Read response", exact: true });
     await read.waitFor();
@@ -597,7 +597,7 @@ test("normal response reader opens retained text immediately with explicit Retry
     assert.equal(await host.locator(".full-text-content").textContent(), responseText);
     await expect(host.locator("..")).toHaveAttribute("data-context-group", "detail-reading");
     assert.equal(await host.locator(".reader-details:visible").count(), 0, "Response qualifications and copy privacy stay visible without another disclosure");
-    assert.equal(await owner.getByRole("heading").count(), 1, "One visible Response section heading orients the retained text");
+    assert.equal(await owner.locator(".reader-reply").getByRole("heading").count(), 1, "One visible reply heading orients the retained text inside Result");
     assert.match(await host.innerText(), /Final-answer status unverified/);
     const reads = evidenceReads();
     await copy.click();

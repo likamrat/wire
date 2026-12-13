@@ -170,7 +170,7 @@ test("tool and target labels stay with their values without overlapping or clipp
         }));
         assert.ok(targets.length >= 2 && targets.slice(1).every((r, i) =>
             Math.abs(r.left - targets[0].left) <= 1 && r.top >= targets[i].bottom - 1), "Targets form one vertical list");
-        await expect(page.locator(".reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+        await expect(page.locator(".reader-toolbar").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
         const measured = await facts.locator(".card-identity-field").evaluateAll(fields => fields.map(field => {
             const label = field.querySelector("dt"), value = field.querySelector("dd");
             const css = getComputedStyle(label), actual = getComputedStyle(value);
@@ -217,7 +217,7 @@ test("a tool filter scopes the counted calls while the reader keeps the complete
     await expect(selected).toHaveAttribute("data-action-id", ids[2]);
     await expect(selected).not.toContainText("Outside current view");
     await expect(selected).toContainText("1.2 s");
-    await expect(page.locator(".reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+    await expect(page.locator(".reader-toolbar").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
     await page.goBack(); await expect(open).toBeFocused();
     assert.equal(page.url(), url);
     await expect.poll(async () => Math.abs((await card.boundingBox()).y - before.y)).toBeLessThan(3);
@@ -232,10 +232,12 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
         await expect(card).not.toContainText(/recorded-model|tool-hint/);
         await open.press("Enter");
         const source = page.locator('[data-reader-section="source"]');
-        await source.getByRole("button", { name: "Source details", exact: true }).click();
+        await source.getByRole("button", { name: "Interaction details", exact: true }).click();
         const fact = name => source.getByText(name, { exact: true }).and(source.locator("dt")).locator("..").locator("dd");
-        // These invented interactions were saved without the chat's start setup, so the effort reads as not kept.
-        await expect(fact(label)).toHaveText(value + " · Starting effort not kept");
+        // These invented interactions have no counted model request, so the prompt's effort reads as not recorded
+        // and the chat's starting setting, never saved, is its own row.
+        await expect(fact(label)).toHaveText(value + ", effort not recorded");
+        await expect(fact("Starting effort")).toHaveText("Not kept");
         if (id === "multiple") {
             await expect(fact("Prompt to final response").locator("data")).toHaveAttribute("value", "3000");
             await expect(page.locator('[data-tool-call-id="multiple-2"] data.call-duration')).toHaveAttribute("value", "1200");
@@ -272,7 +274,7 @@ test("long recorded model names and full prompt text wrap without becoming marku
         assert.equal(await text.textContent(), longPrompt);
         await page.getByRole("button", { name: "Copy prompt", exact: true }).click();
         assert.equal(await page.evaluate(() => window.copiedHierarchyText), longPrompt);
-        const source = page.locator('[data-reader-section="source"]'), toggle = source.getByRole("button", { name: "Source details" });
+        const source = page.locator('[data-reader-section="source"]'), toggle = source.getByRole("button", { name: "Interaction details" });
         if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
         const model = source.locator(".model-identity");
         await expect(model).toHaveText(sourceName); await expect(model.locator("img,script,a,button")).toHaveCount(0);
@@ -329,7 +331,7 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
     await toggle.focus(); await page.keyboard.press("Space");
     await expect(toggle).toHaveAttribute("aria-expanded", "false"); await expect(toggle).toBeFocused();
     await toggle.tap(); await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator(".reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+    await expect(page.locator(".reader-toolbar").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(open).toBeFocused();
     assert.equal(page.url(), route);
     const missing = interaction(page, "missing").locator(".card-glance-open");
@@ -350,7 +352,7 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
     // One failed call: the reader opens on that call itself.
     await expect.poll(() => failed.evaluate(node => node.contains(document.activeElement))).toBe(true);
     await expect(failed).toContainText("Access was denied");
-    await page.getByRole("button", { name: "Source details", exact: true }).click();
+    await page.getByRole("button", { name: "Interaction details", exact: true }).click();
     await page.getByRole("button", { name: "Record identifiers", exact: true }).click();
     const code = page.locator(".reader-identifiers").getByText("Call #2 error code", { exact: true });
     await expect(code.locator("..").locator("dd")).toHaveText("E_ACCESSDENIED");

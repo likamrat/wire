@@ -77,7 +77,7 @@ test("normal Analyze, reader, Settings and Search retain replies and reporting w
     const reader = page.locator("#contextSidebar");
     await expect(reader).toContainText(answer);
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
-    const reply = await reader.locator('[data-reader-section="response"] pre').last().elementHandle();
+    const reply = await reader.locator('[data-reader-section="result"] pre').last().elementHandle();
     const readingWidth = await reader.evaluate(node => node.getBoundingClientRect().width);
     await page.locator("#widenInteraction").click();
     await page.locator("#expandInteraction").click();

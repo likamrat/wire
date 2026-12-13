@@ -121,7 +121,7 @@ async function openTokens(page, needle) {
     const rows = page.locator("#activityList .request-row");
     await (needle === undefined ? rows : rows.filter({ hasText: needle })).locator(".card-glance-open").press("Enter");
     const reader = page.getByRole("dialog", { name: "Interaction" });
-    await reader.locator(".reader-section-jumps").getByRole("button", { name: "Tokens", exact: true }).click();
+    await reader.locator(".reader-toolbar").getByRole("button", { name: "Tokens", exact: true }).click();
     const usage = reader.locator("[data-reader-section=usage]");
     await expect(usage.locator("h2")).toBeFocused();
     return usage;
@@ -1290,7 +1290,7 @@ test("enforced React activity caps the home preview while keeping the full reque
     }
     await page.setViewportSize({ width: 1440, height: 1000 }); await page.evaluate(() => document.documentElement.style.fontSize = "");
     await fail.press("Enter"); await expect(page.locator(".reader-call-row:focus")).toContainText("workiq-retrieve");
-    await page.locator(".reader-section-jumps").getByRole("button", { name: "Prompt" }).click();
+    await page.locator(".reader-toolbar").getByRole("button", { name: "Prompt" }).click();
     const reading = page.locator("#selectedContext .full-text-content");
     const paragraphs = ["Compare the room booking with the invitation for the Willow workshop.",
         "Monday: library Wednesday: west stairs", "Keep both original dates. Do not send an invitation."];

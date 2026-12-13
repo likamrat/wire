@@ -90,7 +90,7 @@ test("Source keeps the whole prompt interval in a filtered reader; missing, reje
     async function open(name) {
         await rowFor(page, name).locator(".card-glance-open").press("Enter");
         await expect(reader).toHaveAttribute("data-view-key", `request:timing-${name}`);
-        const source = reader.getByRole("button", { name: "Source details" });
+        const source = reader.getByRole("button", { name: "Interaction details" });
         if (await source.getAttribute("aria-expanded") === "false") await source.click();
     }
     assert.equal(requests.filter(r => r.path === "/api/assessment/detail").length, 0);
@@ -116,7 +116,7 @@ test("Source keeps the whole prompt interval in a filtered reader; missing, reje
 test("prompt timing is readable in both themes at desktop and narrow doubled text", { timeout: 45000 }, async t => {
     const { page } = await setup(t), measurements = [];
     await rowFor(page).locator(".card-glance-when").click();
-    await page.getByRole("button", { name: "Source details" }).click();
+    await page.getByRole("button", { name: "Interaction details" }).click();
     const timing = page.locator("#requestContent .response-timing");
     if (proofs) await mkdir(proofs, { recursive: true });
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1200, 1], [375, 2]]) {

@@ -16,7 +16,7 @@ async function readerTokens(page, card) {
     const key=await card.getAttribute("data-view-key");
     await card.locator(".card-glance-open").press("Enter");
     await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key",key);
-    const jump=page.locator(".reader-section-jumps").getByRole("button",{name:"Tokens",exact:true});
+    const jump=page.locator(".reader-toolbar").getByRole("button",{name:"Tokens",exact:true});
     await jump.focus(); await jump.press("Enter");
     const usage=page.locator("[data-reader-section=usage]");
     await expect(usage.locator("h2")).toBeFocused();
@@ -1049,7 +1049,7 @@ test("save the same single interaction total seen on its card and reader", async
     const usage=await readerTokens(page,card);
     await expectTokenReading(usage,"14,000","2,000");
     await expect(usage.locator(".usage-scope")).toHaveText("Across 2 model requests recorded in this chat's log.");
-    const reader=page.locator(".reader-section-jumps");
+    const reader=page.locator(".reader-toolbar");
     await reader.getByRole("button",{name:"Add to report",exact:true}).click();
     const picker=page.getByRole("dialog",{name:"Report drafts",exact:true});
     await picker.getByRole("button",{name:"New draft",exact:true}).click();

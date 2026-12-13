@@ -68,7 +68,7 @@ test("only the authorized nonempty following message offers Copy", async t => {
         { sourceEventId: "blank", status: "full", text: "   " },
     ]);
     await page.goto(url + "#request?request=text-access"); await ready(page);
-    await page.getByRole("button", { name: "Source details" }).tap();
+    await page.getByRole("button", { name: "Interaction details" }).tap();
     const linked = page.locator(".reader-linked-context");
     await linked.locator("summary").tap();
     const copy = linked.getByRole("button", { name: "Copy following message" });

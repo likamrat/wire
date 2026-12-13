@@ -237,8 +237,8 @@ body[data-reader-expanded]>main {visibility:hidden}
 #contextSidebar[data-resizing] {user-select:none;cursor:ew-resize}
 #contextSidebar[data-mode=expanded] :is(#requestView,#requestContent) {max-inline-size:none}
 #contextSidebar[data-mode=expanded] #requestContent [data-text-subject=request] .full-text-content {max-inline-size:none}
-#contextSidebar[data-mode=expanded] #requestContent [data-reader-section=response] .full-text-content {max-inline-size:min(100%,128ch)}
-#contextSidebar[data-mode=expanded] [data-reader-section=response] .message-markdown-table>table {inline-size:100%}
+#contextSidebar[data-mode=expanded] #requestContent [data-reader-section=result] .reader-reply .full-text-content {max-inline-size:min(100%,128ch)}
+#contextSidebar[data-mode=expanded] [data-reader-section=result] .reader-reply .message-markdown-table>table {inline-size:100%}
 #contextSidebarBody {grid-row:3;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:16px;padding:20px;container-type:inline-size}
 #contextSidebarFooter {grid-row:4;padding:8px 20px max(8px,env(safe-area-inset-bottom));border-top:1px solid transparent;background:var(--paper);min-width:0}
 #contextSidebarFooter:empty {display:none}
@@ -290,6 +290,90 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-section-clip,#requestContent .reader-section-content {min-width:0}
 #requestContent .reader-section-content {padding-bottom:4px}
 #requestContent .reader-section-notice {margin:0 0 12px;color:var(--ink)}
+/* One reading order, one surface per part: Prompt, Result, Calls, Tokens, Interaction details (docs/design.md, Interaction reader).
+   Each part is a quiet surface with its heading inside; the parts are separated by space, not floating rules. */
+#requestContent>.reader-section {padding:0 16px;background:var(--paper);border:1px solid var(--surface-edge);border-radius:var(--radius-dialog)}
+#requestContent>.reader-section~.reader-section {margin-top:12px;padding-top:0;border-top:1px solid var(--surface-edge)}
+#requestContent>.reader-section[hidden] {display:none}
+#requestContent>.reader-section>.reader-section-heading {margin:0 -16px;padding:2px 16px;border-radius:var(--radius-dialog) var(--radius-dialog) 0 0}
+#requestContent>.reader-section[data-open=true]>.reader-section-heading {border-bottom:1px solid var(--surface-divider);border-radius:var(--radius-dialog) var(--radius-dialog) 0 0}
+#requestContent>.reader-section[data-open=false]>.reader-section-heading {border-radius:var(--radius-dialog)}
+#requestContent>.reader-section>.reader-section-clip>.reader-section-content {padding-block:12px 16px}
+#requestContent>.reader-toolbar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;margin-bottom:12px;border-bottom:1px solid var(--surface-divider)}
+#requestContent>.reader-toolbar>.reader-section-jumps {flex:1 1 auto;margin:0;border-bottom:0}
+#requestContent>.reader-toolbar .reader-jump-cue {color:var(--tool-negative);font-weight:var(--weight-regular)}
+#requestContent>.reader-toolbar>.reader-jump-actions {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:var(--space-sm);min-width:0;max-width:100%;margin-inline-start:auto;padding-inline-end:var(--space-sm);box-sizing:border-box}
+#requestContent .reader-jump-actions>button {display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#requestContent .reader-jump-actions>button[hidden] {display:none}
+#requestContent .reader-jump-actions>button>.wire-icon {width:18px;height:18px;flex:none}
+#requestContent .reader-jump-actions>.report-draft-trigger {flex:0 1 auto;min-width:0;max-width:min(20em,100%);color:var(--report-action-ink)}
+#requestContent .reader-jump-actions>.report-draft-trigger>span {min-width:0;overflow:hidden;text-overflow:ellipsis}
+#requestContent .reader-jump-actions>.report-draft-trigger>.wire-icon {color:var(--accent)}
+/* Result: how the request went, the run's own problems, each failed call with its reason, then Copilot's reply. */
+#requestContent .reader-result-lead {display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;color:var(--ink)}
+#requestContent .reader-result-lead>.wire-icon {flex:none;width:20px;height:20px;margin-top:1px;color:var(--tool-positive)}
+#requestContent .reader-result-lead[data-outcome=failure]>.wire-icon {color:var(--tool-negative)}
+#requestContent .reader-result-lead+:is(.reader-run-ending,.reader-run-problems),#requestContent .reader-run-ending+.reader-run-problems {margin-top:0}
+#requestContent :is(.reader-run-ending,.reader-run-problems) {margin:0 0 12px}
+#requestContent .reader-result-failures {margin:16px 0 0;padding-top:12px;border-top:1px solid var(--surface-divider)}
+#requestContent .reader-result-failures:first-child {margin-top:0;padding-top:0;border-top:0}
+#requestContent .reader-result-subheading,#requestContent .reader-reply-title {margin:0;font:var(--weight-strong) var(--type-reading)/1.5 var(--font)}
+#requestContent .reader-result-failure-list {list-style:none;margin:4px 0 0;padding:0}
+#requestContent .reader-result-failure {display:grid;grid-template-columns:var(--call-key-width,5.5rem) minmax(0,1fr);align-items:baseline;gap:0 var(--call-key-gap,16px);padding:8px 0;margin:0}
+#requestContent .reader-result-failure+.reader-result-failure {border-top:1px solid var(--surface-divider)}
+#requestContent .reader-result-failure:last-child {padding-bottom:0}
+#requestContent .reader-result-failure>.reader-result-tool {grid-column:2;font-weight:var(--weight-strong);overflow-wrap:anywhere}
+#requestContent .reader-result-why {grid-column:2;margin:2px 0 0;color:var(--ink)}
+#requestContent .reader-result-kind {color:var(--tool-negative);font-weight:var(--weight-strong)}
+#requestContent button.reader-result-call {justify-self:start;min-height:32px;padding:4px 0;border:0;background:none;color:var(--accent);font:inherit;text-align:start;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
+#requestContent button.reader-result-call::before {content:none}
+#requestContent button.reader-result-call:hover {text-decoration-thickness:2px;background:none}
+#requestContent button.reader-result-call:focus-visible {outline:2px solid var(--focus);outline-offset:2px;border-radius:2px}
+#requestContent span.reader-result-call {color:var(--muted)}
+#requestContent .reader-reply,#requestContent .reader-result-failures+.interaction-response {margin-top:16px;padding-top:12px;border-top:1px solid var(--surface-divider)}
+#requestContent .reader-reply:first-child {margin-top:0;padding-top:0;border-top:0}
+#requestContent .reader-reply-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 8px}
+#requestContent .reader-result-failures+.interaction-response:empty,#requestContent .reader-section-content>.interaction-response:empty {display:none}
+/* Back to where a jump began floats at the reader's lower edge until it's used or dismissed. */
+#requestContent>.reader-return {position:sticky;bottom:12px;z-index:2;display:flex;justify-content:center;gap:4px;width:fit-content;margin:12px auto 0;padding:4px;
+ background:var(--toast-paper);border:1px solid var(--toast-edge);border-radius:var(--radius-pill);box-shadow:var(--toast-shadow)}
+#requestContent>.reader-return[hidden] {display:none}
+#requestContent>.reader-return>.reader-return-back {display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-pill)}
+#requestContent>.reader-return .wire-icon {width:18px;height:18px}
+/* Calls as one table: Call, Tool, Outcome and Time line up across rows; each call's targets and facts sit under its tool.
+   The last row ends at the surface's edge with its own padding, so no empty band is left below it. */
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log {--calls-key:min(5rem,21cqi);--calls-time:min(4.5rem,17cqi)}
+#requestContent .reader-calls-columns {display:none}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns {display:grid;grid-template-columns:var(--calls-key) minmax(min(8.5rem,28cqi),1fr) minmax(0,1fr) var(--calls-time) 16px;column-gap:12px;
+ margin:0 -16px;padding:0 16px 8px;border-bottom:1px solid var(--surface-divider);color:var(--muted)}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns>:nth-child(4) {text-align:end}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log [data-reader-section=activity]>.reader-section-clip>.reader-section-content {padding-bottom:0}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log [data-reader-section=activity] .request-context-timeline {margin:0}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action],
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action]:is(:first-child,:last-child) {box-sizing:border-box;width:calc(100% + 32px);max-width:none;margin:0 -16px;padding:10px 16px}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-services>.card-identity-field {grid-template-columns:minmax(0,min(8.5rem,30cqi)) minmax(0,1fr)}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action]:first-child {border-block-start:0}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-selected-action=true] {padding-inline-start:14px}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle {display:grid;grid-template-columns:var(--calls-key) minmax(min(8.5rem,28cqi),1fr) minmax(0,1fr) var(--calls-time) 16px;column-gap:12px;align-items:center;min-height:44px}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle :is(.reader-call-identity-line,.reader-tool-meta,.reader-call-summary) {display:contents}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-entry-label {grid-area:1/1;margin:0;color:var(--muted);white-space:nowrap}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-tool-name {grid-area:1/2;min-width:0}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-summary>.recorded-results {grid-area:1/3;min-width:0}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-duration {grid-area:1/4;justify-self:end;text-align:end;white-space:nowrap}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-disclosure {grid-area:1/5;margin:0}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle :is(.reader-outcome-label,.reader-duration-label) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-secondary {margin-inline-start:calc(var(--calls-key) + 12px)}
+#contextSidebarBody {container-name:reader}
+@container reader (max-width:28rem) {
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log :is(.reader-calls-columns,.tool-call-heading .reader-call-toggle) {grid-template-columns:var(--calls-key) minmax(0,1fr) var(--calls-time) 16px}
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns>:nth-child(3) {display:none}
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns>:nth-child(4) {grid-column:3}
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-summary>.recorded-results {grid-area:2/2/3/4}
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-duration {grid-area:1/3}
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-disclosure {grid-area:1/4}
+ #requestContent .reader-result-failure {grid-template-columns:minmax(0,1fr)}
+ #requestContent .reader-result-failure>:is(.reader-result-tool,.reader-result-why) {grid-column:1}
+}
 #requestContent .reader-input>.ux-copy {border:0;background:transparent;color:var(--muted)}
 #requestContent .reader-input>.ux-copy::before {content:none}
 #requestContent .reader-input>.ux-copy:hover {background:var(--hover);color:var(--ink)}

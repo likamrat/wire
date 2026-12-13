@@ -47,7 +47,7 @@ test("Analyze keeps adjacent cards' call actions with their identities even when
     await expect(cards.first().locator(".report-draft-trigger,.card-problem-area")).toHaveCount(0);
     await cards.first().locator(".card-glance-open").press("Enter");
     const reader=page.locator("#contextSidebar");
-    await expect(reader.locator(".reader-section-jumps .report-draft-trigger")).toBeVisible();
+    await expect(reader.locator(".reader-toolbar .report-draft-trigger")).toBeVisible();
     await expect(reader.locator('[data-tool-call-id="layout-0-0-0"]')).toContainText("ToolUnavailable");
     await page.goBack(); await expect(cards.first().locator(".card-glance-open")).toBeFocused();
     if(proof) await mkdir(proof,{recursive:true});
@@ -94,11 +94,11 @@ test("report actions stay aligned across counts while palettes distinguish add a
     await expect(rows).toHaveCount(4);
     await expect(rows.locator(".report-draft-trigger")).toHaveCount(0);
     await rows.first().locator(".card-glance-open").press("Enter");
-    const action = page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    const action = page.locator("#contextSidebar .reader-toolbar .report-draft-trigger");
     await expect(action).toBeVisible();
     // The label may wrap to its own strip row when it names a draft, so the action keeps its icon-to-label spacing and stays inside the strip.
     const geometry = () => action.evaluate(b => {
-        const rect = el => el.getBoundingClientRect(), strip = rect(b.closest(".reader-section-jumps"));
+        const rect = el => el.getBoundingClientRect(), strip = rect(b.closest(".reader-toolbar"));
         const text = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
         return [Math.round(text(b.lastElementChild).x - rect(b.querySelector("svg")).x), rect(b).right <= strip.right + 1 && rect(b).left >= strip.left - 1];
     });
@@ -174,14 +174,14 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await page.goto(server.url + "#analyze");
     const card = id => page.locator(`#activityList [data-view-key="request:${id}"]`);
     const panel = page.getByRole("dialog", { name: "Report drafts", exact: true });
-    const reader = page.locator("#contextSidebar"), readerAction = reader.locator(".reader-section-jumps .report-draft-trigger");
+    const reader = page.locator("#contextSidebar"), readerAction = reader.locator(".reader-toolbar .report-draft-trigger");
     // Add to report lives in the reader, so each interaction's draft state is read from the reader its row opens.
     const prompts = { x: records[0].userPrompt.text, y: records[1].userPrompt.text };
     async function readerFor(tab, id) {
         await tab.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`).press("Enter");
         const sidebar = tab.locator("#contextSidebar");
         await expect(sidebar.locator(".request-original")).toContainText(prompts[id]);
-        return sidebar.locator(".reader-section-jumps .report-draft-trigger");
+        return sidebar.locator(".reader-toolbar .report-draft-trigger");
     }
     const action = id => readerFor(page, id);
     await expect(card("x").locator(".report-draft-trigger")).toHaveCount(0);
@@ -258,15 +258,16 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
         frame();
     }));
     await capture("reader");
-    const source = reader.getByRole("button", { name: "Source", exact: true });
+    // Add to report matches its neighbour in the reader's action group, and never covers the jumps.
+    const source = reader.locator(".reader-fold-all"), details = reader.getByRole("button", { name: "Details", exact: true });
     const style = b => b.evaluate(n => {
         const s = getComputedStyle(n), g = getComputedStyle(n.querySelector("svg"));
         return [s.fontSize, s.minHeight, s.columnGap, s.textDecorationLine, g.width, g.height];
     });
     assert.deepEqual(await style(readerAction), await style(source));
-    const stripBox = () => reader.locator(".reader-section-jumps").boundingBox();
-    const dock = await stripBox(), wrapped = await readerAction.boundingBox(), previous = await source.boundingBox();
-    assert.ok(wrapped.y >= previous.y + previous.height - 1 && wrapped.y + wrapped.height <= dock.y + dock.height + 1);
+    const stripBox = () => reader.locator(".reader-toolbar").boundingBox();
+    const dock = await stripBox(), wrapped = await readerAction.boundingBox(), previous = await details.boundingBox();
+    assert.ok((wrapped.y >= previous.y + previous.height - 1 || wrapped.x >= previous.x + previous.width - 1) && wrapped.y + wrapped.height <= dock.y + dock.height + 1);
     assert.ok(wrapped.x >= dock.x - 1 && wrapped.x + wrapped.width <= dock.x + dock.width + 1);
     await source.focus(); await page.keyboard.press("Tab"); await expect(readerAction).toBeFocused();
     await page.getByRole("button", { name: "Maximize interaction" }).click();
@@ -329,7 +330,7 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => document.documentElement.style.fontSize = "125%");
     await card("y").locator(".card-glance-open").press("Enter"); await readerAction.hover();
     await expect(page.getByRole("tooltip")).toHaveText(`In draft: ${handoff}`);
-    const box = await readerAction.boundingBox(), strip = await reader.locator(".reader-section-jumps").boundingBox();
+    const box = await readerAction.boundingBox(), strip = await reader.locator(".reader-toolbar").boundingBox();
     assert.ok(box.height >= 44 && box.x + box.width <= strip.x + strip.width + 1, "The long name fits the strip at enlarged text");
     await readerAction.click();
     await panel.getByRole("searchbox").fill("review"); await capture("narrow-filter"); await page.keyboard.press("Escape");
@@ -404,7 +405,7 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await decision.getByRole("button", { name: "Delete draft" }).click();
     await expect(page.locator("#namedReportDraft option:checked")).toHaveText("New report");
     // The open reader in the other panel follows the deletion; the other interaction keeps only its other draft.
-    await expect(original.locator("#contextSidebar .reader-section-jumps .report-draft-trigger")).toHaveText("Add to report");
+    await expect(original.locator("#contextSidebar .reader-toolbar .report-draft-trigger")).toHaveText("Add to report");
     await expect(await originalCard("y")).toHaveText(`In draft: ${handoff}`);
     await original.close();
     await navigateMain(page, "analyze");
@@ -482,7 +483,7 @@ test("a report draft holding an archived chat's interaction names the Settings s
     const action = async id => {
         await page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`).press("Enter");
         await expect(page).toHaveURL(/\/request/);
-        return page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+        return page.locator("#contextSidebar .reader-toolbar .report-draft-trigger");
     };
     const panel = page.getByRole("dialog", { name: "Report drafts", exact: true });
     const first = await action("x");

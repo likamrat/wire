@@ -231,7 +231,7 @@ test("Close restores the outcome link directly and after visiting the chat from 
         await panel.press("Enter");
         await expect(reader).toBeVisible();
         if (visitChat) {
-            await reader.getByRole("button", { name: "Source details", exact: true }).press("Enter");
+            await reader.getByRole("button", { name: "Interaction details", exact: true }).press("Enter");
             const chat = reader.getByRole("link", { name: `Filter to chat: ${title}`, exact: true });
             await chat.press("Enter");
             await expect(page.locator("#chatFilter")).toHaveValue("source-one");
@@ -260,7 +260,7 @@ test("an unnamed chat can be selected; an interaction without a chat cannot supp
     await page.goto(url + "#request?request=unlinked");
     const reader = page.locator("#contextSidebar");
     await expect(reader).toContainText("Chat identity was not retained; surrounding groups cannot be linked.");
-    await reader.getByRole("button", { name: "Source details", exact: true }).click();
+    await reader.getByRole("button", { name: "Interaction details", exact: true }).click();
     for (const field of ["Chat", "Project"]) {
         const label = reader.getByText(field, { exact: true }).filter({ visible: true }).last();
         await expect(label.locator("..").locator("dd")).toHaveText("Not recorded");

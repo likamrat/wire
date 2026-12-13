@@ -827,20 +827,38 @@ coverage is separate from failure reasons and matching-call counts.
 
 The reader's order follows the user's question:
 
-1. Selected prompt: what was requested.
-2. Recorded activity: calls and their own results, timing and errors.
-3. Token usage for the interaction's model requests.
-4. Available Copilot reply.
-5. Source details.
+1. **Prompt**: what was requested.
+2. **Result**: how the request went. WIRE's completion sentence (the WIRE
+   agent reads the same words), how the run ended and who ended it, Copilot's
+   own errors, warnings and unfinished sub-agents, each failed call with its
+   recorded reason, then Copilot's reply or why none was kept.
+3. **Calls**: one row per recorded call, in order, with its outcome and time;
+   each call's targets, facts and details sit under it.
+4. **Tokens** for the interaction's model requests.
+5. **Interaction details**: where it ran, the model and effort the prompt used
+   (from its first main-chat model request, never the chat's starting setting),
+   the starting effort, Work IQ setup, history and skill facts, the session ID
+   and the record's identifiers.
 
-Each section folds independently. Jumping to a folded section opens it and
-focuses its heading. Reopening a reply or linked context doesn't read the
-retained reply text; **Read response** does that.
+One row at the top jumps to each part (Prompt, Result, Calls, Tokens, Details);
+Calls carries the failed count in parentheses, **Calls (3 failed)**. The
+actions sit beside them as their own group: **Collapse all** / **Expand all**,
+**Add to report** and **Hide**. Each part is one surface with its heading
+inside. Each folds independently. Jumping to a folded part opens it and
+focuses its heading. Opening a failed call from Result shows **Back to Result**,
+which returns to the same line with focus on the link that was used.
+Reopening a reply or linked context doesn't read the retained reply text;
+**Read response** does that.
 
-When the user keeps Copilot's call intentions, a call shows **Copilot's
-intention** with its other identity fields, in Copilot's words. Without that
-setting, or for calls read before it, the line is absent rather than marked
-missing.
+Each Work IQ call's model request ID is read for the open interaction only,
+through the signed-in IDs route, and shown with that call. Calls without one
+are named once in Interaction details with the reason. The IDs never enter the
+snapshot, Search, reports or exports.
+
+When the user keeps Copilot's call descriptions, a call shows **What Copilot
+said it was for** with its other identity fields, in Copilot's words. Without
+that setting, or for calls read before it, the line is absent rather than
+marked missing.
 
 A quiet date and time line beneath the selected prompt matches its row's
 recorded time and display zone. Any first-action fallback stays explicitly
@@ -897,7 +915,7 @@ metadata or report copy.
 - Failure stays explicit with manual-copy guidance.
 - No Clipboard read is required.
 
-For local Copilot interactions in Analyze, the reader action after Source opens
+For local Copilot interactions in Analyze, **Add to report** in the reader's actions opens
 the named-draft picker.
 
 - In the reader strip, its hover follows the icon and label like Source, not the
@@ -927,7 +945,7 @@ In the maximized reader:
   ordinal, exact tool name, duration and **Call details** control secondary.
 - Show a recorded reason directly under its call, and distinguish WIRE's
   interpretation from that reason.
-- The Copilot reply follows all the calls.
+- The Copilot reply stays in Result, above the calls.
 
 ## Search
 
