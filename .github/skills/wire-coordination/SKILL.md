@@ -1,6 +1,6 @@
 ---
 name: wire-coordination
-description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers, deciding which changes enter a combined build, and running or changing plugin eval rounds.
+description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers, deciding which changes enter a combined build, archiving finished sessions, and running or changing plugin eval rounds.
 license: MIT
 ---
 
@@ -104,6 +104,24 @@ Use completion events instead of polling or acknowledgment chains.
 If chatter grows, repair assignment granularity and approval demands. Do not
 merely shorten messages or interrupt a safe operation. Side questions do not
 pause independent authorized work. If nothing can proceed, wait honestly.
+
+## 5. Archive what you own
+
+Archiving is the owner's job, not the user's, and it doesn't pass to a
+successor: nobody else can archive your sessions. On every wake, list the
+sessions you created and archive each finished one:
+
+- a worker or helper whose outcome is delivered and whose result you have read;
+- a worker you replaced, once its state or output is saved;
+- a test or helper chat, once its evidence is saved.
+
+A session is finished only when its outputs are secured: reachable from a
+preserved commit, or saved outside its removable checkout, which archiving
+deletes. Idle alone is not finished. Keep open active work, continuing roles,
+anything whose evidence isn't secured yet, and sessions the user protected.
+Never archive a session you didn't create, delete evidence, or change branches
+to make archiving possible. Don't ask for routine approval or make archiving
+a precondition for other work. A finished session left open is a defect.
 
 ## Completion
 

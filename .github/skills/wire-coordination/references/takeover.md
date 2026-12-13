@@ -28,6 +28,10 @@ Keep one compact private handoff:
 - Active or uncertain operations, consumed authority and holds with release
   conditions.
 
+Before reporting ready to be replaced, archive your own finished and replaced
+workers as in [archive what you own](../SKILL.md#5-archive-what-you-own), and
+record the state of each one you keep open. Your successor can't archive them.
+
 ## Activate without losing work
 
 On explicit activation, refresh changed facts and new intake. Follow the
@@ -51,6 +55,8 @@ Bind the successor to the exact WIP/candidate, original feedback, unresolved gap
 existing proof and resource ownership. Freeze conflicting writes before releasing
 the successor. Reuse valid matching proof rather than rerunning everything.
 Retired owners become factual handoff sources, not another approval layer.
+Archive the replaced worker once its state is saved; the successor never
+reads or continues its conversation.
 
 Skills and old prompts do not renew consumed operations, authorize retries of
 uncertain effects or override newer user decisions.

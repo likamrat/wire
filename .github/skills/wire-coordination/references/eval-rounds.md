@@ -97,11 +97,18 @@ prompts safe to demo.
 
 ## Archive what you own
 
-Once a session's evidence is saved and confirmed on disk, archive the session
-(never the evidence): each
-graded test chat, each replaced grader or worker, and every chat and worker of
-a voided or reset run. Before reporting a round or reset done, confirm none
-remains. Archive only sessions you created; leave the rest to the user.
+Apply [archive what you own](../SKILL.md#5-archive-what-you-own) on every wake.
+In a round, a session is finished as follows:
+
+- a test chat once its full transcript, follow-ups included, is saved and
+  confirmed; grading reads the saved copy, so don't wait for grading;
+- a replaced grader or worker once its rows or output are saved;
+- every chat and worker of a voided or reset run, once its evidence is in the
+  diagnostics folder.
+
+Only answering test chats, current graders and continuing setup or
+fresh-machine workers stay open. Before reporting a round or reset done,
+confirm none of your finished sessions remains open.
 
 ## Boundaries
 
