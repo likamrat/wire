@@ -1262,9 +1262,11 @@ Rules for documentation images:
 - Close the owned runtime and browser, and remove its temporary store.
 - Keep fixture provenance with capture evidence. Add a visible caption only when
   it helps explain the task.
-- Application screenshots in Markdown use the Midnight palette in Light mode
-  and the browser's light color scheme; the capture sets both. Theme-aware diagrams and brand assets keep their light and dark
-  variants.
+- Application screenshots in Markdown use the GitHub Primer palette in Light
+  mode and the browser's light color scheme. The capture sets all three and
+  checks, before each image, that Primer's Light colors resolved in the page.
+  It never changes saved reports or anyone's own WIRE. Theme-aware diagrams
+  and brand assets keep their light and dark variants.
 - Capture at device scale 2 and frame the part of the screen the text
   describes. Never enlarge a smaller capture.
 - An image narrower than about 880 CSS pixels uses an HTML `img` element whose
@@ -1325,7 +1327,8 @@ add `--test-name-pattern=connection` after the file name.
 
 For a change to an individual control, use its existing browser test rather than
 rebuilding every documentation image. These tests take a private output
-directory:
+directory. Their images are proofs: publish guide images only from the
+documentation capture above, so every one uses the same palette.
 
 | What changed | Browser test | Output variable |
 | --- | --- | --- |
