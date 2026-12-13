@@ -481,13 +481,25 @@ them beside WIRE's reading, never in its place.
   and the step it failed at, such as **Server error (server_error), during the
   call (invoke)**. The failure's kind line adds it too: **Service error ·
   Copilot recorded a server error during the call**.
-- **Effort and Copilot version:** in **Source details**, the model line adds
-  the effort setting the chat started with, such as **Claude Opus 5.5 · High
-  effort**, and **Copilot version** follows on its own row.
+- **Starting effort and Copilot version:** in **Source details**, the model
+  line adds the effort the chat started with, such as **Claude Opus 5.5 ·
+  Starting effort: High**, and **Copilot version** follows on its own row. A
+  request in the chat can run at a different effort, so this is only where the
+  chat began.
+- **Effort used:** the effort Copilot recorded on the model requests behind
+  this interaction's Work IQ calls. In **Source details** it sits under the
+  model line, such as **Medium effort on each of this request's 2 model
+  calls**, but only when it isn't simply the starting effort, or the starting
+  effort wasn't recorded. **Call details** shows it for each call with that
+  request's model, such as **Medium effort, recorded on the model request that
+  made this call (Claude Opus 5.5)**. When there's none, it says why: **Not
+  recorded**, **Not kept**, **Not linked** (WIRE can't tie the call to one
+  model request) or **Conflicting**. WIRE never fills it in from the starting
+  effort.
 
 A missing fact is never zero:
 
-- **Not recorded** or **Effort not recorded**: Copilot didn't record it.
+- **Not recorded** or **Starting effort not recorded**: Copilot didn't record it.
 - **Not kept**: WIRE saved the call or chat before it kept these facts. WIRE
   adds them from the chat's history while it's still on this computer.
 
