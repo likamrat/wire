@@ -10,7 +10,7 @@ import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSumm
 const CAPABILITY = /^[a-f0-9]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SHOWN_MESSAGE = new Set(["recorded", "redacted"]);
-const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?)\b|\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?)\b[^.?!]*\bwork ?iq\b|\bmcp\b/i;
+const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?|sdks?)\b|\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?|sdks?)\b[^.?!]*\bwork ?iq\b|\bmcp\b/i;
 // How often, and for how long, a search retired by new activity is asked again before saying it couldn't finish.
 const SEARCH_ASKS = 10, SEARCH_RETRY_MS = 90000;
 
@@ -445,7 +445,10 @@ export function workIqAt(log, at) {
 }
 // One check's reading: each Work IQ plugin with its version and on/off, and each server it names with its address. A home with no Work IQ
 // plugin says so, and never that Work IQ wasn't used: a GitHub-managed Work IQ connection isn't defined in local configuration.
+// Work IQ's SDK version is a different number from the plugin's and Copilot's, and nothing WIRE reads reports it: Copilot's plugin and MCP
+// settings have no field for it and its chat records carry none. The reading says so rather than leaving the plugin version to stand in.
 const onOff = value => value === false ? "off" : "on";
+const NO_SDK = "Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.";
 export function workIqReading(span) {
     const plugins = span?.plugins ?? [];
     if (!plugins.length) return "no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available";
@@ -1153,7 +1156,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
                 let log = await logOf(false);
                 if (log && workIqAt(log, iso).state === "no-longer-kept" && (log.spanCount ?? 0) > (log.spans?.length ?? 0)) log = await logOf(true) ?? log;
-                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", line: workIqRequestLine(source, log, iso, at) };
+                // The finding alone is the answer's one closing sentence; the line adds that the SDK version isn't reported.
+                const finding = workIqRequestLine(source, log, iso, at);
+                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", finding, line: `${finding} ${NO_SDK}` };
             });
         } catch {
             return { source, state: "unread", line: `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.` };
@@ -2015,7 +2020,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const { workIq: _workIq, ...rest } = entry;
                     return [origin, rest];
                 }));
-                const workIqLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at)).filter(Boolean).join("\n");
+                const sourceLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at)).filter(Boolean);
+                // Work IQ's SDK version is the same for every source: not reported. Said once, after the sources.
+                const workIqLines = sourceLines.length ? [...sourceLines, `- Work IQ SDK: ${NO_SDK}`].join("\n") : "";
                 return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, key === "sources" ? sources : status[key]]))), times,
                     ...(workIqLines && { workIqLines }), wireUrl: `${session.origin}${views.collection()}` };
             });

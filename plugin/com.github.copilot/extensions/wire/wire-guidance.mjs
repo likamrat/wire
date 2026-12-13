@@ -1170,7 +1170,7 @@ export function closingOf(tool, out) {
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
-        wire_get_interaction: () => out.workIq?.line ?? (typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
+        wire_get_interaction: () => (out.workIq?.finding ?? out.workIq?.line) ?? (typeof out.idLines === "string" ? out.idLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
