@@ -37,7 +37,7 @@ Each slide states a finding as its title; a slide with nothing to show is left o
 1. **Cover:** the period.
 2. **At a glance:** the success rate against the same number of days just before, the share of interactions with a problem, and how often the user wrote again after one.
 3. **The good:** services with many calls that rarely failed, with their typical call time.
-4. **The bad:** every kind of failure, its calls, and each recorded code, status or message with where it happened. Many kinds continue on a second slide.
+4. **The bad:** every kind of failure, its calls, and each recorded code, HTTP status or MCP error with the error message WIRE recorded, in full, and where it happened. Many kinds, or long messages, continue on the next slide; the other slides name an error by its code or status and point here for its full message.
 5. **When it went wrong:** failed calls per day, week or month (by the period's length), and what failed in the few periods most failures fell in, when they hold at least half of them.
 6. **The ugly:** the services that failed most, the problems behind each, and the problems no retry recovered from (their own slide when there are many).
 7. **What you can do** (only with `nextSteps`): WIRE's own step for each kind of failure, once per step, most failed calls first, each with its share of the failed calls, the kinds it covers and the calls never recovered. No step of your own is added.

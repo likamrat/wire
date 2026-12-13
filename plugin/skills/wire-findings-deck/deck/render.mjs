@@ -21,7 +21,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 4;
+export const DECK_LAYOUT = 5;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -50,34 +50,50 @@ export const rangeLabel = (from, to) => from === to ? `${dayLabel(from)}, ${from
 const listOf = items => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const opLabel = item => item.operation ? `${item.tool} ${item.operation}` : item.tool;
-// The shortest form of what WIRE recorded for a failure: its code, HTTP status or MCP error, else its whole error text.
+// The code, HTTP status or MCP error WIRE recorded for a failure, all that it kept, joined; null when it kept none.
+// Each value keeps its label with a no-break space ("HTTP 404, code itemNotFound").
+function labelOf(group, text) {
+    const nb = value => value.replace(/ /g, "\u00a0");
+    const codes = group.codes?.length ? group.codes : [/error code ([A-Z]\w*|[a-z]+[A-Z]\w*)/.exec(text)?.[1]].filter(Boolean);
+    const status = group.httpStatus ?? /HTTP (\d{3})/.exec(text)?.[1], mcp = /MCP error (-?\d+)/.exec(text)?.[1];
+    const parts = [mcp && `MCP error ${mcp}`, status && `HTTP ${status}`, codes.length && `code ${codes.join(", ")}`].filter(Boolean);
+    return parts.length ? parts.map(nb).join(", ") : null;
+}
+// The error text WIRE recorded, whole, without the MCP server's internal ID or a support request ID; null when WIRE kept
+// no text (a note about the record, or a code listed without its message).
+export function messageOf(group) {
+    const text = cleanRecorded(group.recorded);
+    if (!text || NOTE.test(text) || /^(code [^;]*;|Recorded )/i.test(text) || missingOf(group)) return null;
+    // Line breaks read as spaces on a slide.
+    return text.replace(/\s+/g, " ");
+}
+// The shortest form of what WIRE recorded for a failure: its code, HTTP status or MCP error, else its error text.
 // Null when WIRE kept neither text nor code: that's a note about the record (noteOf), not an error to show as one.
+// Slides that summarize use this; The bad shows each recorded message whole (errorsOf).
 export function reasonOf(group) {
-    if (group.codes?.length) return `code ${group.codes.join(", ")}`.replace(/ /g, "\u00a0");
-    if (group.httpStatus) return `HTTP\u00a0${group.httpStatus}`;
+    const text = cleanRecorded(group.recorded);
+    if (group.codes?.length || group.httpStatus) return labelOf(group, messageOf(group) ?? "");
     const recordedAs = group.recordedAs?.replace(/^signal /, "");
     if (recordedAs && !/message only/i.test(recordedAs) && !NOTE.test(recordedAs)) return recordedAs;
-    const text = cleanRecorded(group.recorded);
     if (!text || NOTE.test(text)) return null;
-    const mcp = /MCP error (\d+)/.exec(text);
-    if (mcp) return `MCP\u00a0error\u00a0${mcp[1]}`;
-    const status = /HTTP (\d{3})/.exec(text);
-    if (status) return `HTTP\u00a0${status[1]}`;
-    const code = /error code ([A-Z]\w*|[a-z]+[A-Z]\w*)/.exec(text);
-    if (code) return `code\u00a0${code[1]}`;
-    return shortMessage(text);
+    return labelOf(group, text) ?? shortMessage(text);
 }
-// A recorded message longer than a slide can hold (some list every path a service accepts) keeps its first sentences
-// whole, up to about two lines, and says the rest is in WIRE; nothing is cut mid-word.
+// A recorded message longer than a summary slide holds keeps its first sentences whole, up to about two lines, and points
+// to The bad, which shows it in full; nothing is cut mid-word.
 const MESSAGE_ROOM = 140;
-export function shortMessage(text) {
-    if (text.length <= MESSAGE_ROOM + 20) return text;
+// The opening of a long message, up to about two lines: its first sentences whole, or a first sentence too long on its
+// own up to the list or value it quotes, or else to a word. Null when the message is short enough to show as it is.
+function leadOf(text) {
+    if (text.length <= MESSAGE_ROOM + 20) return null;
     const sentences = text.split(/(?<=[.;])\s+/);
     let kept = "";
     for (const sentence of sentences) { if (`${kept} ${sentence}`.trim().length > MESSAGE_ROOM) break; kept = `${kept} ${sentence}`; }
-    // A first sentence too long on its own ends before the list or value it quotes, or else at a word.
     if (!kept.trim()) { const head = text.slice(0, MESSAGE_ROOM), quote = head.search(/\s['"`(\[{]/); kept = quote > 20 ? head.slice(0, quote) : head.replace(/\s+\S*$/, ""); }
-    return `${kept.trim().replace(/[;:,]$/, "")} (full message in WIRE)`;
+    return kept.trim();
+}
+export function shortMessage(text) {
+    const lead = leadOf(text);
+    return lead ? `${lead.replace(/[;:,]$/, "")} (in full on The bad)` : text;
 }
 const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no error text( or code)? recorded)\.?$/i;
 export const noteOf = group => {
@@ -99,13 +115,18 @@ const patternError = (f, item) => {
     return { reason, note: noteOf(item), aside: reason ? missingOf(item) ?? (group ? missingOf(group) : null) : null };
 };
 // Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it, and how
-// many of its calls kept no error text.
+// many of its calls kept no error text. With `messages`, groups that recorded different text stay apart, each with its
+// text whole (`message`), shown under its code or status, or as its title when WIRE recorded no code or status.
 
-export function errorsOf(groups) {
+export function errorsOf(groups, { messages = false } = {}) {
     const byText = new Map();
     for (const group of groups) {
-        const reason = reasonOf(group), key = reason ?? `note:${noteOf(group)}`;
-        const entry = byText.get(key) ?? { reason, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind, missing: new Map() };
+        const message = messages ? messageOf(group) : null, label = messages ? labelOf(group, message ?? "") : null;
+        // A message with no code or status is the title itself; a long one leads with its opening and continues beneath, whole.
+        const lead = messages && message && !label ? leadOf(message) ?? message : null;
+        const reason = lead ?? reasonOf(group), rest = lead ? message.slice(lead.length).trim() || null : message;
+        const key = `${reason ?? `note:${noteOf(group)}`}\u0000${message ?? ""}`;
+        const entry = byText.get(key) ?? { reason, message: rest, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind, missing: new Map() };
         if (!entry.places.includes(opLabel(group))) entry.places.push(opLabel(group));
         if (!entry.tools.includes(group.tool)) entry.tools.push(group.tool);
         entry.calls += group.count;
@@ -119,8 +140,8 @@ export function errorsOf(groups) {
 // One finding ready to draw: the recorded error as its title and where it happened beneath it. A record WIRE kept no
 // error text or code for is titled by where it happened, with the note beneath, so it never reads as an error itself.
 // One that kept a code or status but not its text has that said as a note (aside) under where it happened.
-const findingOf = ({ reason, note, where, extra, right, short, aside }) => reason
-    ? { title: reason, right, sub: [extra, where].filter(Boolean).join(" · "), short, aside }
+const findingOf = ({ reason, message, note, where, extra, right, short, aside }) => reason
+    ? { title: reason, right, detail: message ?? null, sub: [extra, where].filter(Boolean).join(" · "), short, aside }
     : { title: where, right, sub: [extra, note].filter(Boolean).join(" · "), short: note, note: true };
 // WIRE's recorded error without the MCP server's internal ID or a support request ID, which mean nothing on a slide.
 export const cleanRecorded = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/\s*Work IQ request ID for support: [^\s.]+\.?/g, "").trim();
@@ -267,21 +288,23 @@ function good(f, k) {
 // One finding as lines of text: what WIRE recorded, whole and wrapped, with a value at the right (a count or dates),
 // then, quieter, where it happened. The same entry is used on every slide. Returns the height it used.
 const rightRoom = (w, right) => w - textWidth(right ?? "", 18) - 16;
-const entryHeight = (w, { title, right, sub, aside }) => wrap(title, rightRoom(w, right), 18, 650).length * 23 + (sub ? wrap(sub, w, 15.5).length * 20 : 0) + (aside ? wrap(aside, w, 15.5).length * 20 : 0);
-function errorEntry(k, x, y, w, { title, right, sub, note, aside }) {
+const entryHeight = (w, { title, right, detail, sub, aside }) => wrap(title, rightRoom(w, right), 18, 650).length * 23 + (detail ? (Array.isArray(detail) ? detail : wrap(detail, w, 15.5)).length * 20 : 0)
+    + (sub ? wrap(sub, w, 15.5).length * 20 : 0) + (aside ? wrap(aside, w, 15.5).length * 20 : 0);
+function errorEntry(k, x, y, w, { title, right, detail, sub, note, aside }) {
     const lines = wrap(title, rightRoom(w, right), 18, 650);
     lines.forEach((line, n) => k.out.push(k.t(x, y + n * 23, esc(line), "small strong", { color: c.ink, max: x + rightRoom(w, right) })));
     if (right) k.out.push(k.t(x + w, y, esc(right), "small", { anchor: "end", color: c.muted }));
-    const subs = sub ? wrap(sub, w, 15.5) : [];
-    subs.forEach((line, n) => k.out.push(k.t(x, y + lines.length * 23 + n * 20, esc(line), note ? "tiny note" : "tiny", { color: c.muted, max: x + w })));
-    const asides = aside ? wrap(aside, w, 15.5) : [];
-    asides.forEach((line, n) => k.out.push(k.t(x, y + lines.length * 23 + subs.length * 20 + n * 20, esc(line), "tiny note", { color: c.muted, max: x + w })));
-    return lines.length * 23 + subs.length * 20 + asides.length * 20;
+    // The recorded message whole, in ink, under its code or status; then, quieter, where it happened and any note.
+    let at = y + lines.length * 23;
+    for (const line of detail ? (Array.isArray(detail) ? detail : wrap(detail, w, 15.5)) : []) { k.out.push(k.t(x, at, esc(line), "tiny", { color: c.ink, max: x + w })); at += 20; }
+    for (const line of sub ? wrap(sub, w, 15.5) : []) { k.out.push(k.t(x, at, esc(line), note ? "tiny note" : "tiny", { color: c.muted, max: x + w })); at += 20; }
+    for (const line of aside ? wrap(aside, w, 15.5) : []) { k.out.push(k.t(x, at, esc(line), "tiny note", { color: c.muted, max: x + w })); at += 20; }
+    return at - y;
 }
 // A list of findings drawn in full: two-line entries when they fit, else one wrapped line each (what was recorded and
 // the tool). Nothing is cut; listFits says whether a list fits its space, so a slide can make room before drawing.
 // A record with no error text keeps its place as the title and its note as a note, even on one line.
-const compactOf = entry => entry.note ? { title: entry.title, right: entry.right, sub: entry.short, note: true } : { title: `${entry.title} · ${entry.short}`, right: entry.right, sub: entry.aside, note: true };
+const compactOf = entry => entry.note ? { title: entry.title, right: entry.right, sub: entry.short, note: true } : { title: `${entry.title} · ${entry.short}`, right: entry.right, detail: entry.detail, sub: entry.aside, note: true };
 const listHeight = (w, entries, compact) => entries.reduce((sum, entry) => sum + (compact ? entryHeight(w, compactOf(entry)) + 6 : entryHeight(w, entry) + 16), 0) - (compact ? 6 : 16);
 const listFits = (w, entries, space) => listHeight(w, entries, false) <= space || listHeight(w, entries, true) <= space;
 function errorList(k, x, y, w, bottom, entries) {
@@ -290,42 +313,67 @@ function errorList(k, x, y, w, bottom, entries) {
 }
 const ENTRY = 51;
 // Every kind of failure as one equal card: six to a slide (two rows of three), or three to a slide when a card's errors
-// need the full height; more kinds continue on the next slide in the same grid. Returns one slide per page.
+// need the full height; more kinds continue on the next slide in the same grid. Each recorded message is shown whole: a
+// kind whose errors need more than one full-height card continues in the next card, and a message longer than a whole
+// card continues there too. Returns one slide per page.
 function bad(f, kitFor) {
     if (!f.kinds.length || !f.totals?.failed) return [];
     const pct = f.failedPhrase.split(" ")[0];
     const count = f.failedPhrase.slice(f.failedPhrase.indexOf("("), f.failedPhrase.indexOf(" Work IQ"));
     const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
-    const cols = Math.min(3, f.kinds.length), gap = 24, top = 236, bottom = 852, p = 30, w = (R - L - gap * (cols - 1)) / cols;
-    const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind))
-        .map(entry => findingOf({ reason: entry.reason, note: entry.note, aside: entry.aside, where: entry.places.join(", "), right: plural(entry.calls, "call"), short: entry.tools.join(", ") }));
+    const gap = 24, top = 236, bottom = 852, p = 30;
     const heightFor = rows => (bottom - top - gap * (rows - 1)) / rows;
-    // Six to a slide when every card's errors fit two rows; a group whose errors need more room gets a slide of three
+    const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind), { messages: true })
+        .map(entry => findingOf({ reason: entry.reason, message: entry.message, note: entry.note, aside: entry.aside, where: entry.places.join(", "), right: plural(entry.calls, "call"), short: entry.tools.join(", ") }));
+    // Cards at a width: each kind's entries in cards that hold them in full at full height.
+    const cardsAt = cols => {
+        const inner = (R - L - gap * (cols - 1)) / cols - 2 * p, space = heightFor(1) - 128;
+        const split = entry => {
+            if (entryHeight(inner, entry) <= space) return [entry];
+            const lines = Array.isArray(entry.detail) ? entry.detail : wrap(entry.detail ?? "", inner, 15.5);
+            const per = Math.max(1, Math.floor((space - entryHeight(inner, { ...entry, detail: null })) / 20)), parts = [];
+            for (let at = 0; at < lines.length; at += per) parts.push({ ...entry, detail: lines.slice(at, at + per), ...(at && { title: `${entry.title} (continued)`, right: null }) });
+            return parts.length ? parts : [entry];
+        };
+        const cards = [];
+        for (const kind of f.kinds) {
+            let chunk = [], continued = false;
+            for (const entry of entriesOf(kind).flatMap(split)) {
+                if (chunk.length && listHeight(inner, [...chunk, entry], false) > space) { cards.push({ kind, entries: chunk, continued }); chunk = []; continued = true; }
+                chunk.push(entry);
+            }
+            cards.push({ kind, entries: chunk, continued });
+        }
+        return cards;
+    };
+    let cols = Math.min(3, f.kinds.length), cards = cardsAt(cols);
+    if (Math.min(3, cards.length) !== cols) { cols = Math.min(3, cards.length); cards = cardsAt(cols); }
+    const w = (R - L - gap * (cols - 1)) / cols;
+    // Six to a slide when every card's errors fit two rows; cards whose errors need more room get a slide of three
     // full-height cards. Cards on one slide always share one size.
-    const fitsTwoRows = kinds => kinds.every(kind => listFits(w - 2 * p, entriesOf(kind), heightFor(2) - 128));
+    const fitsTwoRows = group => group.every(card => listFits(w - 2 * p, card.entries, heightFor(2) - 128));
     const pages = [];
-    for (let at = 0; at < f.kinds.length; ) {
-        const six = f.kinds.slice(at, at + 6);
-        const take = f.kinds.length > 3 && six.length > 3 && fitsTwoRows(six) ? six.length : Math.min(3, f.kinds.length - at);
-        pages.push(f.kinds.slice(at, at + take)); at += take;
+    for (let at = 0; at < cards.length; ) {
+        const six = cards.slice(at, at + 6);
+        const take = cards.length > 3 && six.length > 3 && fitsTwoRows(six) ? six.length : Math.min(3, cards.length - at);
+        pages.push(cards.slice(at, at + take)); at += take;
     }
-    return pages.map((kinds, page) => {
-        const rows = Math.ceil(kinds.length / cols), h = heightFor(rows);
+    return pages.map((group, page) => {
+        const rows = Math.ceil(group.length / cols), h = heightFor(rows);
         const k = kitFor(page);
         const b = k.out = [k.header(page ? "The bad, continued" : "The bad")];
         b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-        kinds.forEach((kind, i) => {
+        group.forEach(({ kind, entries, continued }, i) => {
             const x = L + (i % cols) * (w + gap), y = top + Math.floor(i / cols) * (h + gap);
             b.push(k.panel(x, y, w, h), k.lead(KIND_ICONS[kind.kind] ?? "circle-alert", x + p, y + 50, 22));
-            b.push(k.t(after(x + p), y + 50, esc(kind.label), "name strong", { max: x + w - 110 }));
-            b.push(k.t(x + w - p, y + 50, esc(plural(kind.calls, "call")), "name", { anchor: "end", color: c.muted }));
+            b.push(k.t(after(x + p), y + 50, esc(continued ? `${kind.label}, continued` : kind.label), "name strong", { max: x + w - 110 }));
+            if (!continued) b.push(k.t(x + w - p, y + 50, esc(plural(kind.calls, "call")), "name", { anchor: "end", color: c.muted }));
             b.push(`<rect x="${x + p}" y="${y + 74}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
-            errorList(k, x + p, y + 110, w - 2 * p, y + h - 18, entriesOf(kind));
+            errorList(k, x + p, y + 110, w - 2 * p, y + h - 18, entries);
         });
         return k.svg(`${page ? "The bad, continued" : "The bad"}: ${hero}`, b);
     });
-}
-// The period's failed calls in buckets a chart can show: days up to about six weeks, Monday weeks up to about half a year,
+}// The period's failed calls in buckets a chart can show: days up to about six weeks, Monday weeks up to about half a year,
 // calendar months beyond. Each bucket keeps the indexes of the days it covers.
 const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export function bucketsOf(days) {
