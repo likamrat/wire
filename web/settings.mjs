@@ -84,9 +84,9 @@ export const settingsMarkup = `
       <h3 class="settings-reply-fallback">Save Copilot replies locally</h3>
       <div id="assessmentSetup"><p>Loading response-saving settings.</p></div>
     </section>
-    <section id="intentionSetupTitle" class="settings-reply-row" aria-label="Recorded call intentions" tabindex="-1">
-      <h3 class="settings-reply-fallback">Save Copilot's call intentions locally</h3>
-      <div id="intentionSetup"><p>Loading call-intention settings.</p></div>
+    <section id="intentionSetupTitle" class="settings-reply-row" aria-label="Work IQ call descriptions" tabindex="-1">
+      <h3 class="settings-reply-fallback">Save what each Work IQ call was for</h3>
+      <div id="intentionSetup"><p>Loading call-description settings.</p></div>
     </section>
     <div class="settings-task-row"><div class="settings-row-copy">
     <h3>Collected activity</h3>

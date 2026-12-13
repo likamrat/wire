@@ -1,4 +1,4 @@
-// Settings > Privacy & saved data: saving Copilot's one-line intention for each Work IQ call. A peer of Recorded
+// Settings > Privacy & saved data: saving Copilot's one-line description of what each Work IQ call was for. A peer of Recorded
 // replies with its own draft and confirmation; it never changes reply saving. Self-contained: the inline renderer
 // serializes this function.
 export function createToolIntentionSetting({ api, refresh, onSaved }) {
@@ -29,7 +29,7 @@ export function createToolIntentionSetting({ api, refresh, onSaved }) {
             await api("/api/tool-intentions/consent/set", input);
             clearReceipt();
             draft = null; phase = "view"; message = "";
-            onSaved?.(input.enabled ? "Call intentions will be saved from now on." : "Call intention saving is off. Saved intentions were deleted.");
+            onSaved?.(input.enabled ? "WIRE now saves what each Work IQ call was for." : "Call descriptions are off. Saved descriptions were deleted.");
             refresh?.();
         } catch (error) {
             if (error.code === "request_rejected") { clearReceipt(); phase = "error"; message = error.message; }
@@ -44,7 +44,7 @@ export function createToolIntentionSetting({ api, refresh, onSaved }) {
             const result = await api("/api/tool-intentions/mutation/status", { schemaVersion: 1, ...receipt });
             if (result.phase === "complete") { clearReceipt(); draft = null; phase = "view"; message = ""; onSaved?.("The change was saved."); refresh?.(); }
             else if (result.phase === "not-started") { clearReceipt(); draft = null; phase = "view"; message = "That change wasn't saved. Nothing changed."; }
-            else { phase = "unknown"; message = "WIRE is still deleting saved intentions. Check again in a moment."; }
+            else { phase = "unknown"; message = "WIRE is still deleting saved descriptions. Check again in a moment."; }
         } catch (error) { phase = "unknown"; message = `${error.message} Nothing was repeated.`; }
         finally { pending = false; render(); }
     }
@@ -53,15 +53,15 @@ export function createToolIntentionSetting({ api, refresh, onSaved }) {
         events?.abort();
         events = new AbortController();
         const doc = host.ownerDocument, signal = events.signal;
-        if (!model) { host.replaceChildren(el(doc, "p", "Call-intention settings are unavailable. Use Refresh.")); return; }
+        if (!model) { host.replaceChildren(el(doc, "p", "Call-description settings are unavailable. Use Refresh.")); return; }
         const enabled = model.consent.state === "enabled", active = model.consent.active;
         const sourceMissing = !model.source.available;
-        if (sourceMissing && !enabled) { host.replaceChildren(el(doc, "p", "Connect a supported local Copilot source to save call intentions.")); return; }
+        if (sourceMissing && !enabled) { host.replaceChildren(el(doc, "p", "Connect a supported local Copilot source to save call descriptions.")); return; }
         const busy = pending || ["pending", "checking"].includes(phase), blocked = phase === "unknown" || busy;
         const section = el(doc, "section"), form = el(doc, "form"), option = el(doc, "div", undefined, "settings-choice-row");
         const copy = el(doc, "div", undefined, "settings-row-copy"), heading = el(doc, "h3");
-        const input = el(doc, "input"), label = el(doc, "label", "Save Copilot's call intentions locally");
-        const help = el(doc, "p", "Copilot's one-line note of what each Work IQ call is for. Turning this off deletes them, not activity or reports.", "settings-reply-help");
+        const input = el(doc, "input"), label = el(doc, "label", "Save what each Work IQ call was for");
+        const help = el(doc, "p", "When Copilot records a one-line description of a call, save it on this computer. Off by default. Turning this off deletes the saved descriptions, not the calls.", "settings-reply-help");
         const applied = el(doc, "p", "", "assessment-applied");
         input.id = "intentionSetup-choice"; help.id = "intentionSetup-choice-help"; applied.id = "intentionSetup-state";
         input.type = "checkbox"; input.setAttribute("role", "switch");
@@ -74,25 +74,25 @@ export function createToolIntentionSetting({ api, refresh, onSaved }) {
         input.checked = draft ? draft.enabled : active;
         input.disabled = blocked || sourceMissing && !enabled;
         applied.setAttribute("role", "status");
-        applied.textContent = phase === "pending" ? `Turning ${draft?.enabled ? "on" : "off"} intention saving.`
+        applied.textContent = phase === "pending" ? draft?.enabled ? "Turning on description saving." : "Turning off and deleting saved descriptions."
             : enabled && !active ? model.consent.inactiveReason === "source-unavailable"
-                ? "Intention saving is inactive because its source is unavailable."
-                : "Intention saving is inactive because the approved source changed."
-            : model.consent.state === "revoked" && !draft ? "Intention saving was turned off; saved intentions were deleted."
+                ? "Not saving: the Copilot source is unavailable."
+                : "Not saving: the approved Copilot source changed. Turn this on again to save for the current source."
+            : model.consent.state === "revoked" && !draft ? "Off. Saved descriptions were deleted."
             : draft ? "This change is not saved yet." : "";
         applied.hidden = !applied.textContent;
         const details = el(doc, "div", undefined, "assessment-capture-details");
-        details.append(el(doc, "p", "From now on, WIRE keeps the one line Copilot records with each Work IQ call and shows it for that call in the reader and to the WIRE agent. Earlier calls stay without it."),
-            el(doc, "p", "WIRE never reads the model's reasoning. Detected credentials are left out. Nothing is sent to another service, added to Search or put in reports."));
+        details.append(el(doc, "p", "From now on, WIRE saves each description with its call and shows it in that call's details and to the WIRE agent. Earlier calls, and calls Copilot didn't describe, have none."),
+            el(doc, "p", "It's what Copilot said the call was for, not the call's result or the model's private reasoning. Detected credentials are left out. Descriptions stay on this computer and aren't added to Search, reports or exports."));
         details.hidden = draft?.enabled !== true;
-        const renewal = el(doc, "p", "Turning this on for the current source deletes the intentions saved for the earlier one.");
+        const renewal = el(doc, "p", "Turning this on for the current source deletes the descriptions saved from the earlier one.");
         renewal.hidden = !(draft?.enabled && enabled && !active);
-        const revoke = el(doc, "p", "Turning this off deletes every saved call intention, including WIRE's recovery copies. Activity and saved reports stay.");
+        const revoke = el(doc, "p", "Turning this off deletes every saved call description, including WIRE's recovery copies. Your activity and saved reports stay.");
         revoke.hidden = draft?.enabled !== false;
         const actions = el(doc, "div", undefined, "assessment-control-actions");
-        const confirm = el(doc, "button", phase === "pending" ? "Saving..." : draft?.enabled ? "Turn on intention saving" : "Turn off and delete intentions");
+        const confirm = el(doc, "button", phase === "pending" ? "Saving..." : draft?.enabled ? "Turn on description saving" : "Turn off and delete descriptions");
         const cancel = el(doc, "button", "Discard change"), checkButton = el(doc, "button", "Check update result");
-        const removePrior = el(doc, "button", "Delete saved intentions", "danger");
+        const removePrior = el(doc, "button", "Delete saved descriptions", "danger");
         confirm.type = "submit"; cancel.type = checkButton.type = removePrior.type = "button";
         confirm.hidden = !draft; confirm.disabled = blocked;
         confirm.classList.toggle("danger", draft?.enabled === false);
