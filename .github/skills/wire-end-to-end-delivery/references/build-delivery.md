@@ -51,11 +51,12 @@ skill and agent it ships actually loads:
    qualification. Matching bytes or one working answer doesn't prove the others
    loaded.
 
-Keep this development check apart from eval validity. When an eval chat ran
-with context that changes what loads, such as a missing skill, an older plugin
-or a signed-in account the trial didn't intend, that trial is invalid and is
-rerun in a clean chat; it isn't a product grade, and its result doesn't stand
-in for this check.
+Keep this development check apart from eval validity. A skill or agent missing
+from the right, cleanly installed candidate is a product defect: it blocks
+qualification and goes to its owner, whatever chat exposed it. A trial run with
+the wrong install (an older plugin or another build) or with account context it
+didn't intend is invalid: it earns no product grade either way, and whether to
+run it again is the eval owner's decision.
 
 ## Replace only under actual authority
 
