@@ -497,9 +497,10 @@ function storage(theme, narrow) {
     const not = { x: cp.x + 24, y: src.y + srcH + 24, w: cp.w - 48, h: notH };
     const ix = wp.x + 24, iw = wp.w - 48;
     const collectY = wp.y + 56, kept = { x: ix, y: collectY + BH + AG, w: iw, h: keptH }, readersY = kept.y + keptH + AG;
-    // Side by side, the left column ends level with the bottom box on the right, its lines centered in the space.
+    // Side by side, the left column ends level with the bottom box on the right. The list starts under its heading,
+    // in the same rhythm as the other groups.
     if (!narrow) not.h = readersY + BH - not.y;
-    const notTop = not.y + 26 + (not.h - 26 - STORAGE.notCopied.length * 24) / 2 + 17;
+    const notTop = not.y + 50;
     const keyRow = narrow ? 46 : 28, noteRow = 22, key = STORAGE.key();
     // On a phone a long folder breaks after a "/" so it stays inside the band.
     const room = W - 44 - 2 * (24 + k.I + k.G);
