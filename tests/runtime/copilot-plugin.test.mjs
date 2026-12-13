@@ -4827,6 +4827,37 @@ test("failed calls with the same status but different recorded messages, or none
     } finally { await server.close(); }
 });
 
+test("a comparison names the tool whose success rate fell or rose most over every tool WIRE counted on both sides, not only the ten listed, ranked on exact counts", async () => {
+    const group = (label, total, success) => ({ label, total, success, failure: total - success, unknown: 0 });
+    const busy = Array.from({ length: 10 }, (_, index) => group(`t${String(index + 1).padStart(2, "0")}`, 50, 45));
+    // k is 11th by volume and the only decline; r and s rise by exactly the same (1 of 3 to 1 of 2; 1 of 6 to 1 of 3), which rounded
+    // percentages (33.3 to 50, 16.7 to 33.3) would split; "new" is counted only in the later week.
+    const sides = { "2026-12-01": [...busy, group("k", 2, 2), group("r", 3, 1), group("s", 6, 1)], "2026-12-08": [...busy, group("k", 2, 0), group("r", 2, 1), group("s", 3, 1), group("new", 1, 1)] };
+    let complete = true;
+    const server = await listen(async (req, res) => {
+        let body = ""; for await (const chunk of req) body += chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        if (req.url === "/api/session/release") return res.end("{}");
+        const groups = sides[JSON.parse(body || "{}").filters?.from] ?? [];
+        const sum = key => groups.reduce((s, item) => s + item[key], 0);
+        res.end(JSON.stringify({ revision: 1, scenarios: [], analytics: { unit: "Work IQ tool calls", totals: { total: sum("total"), success: sum("success"), failure: sum("failure"), unknown: 0 },
+            ...(complete && { groups }), visibleGroups: groups.slice(0, 10), calls: [] } }));
+    });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-15T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const result = await evidence.compareScopes({ a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" } });
+        const { status, compared, onlyA, onlyB, largestDecline, largestRise } = result.groupChange;
+        assert.deepEqual([status, compared, onlyA, onlyB], ["complete", 13, 0, 1], "one-sided groups are counted, never read as 0%");
+        assert.deepEqual([largestDecline.points, largestDecline.tied, largestDecline.groups.map(item => item.label)], [-100, 1, ["k"]], "the decline the top-ten lists miss");
+        assert.match(largestDecline.groups[0].line, /^k: down 100 percentage points, from 100% \(2 of 2\) .+ to 0% \(0 of 2\) .+$/);
+        assert.deepEqual([largestRise.points, largestRise.tied, largestRise.groups.map(item => item.label)], [16.7, 2, ["r", "s"]], "a true tie on exact counts, both named");
+        assert.ok(!JSON.stringify(result).includes("everyGroup"), "every group stays out of what's sent");
+        complete = false;
+        assert.equal((await evidence.compareScopes({ a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" } })).groupChange.status, "unavailable", "no claim from the listed ten alone");
+    } finally { await server.close(); }
+});
+
 test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");

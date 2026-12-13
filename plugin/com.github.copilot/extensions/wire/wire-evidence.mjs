@@ -672,6 +672,33 @@ function groupSummary(group) {
     };
 }
 
+// The group whose success rate fell most, and the one that rose most, between two compared sides, over every group WIRE counted on
+// both (not only the 10 listed). A group needs calls on both sides; one counted on a single side is reported as such, never read as
+// 0%. Changes are ranked on each side's exact succeeded/calls, never a rounded percentage, so equal changes are true ties: every tied
+// group is counted and the first few named, in label order. Null when nothing moved that way.
+const TIED_NAMED = 3;
+function groupChange(a, b) {
+    if (!a.everyGroup || !b.everyGroup) return { status: "unavailable", reason: "WIRE didn't return every group for both sides." };
+    const usable = list => new Map(list.filter(group => group.calls > 0 && Number.isFinite(group.succeeded)).map(group => [group.label, group]));
+    const [x, y] = [usable(a.everyGroup), usable(b.everyGroup)];
+    const years = new Set([a.period.from, a.period.to, b.period.from, b.period.to].map(day => day.slice(0, 4))).size > 1;
+    const rate = group => group.succeeded / group.calls * 100, shown = value => Math.round(value * 10) / 10;
+    const sideOf = (group, side) => ({ calls: group.calls, succeeded: group.succeeded, successPercent: shown(rate(group)), from: side.period.from, to: side.period.to });
+    const paired = [...y.values()].filter(group => x.has(group.label)).map(group => ({ label: group.label, change: rate(group) - rate(x.get(group.label)), a: x.get(group.label), b: group }));
+    const pick = sign => {
+        const moved = paired.filter(item => sign * item.change > 1e-9);
+        if (!moved.length) return null;
+        const most = Math.max(...moved.map(item => sign * item.change));
+        const tied = moved.filter(item => Math.abs(sign * item.change - most) <= 1e-9).sort((p, q) => p.label.localeCompare(q.label, "en"));
+        return { points: shown(sign * most), tied: tied.length, groups: tied.slice(0, TIED_NAMED).map(item => ({ label: item.label, a: sideOf(item.a, a), b: sideOf(item.b, b),
+            line: `${item.label}: ${sign < 0 ? "down" : "up"} ${shown(most)} percentage points, from ${shown(rate(item.a))}% (${item.a.succeeded} of ${item.a.calls}) ${periodLabel(a.period.from, a.period.to, years)} `
+                + `to ${shown(rate(item.b))}% (${item.b.succeeded} of ${item.b.calls}) ${periodLabel(b.period.from, b.period.to, years)}` })),
+            ...(tied.length > TIED_NAMED && { moreTied: tied.length - TIED_NAMED }) };
+    };
+    return { status: "complete", compared: paired.length, onlyA: [...x.keys()].filter(label => !y.has(label)).length, onlyB: [...y.keys()].filter(label => !x.has(label)).length,
+        largestDecline: pick(-1), largestRise: pick(1) };
+}
+
 // What made this call fail, as specifically as WIRE recorded it.
 function reasonKey(call) {
     const failure = call.failure;
@@ -1884,7 +1911,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const durationMs = hiding || !snapshot.analytics?.totals?.duration ? { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) }
                         : { median: snapshot.analytics.totals.duration.p50Ms ?? null, p95: snapshot.analytics.totals.duration.p95Ms ?? null };
                     const named = groupBy === "workload" ? groups.map(group => namedService(group, snapshot.analytics?.serviceReadings)) : groups;
-                    return {
+                    // Every group WIRE counted on this side (not only the 10 listed), for the change between sides; never sent whole.
+                    const every = hiding ? named : Array.isArray(snapshot.analytics?.groups) ? (groupBy === "workload"
+                        ? snapshot.analytics.groups.map(groupSummary).map(group => namedService(group, snapshot.analytics?.serviceReadings)) : snapshot.analytics.groups.map(groupSummary)) : null;
+                    return Object.defineProperty({
                         label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
                         totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
                         interactions: new Set(rows.map(row => row.scenarioId)).size,
@@ -1893,7 +1923,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ...(Number.isFinite(durationMs.median) && { durations: { typical: readableDuration(durationMs.median), slowest5Percent: readableDuration(durationMs.p95) } }),
                         ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: context.timeZone, hiding: anyHidden() }),
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
-                    };
+                    }, "everyGroup", { value: every, enumerable: false });
                 };
                 // A WIRE without the model filter answers 400; that's the model rejection, with what WIRE can do instead.
                 const read = input => side(input).catch(error => { throw modelFilter && error?.status === 400
@@ -1905,6 +1935,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     difference: { calls: delta(sideA.totals?.calls, sideB.totals?.calls), failed: delta(sideA.totals?.failed, sideB.totals?.failed),
                         successPoints: delta(sideA.totals?.successPercent, sideB.totals?.successPercent),
                         medianMs: delta(sideA.durationMs.median, sideB.durationMs.median) },
+                    groupChange: groupChange(sideA, sideB),
                     ...withheld(hiding),
                 };
             });
