@@ -405,10 +405,10 @@ an agent asked (**Human prompt** or **Agent prompt**), where (for example
 **GitHub Copilot app**), the start of the prompt and its outcome, such as **1 of
 2 tool calls failed**. Select the row to open it in the reader; a row with
 failed calls opens on them. In this example the first mail fetch timed out and
-the second completed. The reader shows the recorded reason, what it means and
-what you can do.
+the second completed. **Result** names the failed call with its recorded
+reason; open the call in **Calls** for what it means and what you can do.
 
-![Analyze lists interactions as rows, such as one where 1 of 2 tool calls failed. Opened beside them, the reader shows that row's 747-character prompt, the timed-out workiq-fetch call with its recorded reason, WIRE's interpretation and what you can do.](images/interaction.png)
+![Analyze lists interactions as rows, such as one where 1 of 2 tool calls failed. Opened beside them, the reader's top row jumps to Prompt, Result, Calls (1 failed), Tokens and Details, with Collapse all, Add to report and Hide. Below are the row's 747-character prompt and Result: 50% of the tool calls completed, and the failed call, Call #1 workiq-fetch, timed out with Work IQ's recorded reason.](images/interaction.png)
 
 **Collection status** above the list shows the contributing chats and source
 coverage.
@@ -616,7 +616,7 @@ Choose **Tokens** in the reader. **Token usage** starts with the prompt's
 It also shows where the input came from, what isn't counted and how the output
 splits into the final answer and working steps.
 
-![The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
+<img src="images/interaction-tokens.png" alt="The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers." width="523">
 
 WIRE fills in counts on its own over the next collection checks, including in
 very long chats. Until a count is ready, **Token usage** says when WIRE last saw
@@ -726,7 +726,7 @@ Drag the reader's left edge or use its minus and plus buttons to resize it.
 **Restore reader width** keeps your place. On a narrow screen the reader fills
 the window.
 
-![Maximized reader with the full prompt and its size, the timed-out mail fetch with its recorded reason, WIRE's interpretation and what you can do, and Call details on each row.](images/interaction-maximized.png)
+![Maximized reader with its jumps, Collapse all, Add to report and Hide in one row, the full prompt and its size, then Result with how the request ended and its failed call.](images/interaction-maximized.png)
 
 ### Add to a report
 
