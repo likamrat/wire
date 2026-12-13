@@ -1972,9 +1972,12 @@ consent never covers it. It is off by default.
 - The supported field is the one-line `intentionSummary` Copilot records on a
   tool request in an assistant message. WIRE never reads reasoning, thinking or
   encrypted content, and doesn't derive an intention when the field is absent.
-- Only intentions read after the setting is turned on, for Work IQ calls WIRE
-  keeps, are saved. There is no backfill. A call that starts in a later read
-  than its message is matched for up to 15 minutes, in memory only.
+- Only intentions Copilot recorded after the setting was turned on, for Work IQ
+  calls WIRE keeps, are saved. There is no backfill: a reread of an earlier log
+  (a rewritten file, a one-time requalification, a chat read for the first
+  time) never adds an earlier one, nor one without a usable time. A call that
+  starts in a later read than its message is matched for up to 15 minutes, in
+  memory only.
 - Each item is bounded to 512 bytes (a longer one is kept as a marked
   fragment), 10,000 items in all. Detected credentials are excluded.
 - The setting is bound to the approved source. After a source change it is
