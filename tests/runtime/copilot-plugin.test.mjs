@@ -4663,6 +4663,48 @@ test("a failure list names each request's author, model and chat once, keeps sep
     } finally { await server.close(); }
 });
 
+test("a failure group spanning several requests never takes one request's line: each request keeps its own failure times, Work IQ request IDs and link", async () => {
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const row = (scenarioId, toolCallId, startedAt, status, message, requestId) => ({ scenarioId, sourceSessionId: "chat-1", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "failure", status,
+        workload: "Files", sourceOrigin: "app", promptAuthor: "user", responseModel: "m-1", failureReading: { status, message, codes: [], ...(requestId && { requestId }) } });
+    const call = (toolCallId, message, statusCode) => ({ toolCallId, toolSucceeded: false, failureEvidence: { reason: "error-code-recorded", code: "failure", diagnostic: { status: "recorded", code: "failure", message } }, resultEvidence: { statusCode } });
+    const scenario = (id, asked, text, calls) => ({ scenarioId: id, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: calls, sourceSessionName: "Budget", sourceHost: "copilot-app",
+        failureFacts: { failures: [{ toolCallIds: calls.map(item => item.toolCallId), kind: "service", sentences: ["The other calls in this request completed."] }] },
+        originalModel: { status: "recorded", value: "m-1" }, userPrompt: { text, sourceTimestamp: asked, provenance: "human-authored", authorship: { actor: "user" } } });
+    // Request 1, asked 6:30, failed once at 6:36; request 2, asked 7:02, failed the same way at 7:03 and 7:07 and another way (same tool) at 7:05. Rows out of order.
+    const rows = [row("2", "b2", "2026-12-03T07:07:00Z", 500, "Internal error.", "id-b2"), row("1", "a1", "2026-12-03T06:36:00Z", 500, "Internal error.", "id-a1"),
+        row("2", "b3", "2026-12-03T07:05:00Z", 404, "Not found."), row("2", "b1", "2026-12-03T07:03:00Z", 500, "Internal error.", "id-b1")];
+    const data = { revision: 1, modelNames: { "m-1": "Claude Opus 5.5" }, scenarios: [scenario("1", "2026-12-03T06:30:00Z", "Find the morning notes", [call("a1", "Internal error.", 500)]),
+        scenario("2", "2026-12-03T07:02:00Z", "Find the budget plan", [call("b1", "Internal error.", 500), call("b2", "Internal error.", 500), call("b3", "Not found.", 404)])],
+        analytics: { unit: "Work IQ tool calls", totals: { total: 4, success: 0, failure: 4, unknown: 0, successRate: { percent: 0 } }, calls: rows } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const result = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
+        const lines = result.guided.parts.map(part => part.line);
+        const mixed = lines.find(line => line.includes("Internal error.")), other = lines.find(line => line.includes("Not found."));
+        assert.match(mixed, /\(3 calls\)/, "the group keeps all its calls");
+        assert.doesNotMatch(mixed, / · Failed at /, "no list of times under one request");
+        const first = mixed.indexOf("\"Find the morning notes\""), second = mixed.indexOf("\"Find the budget plan\"");
+        assert.ok(first > 0 && second > first, "both requests, earliest first");
+        const [one, two] = [mixed.slice(first, second), mixed.slice(second)];
+        assert.match(one, /asked Dec 3, 6:30 AM · failed at Dec 3, 6:36:00 AM/);
+        assert.match(one, /Work IQ request ID id-a1/);
+        assert.doesNotMatch(one, /7:0\d|id-b/);
+        assert.match(two, /asked Dec 3, 7:02 AM · failed at Dec 3, 7:03:00 AM, Dec 3, 7:07:00 AM/);
+        assert.match(two, /Work IQ request IDs id-b1, id-b2/);
+        assert.doesNotMatch(two, /6:36|id-a1/);
+        assert.match(one, /\[Open in WIRE\]\(http:\/\/[^)]*record=interaction-bookmark-v2-0+1\)/, "each request with its own card");
+        assert.match(two, /\[Open in WIRE\]\(http:\/\/[^)]*record=interaction-bookmark-v2-0+2\)/);
+        assert.equal(mixed.split("[Open in WIRE]").length - 1, 2, "one link per request, never one request's card for the whole group");
+        // A group from one request is unchanged: its request and its own failure time.
+        assert.match(other, /Request: "Find the budget plan" · written by you .* · Failed at Dec 3, 7:05:00 AM/);
+        const sent = resultData(result.textResultForLlm);
+        assert.ok(!sent.groups.find(group => group.count === 3).inRequest, "no one request's completion sentence on a group from several");
+    } finally { await server.close(); }
+});
+
 test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
