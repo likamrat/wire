@@ -4,8 +4,8 @@
 // Before changing geometry, render invented findings at 1600 x 900 in light and dark and check them as
 // .github/skills/wire-ux-finish (Documentation visuals) says: boxes on one slide share their drawn edges and one inner
 // text inset, measured from the visible border, never from an icon's padded canvas; side-by-side boxes share a bottom
-// edge and their rows a baseline; no backdrop behind a box. wrap() estimates text width, so check that a long path or
-// label in the narrowest column stays on one line when it fits, unshrunk and unclipped.
+// edge and their rows a baseline; no backdrop behind a box. wrap() measures text with the font's own widths: check that a long
+// path or label in the narrowest column stays on one line when it fits, unshrunk and unclipped.
 import { readFile } from "node:fs/promises";
 
 const ASSETS = new URL("./assets/", import.meta.url);
@@ -21,7 +21,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 3;
+export const DECK_LAYOUT = 4;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -126,17 +126,34 @@ const findingOf = ({ reason, note, where, extra, right, short, aside }) => reaso
 export const cleanRecorded = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/\s*Work IQ request ID for support: [^\s.]+\.?/g, "").trim();
 
 // A code and its value ("code Forbidden", "HTTP 404") are joined by a no-break space, so a line never splits them.
-// Greedy wrap by an estimated glyph width (Asta Sans averages about half an em); the deck check measures the result.
+// Greedy wrap by measured glyph widths: a line holds as many words as fit, so a label that fits stays on one line.
 // Text is never cut: a word too long for a line breaks before a slash, or else across lines.
-function wrap(value, width, px, em = 0.52) {
-    const per = Math.max(8, Math.floor(width / (px * em))), lines = [];
-    const pieces = word => word.length <= per ? [word] : word.split(/(?=\/)/).flatMap(part => part.length <= per ? [part] : part.match(new RegExp(`.{1,${per}}`, "g")));
+// Asta Sans advance widths, in thousandths of an em, at the deck's two text weights, for " " to "~" and then
+// · – — … (no-break space) ’ “ ” ×, measured from the bundled font in a browser. Kerning only tightens a line, so the
+// sum never runs short of the drawn width. Any other character counts as wide.
+const GLYPHS = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("") + "\u00b7\u2013\u2014\u2026\u00a0\u2019\u201c\u201d\u00d7";
+const ADVANCE = {
+    400: [246,254,404,709,611,847,640,229,381,381,472,565,276,423,268,343,604,488,564,606,615,597,602,531,600,601,276,288,568,509,608,506,904,650,627,679,688,569,555,701,703,421,524,619,520,853,707,719,608,719,634,593,591,697,661,944,618,634,561,424,343,423,600,444,470,545,592,541,592,552,341,592,569,239,247,541,238,861,569,569,596,595,365,498,323,570,514,787,518,522,488,413,291,426,637,500,629,740,1000,246,229,404,404,596],
+    650: [246,271,458,687,617,875,655,249,390,390,472,586,297,455,285,367,611,488,573,615,622,606,612,543,614,609,283,300,590,528,630,516,899,684,646,690,701,584,566,707,720,434,536,644,527,873,715,729,620,729,651,608,602,713,678,965,653,665,577,424,367,423,600,458,476,559,611,554,611,565,368,612,585,258,258,570,260,871,585,584,616,615,384,506,332,585,544,796,549,557,510,416,320,425,668,500,642,753,1000,246,249,458,458,601],
+};
+const advance = (ch, weight) => ADVANCE[weight][GLYPHS.indexOf(ch)] ?? (ch.codePointAt(0) >= 0x2e80 ? 1000 : 700);
+export const textWidth = (value, px, weight = 400) => [...String(value)].reduce((sum, ch) => sum + advance(ch, weight), 0) * px / 1000;
+function wrap(value, width, px, weight = 400) {
+    const fits = text => textWidth(text, px, weight) <= width, lines = [];
+    // A word wider than the line: before each slash, then as many characters as fit.
+    const chunks = part => {
+        const out = [];
+        let piece = "";
+        for (const ch of part) { if (piece && !fits(piece + ch)) { out.push(piece); piece = ""; } piece += ch; }
+        return piece ? [...out, piece] : out;
+    };
+    const pieces = word => fits(word) ? [word] : word.split(/(?=\/)/).flatMap(part => fits(part) ? [part] : chunks(part));
     let line = "";
     for (const word of String(value).split(/[ \t\n]+/).filter(Boolean)) {
         const parts = pieces(word);
         parts.forEach((part, n) => {
             const next = line ? `${line}${n ? "" : " "}${part}` : part;
-            if (next.length <= per) { line = next; return; }
+            if (fits(next)) { line = next; return; }
             if (line) lines.push(line);
             line = part;
         });
@@ -249,15 +266,15 @@ function good(f, k) {
 
 // One finding as lines of text: what WIRE recorded, whole and wrapped, with a value at the right (a count or dates),
 // then, quieter, where it happened. The same entry is used on every slide. Returns the height it used.
-const rightRoom = (w, right) => w - String(right ?? "").length * 9 - 16;
-const entryHeight = (w, { title, right, sub, aside }) => wrap(title, rightRoom(w, right), 18, 0.55).length * 23 + (sub ? wrap(sub, w, 15.5, 0.53).length * 20 : 0) + (aside ? wrap(aside, w, 15.5, 0.53).length * 20 : 0);
+const rightRoom = (w, right) => w - textWidth(right ?? "", 18) - 16;
+const entryHeight = (w, { title, right, sub, aside }) => wrap(title, rightRoom(w, right), 18, 650).length * 23 + (sub ? wrap(sub, w, 15.5).length * 20 : 0) + (aside ? wrap(aside, w, 15.5).length * 20 : 0);
 function errorEntry(k, x, y, w, { title, right, sub, note, aside }) {
-    const lines = wrap(title, rightRoom(w, right), 18, 0.55);
+    const lines = wrap(title, rightRoom(w, right), 18, 650);
     lines.forEach((line, n) => k.out.push(k.t(x, y + n * 23, esc(line), "small strong", { color: c.ink, max: x + rightRoom(w, right) })));
     if (right) k.out.push(k.t(x + w, y, esc(right), "small", { anchor: "end", color: c.muted }));
-    const subs = sub ? wrap(sub, w, 15.5, 0.53) : [];
+    const subs = sub ? wrap(sub, w, 15.5) : [];
     subs.forEach((line, n) => k.out.push(k.t(x, y + lines.length * 23 + n * 20, esc(line), note ? "tiny note" : "tiny", { color: c.muted, max: x + w })));
-    const asides = aside ? wrap(aside, w, 15.5, 0.53) : [];
+    const asides = aside ? wrap(aside, w, 15.5) : [];
     asides.forEach((line, n) => k.out.push(k.t(x, y + lines.length * 23 + subs.length * 20 + n * 20, esc(line), "tiny note", { color: c.muted, max: x + w })));
     return lines.length * 23 + subs.length * 20 + asides.length * 20;
 }
@@ -390,8 +407,8 @@ function when(f, kitFor) {
             row.calls += entry.calls; if (!row.reasons.includes(said)) row.reasons.push(said);
             byKind.set(entry.kind, row);
         }
-        const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls).map(row => ({ ...row, lines: wrap(`${row.label} · ${plural(row.calls, "call")}: ${row.reasons.join(" · ")}`, inner, 15.5, 0.53) }));
-        const longLines = ongoing.length ? wrap(ongoing.map(group => reasonOf(group) ? `${reasonOf(group)} (${group.when})` : `${opLabel(group)} (${noteOf(group).toLowerCase()}, ${group.when})`).join(" · "), inner, 15.5, 0.53) : [];
+        const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls).map(row => ({ ...row, lines: wrap(`${row.label} · ${plural(row.calls, "call")}: ${row.reasons.join(" · ")}`, inner, 15.5) }));
+        const longLines = ongoing.length ? wrap(ongoing.map(group => reasonOf(group) ? `${reasonOf(group)} (${group.when})` : `${opLabel(group)} (${noteOf(group).toLowerCase()}, ${group.when})`).join(" · "), inner, 15.5) : [];
         const compact = 88 + rows.reduce((sum, row) => sum + row.lines.length * 20 + 8, 0) + (longLines.length ? 32 + longLines.length * 20 : 0) + 18;
         return { bucket, entries, ongoing, rows, longLines, full, compact };
     });
@@ -478,7 +495,7 @@ function ugly(f, k) {
         // recovered says so.
         const own = f.patterns.filter(item => item.service === s.label).sort((a, z) => z.calls - a.calls);
         errorList(k, x + p, top + 246, w - 2 * p, top + hc - 18, own.map(item => findingOf({ ...patternError(f, item),
-            extra: kindLabel(item.kind), where: `${opLabel(item)}${stuck.includes(item) ? " · never recovered" : ""}`, right: plural(item.calls, "call"), short: `${opLabel(item)}${stuck.includes(item) ? " · never recovered" : ""}` })));
+            extra: kindLabel(item.kind), where: `${opLabel(item)}${stuck.includes(item) ? " · never\u00a0recovered" : ""}`, right: plural(item.calls, "call"), short: `${opLabel(item)}${stuck.includes(item) ? " · never\u00a0recovered" : ""}` })));
     });
     if (boxed) {
         const y = top + hc + 24;
