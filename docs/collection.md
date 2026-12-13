@@ -292,6 +292,16 @@ record. A WSL home is read only while its distribution is already running.
   means no Work IQ plugin is installed in that home, not that Work IQ wasn't
   used. Settings a repository or managed policy applies on top of the home's
   own aren't read.
+- **Work IQ SDK version.** It's a third number, apart from the plugin's
+  version and the Copilot app or CLI version (kept from each chat's start
+  record). No supported local source reports it: Copilot's plugin manifest and
+  MCP settings formats have no field for it, the installed Work IQ plugin
+  files checked on Windows (3.7.3) and WSL (3.0.0) name none, and Copilot's
+  chat-log format (checked in CLI 1.0.117 to 1.0.126) records no SDK, MCP
+  protocol or server version. Those plugins declare only a remote MCP server,
+  so nothing on this computer reports what the service runs. WIRE keeps no SDK
+  field and never fills one from the plugin version; the WIRE agent says the
+  SDK version isn't reported.
 
 ### Account profile
 
