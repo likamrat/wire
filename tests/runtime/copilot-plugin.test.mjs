@@ -1889,12 +1889,17 @@ test("the WIRE agent reads Copilot's kept intention for the right call, and only
         assert.equal((await on.evidence.getInteraction({ interactionId: "s-1" })).calls[0].copilotIntention, undefined, "never moved to another call");
         assert.doesNotMatch(JSON.stringify(await on.evidence.findFailures({ days: 7, details: true })), /invented shared file/, "only the interaction read carries it");
     } finally { await on.close(); }
-    const off = await fakeWire({ response: { toolIntentions: { ...kept, consent: { state: "revoked", revision: 2, active: false, inactiveReason: null }, calls: {} } } });
+    const off = await fakeWire({ response: { toolIntentions: { ...kept, consent: { state: "revoked", revision: 2, on: false, active: false, inactiveReason: null }, calls: {} } } });
     try {
         const result = await off.evidence.getInteraction({ interactionId: "s-2" });
         assert.equal(result.calls[0].copilotIntention, undefined);
-        assert.match(result.callIntentions, /isn't saving call descriptions.*"Save what each Work IQ call was for" in WIRE Settings > Privacy & saved data/);
+        assert.match(result.callIntentions, /^The user turned off "Save what each Work IQ call was for" \(WIRE Settings > Privacy & saved data\), so WIRE has no call descriptions\. Turning it back on applies to calls from then on\. Call descriptions are kept in WIRE's local data on the computer running WIRE/);
     } finally { await off.close(); }
+    // On by default but no Copilot source connected: not saving right now, never "turn it on".
+    const idle = await fakeWire({ response: { toolIntentions: { ...kept, consent: { state: "default", revision: 1, on: true, active: false, inactiveReason: "source-unavailable" }, calls: {} } } });
+    try {
+        assert.match((await idle.evidence.getInteraction({ interactionId: "s-2" })).callIntentions, /^WIRE isn't connected to a Copilot source right now, so it isn't saving call descriptions\./);
+    } finally { await idle.close(); }
 });
 
 test("WIRE agent call times read on WIRE's clock, as the card shows them", async () => {

@@ -1417,9 +1417,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }),
                     // The effort on the model request that made this call, as the reader's Call details show it; for a question about one call.
                     ...(facts?.requestEffort?.plain && { effortUsed: facts.requestEffort.plain }) }; });
-            // Copilot's own one-line description of what each call was for: present only while the user keeps it (Settings > Privacy &
-            // saved data > Save what each Work IQ call was for).
-            const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {};
+            // Copilot's own one-line description of what each call was for (Settings > Privacy & saved data > Save what each Work IQ call
+            // was for; on by default). Off only when the user turned it off; on but inactive while no Copilot source is connected. An older
+            // WIRE without `on` was opt-in.
+            const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {}, consent = intentions?.consent;
             return {
                 interactionId: id,
                 ...cardTime(snapshot, scenario, own),
@@ -1436,9 +1437,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 runLines: runLinesOf(reading, own, local), ...(reading?.run?.kept && reading.run.plain?.ending && { runEnding: reading.run.plain.ending }),
                 calls: ran.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
                     + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),
-                callIntentions: intentions?.consent?.active
-                    ? "Each call's copilotIntention is its call description: the one line Copilot recorded about what the call was for, in Copilot's words. A call without one had none recorded, or ran before saving was turned on."
-                    : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.",
+                callIntentions: (consent?.active
+                    ? "Each call's copilotIntention is its call description: the one line Copilot recorded about what the call was for, in Copilot's words. A call without one had none recorded, or ran before saving started."
+                    : consent?.on === true ? "WIRE isn't connected to a Copilot source right now, so it isn't saving call descriptions."
+                    : consent?.on === false || consent?.state === "revoked" ? "The user turned off \"Save what each Work IQ call was for\" (WIRE Settings > Privacy & saved data), so WIRE has no call descriptions. Turning it back on applies to calls from then on."
+                    : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.")
+                    + " Call descriptions are kept in WIRE's local data on the computer running WIRE, never written into Copilot or OneDrive.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
