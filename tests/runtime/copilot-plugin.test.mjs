@@ -4736,8 +4736,11 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         skills: { kept: true, complete: true, loaded: [{ at: "2026-12-03T09:59:30Z", text: "wire-analyze (plugin wire, Copilot chose it)" }],
             plain: { loaded: "wire-analyze (plugin wire, Copilot chose it)", earlier: "None earlier in this chat" } },
         calls: { a1: { agent: { kept: true, text: "Main agent (Copilot recorded no agent selection in this chat)" }, endedBy: null }, a2: { agent: { kept: true, text: "Sub-agent WIRE" }, endedBy: { text: "The Work IQ server" } } } };
-    const derived = { version: 1, run: { kept: true, complete: true, ending: { kind: "interrupted", basis: "derived", text: "Interrupted: Copilot restarted the chat before this run recorded an end" }, endedBy: { text: "Not recorded: Copilot's record doesn't say who" },
-        trims: [], modelSwitches: [], plain: { ending: "Interrupted: Copilot restarted the chat before this run recorded an end", endedBy: "Not recorded: Copilot's record doesn't say who", trims: "none recorded", modelSwitches: "none recorded" } },
+    const derived = { version: 1, run: { kept: true, complete: false, ending: { kind: "interrupted", basis: "derived", text: "Interrupted: Copilot restarted the chat before this run recorded an end" }, endedBy: { text: "Not recorded: Copilot's record doesn't say who" },
+        trims: [], modelSwitches: [], plain: { ending: "Interrupted: Copilot restarted the chat before this run recorded an end", endedBy: "Not recorded: Copilot's record doesn't say who", trims: "none recorded", modelSwitches: "none recorded" },
+        errors: [{ at: "2026-12-02T09:02:00Z", scope: "sub-agent", text: "Rate limited", serviceRequestId: "service-request-fixture", providerCallId: null }],
+        warnings: [{ at: "2026-12-02T09:03:00Z", text: "Context warning: the chat is nearly full" }],
+        subAgents: [{ at: "2026-12-02T09:04:00Z", text: "Sub-agent research-helper failed: timed out" }] },
         skills: { kept: true, complete: true, loaded: [], plain: { loaded: "None recorded for this request", earlier: "wire-analyze (plugin wire, Copilot chose it)" } }, calls: {} };
     const scenario = (id, at, runFactsReading) => ({ scenarioId: id, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, cardVisibilityRef: cardRef(id), toolCalls: [{ toolCallId: `${id}` }],
         userPrompt: { text: "Find the plan", sourceTimestamp: at, provenance: "human-authored" }, ...(runFactsReading && { runFactsReading }) });
@@ -4756,6 +4759,7 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.equal(last.runLines, ["- How it ended: Stopped: you stopped it", "- Who ended it: You", "- Chat history trimmed:",
             "  - Copilot summarized the chat history because the chat was getting full (120,000 → 30,000 tokens), at Dec 3, 10:00:30 AM; Work IQ calls after it: workiq-fetch at Dec 3, 10:01:00 AM",
             "- Model switches:", "  - Model switched from GPT-6.1 Sol to Claude Opus 5.5, by you, at Dec 3, 9:59:00 AM",
+            "- Copilot errors: none recorded", "- Copilot warnings: none recorded", "- Sub-agents that didn't finish: none recorded",
             "- Skills Copilot loaded for this request:", "  - wire-analyze (plugin wire, Copilot chose it), at Dec 3, 9:59:30 AM",
             "- Skills loaded earlier in this chat: None earlier in this chat"].join("\n"), "only the call after the trim is listed after it");
         assert.deepEqual(last.calls.map(call => [call.agent, call.endedBy]), [["Main agent (Copilot recorded no agent selection in this chat)", undefined], ["Sub-agent WIRE", "The Work IQ server"]]);
@@ -4765,6 +4769,10 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines, /^- How it ended: Interrupted: Copilot restarted the chat before this run recorded an end \(WIRE's reading of the order of events Copilot recorded, not a recorded cause\)\n- Who ended it: Not recorded/);
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines,
             /\n- Skills Copilot loaded for this request: None recorded for this request\n- Skills loaded earlier in this chat: wire-analyze \(plugin wire, Copilot chose it\)$/, "chat-only evidence isn't a load for this request");
+        // Copilot's errors, warnings and sub-agents that didn't finish, as the reader's Source details list them; an error's IDs stay on its line.
+        assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines, new RegExp(["- Copilot errors:", "  - Rate limited \\(in a sub-agent\\) \\(Copilot service request ID service-request-fixture\\), at Dec 2, 9:02:00 AM",
+            "- Copilot warnings:", "  - Context warning: the chat is nearly full, at Dec 2, 9:03:00 AM", "- Sub-agents that didn't finish:", "  - Sub-agent research-helper failed: timed out, at Dec 2, 9:04:00 AM"].join("\\n")));
+        assert.match(guided.present, /whether Copilot hit an error or warning, whether a sub-agent failed or was cancelled/);
         // Not kept is never none: WIRE's own words when it read the request before keeping these, and when it has no reading at all.
         assert.equal((await evidence.getInteraction({ interactionId: "3" })).runLines, "- How it ran: Not kept: WIRE read this request before it kept how runs end");
         const none = await evidence.getInteraction({ interactionId: "4" });

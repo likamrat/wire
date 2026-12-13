@@ -380,6 +380,13 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
         return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}; ${later.length ? `Work IQ calls after it: ${shown.join(", ")}${later.length > 5 ? `, and ${later.length - 5} more` : ""}` : "no Work IQ call after it"}`;
     });
     const switches = (run.modelSwitches ?? []).map(change => `  - ${change.text}, at ${local(change.at) ?? "a time not recorded"}`);
+    // Copilot's errors (each with the IDs Copilot recorded on that error, never a Work IQ call's), warnings and sub-agents that didn't
+    // finish, as the reader's Source details list them. An empty list is "none recorded", or "none seen" when part of the run wasn't read.
+    const none = run.complete === false ? "none seen; part of this run wasn't read" : "none recorded";
+    const listed = (label, items, line) => items.length ? [`- ${label}:`, ...items.map(item => `  - ${line(item)}, at ${local(item.at) ?? "a time not recorded"}`)] : [`- ${label}: ${none}`];
+    const errorIds = error => [error.serviceRequestId && `Copilot service request ID ${error.serviceRequestId}`, error.providerCallId && `provider call ID ${error.providerCallId}`].filter(Boolean).join(", ");
+    const problems = [...listed("Copilot errors", run.errors ?? [], error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
+        ...listed("Copilot warnings", run.warnings ?? [], warning => warning.text), ...listed("Sub-agents that didn't finish", run.subAgents ?? [], agent => agent.text)];
     // The skills Copilot recorded loading: for this request, then earlier in the chat. A load is never tied to one call.
     const skills = reading?.skills;
     const loads = skills?.kept ? (skills.loaded ?? []).map(load => `  - ${load.text}, at ${local(load.at) ?? "a time not recorded"}`) : [];
@@ -388,7 +395,7 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
         ...(skills.kept ? [`- Skills loaded earlier in this chat: ${skills.plain?.earlier ?? "not recorded"}`] : [])];
     return [`- How it ended: ${plain.ending ?? run.ending?.text ?? "not recorded"}${derived}`, `- Who ended it: ${plain.endedBy ?? run.endedBy?.text ?? "not recorded"}`,
         trims.length ? "- Chat history trimmed:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
-        switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches, ...skillLines].join("\n");
+        switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches, ...problems, ...skillLines].join("\n");
 }
 
 // A period's reading of real paging against fetching again (WIRE's `fetchPatterns`), as ready lines: each share percentage first with
