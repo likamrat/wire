@@ -837,7 +837,7 @@ Each section folds independently. Jumping to a folded section opens it and
 focuses its heading. Reopening a reply or linked context doesn't read the
 retained reply text; **Read response** does that.
 
-When the user keeps Copilot's call intentions, a call shows **Copilot's
+When the user saves what each Work IQ call was for, a call shows **Copilot's
 intention** with its other identity fields, in Copilot's words. Without that
 setting, or for calls read before it, the line is absent rather than marked
 missing.
@@ -1580,7 +1580,7 @@ The expanded desktop rail resizes from its right edge.
 | Cancel in Sources | Discard the draft |
 | Display preference | Apply immediately, separately from permission |
 | Recorded replies | Its own draft and confirmation |
-| Copilot's call intentions | Its own draft and confirmation, separate from Recorded replies |
+| Work IQ call descriptions | Its own draft and confirmation, separate from Recorded replies |
 
 Sources keeps paths, token records and the schedule in one draft.
 
