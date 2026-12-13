@@ -1417,7 +1417,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }),
                     // The effort on the model request that made this call, as the reader's Call details show it; for a question about one call.
                     ...(facts?.requestEffort?.plain && { effortUsed: facts.requestEffort.plain }) }; });
-            // Copilot's own one-line note of what each call was for: present only while the user keeps it (Settings > Privacy & saved data).
+            // Copilot's own one-line description of what each call was for: present only while the user keeps it (Settings > Privacy &
+            // saved data > Save what each Work IQ call was for).
             const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {};
             return {
                 interactionId: id,
@@ -1436,8 +1437,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 calls: ran.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
                     + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),
                 callIntentions: intentions?.consent?.active
-                    ? "Each call's copilotIntention is the one line Copilot recorded about what the call was for, in Copilot's words. A call without it had none recorded, or ran before saving was turned on."
-                    : "WIRE isn't saving Copilot's call intentions. The user can turn this on in WIRE Settings > Privacy & saved data; it applies to calls from then on.",
+                    ? "Each call's copilotIntention is its call description: the one line Copilot recorded about what the call was for, in Copilot's words. A call without one had none recorded, or ran before saving was turned on."
+                    : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
