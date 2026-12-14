@@ -1494,6 +1494,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.doesNotMatch(fell.chartBlock, /points (lower|higher)/, "the chart title names no winner");
         const thin = guide("wire_compare", {}, { a: { label: "Your own prompts", period: { from: "2026-11-10", to: "2026-12-09", timeZone: "UTC" }, totals: { calls: 122, succeeded: 110, failed: 12 } },
             b: { label: "Agent prompts", period: { from: "2026-11-10", to: "2026-12-09", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 } } });
+        assert.equal(thin.answerBlock.split("This shows how the Work IQ calls ended, not whether the answers were right.").length - 1, 1, "call success is said once not to be answer quality");
         assert.match(thin.standout, /WIRE recorded only 1 Work IQ tool call for Agent prompts/);
         const enough = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side("2026-11-20", "2026-11-26", 40, 36), later: side("2026-11-27", "2026-12-03", 30, 21) });
         assert.equal(enough.standout, undefined);

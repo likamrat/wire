@@ -181,6 +181,7 @@ const NO_CHART = "No chart for this answer: say nothing about a chart, never tha
 const NO_CAUSE = "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say so once, in one sentence (\"This shows the difference, not its cause.\"), and no other sentence about causes. End with `nextBlock` as written.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. " + SAMPLE + NO_CAUSE;
+const NOT_QUALITY = "This shows how the Work IQ calls ended, not whether the answers were right.";
 // Each compared side in one ready line: how its calls went, percentage first both ways, and its call times when WIRE gives them.
 const sideLine = (name, side) => {
     const t = side?.totals, share = n => `${Math.round(n / t.calls * 1000) / 10}% (${n} of ${t.calls})`;
@@ -2019,7 +2020,9 @@ export function guide(tool, input, result) {
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
         // A question about one recorded dimension (fetching again, endings, trims and switches, agents) leads with that dimension's lines.
-        block: [extra.reading?.interpretation, tool === "wire_query" && input?.dimension && dimensionLines(input.dimension, result), extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+        block: [extra.reading?.interpretation, tool === "wire_query" && input?.dimension && dimensionLines(input.dimension, result), extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
+            // A comparison of two groups of calls (authors, tools, models) measures how the calls ended, never whether answers were right.
+            tool === "wire_compare" && NOT_QUALITY, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
