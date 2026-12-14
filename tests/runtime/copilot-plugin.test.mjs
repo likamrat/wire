@@ -2619,6 +2619,12 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.match(POST_FIRST, /call task_complete on the next turn, with no other message \(no correction or repeat of the answer\)/);
     assert.match(POST_FIRST, /^If you need another lookup first, make it with no text at all in that response \(no note on what you'll read next, no ids\)\. Otherwise/, "no progress note beside a further lookup");
     assert.match(readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8"), /After the answer, send no further message \(no correction, repeat or addition\)/);
+    // The shared answer rules: a cause only as recorded, two possible explanations both named, a later event never a confirmed retry,
+    // and a closing that restates without adding.
+    const rules = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    assert.match(rules, /name both as possibilities and say the evidence doesn't tell them apart: never pick one, and never add a second reason of your own/);
+    assert.match(rules, /a later call or message is what came next, never a confirmed retry, recovery or sign of a wrong answer/);
+    assert.match(rules, /it may restate the reply's finding, never add a claim, figure, reason, step or advice of its own/);
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
