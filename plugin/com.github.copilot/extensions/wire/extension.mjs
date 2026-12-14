@@ -195,7 +195,7 @@ const handlers = {
     // cases came from (wire-eval-save.mjs); never on the model's userAgreed alone.
     wire_save_eval_cases: async input => {
         const own = (completion.words() || await questionFrom(session, completion)) && completion.own();
-        const checked = evalSave.check({ cases: input?.cases, own, answers: completion.answers() });
+        const checked = evalSave.check({ cases: input?.cases, own, confirmations: completion.confirmations() });
         return checked.refusal ?? evidence.saveEvalCases({ ...input, scope: checked.scope });
     },
     // Saved only on the user's own direct request for a findings deck in this chat, or a light or dark copy of the deck just saved (deck-consent.mjs).

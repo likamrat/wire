@@ -3920,15 +3920,29 @@ test("an eval-case file is written only on the user's own proof in this turn, sc
     const narrowed = createEvalSave();
     narrowed.read({ days: 30, tool: "invented-tool" }, { period, patterns: [{ id: "P2" }] });
     assert.deepEqual(narrowed.check({ cases: doc(["P2"]), own: direct }), { scope: { tool: "invented-tool" } });
-    // Their yes to the agent's question in this turn is proof too; an unfiltered read is a supported, unfiltered scope.
+    // Their yes to the agent's ask_user question about saving these cases, read through the completion guard's own events, is proof
+    // too; an unfiltered read is a supported, unfiltered scope.
+    const { createCompletionGuard: guardFor } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const everything = createEvalSave();
     everything.read({ days: 30 }, { period, patterns: [{ id: "P1" }, { id: "P2" }] });
-    assert.deepEqual(everything.check({ cases: doc(["P2"]), own: "Which of my failures would make good eval cases?", answers: ["User responded: Yes, save them"] }), { scope: {} });
+    const turnWith = (said, ...asked) => { const guard = guardFor(); guard.userMessage({ content: said });
+        for (const [toolArgs, answer] of asked) guard.postToolUse({ toolName: "ask_user", toolArgs, toolResult: { textResultForLlm: answer } });
+        return everything.check({ cases: doc(["P2"]), own: guard.own(), confirmations: guard.confirmations() }); };
+    const saveQuestion = { question: "Save these 2 suggested eval cases to a Markdown file in Documents\\WIRE eval cases?", choices: ["Yes, save", "No"] };
+    const suggest = "Which of my failures would make good eval cases?";
+    assert.deepEqual(turnWith(suggest, [saveQuestion, "User responded: Yes, save"]), { scope: {} });
+    assert.deepEqual(turnWith(suggest, [undefined, "User responded: Yes, save the eval cases to a file"]), { scope: {} }, "an unseen question, with an answer that names the save");
+    for (const [said, asked, label] of [[suggest, [[{ question: "Which period should I use?", choices: ["Yes", "No"] }, "User responded: Yes"]], "a yes to an unrelated question"],
+        [suggest, [[undefined, "User responded: Yes"]], "a bare yes to a question WIRE can't see"], [suggest, [[saveQuestion, "User cancelled the question."]], "a cancelled question"],
+        [suggest, [[saveQuestion, "User responded: Yes, save"], [saveQuestion, "User responded: No"]], "a later no to the same question"],
+        ["No thanks, don't save them.", [[{ question: "Show the cases as JSON?" }, "User responded: Yes"]], "an unrelated choice never reverses the user's refusal"],
+        ["Save them to a file.", [[saveQuestion, "User responded: No"]], "the user's no to the save question after asking"]])
+        assert.equal(turnWith(said, ...asked).refusal?.saved, false, label);
     // No proof from the user's own turn: nothing is written, whatever the model's userAgreed says.
     for (const [own, answers, label] of [["", [], "an unreadable turn"], [`<cross_session_message>\nfrom_session_id: invented\n</cross_session_message>\n\nYes, save them.`, [], "another session's yes"],
         ["Yes.", [], "a bare yes with no question asked"], ["No thanks, don't save them.", [], "a decline"], ["Where would you save them?", [], "a question"],
-        ["Which of my failures would make good eval cases?", ["User responded: No"], "a no to the question"]])
-        assert.equal(narrowed.check({ cases: doc(["P2"]), own, answers }).refusal?.saved, false, label);
+        ["Where would you save them?", [], "a question"]])
+        assert.equal(narrowed.check({ cases: doc(["P2"]), own, confirmations: answers }).refusal?.saved, false, label);
     // No read in this chat backs the cited patterns, or the period differs: refused, never a re-read of every tool.
     assert.match(createEvalSave().check({ cases: doc(["P2"]), own: direct }).refusal.next, /no eval-pattern read in this chat/);
     assert.ok(narrowed.check({ cases: { ...doc(["P2"]), source: { period: { from: "2026-11-01", to: "2026-11-30" } } }, own: direct }).refusal);

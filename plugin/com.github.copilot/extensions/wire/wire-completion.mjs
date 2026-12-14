@@ -155,6 +155,8 @@ export function createCompletionGuard() {
     // The user's turns, counted, and each recent turn's ask_user answers: an update runs only on the user's own reply to its offer.
     let turn = 0;
     const answerLog = new Map();
+    // This turn's ask_user questions with their answers, so a yes is read against the question it answered.
+    let confirmed = [];
     // Whether the user's question runs in autopilot (the app's user message says so).
     let autopilot = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
@@ -197,6 +199,7 @@ export function createCompletionGuard() {
             skillsTried = new Set(); skillsPointed = new Set();
             turn++;
             answerLog.delete(turn - 2);
+            confirmed = [];
             looked = wireTurn = false; pending = closing = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -226,6 +229,8 @@ export function createCompletionGuard() {
         // The user's turn now, and a turn's ask_user answers as Copilot reported them ("User responded: …").
         turn() { return turn; },
         answers(at = turn) { return [...(answerLog.get(at) ?? [])]; },
+        // The current turn's ask_user questions (the tool's own arguments, as the app passed them) and the answers they got.
+        confirmations() { return confirmed.map(item => ({ ...item })); },
         toolResult(text, toolName) {
             used = wireTurn = true;
             if (toolName && !SIDE.has(toolName)) looked = true;
@@ -241,6 +246,7 @@ export function createCompletionGuard() {
         // WIRE step (a reference read, a skill, the WIRE canvas) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolArgs, toolResult }) {
             if (toolName === "ask_user") answerLog.set(turn, [...(answerLog.get(turn) ?? []), String(toolResult?.textResultForLlm ?? "")]);
+            if (toolName === "ask_user") confirmed.push({ question: JSON.stringify(toolArgs ?? null), answer: String(toolResult?.textResultForLlm ?? "") });
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
