@@ -17,6 +17,8 @@ Use `wire_trends` for change over time. Don't rebuild a trend by splitting a per
 
 ## Map the question to measures
 
+When a follow-up changes just the dates, keep the measure, unit, filters and grouping from the last answer. Read the requested period with `wire_trends` and lead with that period. A call success rate cannot stand in for the share of interactions with a problem. If the earlier answer used several date ranges, name which range anchors the follow-up.
+
 | The user says… | Measure |
 |---|---|
 | failures, errors, problems, reliability | `problems` |

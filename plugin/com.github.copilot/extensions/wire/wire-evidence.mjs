@@ -94,6 +94,12 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
     ["endedBy", /\bwho (ended|stopped|cancell?ed)\b/i],
     ["endings", /\bend\s*\?*\s*$|\bended\b|\bstopped\b(?!\s+working)/i]];
 export function calendarWeek(name, input, words, evidence) {
+    if (name === "wire_compare" && input.groupBy && /\b(tools?|services?|operations?|groups?|models?)\b/i.test(words ?? "")) {
+        const down = /\b(worse|declin\w*|drop\w*|fell|decreas\w*)\b/i.test(words), up = /\b(better|improv\w*|rose|increas\w*)\b/i.test(words);
+        if (down !== up && /\b(which|most|largest|biggest|rank\w*)\b/i.test(words)) input = { ...input, movement: down ? "largestDecline" : "largestRise" };
+    }
+    if (name === "wire_query" && /\b(link|url)\b/i.test(words ?? "") && !/\b(and|also|chart|breakdown|compare|how|why|list|summari[sz]e)\b/i.test(words)) input = { ...input, linkOnly: true };
+    if (name === "wire_query" && /\bthis week\b/i.test(words ?? "")) input = { ...input, currentWeek: true };
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     if (PERIOD_TOOLS.has(name) && NAMED_PERIOD.test(words ?? "")) input = { ...input, periodNamed: true };
     // A period the user's words don't mention at all (a suggestion they picked from an earlier answer) is the one the model was given:
@@ -991,7 +997,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // last 7 days in full, as the other reading of their words; `asked` keeps what the named period had, for the reading line.
     async function nearEmpty(input, result, again) {
         const named = result?.period;
-        if (input.relative !== true || input.days !== undefined || input.groupBy === "model" || !named?.from || !named?.to) return result;
+        if (input.relative !== true || input.days !== undefined || input.groupBy === "model" || input.linkOnly || input.dimension || !named?.from || !named?.to) return result;
         if ((Date.parse(named.to) - Date.parse(named.from)) / 86400000 >= 6) return result;
         // Calls the named period had: WIRE's totals, a split trend's series, or the visible-only daily counts.
         const count = value => value?.totals?.calls ?? value?.visibleOnly?.totals?.calls
@@ -1006,7 +1012,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         if (count(wide) <= count(result)) return result;
         const failedIn = value => value?.totals?.failed ?? value?.visibleOnly?.totals?.failed
             ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.points ?? []).reduce((s, point) => s + (point.failed ?? 0), 0), 0) : 0);
-        return { ...wide, asked: { period: named, calls: count(result), failed: failedIn(result), wireUrl: result.wireUrl } };
+        const succeeded = result.totals?.succeeded ?? result.visibleOnly?.totals?.succeeded
+            ?? result.series?.reduce((sum, series) => sum + series.points.reduce((n, point) => n + point.succeeded, 0), 0);
+        return { ...wide, asked: { period: named, calls: count(result), failed: failedIn(result), succeeded, wireUrl: result.wireUrl } };
     }    // A short default window (the question named no period) with too few matching calls to answer is read again over the last 30 days:
     // the calls a question about results saved to a file needs are those saved to a file, otherwise any calls. `widened` keeps what the
     // short window had, for the reading line.
