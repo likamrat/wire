@@ -3971,6 +3971,31 @@ test("a findings deck is written only on the user's own direct request, or as a 
     assert.equal(failed.length, 0, "a read error saves nothing");
 });
 
+test("every bounded deck line is drawn whole inside its edge, the longest headline a little smaller rather than clipped", async () => {
+    const { renderDeck, loadAssets, textWidth } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    const assets = await loadAssets();
+    // Five problems no later call completed for, one of them called again: the longest form of the Afterwards headline.
+    const stuck = (n, again) => ({ id: `P${n}`, kind: "delivery", tool: `tool-${n}`, operation: null, service: "Invented", calls: 1, when: `Dec ${n}`,
+        severityWhy: `no later call to the same tool and operation completed; ${again ? "it was called again in 100% (2 of 2) of its interactions" : "it wasn't called again"}` });
+    const deck = renderDeck({ period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, visibleOnly: false, interactions: 6,
+        totals: { calls: 40, succeeded: 35, failed: 5, successPercent: 87.5, phrase: "87.5% (35 of 40 Work IQ tool calls)" }, failedPhrase: "12.5% (5 of 40 Work IQ tool calls)",
+        baseline: null, change: null, problems: null, after: {}, services: [{ label: "Calendar", category: "Calendar", calls: 40, succeeded: 35, failed: 5, successPercent: 87.5, typical: "1.2 s" }],
+        kinds: [{ label: "Not delivered", kind: "delivery", calls: 5, phrase: "12.5% (5 of 40 Work IQ tool calls)", tools: [{ tool: "tool-1", calls: 5 }] }],
+        failureGroups: [1, 2, 3, 4, 5].map(n => ({ tool: `tool-${n}`, operation: null, kind: "delivery", count: 1, when: `Dec ${n}`, recorded: "Invented HTTP 404" })),
+        patterns: [stuck(1, true), stuck(2), stuck(3), stuck(4), stuck(5)],
+        days: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"].map((date, i) => ({ date, failedCalls: i < 5 ? 1 : 0, interactions: 1 })) }, assets);
+    assert.ok(deck.titles.some(title => /^Afterwards: No later call completed for 5 problems: 4 never called again, 1 called again$/.test(title)));
+    const SIZE = { hero: [54, 650], "name strong": [22, 650], name: [22, 400], lede: [25, 400] };
+    let checked = 0;
+    for (const [, x, cls, max, style, text] of deck.html.matchAll(/<text x="([\d.]+)" y="[\d.]+" class="([^"]+)"[^>]*data-max="([\d.]+)"([^>]*)>([^<]*)<\/text>/g)) {
+        if (!SIZE[cls]) continue;
+        const px = Number(/font-size:([\d.]+)px/.exec(style)?.[1] ?? SIZE[cls][0]);
+        assert.ok(Number(x) + textWidth(text.replace(/&amp;/g, "&"), px, SIZE[cls][1]) <= Number(max) + 0.5, `${cls} drawn past its edge: ${text}`);
+        checked++;
+    }
+    assert.ok(checked >= 4 && /class="hero"[^>]*style="font-size:4\d(\.\d)?px"[^>]*>No later call completed/.test(deck.html), "the long headline is drawn smaller, whole");
+});
+
 test("a deck slide states only what its evidence shows, and a slide with nothing to show is left out", async () => {
     const { renderDeck, loadAssets, REPORT_TOKENS: T0 } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
     const assets = await loadAssets();

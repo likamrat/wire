@@ -196,9 +196,21 @@ export async function loadAssets() {
     return { font: font.toString("base64"), logo, logoDark, glyphs: JSON.parse(icons).glyphs };
 }
 
+// Each bounded text style's size and weight, as STYLE sets them: a line given a right edge (`max`) is drawn whole, a little smaller
+// when its measured width would run past that edge (down to 70% of its size), never clipped by the slide.
+const FIT = { title0: [68, 650], hero: [54, 650], lede: [25, 400], big: [84, 650], point: [24, 400], name: [22, 400], detail: [20, 400], small: [18, 400], tiny: [15.5, 400] };
+const plainText = value => String(value).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+export function fittedSize(value, cls, x, max, anchor = "start") {
+    const [px, base] = FIT[String(cls).split(" ")[0]] ?? [];
+    if (!px || max == null || anchor !== "start") return null;
+    const weight = /\bstrong\b/.test(cls) ? 650 : base, room = max - x, wide = textWidth(plainText(value), px, weight);
+    return wide <= room ? null : Math.max(px * 0.7, Math.floor(px * room / wide * 10) / 10);
+}
 function kit(assets, id) {
-    const t = (x, y, value, cls, { anchor = "start", color = c.ink, max } = {}) =>
-        `<text x="${x}" y="${y}" class="${cls}" fill="${color}"${anchor === "start" ? "" : ` text-anchor="${anchor}"`}${max ? ` data-max="${max}"` : ""}>${value}</text>`;
+    const t = (x, y, value, cls, { anchor = "start", color = c.ink, max } = {}) => {
+        const size = fittedSize(value, cls, x, max, anchor);
+        return `<text x="${x}" y="${y}" class="${cls}" fill="${color}"${anchor === "start" ? "" : ` text-anchor="${anchor}"`}${max ? ` data-max="${max}"` : ""}${size ? ` style="font-size:${size}px"` : ""}>${value}</text>`;
+    };
     const icon = (name, x, y, size = 24) => {
         const color = ICON_INK[theme];
         const glyph = assets.glyphs[name] ?? assets.glyphs["circle-alert"];
@@ -374,7 +386,7 @@ function bad(f, kitFor) {
         group.forEach(({ kind, entries, continued }, i) => {
             const x = L + (i % cols) * (w + gap), y = top + Math.floor(i / cols) * (h + gap);
             b.push(k.panel(x, y, w, h), k.lead(KIND_ICONS[kind.kind] ?? "circle-alert", x + p, y + 50, 22));
-            b.push(k.t(after(x + p), y + 50, esc(continued ? `${kind.label}, continued` : kind.label), "name strong", { max: x + w - 110 }));
+            b.push(k.t(after(x + p), y + 50, esc(continued ? `${kind.label}, continued` : kind.label), "name strong", { max: continued ? x + w - p : x + w - 110 }));
             if (!continued) b.push(k.t(x + w - p, y + 50, esc(plural(kind.calls, "call")), "name", { anchor: "end", color: c.muted }));
             b.push(`<rect x="${x + p}" y="${y + 74}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
             errorList(k, x + p, y + 110, w - 2 * p, y + h - 18, entries);
