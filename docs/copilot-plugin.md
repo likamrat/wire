@@ -315,6 +315,13 @@ dark:
 - It covers what held up, every kind of failure, when failures clustered and
   the weakest services. **The bad** shows each error whole, as WIRE recorded
   it, with its HTTP status and codes; a long one continues on the next card.
+- For a problem no later call completed, it says whether that tool and
+  operation were called again. WIRE records calls, not retries: asking again
+  happens in the Copilot chat where the call ran.
+- When the period runs to today, today's bar is drawn open and marked as not
+  over yet.
+- A question about one service, tool or operation gets an ordinary answer,
+  not a deck.
 - Ask for insights or recommendations and it ends with **What you can do**,
   WIRE's next step for each kind of failure.
 - WIRE counts every figure, the same period always gives the same slides, and
