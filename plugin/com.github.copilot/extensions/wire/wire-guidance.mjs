@@ -1303,7 +1303,7 @@ export function closingOf(tool, out, input = {}) {
     // recorded for it: never on the day's failure rate, which answers a different question.
     const valueLine = typeof out.askedLines === "string" ? clean(out.askedLines.split("\n")[0]) : null;
     const onlyPart = Array.isArray(out.parts) && out.parts.length === 1 && !out.otherParts && out.parts[0]?.head ? out.parts[0] : null;
-    // A long recorded error is cut at its last whole sentence (or clause) that fits, never mid-label ("request ID for support:…"),
+    // A long recorded error is cut at its last whole sentence (or clause) that fits, never mid-label (a label left without its value),
     // and the cut is marked.
     const quoted = text => { if (text.length <= 140) return text; const head = text.slice(0, 141), stop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
         return stop >= 40 ? `${text.slice(0, stop + 1).replace(/;$/, "")} …` : `${text.slice(0, 140).replace(/\s+\S*$/, "").replace(/[\s:;,]+$/, "")}…`; };
@@ -1353,7 +1353,7 @@ export function closingOf(tool, out, input = {}) {
             ?? ([input.timingAsked, input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
                 : p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => { const none = /^- (No Work IQ call failed)\b/m.exec(String(out.answerBlock ?? ""))?.[1];
-            // A period with no failure: that's its finding, never a headline without a figure ("succeeded more often than before").
+            // A period with no failure: that's its finding, never a headline that gives only a direction and no figure.
             const finding = deck ?? (none ? `${none.toLowerCase().replace(/^no work iq/, "no Work IQ")}, so it has no failure slides` : null) ?? titles.find(Boolean);
             return finding ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${finding}` : null; },
         // An update answer closes on its own line (already up to date, updated, or waiting for a yes), never a bare "Done.".

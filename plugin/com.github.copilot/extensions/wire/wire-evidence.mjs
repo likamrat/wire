@@ -96,7 +96,7 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     if (PERIOD_TOOLS.has(name) && NAMED_PERIOD.test(words ?? "")) input = { ...input, periodNamed: true };
-    // A period the user's words don't mention at all (a suggestion they picked, "try the first one") is the one the model was given:
+    // A period the user's words don't mention at all (a suggestion they picked from an earlier answer) is the one the model was given:
     // there's no wording of the user's to read another way.
     else if (PERIOD_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && (input.days || input.from || input.to)) input = { ...input, periodNamed: true };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
@@ -174,8 +174,8 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
-    // Whether a failures question is about one failure ("why did my request fail at 9 AM") or the period's failures ("how many failed",
-    // "show my failures", a report): its closing sentence is that failure's recorded error, or the period's failure rate. A question about
+    // Whether a failures question is about one failure (a singular request or call) or the period's failures (a count, a plural list or
+    // a report): its closing sentence is that failure's recorded error, or the period's failure rate. A question about
     // something a failure read doesn't hold (a setting, the clock) gets neither.
     if (name === "wire_find_failures" && words) {
         const unkept = /\bsettings?\b|\bconfigur\w*|\bconfig\b|\bclocks?\b/i.test(words);

@@ -162,7 +162,7 @@ const handlers = {
     wire_status: async () => {
         // Asking about WIRE is using it: a stopped WIRE is started first, so the answer is never "start WIRE yourself".
         let wire = await findWire();
-        // The WIRE agent & skills' own version beside the published one, so "is my WIRE agent up to date?" is answered without updating.
+        // The WIRE agent & skills' own version beside the published one, so a version question is answered without updating.
         const published = await publishedVersion({ cacheFile: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "version-check.json") : null }).catch(() => null);
         const installed = installedVersion(), order = compareVersions(installed, published);
         const agentVersion = !installed ? null : `The WIRE agent & skills in Copilot are v${installed}; ${!published || order === null ? "WIRE couldn't read the published version to compare." : order >= 0 ? `that's the newest published version (v${published}) or later.` : `v${published} is published, so a newer version is available.`}`;
