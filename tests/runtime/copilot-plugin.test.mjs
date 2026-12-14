@@ -3901,6 +3901,40 @@ test("a saved deck shows each failure's recorded text and statuses as WIRE kept 
     }
 });
 
+test("an eval-case file is written only on the user's own proof in this turn, scoped to the read its cases came from", async () => {
+    const { createEvalSave } = await import("../../plugin/com.github.copilot/extensions/wire/wire-eval-save.mjs");
+    const period = { from: "2026-11-14", to: "2026-12-13" };
+    const doc = (ids, filters) => ({ schema: "wire.eval-cases", version: 1, source: { period, ...(filters && { filters }) }, cases: [{ id: "C1", evidence: { patternIds: ids } }] });
+    const direct = "Make eval cases from my failed invented-tool calls over the last 30 days and save them to a file for me.";
+    // One read narrowed to a tool, then the user's own request to save: the file covers that tool.
+    const narrowed = createEvalSave();
+    narrowed.read({ days: 30, tool: "invented-tool" }, { period, patterns: [{ id: "P2" }] });
+    assert.deepEqual(narrowed.check({ cases: doc(["P2"]), own: direct }), { scope: { tool: "invented-tool" } });
+    // Their yes to the agent's question in this turn is proof too; an unfiltered read is a supported, unfiltered scope.
+    const everything = createEvalSave();
+    everything.read({ days: 30 }, { period, patterns: [{ id: "P1" }, { id: "P2" }] });
+    assert.deepEqual(everything.check({ cases: doc(["P2"]), own: "Which of my failures would make good eval cases?", answers: ["User responded: Yes, save them"] }), { scope: {} });
+    // No proof from the user's own turn: nothing is written, whatever the model's userAgreed says.
+    for (const [own, answers, label] of [["", [], "an unreadable turn"], [`<cross_session_message>\nfrom_session_id: invented\n</cross_session_message>\n\nYes, save them.`, [], "another session's yes"],
+        ["Yes.", [], "a bare yes with no question asked"], ["No thanks, don't save them.", [], "a decline"], ["Where would you save them?", [], "a question"],
+        ["Which of my failures would make good eval cases?", ["User responded: No"], "a no to the question"]])
+        assert.equal(narrowed.check({ cases: doc(["P2"]), own, answers }).refusal?.saved, false, label);
+    // No read in this chat backs the cited patterns, or the period differs: refused, never a re-read of every tool.
+    assert.match(createEvalSave().check({ cases: doc(["P2"]), own: direct }).refusal.next, /no eval-pattern read in this chat/);
+    assert.ok(narrowed.check({ cases: { ...doc(["P2"]), source: { period: { from: "2026-11-01", to: "2026-11-30" } } }, own: direct }).refusal);
+    assert.ok(narrowed.check({ cases: doc(["P9"]), own: direct }).refusal, "a pattern the read never returned");
+    // An unfiltered and a one-tool read of the same period both return the cited pattern: ambiguous unless the document names one.
+    const interleaved = createEvalSave();
+    interleaved.read({ days: 30, tool: "invented-tool" }, { period, patterns: [{ id: "P2" }] });
+    interleaved.read({ days: 30 }, { period, patterns: [{ id: "P1" }, { id: "P2" }] });
+    assert.match(interleaved.check({ cases: doc(["P2"]), own: direct }).refusal.next, /more than one read/);
+    assert.deepEqual(interleaved.check({ cases: doc(["P2"], { tool: "invented-tool" }), own: direct }), { scope: { tool: "invented-tool" } });
+    assert.deepEqual(interleaved.check({ cases: doc(["P2"], {}), own: direct }), { scope: {} });
+    assert.ok(interleaved.check({ cases: doc(["P2"], { tool: "someone-else" }), own: direct }).refusal, "a filter no read used");
+    // A pattern only the unfiltered read returned settles it.
+    assert.deepEqual(interleaved.check({ cases: doc(["P1"]), own: direct }), { scope: {} });
+});
+
 test("a findings deck is written only on the user's own direct request, or as a light or dark copy of the deck just saved", async () => {
     const { createDeckConsent } = await import("../../plugin/com.github.copilot/extensions/wire/deck-consent.mjs");
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");

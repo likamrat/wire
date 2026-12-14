@@ -1329,6 +1329,21 @@
                                                 "type": "string"
                                             }
                                         }
+                                    },
+                                    "filters": {
+                                        "type": "object",
+                                        "description": "Only when WIRE asks which read the cases came from: the tool, service or kind you passed to wire_eval_patterns ({} for the unfiltered read).",
+                                        "properties": {
+                                            "tool": {
+                                                "type": "string"
+                                            },
+                                            "service": {
+                                                "type": "string"
+                                            },
+                                            "kind": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             },

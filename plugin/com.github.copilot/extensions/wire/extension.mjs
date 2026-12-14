@@ -15,7 +15,8 @@ import os from "node:os";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
-import { askedAbout, createCompletionGuard, followAgent, questionFrom, RELAY } from "./wire-completion.mjs";
+import { askedAbout, createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
+import { createEvalSave } from "./wire-eval-save.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
@@ -155,8 +156,8 @@ const panels = createPanelServer({
 });
 
 // Tool results are JSON for the model (toolResult in wire-guidance.mjs).
-// The chat's latest eval-pattern read (its period and narrowing), for the file a save writes from its cases.
-let evalRead = null;
+// The chat's eval-pattern reads and the proof a file save needs (wire-eval-save.mjs).
+const evalSave = createEvalSave();
 const handlers = {
     wire_status: async () => {
         // Asking about WIRE is using it: a stopped WIRE is started first, so the answer is never "start WIRE yourself".
@@ -187,15 +188,16 @@ const handlers = {
     wire_suggest_prompts: () => suggestPrompts({ running: () => findWire(), evidence }),
     wire_eval_patterns: async input => {
         const result = await evidence.evalPatterns(input);
-        // The cases a save writes come from this read: its period and the tool, service or kind it was narrowed to.
-        if (result?.period?.from) evalRead = { from: result.period.from, to: result.period.to, tool: input?.tool ?? null, service: input?.service ?? null, kind: input?.kind ?? null };
+        evalSave.read(input, result);
         return result;
     },
-    // A file on the user's computer: never on a turn another session sent, whatever the model says the user agreed to.
-    wire_save_eval_cases: async input => RELAY.test(((completion.words() || await questionFrom(session, completion)) && completion.own()) || "")
-        ? { saved: false, problems: [{ case: null, field: "userAgreed", expected: "the user's own yes, typed in this chat" }],
-            next: "Nothing was saved: this message came from another session, not from the user in this chat. Say so in one line, and save only after the user's own yes here." }
-        : evidence.saveEvalCases({ ...input, scope: evalRead && evalRead.from === input?.cases?.source?.period?.from && evalRead.to === input?.cases?.source?.period?.to ? evalRead : null }),
+    // A file on the user's computer: only on proof from the user's own turn in this chat, with the overview scoped to the read its
+    // cases came from (wire-eval-save.mjs); never on the model's userAgreed alone.
+    wire_save_eval_cases: async input => {
+        const own = (completion.words() || await questionFrom(session, completion)) && completion.own();
+        const checked = evalSave.check({ cases: input?.cases, own, answers: completion.answers() });
+        return checked.refusal ?? evidence.saveEvalCases({ ...input, scope: checked.scope });
+    },
     // Saved only on the user's own direct request for a findings deck in this chat, or a light or dark copy of the deck just saved (deck-consent.mjs).
     wire_save_findings_deck: input => deckConsent.save({ input, said: async () => (completion.words() || await questionFrom(session, completion)) && completion.own(), turn: () => completion.turn(),
         write: params => saveFindingsDeck(evidence, params) }),
