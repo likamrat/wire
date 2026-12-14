@@ -136,6 +136,9 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
     // Effort asked about: a request read adds the effort Copilot recorded on each model request, beside the chat's starting effort.
     if (name === "wire_get_interaction" && COPILOT_WORDS.effort.test(words ?? "")) input = { ...input, effortAsked: true };
+    // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
+    if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
+    if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
@@ -434,12 +437,17 @@ export function runFactLinesOf(summary) {
     if (!summary?.interactions) return null;
     const list = items => (items ?? []).map(item => `${ENDINGS[item.label] ?? item.label} ${item.text}`).join(", ");
     const kept = summary.kept?.count ?? 0;
+    // Trims and switches are counted only over the requests WIRE read whole: one it didn't read whole could hold either, so those are
+    // said as unknown, never counted as none.
+    const whole = summary.readWhole, notWhole = whole && Number.isFinite(whole.of) && Number.isFinite(whole.count) ? whole.of - whole.count : 0;
+    const wholeOf = n => whole ? `the ${n.toLocaleString("en-US")} request${n === 1 ? "" : "s"} WIRE read whole` : `${n.toLocaleString("en-US")} requests`;
+    const unread = what => notWhole > 0 ? `; ${notWhole.toLocaleString("en-US")} more ${notWhole === 1 ? "wasn't" : "weren't"} read whole, so whether ${notWhole === 1 ? "it was" : "they were"} ${what} isn't known` : "";
     return [
         `- Requests with how they ran kept: ${summary.kept?.text ?? "0% (0)"} of ${summary.interactions.toLocaleString("en-US")}${summary.notKept?.count ? `; not kept for ${summary.notKept.text}` : ""}`,
         kept && `- How they ended, of those ${kept}: ${list(summary.endings)}`,
         kept && `- Who ended them, as Copilot recorded it: ${(summary.endedBy ?? []).map(item => `${item.label} ${item.text}`).join(", ")}`,
-        summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${summary.trimmed.of.toLocaleString("en-US")} requests`,
-        summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${summary.modelSwitched.of.toLocaleString("en-US")} requests`,
+        summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${wholeOf(summary.trimmed.of)}${unread("trimmed")}`,
+        summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${wholeOf(summary.modelSwitched.of)}${unread("switched")}`,
         summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`,
     ].filter(Boolean).join("\n");
 }

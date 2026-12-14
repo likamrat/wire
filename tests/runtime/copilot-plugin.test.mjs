@@ -1299,7 +1299,7 @@ test("results whose ready text would be the whole answer send the agent parts to
         lines: ["- workiq-ask · Sep 8, 9:48 AM · in the content · \"…Work IQ took too long to respond\" · [Open in WIRE](http://127.0.0.1:4000/request?record=y)"] }]);
     // Each failure reaches the agent as one ready line holding its error, what was asked and by whom, its step and link.
     assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" (no HTTP status or Work IQ request ID recorded) · Request: \"Find the notes\" · written by you · "
-        + "What you can do: Retry the request; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
+        + "What you can do: Ask Copilot again; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
     // Every group, the fourth too, is a full line with what was asked; a group past the parts (none here) would keep its own error.
     const http404 = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
@@ -1314,7 +1314,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
     // A failure of no known kind is retried in Copilot, never "in WIRE", which only shows what was recorded.
     const unknownKind = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[0], kind: "unknown", message: "Recorded error code BadRequest." }] });
-    assert.match(unknownKind.parts[0].line, /What you can do: Retry the request in Copilot; if it keeps failing, report it with the card's link\./);
+    assert.match(unknownKind.parts[0].line, /What you can do: Ask Copilot again; if it keeps failing, report it with the card's link\./);
     // "Errors" read as failed calls: the answer's reading line names the other reading itself, not only a follow-up.
     const errors = guide("wire_find_failures", { days: 7, errorsAsked: true }, four);
     assert.match(errors.reading.interpretation, /\. This counts failed calls; the other reading is interactions with any problem\.$/);
@@ -1376,7 +1376,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     // Groups WIRE gave in brief get the same complete line (kind, error, request, step, link), under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...four, groups: four.groups.slice(0, 3),
         otherGroups: [{ tool: "workiq-search_paths", kind: "delivery", kindTitle: "Not delivered to Work IQ", when: "Dec 3", count: 1, recorded: http404, request: "\"Prompt 3\" · written by an agent · model GPT-6 Astra", evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
-    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- \*\*workiq-search_paths, Dec 3\*\* · 25% \(1 of 4\) of failures · Not delivered to Work IQ · Recorded: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \(no Work IQ request ID recorded\) · Request: "Prompt 3" · written by an agent · model GPT-6 Astra · What you can do: Retry the request; if it keeps failing, reconnect the Work IQ connection\. \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
+    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- \*\*workiq-search_paths, Dec 3\*\* · 25% \(1 of 4\) of failures · Not delivered to Work IQ · Recorded: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \(no Work IQ request ID recorded\) · Request: "Prompt 3" · written by an agent · model GPT-6 Astra · What you can do: Ask Copilot again; if it keeps failing, reconnect Work IQ in Copilot\. \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
     assert.deepEqual(resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => ({ ...four, groups: four.groups.slice(0, 3),
         otherGroups: [{ tool: "workiq-search_paths", when: "Dec 3", count: 1, recorded: http404 }] }))).textResultForLlm).otherGroups, undefined, "the smaller groups reach the agent once, as ready lines");
     assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?/);
@@ -2630,7 +2630,7 @@ test("the completion check never refuses and never appends: a summary stays one 
             message: "The retrieval request could not be completed. Contact support if the problem persists." }] });
     assert.deepEqual(single.mustContain, ["The retrieval request could not be", "http://127.0.0.1:4000/request?record=x"], "the recorded message and link must stay");
     assert.doesNotMatch(single.answerBlock, /<[^>]+>/, "a one-request failure answer is filled, ready to post as the reply");
-    assert.match(single.answerBlock, /What you can do:\*?\*? ?Retry once; if it fails again, contact support/);
+    assert.match(single.answerBlock, /What you can do:\*?\*? ?Ask Copilot again; if it fails again, contact support/);
     assert.doesNotMatch(single.answerBlock, /can't tell|doesn't record/, "no always-on section on what WIRE can't tell");
     // What was asked is never added back to a summary: a report may leave prompt excerpts out on purpose. A reply at least as long
     // as WIRE's answer already gave it, so nothing is added at all.
@@ -2645,13 +2645,13 @@ test("the completion check never refuses and never appends: a summary stays one 
     const partial = createCompletionGuard();
     partial.userMessage({ content: "Why did my request fail on Dec 3?" });
     partial.toolResult(JSON.stringify(asked), "wire_find_failures");
-    partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" (No HTTP status or Work IQ request ID recorded.) Retry the request; if it fails again, report it with the card's link.");
+    partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" (No HTTP status or Work IQ request ID recorded.) Ask Copilot again; if it fails again, report it with the card's link.");
     // A reply that gave the answer keeps its summary: nothing appears only in the summary, even a part the reply left out.
     assert.equal(partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } }), undefined, "the summary adds nothing new");
     assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
-    assert.match(withId.answerBlock, /What you can do: Retry the request; if it fails again, report it with the card's link\. Work IQ request ID for support: req-123\./);
+    assert.match(withId.answerBlock, /What you can do: Ask Copilot again; if it fails again, report it with the card's link\. Work IQ request ID for support: req-123\./);
     // A message asking for a request ID WIRE didn't record never sends the user to look for one.
     const noId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-ask", kind: "service", message: "Tenant source policy could not be loaded. Contact support with the request ID.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
@@ -3753,7 +3753,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.equal(advised.slideTitles.at(-1), "What you can do: One step covers all 4 failed calls");
         assert.equal(advised.nextSteps, true);
         const advisedHtml = readFileSync(advised.file, "utf8");
-        assert.ok(advisedHtml.includes("Retry later, or split the request into smaller questions."), "WIRE's own step for timeouts");
+        assert.ok(advisedHtml.includes("Ask Copilot again later, or ask smaller questions."), "WIRE's own step for timeouts");
         assert.match(advisedHtml, /100% \(4 of 4\) of the failed calls · Timed out/, "its share of the failed calls, percentage first, and the kind it covers");
         const { collectFindings } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
         const { kindStep } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -4796,8 +4796,24 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const failedPhrase = { totals: { failed: 4 }, period, say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } }, answerBlock: "40% (4 of 10 Work IQ tool calls) failed" };
     assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
     assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason: Blocked 75% \(3\)\.$/);
-    assert.equal(closingOf("wire_get_interaction", { say: { phrases: { "this request": "66.7% (2 of 3) completed" } }, answerBlock: "x\n- Tool calls completed in this request: 66.7% (2 of 3)" }), null);
-    assert.equal(closingOf("wire_get_interaction", { runEnding: "Stopped: you stopped it", say: { phrases: { "this request": "66.7% (2 of 3) completed" } } }), "Stopped: you stopped it.");
+    // A request read: a general question closes on its share of calls that completed; a specific one on its own line, or none.
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const request = { runEnding: "Stopped: you stopped it", say: { phrases: { "this request": "66.7% (2 of 3) completed" } }, answerBlock: "x\n- Tool calls completed in this request: 66.7% (2 of 3)" };
+    assert.equal(closingOf("wire_get_interaction", request, {}), "This request: 66.7% (2 of 3) completed.");
+    assert.equal(closingOf("wire_get_interaction", request, { endingAsked: true }), "Stopped: you stopped it.");
+    for (const asked of ["timingAsked", "effortAsked", "experimentAsked", "idsAsked"]) assert.equal(closingOf("wire_get_interaction", request, { [asked]: true }), null, asked);
+    assert.equal(calendarWeek("wire_get_interaction", {}, "How did my last Work IQ request end, and who ended it?", {}).endingAsked, true);
+    assert.equal(calendarWeek("wire_get_interaction", {}, "How long did my last Work IQ request take?", {}).timingAsked, true);
+    assert.equal(calendarWeek("wire_get_interaction", {}, "What happened in my last Work IQ request?", {}).endingAsked, undefined);
+    // A period with no failures closes on its period and failed share; failures spread over tools name the tool with most; an empty
+    // period leads with, and closes on, that finding.
+    assert.equal(closingOf("wire_find_failures", { totals: { failed: 0 }, period, say: { phrases: { failed: "0% (0 of 5 Work IQ tool calls) failed" } }, noneLine: "None failed: 0% (0 of 5 Work IQ tool calls)." }), "Nov 12 to Dec 11: 0% (0 of 5 Work IQ tool calls) failed.");
+    assert.equal(closingOf("wire_find_failures", { ...failedPhrase, failedByTool: [{ tool: "workiq-fetch", count: 3 }, { tool: "workiq-search", count: 1 }], whereLine: "By tool: workiq-fetch 75% (3 of 4 failed Work IQ tool calls); workiq-search 25% (1 of 4 failed Work IQ tool calls)." }),
+        "Nov 12 to Dec 11: 40% (4 of 10 Work IQ tool calls) failed; most from workiq-fetch: 75% (3 of 4) of failures.");
+    const quiet = guide("wire_query", { from: "2026-11-30", to: "2026-11-30" }, { period: { from: "2026-11-30", to: "2026-11-30", timeZone: "UTC" }, totals: { calls: 0, succeeded: 0, failed: 0 }, groups: [] });
+    assert.match(quiet.answerBlock, /^WIRE recorded no Work IQ activity on Nov 30, so there's nothing to count for it\.\n\nWork IQ tool calls, Nov 30, UTC/);
+    assert.match(quiet.reading.rule, /opens with what WIRE found for the period/);
+    assert.equal(closingOf("wire_query", quiet), "WIRE recorded no Work IQ activity on Nov 30.");
     assert.equal(closingOf("wire_search", { query: "atlsa", total: 0, matches: [] }), "WIRE Search found no matches for \"atlsa\".");
     assert.equal(closingOf("wire_save_findings_deck", { slideTitles: ["Your week", "Reliability: All 12 Work IQ tool calls succeeded"] }), "Your findings deck: All 12 Work IQ tool calls succeeded.");
     assert.match(closingOf("wire_query", { period, say: { phrases: { overall: "90% (9 of 10) succeeded" } }, answerBlock: "Overall, 90% (9 of 10) succeeded",
@@ -4830,7 +4846,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const failures = { period, totals: { calls: 97, succeeded: 90, failed: 7 }, failedByTool: [{ tool: "workiq-fetch", count: 5, reasons: [{ title: "Not delivered to Work IQ", count: 4 }, { title: "Access refused", count: 1 }] },
         { tool: "workiq-ask", count: 2, reasons: [{ title: "Timed out", count: 2 }] }],
         groups: [{ tool: "workiq-fetch", kind: "service", count: 4, message: "Not delivered." }, { tool: "workiq-ask", kind: "timeout", count: 2, message: "Took too long." }, { tool: "workiq-fetch", kind: "access", count: 1, message: "Denied." }] };
-    assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", { days: 30 }, failures)), "Nov 12 to Dec 11: 7.2% (7 of 97 Work IQ tool calls) failed; main reason: Not delivered to Work IQ 57.1% (4).");
+    assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", { days: 30 }, failures)), "Nov 12 to Dec 11: 7.2% (7 of 97 Work IQ tool calls) failed; most from workiq-fetch: 71.4% (5 of 7) of failures; main reason: Not delivered to Work IQ 57.1% (4).");
     // A sentence never carries a figure the reply doesn't: a timing answer gives no success rate, so it closes on its own first line with a figure.
     assert.equal(closingOf("wire_query", { responseType: "value", period, say: { phrases: { overall: "75% (6 of 8 Work IQ tool calls) succeeded" } },
         answerBlock: "Call times, Nov 12 to Dec 11.\n\n- workiq-ask: 50% (4 of 8) of calls took over 2 s" }), "workiq-ask: 50% (4 of 8) of calls took over 2 s, Nov 12 to Dec 11.");
