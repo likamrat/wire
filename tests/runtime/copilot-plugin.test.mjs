@@ -1446,7 +1446,12 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const monday = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-08" }) };
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7, tool: "workiq-ask" }, "What failed in Work IQ this week?", monday), { tool: "workiq-ask", from: "2026-12-07", to: "2026-12-08", relative: true });
-        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-30", to: "2026-11-30" }, "How did my calls go on Nov 30?", monday), { from: "2026-11-30", to: "2026-11-30" }, "a named day is never relative");
+        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-30", to: "2026-11-30" }, "How did my calls go on Nov 30?", monday), { from: "2026-11-30", to: "2026-11-30", periodNamed: true }, "a named day is never relative, and has no other reading");
+        // A period named exactly has one reading; "last month" or "last week" can still be read two ways.
+        assert.equal(calendarWeek("wire_query", { days: 30 }, "How did my Work IQ calls go over the last 30 days?", monday).periodNamed, true);
+        assert.equal(calendarWeek("wire_trends", { from: "2026-11-01", to: "2026-11-30" }, "How many calls did I make each day in November?", monday).periodNamed, true);
+        assert.equal(calendarWeek("wire_query", { days: 30 }, "How did my Work IQ calls go last month?", monday).periodNamed, undefined);
+        assert.equal(calendarWeek("wire_query", { days: 7 }, "How did my Work IQ calls go last week?", monday).periodNamed, undefined);
         // "How did my calls to a service go" is how they went, not a trend: a trend by result for those words goes to Analyze instead.
         const { outcomesNotTrend } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const asked = outcomesNotTrend("wire_trends", { days: 30, splitBy: "outcome", bucket: "week" }, "How did my Work IQ calls to Teams go over the last 30 days?");
@@ -1462,9 +1467,9 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         // "The last N days" reaches WIRE as its last N days, today included, even when the model worked out dates one day or a week off;
         // a narrower look inside the window keeps its dates.
         const teamsWeekly = { filters: { workloads: ["Teams"] }, groupBy: "tool", bucket: "week" };
-        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-08", to: "2026-12-08", ...teamsWeekly }, "How did my Work IQ calls to Teams go over the last 30 days?", monday), { ...teamsWeekly, days: 30 });
-        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed in the last 7 days?", monday), { days: 7 });
-        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-11-10", to: "2026-11-10" }, "What failed in the last 30 days?", monday), { from: "2026-11-10", to: "2026-11-10" });
+        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-08", to: "2026-12-08", ...teamsWeekly }, "How did my Work IQ calls to Teams go over the last 30 days?", monday), { ...teamsWeekly, periodNamed: true, days: 30 });
+        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed in the last 7 days?", monday), { periodNamed: true, days: 7 });
+        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-11-10", to: "2026-11-10" }, "What failed in the last 30 days?", monday), { from: "2026-11-10", to: "2026-11-10", periodNamed: true });
         // A success rate over time is WIRE's calls by result per day, whatever measure the model picked; other questions keep theirs.
         const { successOverTime } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["problems"] }, "Show me a chart of my Work IQ success rate by day over the last 30 days."), { days: 30, splitBy: "outcome", bucket: "day" });
@@ -1573,7 +1578,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(wordsOf("wire_query", { days: 10 }, "What share of my Work IQ calls failed this month?").failedAsked, true);
         const share = guide("wire_query", { days: 10, failedAsked: true }, { period: { from: "2026-12-01", to: "2026-12-10", timeZone: "UTC" }, groupBy: "tool",
             totals: { calls: 24, succeeded: 18, failed: 6 }, groups: [{ label: "workiq-fetch", calls: 20, succeeded: 16, failed: 4 }, { label: "workiq-ask", calls: 4, succeeded: 2, failed: 2 }] });
-        assert.match(share.answerBlock, /\n\nOverall, 25% \(6 of 24 Work IQ tool calls\) failed, and 75% \(18 of 24 Work IQ tool calls\) succeeded/);
+        assert.match(share.answerBlock, /^Overall, 25% \(6 of 24 Work IQ tool calls\) failed, and 75% \(18 of 24 Work IQ tool calls\) succeeded/, "the failed share opens the answer");
         // Each compared side is a ready line with both rates, percentage first, and its call times.
         const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
             b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
@@ -1618,13 +1623,14 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             series: [{ label: "Tool completed", calls: 5, points: [point("2026-12-06", "Dec 6", 3, 3), point("2026-12-08", "Dec 8 (so far)", 2, 2)] }, { label: "Tool failed", calls: 2, points: [point("2026-12-08", "Dec 8 (so far)", 2, 0)] }] });
         const countChart = JSON.parse(/```chart\n(.*)\n```/s.exec(failCount.chartBlock)[1]);
         assert.deepEqual([countChart.chart_spec.chartType, countChart.chart_spec.title], ["Stacked Bar Chart", "2 failed Work IQ tool calls of 7; most in Dec 8 (so far): 100% (2 of 2)"]);
-        assert.equal(failCount.seriesLines, "- Dec 6: 3 Work IQ tool calls, 0% (0 of 3) failed\n- Dec 7: no Work IQ tool calls\n- Dec 8 (so far): 4 Work IQ tool calls, 50% (2 of 4) failed");
+        assert.equal(failCount.seriesLines, "Overall, 28.6% (2 of 7 Work IQ tool calls) failed.\n\n- Dec 6: 3 Work IQ tool calls, 0% (0 of 3) failed\n- Dec 7: no Work IQ tool calls\n- Dec 8 (so far): 4 Work IQ tool calls, 50% (2 of 4) failed", "the failed share leads, then every day");
         // A calendar month the agent passed as dates is named, with the other reading of "last month".
         const lastEnd = new Date(Date.UTC(Number(utcToday.slice(0, 4)), Number(utcToday.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10), lastStart = `${lastEnd.slice(0, 8)}01`;
         const month = guide("wire_trends", { from: lastStart, to: lastEnd, splitBy: "tool", bucket: "week" }, { period: { from: lastStart, to: lastEnd, timeZone: "UTC" }, splitBy: "tool", bucket: "week",
             countUnit: "Work IQ tool calls", buckets: [{ from: lastStart, label: "first week" }], series: [{ label: "workiq-fetch", calls: 2, points: [point(lastStart, "first week", 2, 1)] }] });
         assert.match(month.reading.interpretation, /\(last calendar month, \w+; the other reading is the last 30 days, /);
-        assert.ok(byResult.answerBlock.includes(byResult.seriesLines), "in the ready answer");
+        assert.ok(byResult.seriesLines.split("\n\n").every(part => byResult.answerBlock.includes(part)), "in the ready answer");
+        assert.match(byResult.answerBlock, /^Overall, 71\.4% \(5 of 7 Work IQ tool calls\) succeeded\.\n\nSuccess rate of Work IQ tool calls per day/, "the overall rate opens it, then the reading");
         // Calls per day: every day in readable dates, the busiest day and the days without calls named in words, and a ready chart.
         const rhythm = guide("wire_trends", { days: 6, measures: ["rhythm"] }, { period: { from: "2026-11-26", to: "2026-12-01", timeZone: "UTC" }, totals: { calls: 60 },
             measures: { rhythm: { overall: [{ calls: 60 }], daily: [{ date: "2026-11-27", values: [{ calls: 41 }] }, { date: "2026-11-28", values: [{ calls: 18 }] }, { date: "2026-12-01", complete: false, values: [{ calls: 1 }] }] } } });
@@ -1640,7 +1646,9 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const bars = JSON.parse(/```chart\n(.*)\n```/s.exec(perDay.chartBlock)[1]);
         assert.equal(bars.chart_spec.chartType, "Stacked Bar Chart", "calls per period are counts, not a success-rate line");
         assert.deepEqual([...new Set(bars.data.values.map(row => row.k))], ["Dec 6", "Dec 7", "Dec 8 (so far)"], "every period, the empty and partial ones too");
-        assert.equal(perDay.seriesLines, "- Dec 6: 3 Work IQ tool calls, 100% (3 of 3) succeeded\n- Dec 7: no Work IQ tool calls\n- Dec 8 (so far): 4 Work IQ tool calls, 50% (2 of 4) succeeded");
+        assert.equal(perDay.seriesLines, "Overall, 7 Work IQ tool calls; the busiest day was Dec 8 (so far), with 57.1% (4 of 7) of them.\n\n- Dec 6: 3 Work IQ tool calls, 100% (3 of 3) succeeded\n- Dec 7: no Work IQ tool calls\n- Dec 8 (so far): 4 Work IQ tool calls, 50% (2 of 4) succeeded", "the total and busiest day lead, then every day");
+        const { closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        assert.match(closingOf("wire_trends", perDay), /^Dec 6 to Dec 8: 7 Work IQ tool calls; the busiest day was Dec 8 \(so far\), with 57\.1% \(4 of 7\) of them\.$/, "and close on call volume, not success");
         const { calendarWeek: flags } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.equal(flags("wire_trends", { splitBy: "outcome", bucket: "week" }, "Show my Work IQ calls week by week in November.", monday).countsAsked, true);
         assert.equal(flags("wire_trends", { splitBy: "outcome", bucket: "week" }, "How did my Work IQ calls go week by week?", monday).countsAsked, undefined, "how calls went keeps the success rate");
@@ -2034,7 +2042,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         // A failures answer's summary of where they came from is WIRE's, by tool over every group; none of the model's own.
         const where = guide("wire_find_failures", {}, { ...await wire.evidence.findFailures({}), failedByTool: [{ tool: "workiq-fetch", count: 7 }, { tool: "workiq-ask", count: 5 }] });
         assert.equal(where.whereLine, "By tool: workiq-fetch 58.3% (7 of 12 failed Work IQ tool calls); workiq-ask 41.7% (5 of 12 failed Work IQ tool calls).");
-        assert.match(where.answer, /opening with `reading.interpretation` as written, whole.*Then `whereLine` as written\. .*never a summary of your own by day, chat, error type or which groups are largest/);
+        assert.match(where.answer, /opening with `say\.phrases\.failed` \(the failure rate\) as its own first line, then `reading\.interpretation` as written, whole.*Then `whereLine` as written\. .*never a summary of your own by day, chat, error type or which groups are largest/);
         assert.match(where.answer, /No section that goes over the groups again .* no glossary of terms or codes/);
         assert.match(where.answer, /No remark on what WIRE didn't compare or return/, "no comment on a comparison nobody asked for");
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
@@ -4558,7 +4566,7 @@ test("answers name a failure day by its share, say nothing about an absent chart
     assert.match((await readReference({ name: "chart-format" }, undefined, { skillFirst: () => true })).text, /\S/, "reference pages are never held back");
 });
 
-test("a ready answer is whole on its own: the reading and overall rate when no block opens with them, then the chats-not-read note and the next prompts, each once", async () => {
+test("a ready answer is whole on its own: the overall rate and then the reading when no block opens with them, then the chats-not-read note and the next prompts, each once", async () => {
     const { toolResult, resultData, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const unread = "3 of the 14 chats behind these numbers weren’t fully read, so these counts may be low. [See which chats and why](http://127.0.0.1:4000/collection-status?setting=issues)";
     const value = { period: { from: "2026-11-11", to: "2026-12-10", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] }, totals: { calls: 1, succeeded: 1, failed: 0 },
@@ -4566,7 +4574,10 @@ test("a ready answer is whole on its own: the reading and overall rate when no b
         timeSeries: { bucket: "day", points: [{ label: "Nov 11", calls: 0, succeeded: 0, failed: 0 }, { label: "Nov 12", calls: 1, succeeded: 1, failed: 0 }] } };
     const text = (await toolResult("wire_query", { days: 30, filters: { workloads: ["Teams"] } }, async () => value)).textResultForLlm;
     const answer = text.slice(0, text.indexOf(DATA_MARK));
-    assert.match(answer, /\n\nWork IQ tool calls, Teams only, Nov 11 to Dec 10, UTC[^\n]*\n\nOverall, 100% \(1 of 1 Work IQ tool call to Teams\) succeeded\.\n\n```chart\n/, "the reading and overall rate open it");
+    assert.match(answer, /\n\nOverall, 100% \(1 of 1 Work IQ tool call to Teams\) succeeded\.\n\nWork IQ tool calls, Teams only, Nov 11 to Dec 10, UTC[^\n]*\n\n```chart\n/, "the finding opens it, then the reading");
+    const named = (await toolResult("wire_query", { days: 30, filters: { workloads: ["Teams"] }, periodNamed: true }, async () => value)).textResultForLlm;
+    assert.match(named, /UTC \("last 30 days" counts today as one of them\)\.\n/, "the last 30 days the user named have no other reading");
+    assert.doesNotMatch(named.slice(0, named.indexOf(DATA_MARK)), /other reading/);
     assert.equal(answer.split(unread).length - 1, 1, "the chats-not-read note, with its counts, once");
     assert.match(answer, /\*\*You could ask WIRE next:\*\*\n- "/, "the next prompts close it");
     const data = resultData(text);
@@ -4729,7 +4740,7 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
     assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\.\nCopilot puts results over 20 KB/);
     assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
-    assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"], copilotYesNo: true }, result).answerBlock, /^[^\n]+\n\nYes: \*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\)/, "a yes-or-no question gets its answer first");
+    assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"], copilotYesNo: true }, result).answerBlock, /^Yes: \*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\)[^]*\n\nWork IQ tool calls and the chats they ran in, /, "a yes-or-no question gets its answer first, then the reading");
     const limits = guide("wire_query", { days: 30, copilotAsked: ["limits", "context"] }, { ...result, copilotFacts: { ...copilotFacts, limits: { largeResult: ["20 KB"], contextWindow: ["922,000 tokens", "952,000 tokens"], recorded: share(6, 8) } } });
     assert.match(limits.answerBlock, /\*\*Large-result limit:\*\* 20 KB \(Copilot puts results over this in a file instead of in the chat\)\.\n\*\*Context window:\*\* 922,000 or 952,000 tokens, recorded on 75% \(6\) of the calls with Copilot's details\./);
     const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
@@ -4746,7 +4757,7 @@ test("an answer leads with what was asked: a named model first, each retry outco
     const byModel = guide("wire_query", input, { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, groupBy: "model", totals: { calls: 62, succeeded: 59, failed: 3 },
         groups: [{ label: "GPT-6.1 Sol", calls: 59, succeeded: 56, failed: 3 }, { label: "Claude Opus 5.5", calls: 3, succeeded: 3, failed: 0 }] });
     assert.match(byModel.groupLines, /^- Claude Opus 5\.5: /, "the model the question names comes first");
-    assert.match(byModel.answerBlock, /^[^\n]+\n\nWhen Claude Opus 5\.5 answered: 100% \(3 of 3 Work IQ tool calls\) succeeded\.\n\nOverall, /, "its own figure opens the answer");
+    assert.match(byModel.answerBlock, /^When Claude Opus 5\.5 answered: 100% \(3 of 3 Work IQ tool calls\) succeeded\.\n\nWork IQ tool calls by the response model[^\n]+\n\nOverall, /, "its own figure opens the answer, then the reading");
     assert.equal(JSON.parse(/```chart\n(.*)\n```/s.exec(byModel.chartBlock)[1]).chart_spec.encodings.y.sortBy.split(",")[0], "[\"Claude Opus 5.5\"", "and the chart");
     assert.equal(calendarWeek("wire_eval_patterns", { days: 30 }, "When my Work IQ calls failed this month, did trying again help?").retryAsked, true);
     // Two failures: one called again and completed, one never called again.
@@ -4865,7 +4876,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const models = guide("wire_trends", { measures: ["models"] }, { period, totals: { calls: 212, interactions: 70 }, measures: { models: { overall: [
         { label: "GPT-6 Astra", count: 31, eligible: 70, missing: 7 }, { label: "Claude Opus 5.5", count: 0, eligible: 70, missing: 7 }, { label: "GPT-6.1 Sol", count: 24, eligible: 70, missing: 7 }], daily: [] } } });
     assert.equal(models.groupLines, "- GPT-6 Astra: 44.3% (31 of 70 interactions)\n- GPT-6.1 Sol: 34.3% (24 of 70 interactions)\n- Model not recorded: 10% (7 of 70 interactions)");
-    assert.match(models.answerBlock, /\n\nWIRE records which model answered each interaction, not how well each one did\.\n\n- GPT-6 Astra/);
+    assert.match(models.answerBlock, /^WIRE records which model answered each interaction, not how well each one did\.\n\nInteractions answered by each model[^\n]+\n\n- GPT-6 Astra/);
 });
 
 test("a comparison never counts the same days on both sides: an overlapping earlier period becomes the days just before the later one, said in the reading", async () => {

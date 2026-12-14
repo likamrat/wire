@@ -78,6 +78,9 @@ const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spen
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const TOO_FEW_CALLS = 5;
+// A period the user named exactly (a number of days, a month by name, a date) has one reading: WIRE names no other reading of it.
+// "Last week", "last month", "lately" or no period at all still can be read two ways.
+const NAMED_PERIOD = /\b(?:last|past|previous)\s+\d{1,3}\s+days?\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may(?=\s+\d)|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}\b/i;
 // A question asked as yes or no ("Is WIRE up to date?"); a request phrased as a question ("Can you set up WIRE?") isn't one.
 const YES_NO = /^\s*(am|is|are|was|were|do|does|did|has|have|had)\b/i;
 const COPILOT_WORDS = { limits: /\bcontext (window|size|limit)s?\b|\b(large[- ]?result|result[- ]size|file) (limit|threshold)s?\b|\blimits?\b[^.?]*\b(context|large|file)\b/i, file: /\b(saved|written|put|stored)\b[^.?]*\bfiles?\b|\bfiles? instead\b|\btoo (large|big)\b|\blarge results?\b/i, context: /\bcontext\b|\bhow full\b|\bchats? (was |were |got )?full\b/i,
@@ -92,6 +95,7 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
     ["endings", /\bend\s*\?*\s*$|\bended\b|\bstopped\b(?!\s+working)/i]];
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
+    if (PERIOD_TOOLS.has(name) && NAMED_PERIOD.test(words ?? "")) input = { ...input, periodNamed: true };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
     // to a Monday): dates ending today within a week of N days become that N-day window. A narrower look inside it (one day) stays.
     const lastDays = /\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/i.exec(words ?? ""), n = Number(lastDays?.[1]);

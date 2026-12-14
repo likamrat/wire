@@ -73,6 +73,7 @@ export const notKeptNote = phrase => phrase && phrase !== "no message recorded" 
 
 // "The last N days" can also mean the previous calendar week or month; offer it when the request was a rolling 7 or 30 days.
 function calendarWeek(input, period, ask) {
+    if (input.periodNamed) return null;
     if (!input.from && !input.to && input.days === 30 && period?.to) {
         const first = `${period.to.slice(0, 8)}01`, last = shift(first, -1), start = `${last.slice(0, 8)}01`;
         return { reading: `the calendar month ${range({ from: start, to: last })}`, prompt: ask({ from: start, to: last }) };
@@ -105,28 +106,29 @@ const bucketRates = result => result.splitBy !== "outcome" || !result.series?.le
 // How many series the chart shows, as it shows them: "9 named, no Other" never reads as "the busiest eight plus Other".
 const seriesCount = result => { const named = (result.series ?? []).filter(s => s.label !== "Other").length, other = (result.series ?? []).some(s => s.label === "Other");
     return `${named} named${other ? " plus Other for the rest" : ""}`; };
-// Dates that are a calendar week or month get its name too, so "this month" or "last week" isn't given only as dates.
-const calendarName = period => {
+// Dates that are a calendar week or month get its name too, so "this month" or "last week" isn't given only as dates. A period the
+// user named exactly (`named`: "in November", "the last 30 days") gets no other reading.
+const calendarName = (period, named = false) => {
     if (!DAY.test(period?.from ?? "") || !DAY.test(period?.to ?? "")) return "";
     const today = dayOf(new Date().toISOString(), period.timeZone ?? "UTC"), weekday = day => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
     const monthEnd = day => shift(`${shift(`${day.slice(0, 8)}28`, 4).slice(0, 8)}01`, -1);
     const month = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long" }).format(new Date(`${period.from}T00:00:00Z`));
     if (period.to === today && period.from !== period.to) return period.from === shift(today, -weekday(today)) ? " (this week so far)" : period.from === `${today.slice(0, 8)}01` ? ` (${month} so far)` : "";
-    if (weekday(period.from) === 0 && period.to === shift(period.from, 6) && period.to < today && shift(period.to, 7) >= today) return ` (last calendar week; the other reading is the last 7 days, ${range({ from: shift(today, -6), to: today })})`;
-    if (period.from.endsWith("-01") && period.to === monthEnd(period.from) && shift(period.to, 1) === `${today.slice(0, 8)}01`) return ` (last calendar month, ${month}; the other reading is the last 30 days, ${range({ from: shift(today, -29), to: today })})`;
+    if (weekday(period.from) === 0 && period.to === shift(period.from, 6) && period.to < today && shift(period.to, 7) >= today) return named ? " (last calendar week)" : ` (last calendar week; the other reading is the last 7 days, ${range({ from: shift(today, -6), to: today })})`;
+    if (period.from.endsWith("-01") && period.to === monthEnd(period.from) && shift(period.to, 1) === `${today.slice(0, 8)}01`) return named ? ` (${month})` : ` (last calendar month, ${month}; the other reading is the last 30 days, ${range({ from: shift(today, -29), to: today })})`;
     if (period.from.endsWith("-01") && period.to === monthEnd(period.from)) return ` (${month})`;
     return "";
 };
 // A rolling period names the calendar one as its other reading, in the same line.
 const rolling = (input, period, result = null) => {
     if (result?.widened) { const w = result.widened; return ` (the last 7 days, ${range(w.period)}, had ${w.calls ? `only ${w.calls}` : "no"} ${w.calls === 1 ? w.unit.replace(/^calls\b/, "call").replace(/calls$/, "call") : w.unit}, so this reads the last 30 days)`; }
-    if (input.from || input.to) return calendarName(period);
+    if (input.from || input.to) return calendarName(period, input.periodNamed);
     const other = calendarWeek(input, period, () => "");
     return ` ("last ${input.days ?? 7} days" counts today as one of them${other ? `; the other reading is ${other.reading}` : ""})`;
 };
 // Readings the model chose itself (for example turning "last week" into dates) are invisible to WIRE, so the rule travels with every reading.
-const READING = "Required: the answer's first line states this reading. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
-    + "\"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
+const READING = "Required: the answer opens with its finding (the result or figure that answers the question), and the line after it states this reading. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
+    + "\"errors\" as failed calls or interactions with a problem), that reading line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
     + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
 // The lines for one recorded dimension a period question asks about: paging and fetching again whole; for how requests ran, the line
@@ -139,8 +141,16 @@ function dimensionLines(dimension, result) {
     return own.length ? [lines[0], ...own.filter(line => line !== lines[0])].join("\n") : result.runFactLines ?? null;
 }
 const EMPTY_READING = "Required: answerBlock opens with what WIRE found for the period (no Work IQ activity, with its dates), then its reading line: write them as written, in that order, and no reading line of your own.";
-const READY_READING = "Required: answerBlock's first line is this answer's reading line, already naming any other reading: write it once, as written, as the reply's first line, and no line of your own before or after it about how you read the question. "
-    + "If you chose a reading of words it doesn't name (\"lately\" as the last 7 days), add that choice to the end of that same line, never as a line of its own.";
+const READY_READING = "Required: answerBlock opens with the finding, then this answer's reading line, already naming any other reading: write both as written, in that order, and no line of your own about how you read the question. "
+    + "If you chose a reading of words it doesn't name (\"lately\" as the last 7 days), add that choice to the end of the reading line, never as a line of its own.";
+// The finding leads a ready answer and its reading line (period, time zone, any other reading) follows it, so the first line a user
+// reads answers the question. A block that opens with its reading has the paragraph after it moved up; a chart never leads.
+export function findingFirst(block, reading) {
+    if (typeof block !== "string" || !reading || !block.startsWith(`${reading}\n\n`)) return block;
+    const rest = block.slice(reading.length + 2), cut = rest.indexOf("\n\n"), first = cut < 0 ? rest : rest.slice(0, cut);
+    if (!first.trim() || first.startsWith("```")) return block;
+    return `${first}\n\n${reading}${cut < 0 ? "" : rest.slice(cut)}`;
+}
 const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
     + "The period asked had almost no calls, so the answer is the last 7 days WIRE gives here, in this same reply: never stop at the near-empty period, and never look up collection status for it. "
     + "End with `nextBlock` as written and no sentence of your own about it.";
@@ -329,16 +339,18 @@ export function forAgent(tool, full) {
     if (sent.sections) { const { matches: _matches, ...lines } = sent; return { ...lines, reply: COMPOSE_FIRST }; }
     return { ...(sent.otherParts ? withoutOther : sent), reply: COMPOSE_FIRST, ...(groups && { groups }), ...(parts && { parts }) };
 }
+// Ready lines already in the answer, paragraph by paragraph: the reading line may sit between a finding and the lines after it.
+export const shownIn = (block, text) => typeof block === "string" && typeof text === "string" && text.split("\n\n").every(part => block.includes(part));
 export function answerText(guided) {
     if (!guided?.reply) return null;
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
     const blocks = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
     if (!blocks.length) return null;
-    // The ready answer is whole on its own, whichever agent posts it: the reading line and overall rate when no block opens with
-    // them, then the note on chats not fully read (with its counts) and the next prompts, each said once.
+    // The ready answer is whole on its own, whichever agent posts it: the overall rate and then the reading line when no block opens
+    // with them (the finding first), then the note on chats not fully read (with its counts) and the next prompts, each said once.
     const said = text => typeof text === "string" && text && blocks.some(block => block.includes(text));
     const opening = !guided.answerBlock && !guided.listBlock && typeof guided.reading?.interpretation === "string"
-        ? [guided.reading.interpretation, guided.say?.phrases?.overall && !said(guided.say.phrases.overall) && `Overall, ${guided.say.phrases.overall}.`].filter(Boolean).join("\n\n") : null;
+        ? [guided.say?.phrases?.overall && !said(guided.say.phrases.overall) && `Overall, ${guided.say.phrases.overall}.`, guided.reading.interpretation].filter(Boolean).join("\n\n") : null;
     // The view's link, named by its dates, unless a link to those dates is already in the answer.
     const viewed = /^\[Open (.+) in WIRE\]/.exec(guided.wireLink ?? "")?.[1];
     const closing = ["wireLink", "unreadChats", "nextBlock"].filter(key => typeof guided[key] === "string" && guided[key] && !said(guided[key]) && !(key === "wireLink" && said(`${viewed} in WIRE]`)));
@@ -349,7 +361,7 @@ export function answerText(guided) {
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply" && key !== "closingSentence")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && shownIn(guided.answerBlock, value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     // The closing sentence ends the result, one line with nothing after it, so it can't run on into the answer or the data.
     const closingLine = typeof guided.closingSentence === "string" ? `\n\n${CLOSING_MARK} ${guided.closingSentence}` : "";
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}${closingLine}`;
@@ -360,7 +372,7 @@ export function resultData(text) {
     try { return JSON.parse(at < 0 ? value : value.slice(at + DATA_MARK.length, end > at ? end : undefined)); } catch { return null; }
 }
 // How a wire-evals answer uses WIRE's numbers and when it saves, decided here so it holds whether or not the skill loaded.
-const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply's first line is the reading. "
+const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply opens with WIRE's finding (its `overall` line, or that the period had nothing to build a case from), and the reading line follows it. "
     + "A comparison word (most, fewest, best, led) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total. "
     + "A case's severity is its pattern's `severity` exactly as WIRE gives it (a case built from several patterns takes the highest of theirs), with `severityWhy` as the reason; never rate it yourself. Next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
@@ -550,7 +562,7 @@ const guides = {
             + (week ? ` The last 7 days (${range(week)}): ${week.calls ? (week.failed ? week.failedPhrase : `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})`) : "no Work IQ tool calls"}.` : "") : null;
         if (noneLine) return {
             noneLine,
-            present: "Required: nothing failed, so the reply is the reading line, `noneLine` as written and `nextBlock`, and nothing else: no failure or report sections, JSON, or lines about what WIRE didn't record or can't establish.",
+            present: "Required: nothing failed, so the reply is `noneLine` as written (the finding, first), the reading line and `nextBlock`, and nothing else: no failure or report sections, JSON, or lines about what WIRE didn't record or can't establish.",
             reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
             suggestions: take([n && `Compare ${wide ? `the reliability of my ${calls}` : "my Work IQ reliability"} ${n === 1 ? `on ${label(shift(asked.from, -1))} with ${label(asked.from)}` : `from ${periodLabel(shift(asked.from, -n), shift(asked.from, -1))} with ${periodLabel(asked.from, asked.to)}`}.`,
                 `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`]).filter(prompt => prompt !== failures),
@@ -681,13 +693,19 @@ const guides = {
                 // Weeks or months (a dozen at most) each give their failed calls as a share, so a "month by month" answer counts none by hand.
                 ...((result.bucket !== "day" || input.failedAsked) && rated.length <= 12 && rated.some(day => day.failed) ? [`**Failed calls by ${result.bucket}:**\n${rated.map(day => `- ${day.label}: ${pct(day.failed, day.calls)}% (${day.failed} of ${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}) failed`).join("\n")}`]
                     : input.failedAsked && rated.some(day => day.failed) ? [`- Highest ${result.bucket}s: ${[...rated].filter(day => day.failed).sort((a, b) => b.failed / b.calls - a.failed / a.calls || b.calls - a.calls).slice(0, 3).map(day => `${day.label}: ${pct(day.failed, day.calls)}% (${day.failed} of ${day.calls}) failed`).join("; ")}`] : [])].join("\n\n") : null;
-            // Calls asked for: every period with its calls and how many succeeded, partial and empty ones included.
-            const counted = result.splitBy === "outcome" && input.countsAsked ? (result.buckets ?? []).map(bucket => {
+            // Calls asked for: the total and the busiest period lead (the finding), then every period with its calls and how many succeeded,
+            // partial and empty ones included.
+            const most = Math.max(0, ...rated.map(day => day.calls)), busiestBuckets = rated.filter(day => day.calls === most);
+            const busiestText = !most || busiestBuckets.length > 3 ? "" : busiestBuckets.length === 1 ? `; the busiest ${result.bucket} was ${busiestBuckets[0].label}, with ${pct(most, allCalls)}% (${most} of ${allCalls}) of them`
+                : `; the busiest ${result.bucket}s, tied, were ${busiestBuckets.map(day => day.label).join(" and ")}, each with ${pct(most, allCalls)}% (${most} of ${allCalls}) of them`;
+            const countedLead = !allCalls ? null : input.failedAsked ? `Overall, ${pct(allBad, allCalls)}% (${allBad} of ${allCalls} Work IQ tool calls) failed.`
+                : `Overall, ${allCalls} Work IQ tool call${allCalls === 1 ? "" : "s"}${busiestText}.`;
+            const counted = result.splitBy === "outcome" && input.countsAsked ? [countedLead, (result.buckets ?? []).map(bucket => {
                 const all = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.calls ?? 0), 0);
                 const ok = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.succeeded ?? 0), 0);
                 const bad = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.failed ?? 0), 0);
                 return `- ${bucket.label}: ${all ? `${all} Work IQ tool call${all === 1 ? "" : "s"}, ${input.failedAsked ? `${pct(bad, all)}% (${bad} of ${all}) failed` : `${pct(ok, all)}% (${ok} of ${all}) succeeded`}` : "no Work IQ tool calls"}`;
-            }).join("\n") : null;
+            }).join("\n")].filter(Boolean).join("\n\n") : null;
             const seriesLines = counted ?? (result.splitBy === "outcome" ? lowest : result.series.map(series => {
                 const n = total(series.points), of = series.calls ?? calls(series.points);
                 return `- ${series.label}: ${of ? `${Math.round(n / of * 1000) / 10}% (${n} of ${of} Work IQ tool call${of === 1 ? "" : "s"}) failed` : "no Work IQ tool calls"}`;
@@ -710,7 +728,7 @@ const guides = {
             }).join("\n");
             return {
                 ...(seriesLines && { seriesLines: [seriesLines, bucketLines && `**By ${result.bucket}:**\n${bucketLines}`].filter(Boolean).join("\n\n"),
-                    present: counted ? `Required: write \`seriesLines\` as written: every ${result.bucket} the chart shows, partial and empty ones included, each with its calls.` : result.splitBy === "outcome" ? `Required: write \`seriesLines\` as written (the overall rate, then ${input.failedAsked ? "each period's failed share" : "the lowest periods"} with their counts, percentage first) beside the chart.`
+                    present: counted ? `Required: write \`seriesLines\` as written: the total and busiest ${result.bucket} first, then every ${result.bucket} the chart shows, partial and empty ones included, each with its calls.` : result.splitBy === "outcome" ? `Required: write \`seriesLines\` as written (the overall rate, then ${input.failedAsked ? "each period's failed share" : "the lowest periods"} with their counts, percentage first) beside the chart.`
                         : `Required: the text covers every series and every ${result.bucket} the chart shows, not only the largest: write \`seriesLines\` as written (each one's failure rate, percentage first, then each ${result.bucket}'s), and never mention filters that weren't applied.` }),
                 // The reading describes the chart drawn: for calls by result, that's the success rate per bucket, one line.
                 reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1 && !counted
@@ -1242,7 +1260,7 @@ export function closingOf(tool, out, input = {}) {
     const empty = /^(WIRE recorded no Work IQ activity .+?), so there's nothing/.exec(String(out.answerBlock ?? ""))?.[1];
     if (empty && ["wire_query", "wire_trends", "wire_find_failures"].includes(tool)) return `${empty}.`;
     // Otherwise the answer's first line with a figure after its reading line.
-    const first = () => { const line = String(out.answerBlock ?? "").split("\n").slice(1).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
+    const first = () => { const line = String(out.answerBlock ?? "").split("\n").filter(text => text !== out.reading?.interpretation).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
     // A request read has no general fallback: its figure lines (the share of calls that completed) answer none of its questions.
     const sentence = [own, (own === null || !said(own)) && tool !== "wire_get_interaction" ? first() : null].find(text => text && said(text));
     const line = sentence?.replace(/\s*\n+\s*/g, " ");
@@ -1958,7 +1976,7 @@ export function guide(tool, input, result) {
         `With so few calls there, here are the last 7 days (${range(week)}) for context: ${week.failedPhrase}.`].join("\n");
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
-        ? failureAnswer({ ...result, ...(groups && { groups }), ...(input?.overviewAsked && !laterPage && { overview: true }) }, [askedOf(input, result), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
+        ? failureAnswer({ ...result, ...(groups && { groups }), ...(input?.overviewAsked && !laterPage && { overview: true }) }, [askedOf(input, result) ?? (tool === "wire_find_failures" && say?.phrases?.failed ? `**${say.phrases.failed}.**` : null), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
     const askedLines = failed && !week && !laterPage ? askedOf(input, result) : null;
     const shown = chartBlock ? PASTE + (asked !== undefined ? "" : VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock, failedAsked: Boolean(input?.failedAsked) }) ?? "") : chart;
     // A named day or range with no activity is answered as that range, plainly: never replaced by another period.
@@ -1993,7 +2011,7 @@ export function guide(tool, input, result) {
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
     const wireLink = dates ? `[Open ${dates} in WIRE](${result.wireUrl})` : null;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
+    const out = { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
@@ -2003,13 +2021,15 @@ export function guide(tool, input, result) {
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
                 : (askedLines ? "Required: write the reply yourself, opening with `askedLines` as written: it is the value the user asked for, so it comes first, never only inside a failure line. Then `reading.interpretation` as written, whole: it says in words how the period was read. "
-                : "Required when explaining failures: write the reply yourself, opening with `reading.interpretation` as written, whole: it says in words how the period was read. ")) + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: never instead of them, and never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                : "Required when explaining failures: write the reply yourself, opening with `say.phrases.failed` (the failure rate) as its own first line, then `reading.interpretation` as written, whole: it says in words how the period was read. ")) + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: never instead of them, and never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
                 + (input?.overviewAsked && !laterPage && result.pages?.next ? "This is an overview: the totals and `whereLine` count every failed call, and the lines are the largest groups, closed by how many failed calls they cover and the link to every group. Reply now from this result; read the other parts only if the user asks for every failure. "
                 : result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
                 + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : input?.overviewAsked && result.pages?.next ? "Then `nextBlock` as written. " : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
+    if (typeof out.answerBlock === "string" && extra.reading?.interpretation) out.answerBlock = findingFirst(out.answerBlock, extra.reading.interpretation);
+    return out;
 }
 
 // The recorded value the user asked for (a request ID, a code or status, the time a call failed), from every failure group, as

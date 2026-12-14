@@ -15,7 +15,7 @@ Every WIRE tool result carries `responseType`:
 
 ## Assume, expose, recover
 
-When a result has `reading`, open with its interpretation in one short line, then answer. Close with the result's `nextBlock` as written: its heading says what the prompts are, and each other reading says which reading it asks for, so add no sentence of your own about them, for example:
+When a result has `reading`, open with the finding that answers the question, then its interpretation in one short line, then the rest of the answer. A ready answer block already has them in that order. Close with the result's `nextBlock` as written: its heading says what the prompts are, and each other reading says which reading it asks for, so add no sentence of your own about them, for example:
 
 > **You could ask WIRE next:**
 > - "How did my Work IQ problems trend over the last 7 days?" (other reading: interactions with a problem)
