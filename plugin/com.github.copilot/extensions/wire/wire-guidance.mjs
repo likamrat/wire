@@ -214,8 +214,10 @@ function tokenAnswer(result, named = "", costAsked = false) {
     const lines = [...(costAsked ? ["WIRE doesn't record prices, so it can't tell you what this cost in money. What it records is tokens:", ""] : []),
         `**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
         ...(Number.isSafeInteger(tokens.output) ? [
-            `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
-            `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`] : []),
+            `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${tokens.input ? `${share(tokens.inputParts.cacheRead, tokens.input)} (${n(tokens.inputParts.cacheRead)} of ${n(tokens.input)} input tokens)` : n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
+            `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`]
+            // Counted interactions without the split: said, never a share over the rest given as the period's.
+            : Number.isSafeInteger(tokens.splitRecorded) && tokens.withTokens > tokens.splitRecorded ? [`- **Input and output:** not split: Copilot didn't record where input came from for ${n(tokens.withTokens - tokens.splitRecorded)} of ${n(tokens.withTokens)} counted interactions, so WIRE doesn't give the cache share.`] : []),
         `- **Counted:** ${share(tokens.withTokens, tokens.interactions)} (${tokens.withTokens} of ${tokens.interactions} interactions) had a token count.`,
         ...(top ? [`- **Largest:** ${n(top.tokens)} tokens, ${top.recorded} [Open in WIRE](${top.evidenceUrl})`] : [])];
     // For a question about input and output: the period's tokens by where they went, ready to paste instead of the daily line.
@@ -1820,7 +1822,7 @@ export const withCompletion = (facts, said) => { const completion = typeof facts
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 export const unrecordedOf = item => {
     const text = `${item.recorded ?? ""} ${item.kindTitle ?? ""}`;
-    const missing = [item.httpStatus == null && !item.returnedStatuses?.length && !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status", !item.requestId && !GUID.test(text) && "Work IQ request ID"].filter(Boolean);
+    const missing = [item.httpStatus == null && !item.returnedStatuses?.length && !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status", !item.requestId && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
     return missing.length ? `no ${missing.join(" or ")} recorded` : null;
 };
 
@@ -1856,6 +1858,8 @@ function failureAnswer(result, reading, suggestions) {
     // Groups past the first few (WIRE's otherGroups) get the same complete line, then one link to all of them in WIRE: never a count
     // of groups "not shown". A busy period's groups come in pages; a later page is more lines for the same answer.
     const more = rest.length, paged = result.pages ?? null, later = (paged?.page ?? 1) > 1;
+    const covered = () => { const listed = [...(result.groups ?? []), ...rest], shown = listed.reduce((sum, group) => sum + (group.count ?? 1), 0);
+        return `These ${listed.length} of the ${paged?.groups ?? listed.length} failure groups hold ${failedAll ? `${pct(shown, failedAll)}% (${shown} of ${failedAll})` : shown} of the failed calls; the totals above count every failed call.`; };
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
@@ -1870,7 +1874,8 @@ function failureAnswer(result, reading, suggestions) {
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.map(lineOf), "",
         ...(more ? ["**The other failure groups:**", ...rest.map(brief), ""] : [])])
-        .concat(more && !paged?.next ? [allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : [],
+        // An overview answered from the first read: how many failed calls the groups listed here cover, then the link to every group.
+        .concat(result.overview && paged?.next ? [covered(), allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : more && !paged?.next ? [allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : [],
             !later && suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : []).join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     // What was asked is a prompt excerpt an answer (a report, say) may leave out on purpose: never a part the summary adds back.
@@ -1953,7 +1958,7 @@ export function guide(tool, input, result) {
         `With so few calls there, here are the last 7 days (${range(week)}) for context: ${week.failedPhrase}.`].join("\n");
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
-        ? failureAnswer({ ...result, ...(groups && { groups }) }, [askedOf(input, result), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
+        ? failureAnswer({ ...result, ...(groups && { groups }), ...(input?.overviewAsked && !laterPage && { overview: true }) }, [askedOf(input, result), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
     const askedLines = failed && !week && !laterPage ? askedOf(input, result) : null;
     const shown = chartBlock ? PASTE + (asked !== undefined ? "" : VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock, failedAsked: Boolean(input?.failedAsked) }) ?? "") : chart;
     // A named day or range with no activity is answered as that range, plainly: never replaced by another period.
@@ -1999,8 +2004,9 @@ export function guide(tool, input, result) {
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
                 : (askedLines ? "Required: write the reply yourself, opening with `askedLines` as written: it is the value the user asked for, so it comes first, never only inside a failure line. Then `reading.interpretation` as written, whole: it says in words how the period was read. "
                 : "Required when explaining failures: write the reply yourself, opening with `reading.interpretation` as written, whole: it says in words how the period was read. ")) + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: never instead of them, and never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
-                + (result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
-                + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
+                + (input?.overviewAsked && !laterPage && result.pages?.next ? "This is an overview: the totals and `whereLine` count every failed call, and the lines are the largest groups, closed by how many failed calls they cover and the link to every group. Reply now from this result; read the other parts only if the user asks for every failure. "
+                : result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
+                + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : input?.overviewAsked && result.pages?.next ? "Then `nextBlock` as written. " : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
@@ -2088,7 +2094,7 @@ function rates(result) {
         lines.push(["output", `${tokens.outputPercent}% (${n(tokens.output)} of ${n(tokens.total)} tokens) were output`]);
         lines.push(["input", `${tenth(tokens.input / tokens.total * 100)}% (${n(tokens.input)} of ${n(tokens.total)} tokens) were input`]);
     }
-    if (tokens?.inputFromCachePercent != null) lines.push(["input from cache", `${tokens.inputFromCachePercent}% of input tokens were read from cache`]);
+    if (tokens?.inputFromCachePercent != null) lines.push(["input from cache", tokens.inputParts && tokens.input ? `${tenth(tokens.inputParts.cacheRead / tokens.input * 100)}% (${tokens.inputParts.cacheRead.toLocaleString("en-US")} of ${tokens.input.toLocaleString("en-US")} input tokens) were read from cache` : `${tokens.inputFromCachePercent}% of input tokens were read from cache`]);
     // Tool groups overlap (one interaction counts under each tool it used), so they get no share of the total.
     for (const value of ["model", "author"].includes(result.usageBy) ? result.measures?.usage?.overall ?? [] : []) if (tokens?.total && Number.isSafeInteger(value.total))
         lines.push([value.label, `${tenth(value.total / tokens.total * 100)}% (${n(value.total)} of ${n(tokens.total)} tokens)`]);

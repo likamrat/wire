@@ -156,6 +156,10 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
+    // An overview of why calls failed (main reasons, where most come from, kinds of failure): answered from the first read's totals, which
+    // count every failed call; a question for every failure (each, every, all of them, the full list) still reads every part.
+    if (name === "wire_find_failures" && /\bmain (reasons?|causes?|types?|kinds?)\b|\bwhere (do |did )?(most|the most)\b|\bmost (common|frequent)\b|\btop (reasons?|causes?|errors?)\b|\bfailure (types?|kinds?|reasons?)\b|\b(types?|kinds?) of (failures?|errors?)\b|\bwhy (do |did |are |were |have )?(my )?(work ?iq )?(tool )?(calls? )?(been )?fail/i.test(words ?? "")
+        && !/\b(every|each)\b|\ball (of )?(the |my )?(failures?|errors?|groups?|calls?|them)\b|\b(full|whole|complete) (list|detail)\b|\bin full\b|\blist (them|all)\b/i.test(words ?? "")) input = { ...input, overviewAsked: true };
     // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.
     if (name === "wire_query" && /\bfail(s|ed|ing|ures?)?\b/i.test(words ?? "") && /\b(share|percent(age)?|rate|proportion|fraction|how (many|much|often))\b/i.test(words ?? "")) input = { ...input, failedAsked: true };
     // A specific recorded value asked for (a request ID, a code or status, the time a call failed): the answer opens with it.
@@ -597,6 +601,8 @@ function tokensOf(population, members, origin, context) {
     const input = [fresh, cacheRead, cacheWrite].every(Number.isSafeInteger) ? fresh + cacheRead + cacheWrite : null;
     return {
         total: population.total, interactions: population.eligible, withTokens: population.metered,
+        // How many counted interactions recorded where their input came from (fresh, cache read, cache write) and their output.
+        splitRecorded: metered.filter(scenario => ["freshInput", "cacheRead", "cacheWrite", "output"].every(key => Number.isSafeInteger(scenario.usage.tokens?.[key]))).length,
         ...(input != null && Number.isSafeInteger(output) && { input, output, inputParts: { fresh, cacheRead, cacheWrite },
             outputPercent: tenths(output / population.total * 100) }),
         ...(population.cacheReadShare != null && { inputFromCachePercent: tenths(population.cacheReadShare * 100) }),
@@ -819,7 +825,7 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // answer about one failure says whether the request's other calls worked.
     const inRequestOf = key => groups.length > 3 ? null : sentencesOf(key)?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
     const meanings = {};
-    const named = groups.map(({ callIds: _callIds, members = [], ...group }) => {
+    const named = groups.map(({ callIds: _callIds, members = [], requestBrief: _brief, ...group }) => {
         const key = members.map(call => ref(call.interactionId, call.toolCallId)).find(item => facts.has(item));
         const entry = key ? facts.get(key) : null;
         if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
@@ -832,10 +838,12 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, failedAt, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request, requestAgain, evidenceUrl: link }) => ({
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, failedAt, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
         tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(failedAt && { failedAt }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(codes?.length && { codes }),
-        ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }), ...(requestId && { requestId }), ...(requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));
+        ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
+        // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
+        ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
@@ -1269,14 +1277,18 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const own = [...(group.members ?? [])].sort(byTime);
             const requests = [...Map.groupBy(own, call => call.interactionId).values()];
             if (requests.length > 1) {
-                const lines = requests.slice(0, 3).map(calls => {
+                const lineOf = calls => {
                     const times = [...new Set(calls.map(call => call.started).filter(Boolean))], ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
                     const link = calls.find(call => call.evidenceUrl)?.evidenceUrl;
                     return `${requestFor(snapshot, calls.at(-1)) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
                         + `${ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : ""}${link ? ` [Open in WIRE](${link})` : ""}`;
-                });
+                };
+                const lines = requests.slice(0, 3).map(lineOf);
                 const { failedAt: _failedAt, ...whole } = group;
-                return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${requests.length > 3 ? `; and ${requests.length - 3} more on the cards in WIRE` : ""}` };
+                // A group in brief names only its latest request in full and counts the rest, so a busy period's parts stay few.
+                return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${requests.length > 3 ? `; and ${requests.length - 3} more on the cards in WIRE` : ""}`,
+                    // The request holding the group's latest failing call, with its own times, IDs and link (never the last one to appear).
+                    requestBrief: `${requests.length} requests, the one with the latest failing call: ${lineOf(requests.find(calls => calls.includes(own.at(-1))))}; the other ${requests.length - 1} on the cards in WIRE` };
             }
             // No exact call: no request, never one found by tool, operation and time.
             const latest = own.at(-1);

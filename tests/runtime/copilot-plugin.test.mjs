@@ -3168,8 +3168,12 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
         assert.match(said.present, /not tokens Work IQ itself used.*Mention prices only when the user asked about cost/s);
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
-        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
-            "a token answer is filled, with the input split and the largest interaction");
+        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 89.4% \(8,900 of 9,950 input tokens\) read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
+            "a token answer is filled, with the input split, its cache-read share, and the largest interaction");
+        // A counted interaction without the split: said, never a cache share over the others given as the period's.
+        const unsplit = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined, tokens: { total: 11000, interactions: 3, withTokens: 2, splitRecorded: 1 } });
+        assert.match(unsplit.answerBlock, /\n- \*\*Input and output:\*\* not split: Copilot didn't record where input came from for 1 of 2 counted interactions, so WIRE doesn't give the cache share\./);
+        assert.doesNotMatch(unsplit.answerBlock, /read from cache/);
         assert.match(plain.reading.rule, /^Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once/, "the other reading is said once, in the answer's own first line");
         // No interaction with a token count: a ready answer that it's unknown, never "0 tokens".
         const none = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined, tokens: { total: null, interactions: 2, withTokens: 0 } });
@@ -5015,6 +5019,56 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         assert.ok(!JSON.stringify(result).includes("everyGroup"), "every group stays out of what's sent");
         complete = false;
         assert.equal((await evidence.compareScopes({ a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" } })).groupChange.status, "unavailable", "no claim from the listed ten alone");
+    } finally { await server.close(); }
+});
+
+test("an overview of why calls failed is answered from the first read, saying how much of the failures its groups cover; a question for every failure still reads every part", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.equal(calendarWeek("wire_find_failures", { days: 30 }, "What are the main reasons my Work IQ calls failed this year?", {}).overviewAsked, true);
+    assert.equal(calendarWeek("wire_find_failures", { days: 30 }, "Where do most of my Work IQ failures come from?", {}).overviewAsked, true);
+    assert.equal(calendarWeek("wire_find_failures", { days: 30 }, "List every Work IQ failure this year with its error.", {}).overviewAsked, undefined);
+    const group = (tool, count, message, n) => ({ tool, operation: `/op${n}`, kind: "service", count, when: "Dec 2", message, codes: [], evidenceUrl: `http://127.0.0.1:4000/request?record=g${n}` });
+    const result = { period: { from: "2026-01-01", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 1000, succeeded: 700, failed: 300 }, wireUrl: "http://127.0.0.1:4000/analyze?outcomes=failure",
+        say: { phrases: { failed: "30% (300 of 1,000 Work IQ tool calls) failed" } },
+        failedByTool: [{ tool: "workiq-fetch", count: 200, reasons: [{ title: "Service error", count: 200 }] }, { tool: "workiq-ask", count: 100, reasons: [{ title: "Timed out", count: 100 }] }],
+        groups: [group("workiq-fetch", 60, "Internal error.", 1), group("workiq-ask", 40, "Timed out.", 2)], otherGroups: [group("workiq-fetch", 20, "Bad gateway.", 3)],
+        pages: { page: 1, of: 10, next: 2, groups: 140 } };
+    const overview = guide("wire_find_failures", { days: 365, overviewAsked: true }, result);
+    assert.match(overview.answerBlock, /These 3 of the 140 failure groups hold 40% \(120 of 300\) of the failed calls; the totals above count every failed call\.\n\[All 140 failure groups/);
+    assert.match(overview.answer, /Reply now from this result; read the other parts only if the user asks for every failure\./);
+    assert.doesNotMatch(overview.answer, /call wire_find_failures again/);
+    const every = guide("wire_find_failures", { days: 365 }, result);
+    assert.match(every.answer, /call wire_find_failures again with the same input and page 2/, "every failure still reads every part");
+    assert.doesNotMatch(every.answerBlock, /These 3 of the 140 failure groups/);
+});
+
+test("a failure group in brief from several requests names its latest request in full with only that request's IDs, and counts the rest", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const row = (scenarioId, toolCallId, startedAt, tool, requestId) => ({ scenarioId, sourceSessionId: "chat-1", toolCallId, startedAt, tool, endpoint: { path: `/${tool}` }, outcome: "failure", status: 500,
+        workload: "Files", sourceOrigin: "app", promptAuthor: "user", responseModel: "m-1", failureReading: { status: 500, message: `${tool} failed.`, codes: [], ...(requestId && { requestId }) } });
+    const call = toolCallId => ({ toolCallId, toolSucceeded: false, failureEvidence: { reason: "error-code-recorded", code: "failure", diagnostic: { status: "recorded", code: "failure", message: "x" } }, resultEvidence: { statusCode: 500 } });
+    // Nine busier groups from one request, then the smallest group, interleaved: request A at 6:00, request B at 7:00, request A again at 7:30.
+    const busy = Array.from({ length: 9 }, (_, n) => [0, 1, 2, 3].map(k => row("1", `t${n}c${k}`, `2026-12-03T05:${String(n * 4 + k).padStart(2, "0")}:00Z`, `workiq-t${n}`)));
+    const rows = [...busy.flat(), row("2", "a1", "2026-12-03T06:00:00Z", "workiq-mixed", "id-a"), row("3", "b1", "2026-12-03T07:00:00Z", "workiq-mixed", "id-b"), row("2", "a2", "2026-12-03T07:30:00Z", "workiq-mixed", "id-a2")];
+    const scenario = (id, text, asked, ids) => ({ scenarioId: id, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, toolCalls: ids.map(call), sourceHost: "copilot-app",
+        originalModel: { status: "recorded", value: "m-1" }, userPrompt: { text, sourceTimestamp: asked, provenance: "human-authored", authorship: { actor: "user" } } });
+    const data = { revision: 1, modelNames: { "m-1": "Claude Opus 5.5" }, scenarios: [scenario("1", "Busy request", "2026-12-03T05:00:00Z", busy.flat().map(item => item.toolCallId)),
+        scenario("2", "Request A", "2026-12-03T05:59:00Z", ["a1", "a2"]), scenario("3", "Request B", "2026-12-03T06:59:00Z", ["b1"])],
+        analytics: { unit: "Work IQ tool calls", totals: { total: rows.length, success: 0, failure: rows.length, unknown: 0, successRate: { percent: 0 } }, calls: rows } };
+    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {} : data)); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        let line = null;
+        for (let page = 1; page && !line; ) {
+            const result = await toolResult("wire_find_failures", { days: 7, page }, () => evidence.findFailures({ days: 7, page }));
+            line = String(result.guided.answerBlock).split("\n").find(text => text.includes("workiq-mixed")) ?? null;
+            page = result.guided.pages?.next ?? null;
+        }
+        assert.ok(line, "the mixed group is in brief");
+        assert.match(line, /Request: 2 requests, the one with the latest failing call: "Request A" .* · failed at Dec 3, 6:00:00 AM, Dec 3, 7:30:00 AM · Work IQ request IDs id-a, id-a2 \[Open in WIRE\]\([^)]*0+2\); the other 1 on the cards in WIRE/);
+        assert.doesNotMatch(line, /id-b|no Work IQ request ID recorded/, "never another request's ID beside it, and never \"none recorded\"");
     } finally { await server.close(); }
 });
 
