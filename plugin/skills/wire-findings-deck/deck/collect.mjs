@@ -240,14 +240,17 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
 
     // The period's last day is still under way when it is today on WIRE's clock (its time zone): its counts aren't final.
     const todayThere = new Intl.DateTimeFormat("en-CA", { timeZone: period.timeZone || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    const otherDays = { "last week": 7, "last month": 30 }[input.period?.toLowerCase()];
     return {
         period: { from: period.from, to: period.to, timeZone: period.timeZone },
+        ...(otherDays && { alternative: { days: otherDays, from: shiftDay(todayThere, 1 - otherDays), to: todayThere } }),
         ...(period.from <= todayThere && todayThere <= period.to && { openDay: todayThere }),
         visibleOnly,
         totals,
         interactions,
         failedPhrase: totals ? phrase(totals.failed, totals.calls, "Work IQ tool calls") : null,
         baseline,
+        baselineEmpty: (before.totals ?? before.visibleOnly?.totals)?.calls === 0,
         change: baseline && totals ? tenth(totals.successPercent - baseline.successPercent) : null,
         problems: problem && problem.eligible ? { interactions: problem.interactions ?? problem.count, of: problem.eligible,
             phrase: phrase(problem.interactions ?? problem.count, problem.eligible, "interactions") } : null,

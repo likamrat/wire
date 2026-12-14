@@ -144,6 +144,7 @@ export function createCompletionGuard() {
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
     let closing = null, breakdown = null;
+    const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
@@ -201,6 +202,7 @@ export function createCompletionGuard() {
             answerLog.delete(turn - 2);
             confirmed = [];
             looked = wireTurn = false; pending = closing = breakdown = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
         },
@@ -265,14 +267,19 @@ export function createCompletionGuard() {
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
                     // A saved deck opens beside the chat first, where the app has canvases.
-                    if (toolName === "wire_save_findings_deck" && sent?.canvasInput) pending = DECK_TURN;
+                    if (toolName === "wire_save_findings_deck" && sent?.saved && sent.canvasInput?.deck) {
+                        unopened.add(sent.canvasInput.deck);
+                        pending = DECK_TURN;
+                    }
                     // Failure lines are each a whole record (what was asked, who wrote it, the model, the chat, the failure times, the
                     // request IDs, the step and the link): said every time, so no short bullets of the agent's own stand in for them.
                     if (Array.isArray(sent?.parts) && sent.parts.some(part => part?.line)) pending = `${pending} ${PARTS_WHOLE}`;
                 }
             }
-            // The deck is open: what's left is the reply.
-            if (toolName === "open_canvas" && pending === DECK_TURN) pending = REPLY_TURN;
+            if (toolName === "open_canvas" && toolArgs?.canvasId === "wire" && unopened.delete(toolArgs.input?.deck)) {
+                // Only request a display for a file not attempted yet. Never repeat a save or retry a refused open.
+                pending = unopened.size ? DECK_TURN : REPLY_TURN;
+            }
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) { wireTurn = true; owed = false; }
             // The WIRE agent's lookup started WIRE's first setup: when the agent told the user (the one setup line), Copilot adds
@@ -289,6 +296,8 @@ export function createCompletionGuard() {
             const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
             const wireCanvas = toolName === "open_canvas" && toolArgs?.canvasId === "wire";
             if (!wireStep && !wireCanvas) return undefined;
+            if (unopened.size && pending === DECK_TURN && (unopened.size > 1 || wireCanvas))
+                return { additionalContext: `If open_canvas is available, show each remaining saved deck once before replying, using canvasId "wire", instanceId "wire-deck" and these inputs in turn: ${[...unopened].map(deck => JSON.stringify({ deck })).join(", ")}. Never save again. Give each full saved path in the reply, not these inputs.` };
             // A later question in a no-agent chat gets WIRE's answer guidance here, at its first WIRE step, once.
             const lead = owed ? `${ANSWER_IN_REPLY} ` : "";
             owed = false;

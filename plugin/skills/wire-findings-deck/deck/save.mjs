@@ -33,7 +33,9 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
         catch (error) { if (error.code !== "EEXIST" || attempt >= 50) throw error; }
     }
     const headline = [...new Set(deck.titles.slice(1).map(title => `- ${title.replace(/^[^:]+: /, "")}`))];
-    const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`, "", ...headline,
+    const other = findings.alternative;
+    const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`,
+        ...(other ? [`I used the previous calendar ${other.days === 7 ? "week" : "month"}, not the last ${other.days} days (${rangeLabel(other.from, other.to)}).`] : []), "", ...headline,
         ...(findings.totals.failed ? [] : [`- No Work IQ call failed, so the deck has no failure slides${nextSteps ? " and no What you can do slide" : ""}`]), "", "Nothing was saved in WIRE."].join("\n");
     return {
         saved: true, file, slides: deck.slides, slideTitles: deck.titles,

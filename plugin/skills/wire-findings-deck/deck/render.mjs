@@ -131,8 +131,11 @@ export function errorsOf(groups, { messages = false } = {}) {
     for (const group of groups) {
         const message = messages ? messageOf(group) : null, label = messages ? labelOf(group, message ?? "") : null;
         // A message with no code or status is the title itself; a long one leads with its opening and continues beneath, whole.
-        const lead = messages && message && !label ? leadOf(message) ?? message : null;
-        const reason = lead ?? reasonOf(group), rest = lead ? message.slice(lead.length).trim() || null : message;
+        const status = !label && message?.length > MESSAGE_ROOM && /\bHTTP \d{3}\b/i.exec(message)?.[0];
+        const lead = messages && message && !label && !status ? leadOf(message) ?? message : null;
+        const detail = status && /\breason:\s*([^.;]{1,70})(?:[.;]|$)/i.exec(message)?.[1];
+        const reason = status ? `Message mentions ${status}${detail ? ` · ${detail}` : ""}` : lead ?? reasonOf(group);
+        const rest = lead ? message.slice(lead.length).trim() || null : message;
         const key = `${reason ?? `note:${noteOf(group)}`}\u0000${message ?? ""}`;
         const entry = byText.get(key) ?? { reason, message: rest, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind, missing: new Map() };
         if (!entry.places.includes(opLabel(group))) entry.places.push(opLabel(group));
@@ -269,7 +272,7 @@ function glance(f, k) {
         : change <= -1 ? "Work IQ calls succeeded less often than before"
         : change >= 1 ? "Work IQ calls succeeded more often than before" : "Work IQ calls succeeded about as often as before";
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.${f.totals.failed ? "" : " None failed."}`), "lede", { color: c.muted, max: R }));
+    b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.${f.totals.failed ? "" : " None failed."}${f.baselineEmpty ? " No recorded calls in the preceding period to compare with." : ""}`), "lede", { color: c.muted, max: R }));
     const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
         lines: [`(${f.totals.succeeded} of ${f.totals.calls} Work IQ tool calls)`],
         // The baseline drops its year only when it shares one with the period; across a new year both keep theirs.
@@ -340,8 +343,7 @@ function errorList(k, x, y, w, bottom, entries) {
     for (const entry of entries) y += compact ? errorEntry(k, x, y, w, compactOf(entry)) + 6 : errorEntry(k, x, y, w, entry) + 16;
 }
 const ENTRY = 51;
-// Every kind of failure as one equal card: six to a slide (two rows of three), or three to a slide when a card's errors
-// need the full height; more kinds continue on the next slide in the same grid. Each recorded message is shown whole: a
+// Use wider cards when they prevent a split, and fill a short last row across the slide. Each recorded message is shown whole: a
 // kind whose errors need more than one full-height card continues in the next card, and a message longer than a whole
 // card continues there too. Returns one slide per page.
 function bad(f, kitFor) {
@@ -375,19 +377,21 @@ function bad(f, kitFor) {
         return cards;
     };
     let cols = Math.min(3, f.kinds.length), cards = cardsAt(cols);
-    if (Math.min(3, cards.length) !== cols) { cols = Math.min(3, cards.length); cards = cardsAt(cols); }
-    const w = (R - L - gap * (cols - 1)) / cols;
-    // Six to a slide when every card's errors fit two rows; cards whose errors need more room get a slide of three
-    // full-height cards. Cards on one slide always share one size.
-    const fitsTwoRows = group => group.every(card => listFits(w - 2 * p, card.entries, heightFor(2) - 128));
+    if (cols === 3 && cards.some(card => card.continued)) {
+        const wider = cardsAt(2);
+        if (wider.length < cards.length) { cols = 2; cards = wider; }
+    }
+    const width = n => (R - L - gap * (n - 1)) / n;
+    // Use a second row only when all its entries fit. Cards on one slide always share one size.
+    const fitsTwoRows = group => group.every(card => listFits(width(cols) - 2 * p, card.entries, heightFor(2) - 128));
     const pages = [];
     for (let at = 0; at < cards.length; ) {
-        const six = cards.slice(at, at + 6);
-        const take = cards.length > 3 && six.length > 3 && fitsTwoRows(six) ? six.length : Math.min(3, cards.length - at);
+        const batch = cards.slice(at, at + 2 * cols);
+        const take = batch.length > cols && fitsTwoRows(batch) ? batch.length : Math.min(cols, batch.length);
         pages.push(cards.slice(at, at + take)); at += take;
     }
     return pages.map((group, page) => {
-        const rows = Math.ceil(group.length / cols), h = heightFor(rows);
+        const rows = Math.ceil(group.length / cols), h = heightFor(rows), w = width(Math.min(group.length, cols));
         const k = kitFor(page);
         const b = k.out = [k.header(page ? "The bad, continued" : "The bad")];
         b.push(k.t(L, 190, esc(hero), "hero", { max: R }));

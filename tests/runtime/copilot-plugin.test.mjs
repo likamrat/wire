@@ -3860,6 +3860,12 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.match(result.answer, /^Required when open_canvas is one of your tools: first call open_canvas with canvasId "wire", instanceId "wire-deck" and input `canvasInput`.*Without open_canvas, skip this step\. `canvasInput` is for that call only: never write it, or any canvas input, into a reply/);
         assert.match(guard.postToolUse({ toolName: "wire_save_findings_deck", toolArgs: {}, toolResult: sent }).additionalContext, /^If open_canvas is one of your tools, first open the saved deck/);
         assert.doesNotMatch(guard.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire", input: result.canvasInput }, toolResult: { textResultForLlm: "{}" } }).additionalContext, /open_canvas/, "once open, only the reply is left");
+        const pair = createCompletionGuard();
+        for (const deck of [result, again]) pair.postToolUse({ toolName: "wire_save_findings_deck",
+            toolResult: await toolResult("wire_save_findings_deck", {}, () => deck) });
+        const opened = deck => pair.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire", input: deck.canvasInput }, toolResult: { resultType: "success" } });
+        assert.ok(opened(again).additionalContext.includes(result.canvasInput.deck), "opening one file leaves the other saved file to show");
+        assert.doesNotMatch(opened(result).additionalContext, /open_canvas/);
         const shown = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => null, readDeck: async name => name === path.basename(result.file) ? readFileSync(result.file, "utf8") : null });
         try {
             const deckUrl = await shown.deckUrl(path.basename(result.file));
@@ -3878,6 +3884,8 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
         const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
         const at = new Date("2026-12-03T20:00:00");
+        const calendar = await saveFindingsDeck(wire.evidence, { period: "last month" }, { directory: () => directory, now: () => at });
+        assert.match(calendar.answerBlock, /calendar month.*last 30 days/i);
         assert.deepEqual(deckRange({ from: "2026-10-01" }, at), { from: "2026-10-01", to: "2026-12-03" }, "since a date runs to today");
         assert.deepEqual(deckRange({ to: "2026-11-15" }, at), { from: "2026-10-17", to: "2026-11-15" }, "until a date is the 30 days ending on it");
         assert.deepEqual(deckRange({ days: 365 }, at), { days: 365 });
@@ -4139,6 +4147,15 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.match(burst.html, /Work IQ calls succeeded less often than before/);
     // With no earlier period to compare, the headline is percentage first with its count, as WIRE's widgets read.
     assert.ok(renderDeck({ ...base, baseline: null, change: null }, assets).titles.includes("At a glance: 80% (32 of 40) of Work IQ calls succeeded"));
+    const detail = `Transport: ${"internal carrier ".repeat(40)}HTTP 502 Bad Gateway: reason: peer disconnected`;
+    const kinds = ["a", "b", "c", "d"].map(kind => ({ kind, label: `Group ${kind}`, calls: 2 }));
+    const cards = renderDeck({ ...base, baseline: null, change: null, baselineEmpty: true, kinds,
+        failureGroups: kinds.map(({ kind }) => ({ kind, tool: `tool-${kind}`, count: 2, when: "Dec 2", message: kind === "d" ? detail : "Failed." })) }, assets);
+    assert.match(cards.html, /No recorded calls in the preceding period/);
+    const longSlide = cards.html.split('<svg class="slide"').find(slide => slide.includes("internal carrier"));
+    assert.ok(longSlide.indexOf("Message mentions HTTP 502 · peer disconnected") >= 0 && longSlide.indexOf("Message mentions HTTP 502") < longSlide.indexOf("internal carrier"));
+    assert.match(longSlide, /data-max="14\d\d[^"]*">Transport:/, "a lone card uses the slide width");
+    assert.ok(longSlide.replace(/<[^>]+>/g, "").replace(/\s+/g, "").includes(detail.replace(/\s+/g, "")));
     assert.equal(burst.html.slice(burst.html.indexOf("The bad:"), burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " ").split(">HTTP 404<").length - 1, 1, "one error on several tools reads once, without the MCP server's ID");
     // A pattern WIRE named only by its place takes the status of the failure group of the same calls.
     assert.match(burst.html.slice(burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " "), />HTTP 404</);
