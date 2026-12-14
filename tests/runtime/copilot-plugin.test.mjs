@@ -4860,6 +4860,12 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const failedPhrase = { totals: { failed: 4 }, period, say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } }, answerBlock: "40% (4 of 10 Work IQ tool calls) failed" };
     assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
     assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason: Blocked 75% \(3\)\.$/);
+    // About one failure, the close is what WIRE recorded for it; about a recorded value, that value: never the day's failure rate.
+    const oneFailure = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 8, succeeded: 7, failed: 1 },
+        groups: [{ tool: "tool-x", kind: "delivery", kindTitle: "Not delivered", when: "Dec 3", count: 1, message: "Invented transport error.", requestId: "00000000-0000-4000-8000-000000000001", requestIds: ["00000000-0000-4000-8000-000000000001"], evidenceUrl: "http://127.0.0.1:4999/request?record=x" }] });
+    assert.equal(closingOf("wire_find_failures", oneFailure), "tool-x, Dec 3: Not delivered, recorded \"Invented transport error.\"");
+    const idAsked = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03", valueAsked: ["requestId"] }, { ...oneFailure, groups: oneFailure.groups.map(group => ({ ...group, message: "Invented transport error." })) });
+    assert.match(closingOf("wire_find_failures", idAsked), /^Work IQ request IDs? WIRE recorded: 00000000-0000-4000-8000-000000000001 /);
     // A request read: a general question closes on its share of calls that completed; a specific one on its own line, or none.
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const request = { runEnding: "Stopped: you stopped it", say: { phrases: { "this request": "66.7% (2 of 3) completed" } }, answerBlock: "x\n- Tool calls completed in this request: 66.7% (2 of 3)" };

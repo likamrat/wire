@@ -1230,9 +1230,15 @@ export function closingOf(tool, out, input = {}) {
     const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `most from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
     const main = !reasons.length ? null : leading.length === 1 ? `main reason: ${leading[0].text}` : `main reasons, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
+    // A failures answer about one recorded value (a request ID, a code, a time) closes on that value; about one failure, on what WIRE
+    // recorded for it: never on the day's failure rate, which answers a different question.
+    const valueLine = typeof out.askedLines === "string" ? clean(out.askedLines.split("\n")[0]) : null;
+    const onlyPart = Array.isArray(out.parts) && out.parts.length === 1 && !out.otherParts && out.parts[0]?.head ? out.parts[0] : null;
+    const quoted = text => text.length <= 140 ? text : `${text.slice(0, 140).replace(/\s+\S*$/, "")}…`;
+    const oneFailure = onlyPart && `${onlyPart.head}: ${onlyPart.kindTitle ? `${onlyPart.kindTitle}, ` : ""}${onlyPart.recorded && !NO_TEXT.has(onlyPart.recorded) ? `recorded "${quoted(onlyPart.recorded)}"` : onlyPart.recorded ?? "no message recorded"}`;
     const own = {
-        wire_find_failures: () => out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
-            : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null,
+        wire_find_failures: () => valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
+            : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
         wire_query: () => typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : asked ? clean(asked) : out.askedLine ? clean(out.askedLine) : p.overall ? lead(p.overall) : null,
         wire_trends: () => overall ? lead(overall) : null,
         wire_compare: () => thin ?? p.change ?? null,
@@ -1264,7 +1270,7 @@ export function closingOf(tool, out, input = {}) {
     // A request read has no general fallback: its figure lines (the share of calls that completed) answer none of its questions.
     const sentence = [own, (own === null || !said(own)) && tool !== "wire_get_interaction" ? first() : null].find(text => text && said(text));
     const line = sentence?.replace(/\s*\n+\s*/g, " ");
-    return line ? (/[.!?]$/.test(line) ? line : `${line}.`) : null;
+    return line ? (/[.!?…]["”]?$/.test(line) ? line : `${line}.`) : null;
 }
 
 // The chart every answer built on this result must include, decided from the result's shape so it reads the
