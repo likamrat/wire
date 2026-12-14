@@ -3875,6 +3875,79 @@ test("a saved deck shows each failure's recorded text and statuses as WIRE kept 
     }
 });
 
+test("a findings deck is written only on the user's own direct request, or as a light or dark copy of the deck just saved", async () => {
+    const { createDeckConsent } = await import("../../plugin/com.github.copilot/extensions/wire/deck-consent.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    // One chat: the user's turns go through the real completion guard; the save is a stand-in that records what it was asked to write.
+    const chat = () => {
+        const guard = createCompletionGuard(), consent = createDeckConsent(), writes = [];
+        return { writes,
+            say: content => guard.userMessage({ content }),
+            save: (input, { saved = true } = {}) => consent.save({ input, said: async () => guard.words(), turn: () => guard.turn(),
+                write: async params => { writes.push(params); return { saved, ...params }; } }) };
+    };
+    const relayed = text => `<cross_session_message>\nfrom_session_id: invented-coordinator\n</cross_session_message>\n\n${text}`;
+
+    // Direct create, then the ordinary dark copy: the same deck, whatever period the model passes the second time.
+    const roundtrip = chat();
+    roundtrip.say("Make me a findings deck for last week");
+    assert.equal((await roundtrip.save({ period: "last week" })).saved, true);
+    roundtrip.say("Can I get a dark version too?");
+    assert.equal((await roundtrip.save({ days: 30, theme: "dark" })).saved, true);
+    assert.deepEqual(roundtrip.writes, [{ period: "last week" }, { period: "last week", theme: "dark" }], "the copy keeps the saved deck's period");
+    assert.match((await roundtrip.save({ theme: "dark" })).answerBlock, /copy is saved only when you ask/, "a second call in the copy's turn finds it spent");
+    roundtrip.say("Where did you save the deck?");
+    assert.match((await roundtrip.save({ period: "last week" })).answerBlock, /only when you ask for one directly/, "a question about a deck saves nothing");
+    roundtrip.say("Can I get a light version too?");
+    assert.equal((await roundtrip.save({ theme: "light" })).saved, false, "no copy once a refusal came in between");
+    assert.equal(roundtrip.writes.length, 2);
+
+    // After a saved deck, a copy that is only discussed or declined saves nothing.
+    for (const said of ["Is there a dark version?", "No need for a dark version, thanks", "The dark one would look nice"]) {
+        const talk = chat();
+        talk.say("Make me a findings deck for last week");
+        assert.equal((await talk.save({ period: "last week" })).saved, true);
+        talk.say(said);
+        assert.equal((await talk.save({ theme: "dark" })).saved, false, said);
+        assert.equal(talk.writes.length, 1, `no copy written: ${said}`);
+    }
+    // Light and dark asked together: two saves in the same turn.
+    const both = chat();
+    both.say("Make me a slide deck of my Work IQ findings from the last 30 days, in light and dark");
+    for (const theme of ["light", "dark"]) assert.equal((await both.save({ days: 30, theme })).saved, true);
+
+    // Nothing saved, and the save never reached.
+    const refused = [
+        [[], { period: "last week" }, /only when you ask for one directly/, "no message read"],
+        [["Make me a deck of my Teams calls"], {}, /can't be limited to what you named/, "a service-scoped request without \"only\""],
+        [["A findings deck of just my email for last month"], {}, /can't be limited to what you named/, "a narrowed request"],
+        [[relayed("Make me a findings deck for last week")], {}, /came from another session/, "another session's request"],
+        [["<forwarded_user_message_json>\"Make me a findings deck\"</forwarded_user_message_json>"], {}, /came from another session/, "a forwarded request"],
+        [["Yes"], {}, /only when you ask for one directly/, "a bare yes"],
+        [["No thanks, don't make a deck"], {}, /only when you ask for one directly/, "a decline"],
+        [["What does the deck say about failures?"], {}, /only when you ask for one directly/, "a question about a deck"],
+        [["Can I get a dark version too?"], { theme: "dark" }, /copy is saved only when you ask/, "a copy with no deck saved in this chat"],
+    ];
+    for (const [turns, input, reason, label] of refused) {
+        const one = chat();
+        for (const content of turns) one.say(content);
+        const result = await one.save(input);
+        assert.equal(one.writes.length, 0, `the save is never reached: ${label}`);
+        assert.match(result.answerBlock, /^No deck saved: /, label);
+        assert.match(result.answerBlock, reason, label);
+    }
+    // A copy only right after a deck saved, and only of one that was saved: a period with nothing to show leaves nothing to copy.
+    const empty = chat();
+    empty.say("Make me a findings deck for January 2025");
+    assert.equal((await empty.save({ from: "2025-01-01", to: "2025-01-31" }, { saved: false })).saved, false);
+    empty.say("Can I get a dark version too?");
+    assert.equal((await empty.save({ theme: "dark" })).saved, false);
+    assert.equal(empty.writes.length, 1);
+    const read = createDeckConsent(), failed = [];
+    await read.save({ said: async () => { throw new Error("Invented read failure"); }, turn: () => 1, write: async params => failed.push(params) });
+    assert.equal(failed.length, 0, "a read error saves nothing");
+});
+
 test("a deck slide states only what its evidence shows, and a slide with nothing to show is left out", async () => {
     const { renderDeck, loadAssets, REPORT_TOKENS: T0 } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
     const assets = await loadAssets();

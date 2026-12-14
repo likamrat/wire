@@ -23,6 +23,7 @@ import { pluginSource } from "./wire-plugin-source.mjs";
 import { createVersionNotice, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
+import { createDeckConsent } from "./deck-consent.mjs";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -108,6 +109,7 @@ const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenC
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire, hiddenCards });
 const completion = createCompletionGuard();
+const deckConsent = createDeckConsent();
 // Set when this plugin runs from a local copy, which Update can't reach (wire-plugin-source.mjs).
 const localCopy = pluginSource();
 
@@ -183,7 +185,9 @@ const handlers = {
     wire_suggest_prompts: () => suggestPrompts({ running: () => findWire(), evidence }),
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
-    wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
+    // Saved only on the user's own direct request for a findings deck in this chat, or a light or dark copy of the deck just saved (deck-consent.mjs).
+    wire_save_findings_deck: input => deckConsent.save({ input, said: async () => completion.words() || await questionFrom(session, completion), turn: () => completion.turn(),
+        write: params => saveFindingsDeck(evidence, params) }),
     // Asks first (wire-version.mjs): it runs only on the user's own yes to its question or update note, read from their turn.
     wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, said: completion.words(), turn: completion.turn(), answers: at => completion.answers(at), chat: session?.sessionId ?? "this chat" })) }),
 };
