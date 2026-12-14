@@ -145,6 +145,8 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
+    // How something changed over time: the answer closes on its first and last period, not the whole period's rate.
+    if (name === "wire_trends" && /\bchang(e|ed|es|ing)\b|\btrend(s|ed|ing)?\b|\bimprov(e|ed|ing)\b|\bget(ting)? (better|worse)\b|\bgot (better|worse)\b/i.test(words ?? "")) input = { ...input, changeAsked: true };
     // A cost or price question: WIRE keeps tokens, not prices, so its answer opens by saying so before the tokens.
     if (name === "wire_trends" && COST_WORDS.test(words ?? "")) input = { ...input, costAsked: true };
     // Tokens per model, author or tool only when the question asks for a split; otherwise the period's total answers it.

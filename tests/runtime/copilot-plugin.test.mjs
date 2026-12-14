@@ -4914,6 +4914,12 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const byTool = (counts) => ({ ...failedPhrase, totals: { failed: counts.reduce((s, n) => s + n, 0) }, failedByTool: counts.map((count, i) => ({ tool: `tool-${i}`, count })) });
     assert.match(closingOf("wire_find_failures", { ...byTool([4, 3, 3]), say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } } }) ?? "", /the largest share from tool-0: 40% \(4 of 10\) of failures/);
     assert.doesNotMatch(closingOf("wire_find_failures", byTool([4, 3, 3])) ?? "", /\bmost from\b/);
+    // A breakdown closes on its largest group and the weakest WIRE names; a token or cost answer on the token total.
+    const tools = guide("wire_query", { days: 30, groupBy: "tool" }, { period, groupBy: "tool", totals: { calls: 24, succeeded: 17, failed: 7 },
+        groups: [{ label: "tool-a", calls: 18, succeeded: 15, failed: 3 }, { label: "tool-b", calls: 6, succeeded: 2, failed: 4 }] });
+    assert.match(closingOf("wire_query", tools, { groupBy: "tool" }), /^Nov 12 to Dec 11: tool-a had the most calls: 75% \(18 of 24\); tool-b went worst: 33\.3% \(2 of 6\) succeeded\.$/);
+    assert.equal(closingOf("wire_trends", { period, tokens: { total: 1234567 }, answerBlock: "**1,234,567 tokens**" }, { costAsked: true }),
+        "WIRE keeps token counts, not prices; Nov 12 to Dec 11: 1,234,567 tokens across interactions that called Work IQ.");
     // About one failure, the close is what WIRE recorded for it; about a recorded value, that value: never the day's failure rate.
     const oneFailure = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 8, succeeded: 7, failed: 1 },
         groups: [{ tool: "tool-x", kind: "delivery", kindTitle: "Not delivered", when: "Dec 3", count: 1, message: "Invented transport error.", requestId: "00000000-0000-4000-8000-000000000001", requestIds: ["00000000-0000-4000-8000-000000000001"], evidenceUrl: "http://127.0.0.1:4999/request?record=x" }] });
@@ -4980,7 +4986,11 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const trended = guide("wire_trends", { from: "2025-12-01", to: "2026-12-11" }, { period: { from: "2025-12-01", to: "2026-12-11", timeZone: "UTC" }, splitBy: "outcome", bucket: "month",
         buckets: months.map(item => item.bucket), series: [{ label: "All", points: months.map(item => item.point) }] });
     assert.match(trended.seriesLines, /\*\*Failed calls by month:\*\*\n- Sep 1–30, 2026: 11\.3% \(18 of 159 Work IQ tool calls\) failed\n- Oct 1–31, 2026: 7\.9% \(11 of 140 Work IQ tool calls\) failed/);
-    assert.equal(closingOf("wire_trends", trended), "Dec 1, 2025 to Dec 11, 2026: 90.3% (270 of 299 Work IQ tool calls) succeeded.");
+    assert.equal(closingOf("wire_trends", trended), "Dec 1, 2025 to Dec 11, 2026: 90.3% (270 of 299 Work IQ tool calls) succeeded; lowest Sep 1–30, 2026: 88.7% (141 of 159) succeeded.", "a rate over time adds its lowest period");
+    // Asked how it changed: its first and last period, as WIRE lists them.
+    const failing = guide("wire_trends", { from: "2025-12-01", to: "2026-12-11", failedAsked: true, changeAsked: true }, { period: { from: "2025-12-01", to: "2026-12-11", timeZone: "UTC" }, splitBy: "outcome", bucket: "month",
+        buckets: months.map(item => item.bucket), series: [{ label: "All", points: months.map(item => item.point) }] });
+    assert.equal(closingOf("wire_trends", failing, { changeAsked: true, failedAsked: true }), "Sep 1–30, 2026: 11.3% (18 of 159) failed; Oct 1–31, 2026: 7.9% (11 of 140) failed.");
     // Models: each one's share of the interactions, and those with no model recorded the same way.
     const models = guide("wire_trends", { measures: ["models"] }, { period, totals: { calls: 212, interactions: 70 }, measures: { models: { overall: [
         { label: "GPT-6 Astra", count: 31, eligible: 70, missing: 7 }, { label: "Claude Opus 5.5", count: 0, eligible: 70, missing: 7 }, { label: "GPT-6.1 Sol", count: 24, eligible: 70, missing: 7 }], daily: [] } } });
@@ -5263,7 +5273,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(lines[1], "- Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings. Seen at WIRE's checks from Dec 4, 8:00 AM UTC to Dec 4, 9:00 AM UTC.");
         assert.equal(lines.at(-1), "- Work IQ SDK: Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.", "said once, after the sources, never a number");
         assert.ok(status.guided.answerBlock.startsWith("**Work IQ plugin by source"), "the answer leads with what was asked");
-        assert.equal(status.guided.closingSentence, "Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.");
+        assert.equal(status.guided.closingSentence, "Copilot app: no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available; Copilot CLI in WSL: plugin 3.1.0, MCP server on at https://workiq.example.test/mcp.", "every source, each in a few words");
         assert.equal(status.guided.status.sources["cli-wsl"].workIq, undefined, "the readings themselves stay out of the result");
         // An SDK question closes on the SDK sentence, never on a plugin version that would read as the SDK's.
         const noSdk = "Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.";

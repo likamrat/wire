@@ -1233,6 +1233,24 @@ export function closingOf(tool, out, input = {}) {
     const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `${byTool[0].count * 2 > failedAll ? "most" : "the largest share"} from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
     const main = !reasons.length ? null : leading.length === 1 ? `main reason: ${leading[0].text}` : `main reasons, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
+    // A breakdown (by tool, model or service) closes on the group with the most calls and, when WIRE names one, the weakest group:
+    // the ranking it was asked for, never only the period's overall rate.
+    const ranked = (Array.isArray(out.groups) ? out.groups : []).filter(group => group && Number.isSafeInteger(group.calls) && typeof group.label === "string" && !/^(Other|Several models|Model not recorded|Unknown)$/.test(group.label))
+        .sort((a, b) => b.calls - a.calls);
+    const worst = typeof out.standout === "string" && /\bwent worst\b/.test(out.standout) ? clean(out.standout).replace(/\.$/, "") : null;
+    const breakdown = input.groupBy && out.totals?.calls && ranked.length > 1 && ranked[0].calls > ranked[1].calls
+        ? `${ranked[0].label} had the most calls: ${tenth(ranked[0].calls / out.totals.calls * 100)}% (${ranked[0].calls} of ${out.totals.calls})${worst ? `; ${worst}` : ""}` : null;
+    // A rate over time adds its lowest period; a question about how it changed closes on its first and last period, as WIRE lists them.
+    const lowest = /^- Lowest \w+: ([^;\n]+)/m.exec(out.seriesLines ?? "")?.[1]?.trim();
+    const perPeriod = /\*\*Failed calls by \w+:\*\*\n((?:- [^\n]+\n?)+)/.exec(out.seriesLines ?? "")?.[1]?.trim().split("\n").map(line => line.replace(/^- /, "").replace(/ Work IQ tool calls?\)/, ")")) ?? [];
+    const changed = input.changeAsked && perPeriod.length > 1 ? `${perPeriod[0]}; ${perPeriod.at(-1)}` : null;
+    // A token or cost answer closes on the period's token total (WIRE keeps no prices), never on how input was cached.
+    const tokenTotal = Number.isSafeInteger(out.tokens?.total) && out.tokens.total > 0
+        ? `${input.costAsked ? "WIRE keeps token counts, not prices; " : ""}${when ? `${when}: ` : ""}${out.tokens.total.toLocaleString("en-US")} tokens across interactions that called Work IQ` : null;
+    // Each source's plugin and MCP server setting in a few words, so a question about every place gets every place.
+    const sources = typeof out.workIqLines === "string" ? out.workIqLines.split("\n").filter(line => /^- /.test(line) && !/^- Work IQ SDK:/.test(line)).map(line => clean(line)
+        .replace(/\. Seen at WIRE's checks .*$/, "").replace(/Work IQ plugin \S+ version (\S+) \(plugin (on|off)\)/, (_, version, state) => `plugin ${version}${state === "off" ? " (off)" : ""}`)
+        .replace(/MCP server \S+ at (\S+) over \w+, (on|turned off) in Copilot's MCP settings/, (_, address, state) => `MCP server ${state === "on" ? "on" : "off"} at ${address}`)) : [];
     // A failures answer about one recorded value (a request ID, a code, a time) closes on that value; about one failure, on what WIRE
     // recorded for it: never on the day's failure rate, which answers a different question.
     const valueLine = typeof out.askedLines === "string" ? clean(out.askedLines.split("\n")[0]) : null;
@@ -1242,8 +1260,9 @@ export function closingOf(tool, out, input = {}) {
     const own = {
         wire_find_failures: () => valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
             : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
-        wire_query: () => typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : asked ? clean(asked) : out.askedLine ? clean(out.askedLine) : p.overall ? lead(p.overall) : null,
-        wire_trends: () => overall ? lead(overall) : null,
+        wire_query: () => typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : asked ? clean(asked) : out.askedLine ? clean(out.askedLine)
+            : breakdown && !input.failedAsked && input.about !== "timing" ? lead(breakdown) : p.overall ? lead(p.overall) : null,
+        wire_trends: () => tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_get_interaction: () => (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
@@ -1255,13 +1274,13 @@ export function closingOf(tool, out, input = {}) {
             ?? (input.endingAsked && typeof out.runEnding === "string" ? out.runEnding : null)
             ?? ([input.timingAsked, input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked].some(Boolean) ? null
                 : p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
-        wire_save_findings_deck: () => deck ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck}` : null,
+        wire_save_findings_deck: () => (deck ?? titles.find(Boolean)) ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${deck ?? titles.find(Boolean)}` : null,
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
         wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".")
             : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}".` : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
-            ? sdk ?? (lines => (lines.find(line => /Work IQ plugin \S+ (version|with no version)/.test(line)) ?? lines[0]).replace(/^- /, "").replace(/\. Seen at WIRE's checks .*$/, ""))(out.workIqLines.split("\n"))
+            ? sdk ?? (sources.length ? sources.join("; ") : null)
             : out.answerBlock && typeof out.reading?.interpretation === "string"
             ? out.reading.interpretation.replace(/^(Yes|No)\.\s+/, "").split(/(?<=\.)\s+(?=[A-Z])/).map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part).replace(/\.$/, "")).join("; ") : null,
     }[tool]?.() ?? null;
