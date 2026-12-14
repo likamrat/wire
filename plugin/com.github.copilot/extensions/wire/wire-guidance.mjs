@@ -133,14 +133,16 @@ const READING = "Required: the answer opens with its finding (the result or figu
     + "\"errors\" as failed calls or interactions with a problem), that reading line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
     + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
-// The lines for one recorded dimension a period question asks about: paging and fetching again whole; for how requests ran, the line
-// on how many were kept, then only the lines about the dimension asked (never endings for a question about trims, say).
+// Keep gaps with the requested measure, not the default service ranking or a different measure's coverage.
 const DIMENSION_LINE = { endings: /How they ended/, endedBy: /Who ended/, changes: /trimmed|switched/, agents: /^- Agents/ };
-function dimensionLines(dimension, result) {
-    if (dimension === "fetch") return result.fetchLines ?? null;
+function dimensionLines({ dimension, afterAsked }, result) {
+    if (dimension === "fetch") return result.fetchLines?.split("\n").filter(line => !afterAsked || !line.startsWith("- Next-page marker")).join("\n");
     const lines = String(result.runFactLines ?? "").split("\n").filter(Boolean), want = DIMENSION_LINE[dimension];
     const own = want ? lines.filter(line => want.test(line)) : [];
-    return own.length ? [lines[0], ...own.filter(line => line !== lines[0])].join("\n") : result.runFactLines ?? null;
+    if (!own.length) return null;
+    if (dimension !== "agents" && result.runFacts?.notKept?.count) own.push(`- Run history wasn't kept for ${result.runFacts.notKept.text} of ${result.runFacts.interactions} requests.`);
+    if (dimension === "endings" && own.some(line => /no end recorded/i.test(line))) own.push("- A missing ending doesn't tell us whether the request finished or stopped.");
+    return own.join("\n");
 }
 const EMPTY_READING = "Required: answerBlock opens with what WIRE found for the period (no Work IQ activity, with its dates), then its reading line: write them as written, in that order, and no reading line of your own.";
 const READY_READING = "Required: answerBlock opens with the finding, then this answer's reading line, already naming any other reading: write both as written, in that order, and no line of your own about how you read the question. "
@@ -479,21 +481,20 @@ function copilotAnswer(input, result) {
     const of = (n, whole) => `${pct(n, whole)}% (${n})`, plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
     const asked = new Set(input.copilotAsked), parts = [reading];
     const coverage = ["file", "context", "failure", "limits"].some(topic => asked.has(topic));
-    if (coverage) {
-        parts.push(`WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
+    const coverageLine = coverage && (`WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
-    }
     const sf = f.savedToFile, fl = f.chatFullness, fa = f.failures, ch = f.chats;
     const yes = input.copilotYesNo ? (sf.count ? "Yes: " : "No: ") : "";
     // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
     const lim = f.limits;
     if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
         lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens${lim.recorded?.text ? `, recorded on ${lim.recorded.text} of the calls with Copilot's details` : ""}.` : "**Context window:** Copilot recorded none for these calls."].join("\n"));
+    if (asked.has("file") && f.kept.count && sf.count && sf.meaning && !yes) parts.push(sf.meaning);
     if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${sf.text} of the ${plural(sf.of, "call")} with Copilot's details.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${item.text} of them`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
         ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`] : []),
-        sf.meaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details.`);
+        yes && sf.meaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details.`);
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
         + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + "."
         : "**How full the chat was:** Copilot recorded it for none of these calls.");
@@ -518,12 +519,12 @@ function copilotAnswer(input, result) {
             `- Marked by Copilot's service as part of an experiment: ${ex.on.text}`, `- Not marked, or not reported: ${ex.offOrNotReported.text}`,
             ...(ex.notAvailable.count ? [`- No signal recorded: ${ex.notAvailable.text}`] : []),
             `${ex.meaning ?? "Copilot records whether its service marked each AI request as part of an experiment, never which experiment."} "Not marked" doesn't rule one out.`].join("\n"));
-    return { ...base, answerBlock: parts.join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6),
+    return { ...base, answerBlock: [...parts, coverageLine].filter(Boolean).join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6),
         // The answer's finding for the closing sentence: the first figure after the reading and coverage lines, never coverage itself. A
         // finding that is one item of a list (each Copilot version, each effort setting) is the whole list under its heading, never one item.
         ...((finding => finding && { finding })((() => {
             const plainLine = line => line.replace(/\*\*/g, "").replace(/^[-•]\s*/, "").trim();
-            for (const part of parts.slice(coverage ? 2 : 1)) {
+            for (const part of parts.slice(1)) {
                 const lines = part.split("\n"), at = lines.findIndex(line => /\d+(?:\.\d+)?% \(/.test(line));
                 if (at < 0) continue;
                 const items = lines.filter(line => /^- /.test(line));
@@ -598,11 +599,15 @@ const guides = {
     },
 
     wire_query(input, result) {
-        if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) {
-            // Fetching again after a result saved to a file (or a trim) is asked about the repeats: their lines lead, Copilot's facts follow.
-            const answer = copilotAnswer(input, result), lines = input.dimension && dimensionLines(input.dimension, result);
-            return lines && typeof answer.answerBlock === "string" ? { ...answer, answerBlock: `${lines}\n\n${answer.answerBlock}` } : answer;
+        if (input.dimension && (result.totals?.calls || result.visibleOnly?.totals?.calls)) {
+            const lines = dimensionLines(input, result);
+            const reading = `Work IQ activity${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.`;
+            const missing = result.fetchPatternsWithheld || result.runFactsWithheld
+                ? "WIRE can't show these details while activity is hidden." : "WIRE has no recorded details for this measure.";
+            return { countsOnly: true, noChart: !lines || input.afterAsked, reading: { interpretation: reading }, answerBlock: [lines || missing, reading].join("\n\n"),
+                answer: "Give the requested measure and its limits as written. Missing or partial history never rules an event out." };
         }
+        if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
         const period = result.period;
         // A model the question names comes first, so the answer leads with the one asked about.
         const named = group => namedModel(input, group);
@@ -614,7 +619,7 @@ const guides = {
         // Calls per period asked for (not how they went): each period's calls lead, with no breakdown or failure list nobody asked for.
         const counting = Boolean(input.countsAsked && input.bucket) && !timing && !outcomesExcludeSuccess(result) && (result.timeSeries?.points?.length ?? 0) > 1;
         // A question about one recorded dimension (paging, endings, trims, agents) gets that dimension's lines, never a failure report it didn't ask for.
-        const why = timing || counting || input.dimension ? null : failureLines(result.failures);
+        const why = timing || counting || input.dimension || input.breakdownOnly ? null : failureLines(result.failures);
         // One line per group the chart shows, its share of the calls and how they went, so the text answers the breakdown itself.
         const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         // With failures, each group's share of them too, so a "by model" or "by tool" failure report opens with its summary.
@@ -690,7 +695,7 @@ const guides = {
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label}${toServices(input, result) ? ` calls${toServices(input, result)}` : ""} ${when(period.from, period.to)}?`,
-                top && period.from !== period.to && (scoped(input, result) ? `How did my ${callsOf(input, result)} change day by day ${when(period.from, period.to)}?`
+                top && result.groupBy !== "model" && period.from !== period.to && (scoped(input, result) ? `How did my ${callsOf(input, result)} change day by day ${when(period.from, period.to)}?`
                     : `How did my Work IQ activity change day by day ${when(period.from, period.to)}?`),
             ]),
         };
@@ -895,12 +900,15 @@ const guides = {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
+        const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked,
+            input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked].some(Boolean);
         return {
-            present: [failed.length && DIAGNOSIS,
+            focused,
+            present: [focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
-                result.copilotNotes && ([input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked].some(Boolean)
+                result.copilotNotes && (focused || failed.length
                     ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
-                result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it. " + WORKIQ_SETTINGS,
+                !input.unkeptAsked && result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it. " + WORKIQ_SETTINGS,
                 result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 result.experimentLines && "Required: the question is about an experiment, so give `experimentLines` as written, one per Work IQ call: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
@@ -909,7 +917,7 @@ const guides = {
                 input.reasoningAsked && "Required: the question asks why Copilot called Work IQ or for the model's reasoning, so open the reply with `reasoningLine` as written, then the skills `runLines` lists and the calls in order, with any call description (`copilotIntention`) quoted as Copilot's note. Never a reason of your own for why Copilot called Work IQ.",
                 RUN_FACTS].filter(Boolean).join(" "),
             ...(input.reasoningAsked && { reasoningLine: REASONING_LINE }),
-            suggestions: take([
+            suggestions: focused ? [] : take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
                 tools[0] && day && `How did my ${tools[0]} calls go from ${label(shift(day, -6))} to ${label(day)}?`,
             ]),
@@ -949,6 +957,11 @@ const guides = {
         const mustContain = [/^(Yes|No)\b/.exec(verdict)?.[1], clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
         const counted = Boolean(unread) && /\d/.test(unread);
         // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
+        if (workIqFirst) {
+            const lines = result.workIqLines.split("\n").filter(line => input.sdkAsked || !line.startsWith("- Work IQ SDK:")).join("\n");
+            return { answerBlock: `${WORKIQ_HEAD}\n${lines}`,
+                answer: `Give only the requested settings from \`workIqLines\` for each source, not collection status or chat coverage. Include the SDK line only when asked about the SDK. ${WORKIQ_SETTINGS}` };
+        }
         if (input.supporting) return {
             present: "This is a supporting check for the question you're already answering, not its answer. Don't say whether WIRE is up to date, don't open with it, and don't quote its times "
                 + `unless the answer depends on how current the data is (an empty or very recent period); then one clause, after the answer: "WIRE last looked for new activity on ${times.lastChecked ?? "a time WIRE didn't record"}". `
@@ -956,11 +969,11 @@ const guides = {
             suggestions: [],
         };
         return {
-            answerBlock: workIqFirst ? `${WORKIQ_HEAD}\n${result.workIqLines}\n\n${answerBlock}` : answerBlock, mustContain,
+            answerBlock, mustContain,
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
-            answer: `Required: write the reply yourself: ${workIqFirst ? `open with \`${WORKIQ_HEAD}\` and every line of \`workIqLines\` as written (each source's Work IQ plugin, version and address, and the checks that saw them; a source with no plugin is never said to have no Work IQ; ${WORKIQ_SETTINGS}), then ` : ""}${workIqFirst ? "" : "open with "}\`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
+            answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },
@@ -1264,7 +1277,8 @@ export function closingOf(tool, out, input = {}) {
         const after = input.dimension === "fetch" && input.afterAsked ? lines.filter(line => /\bcame after\b/.test(line)) : [];
         if (after.length) return after.map(clean).join("; ");
         const want = { fetch: /repeating an operation/i, endings: /\bend/i, endedBy: /\bwho\b|ended by/i, changes: /trim|switch/i, agents: /agent/i }[input.dimension];
-        return lines.find(line => want?.test(line)) ?? lines[0] ?? null;
+        if (input.dimension === "changes") return dimensionLines(input, out)?.split("\n").map(clean).join("; ") || null;
+        return lines.find(line => want?.test(line)) ?? null;
     })();
     // Calls per period: the total and the busiest period, as the answer's own "Busiest" line gives it.
     const busiest = (match => match && Number.isSafeInteger(out.totals?.calls) ? `${out.totals.calls.toLocaleString("en-US")} Work IQ tool calls; the busiest ${match[1]} was ${match[2]}, with ${match[3]}) of them` : null)(
@@ -1334,14 +1348,14 @@ export function closingOf(tool, out, input = {}) {
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
         wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
             : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
-        wire_query: () => (input.dimension && asked ? clean(asked) : null) ?? (typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : asked ? clean(asked) : out.askedLine ? clean(out.askedLine) : null)
+        wire_query: () => input.dimension ? (asked ? clean(asked) : NONE) : (typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : out.askedLine ? clean(out.askedLine) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
             ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
         wire_trends: () => tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
         wire_compare: () => thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
-        wire_get_interaction: () => (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
+        wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? ids(out.idLines) : null)
             ?? (input.reasoningAsked && typeof out.reasoningLine === "string" ? out.reasoningLine : null)
             ?? (input.failureAsked ? whyFailed : null) ?? (input.pageAsked ? pageLines : null)
@@ -1733,7 +1747,7 @@ function askedDimension(tool, input, result) {
     if (!Object.hasOwn(result, "runFacts") && !result.runFactsWithheld) return undefined;
     const s = result.runFacts, kept = s?.kept?.count ?? 0, notKept = s?.notKept?.count ? `; not kept for ${s.notKept.count} requests` : "";
     if (!kept) return null;
-    const listed = (items, whole, category, unit, subtitle) => items?.length ? bars({ rows: items.map(item => ({ k: item.label, count: item.count })), of: whole, category, unit,
+    const listed = (items, whole, category, unit, subtitle) => items?.length > 1 && whole ? bars({ rows: items.map(item => ({ k: item.label, count: item.count })), of: whole, category, unit,
         title: `${items[0].label}: ${of(items[0].count, whole)} ${unit}`, subtitle }) : null;
     if (input.dimension === "endings") return listed(s.endings, kept, "How it ended", "requests", `How requests that called Work IQ ended, of those WIRE kept how they ran${notKept}`);
     if (input.dimension === "endedBy") return listed(s.endedBy, kept, "Ended by", "requests", `Who ended requests that called Work IQ, as Copilot recorded it${notKept}`);
@@ -2092,7 +2106,7 @@ export function guide(tool, input, result) {
     const weekLead = week && [`${extra.reading?.interpretation ?? ""} WIRE recorded ${result.totals?.calls ? `${result.totals.calls} Work IQ tool call${result.totals.calls === 1 ? "" : "s"} in it: ${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls}) failed` : "no Work IQ tool calls in it"}.`.trim(),
         `With so few calls there, here are the last 7 days (${range(week)}) for context: ${week.failedPhrase}.`].join("\n");
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
-        : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
+        : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && !extra.focused && result.failureFacts?.failures?.length))
         ? failureAnswer({ ...result, ...(groups && { groups }), ...(input?.overviewAsked && !laterPage && { overview: true }) }, [askedOf(input, result) ?? (tool === "wire_find_failures" && say?.phrases?.failed ? `**${say.phrases.failed}.**` : null), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
     const askedLines = failed && !week && !laterPage ? askedOf(input, result) : null;
     const shown = chartBlock ? PASTE + (asked !== undefined ? "" : VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock, failedAsked: Boolean(input?.failedAsked) }) ?? "") : chart;
@@ -2108,11 +2122,11 @@ export function guide(tool, input, result) {
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
         // A question about one recorded dimension (fetching again, endings, trims and switches, agents) leads with that dimension's lines.
-        block: [extra.reading?.interpretation, tool === "wire_query" && input?.dimension && dimensionLines(input.dimension, result), extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, !(tool === "wire_query" && input?.dimension) && (extra.groupLines ?? extra.seriesLines), ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
+        block: [extra.reading?.interpretation, extra.askedLine, tool === "wire_query" && !extra.countsOnly && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
             // A comparison of two groups of calls (authors, tools, models) measures how the calls ended, never whether answers were right.
             tool === "wire_compare" && NOT_QUALITY, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
-    const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
+    const handsOver = Boolean(extra.focused || chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
     // total with every code their calls recorded. The summary the answer leads with, so none is written that the lines don't bear out.
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);

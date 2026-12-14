@@ -120,6 +120,7 @@ export function calendarWeek(name, input, words, evidence) {
             ...(dimension === "fetch" && /\b(files?|large|big|trim(s|med|ming)?|compact(ed|ion|ing)?)\b/i.test(words ?? "") && { afterAsked: true }) };
         // A breakdown the question didn't ask for (by tool, model or service) isn't its closing finding.
         if (words && input.groupBy && !SPLIT_WORDS.test(words)) input = { ...input, splitAsked: false };
+        if (input.groupBy && SPLIT_WORDS.test(words ?? "") && !/\b(fail\w*|errors?|problems?|diagnos\w*|why)\b/i.test(words)) input = { ...input, breakdownOnly: true };
     }
     // A period the question doesn't name: WIRE may widen a short default window that holds too few matching calls to answer.
     if (["wire_query", "wire_trends", "wire_find_failures"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
@@ -150,6 +151,8 @@ export function calendarWeek(name, input, words, evidence) {
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
+    if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
+    if (name === "wire_get_interaction" && /\b(settings?|configuration|clock)\b/i.test(words ?? "") && !WORKIQ_SETUP.test(words)) input = { ...input, unkeptAsked: true };
     // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
     // lines, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bwhy\b[^.?]*\bfail(s|ed|ing|ure)?\b|\bwhat went wrong\b/i.test(words ?? "")) input = { ...input, failureAsked: true };
@@ -357,6 +360,11 @@ const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", 
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
 // With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once.
+function recordedModel(scenario, names, row = {}) {
+    const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
+    const model = row?.responseModel ?? recorded;
+    return model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
+}
 export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null, parts = false } = {}) {
     if (!scenario) return null;
     const prompt = scenario.userPrompt ?? {};
@@ -365,9 +373,7 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
         : `no prompt text (${String(scenario.promptSize?.notice ?? "WIRE couldn't read it").replace(/\.$/, "")})`;
     const actor = row?.promptAuthor ?? prompt.authorship?.actor;
     const author = actor === "user" ? "written by you" : actor === "agent" ? `written by an agent${prompt.authorship?.basis === "autopilot" ? " (autopilot)" : ""}` : "author not recorded";
-    const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
-    const model = row?.responseModel ?? recorded;
-    const named = model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
+    const named = recordedModel(scenario, names, row);
     // The effort this prompt itself ran at (its first model request, as Copilot recorded it there), beside its model, only when recorded.
     // Never the chat's starting setting: every prompt has its own.
     const ran = promptModelRequests(scenario.runFactsReading?.requestEffort, names)[0];
@@ -402,10 +408,12 @@ export function promptModelRequests(requestEffort, names = null) {
 }
 // Asked which model and effort a prompt used: that prompt's own first, then any change later in it. Never the chat's starting setting,
 // a later call's effort or a guess; a gap is said as one.
-export function promptEffortLines(reading, names, local = iso => iso) {
-    if (reading && reading.requestEffort === null) return "- That prompt's model and effort: not recorded";
+export function promptEffortLines(reading, names, local = iso => iso, responseModel = null) {
     const runs = promptModelRequests(reading?.requestEffort, names);
-    if (!runs.length) return "- That prompt's model and effort: not kept (WIRE has no record of its model requests)";
+    if (!runs.length) {
+        const gap = reading?.requestEffort === null ? "not recorded" : "not kept (WIRE has no record of its model requests)";
+        return responseModel ? `- Recorded response model: ${responseModel}; effort ${gap}` : `- That prompt's model and effort: ${gap}`;
+    }
     const changes = runs.filter((run, index) => index && run.text !== runs[index - 1].text);
     return [`- That prompt used ${runs[0].text}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${local(run.at) ?? "At a time not recorded"}: ${run.text}`)] : [])].join("\n");
 }
@@ -1604,7 +1612,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
-                ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local) }),
+                ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local, recordedModel(scenario, snapshot.data.modelNames)) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },

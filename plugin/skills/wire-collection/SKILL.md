@@ -22,6 +22,8 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 
 ## 2. Match the question to the answer
 
+For a settings question, give just the requested settings by source from `workIqLines`. Reading a configuration does not test reachability. Only include collection status and chat coverage when the user asks about collection.
+
 | The user asks… | Read |
 |---|---|
 | "Is WIRE up to date?", "when did it last check?" | `state`, `lastCheckedAt`, `lastNewDataAt` |

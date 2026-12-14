@@ -4866,8 +4866,9 @@ test("a question about Copilot's own record of a period's calls (saved to a file
             effortByModel: [{ model: "Claude Opus 5.5", interactions: 4, notKept: share(1, 4), effort: [{ value: "high", label: "High effort", ...share(3, 4) }] }] } };
     const result = { period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 10, succeeded: 9, failed: 1 }, groups: [{ label: "workiq-fetch", calls: 10, succeeded: 9, failed: 1 }], copilotFacts };
     const file = guide("wire_query", { days: 30, copilotAsked: ["file"] }, result);
+    assert.match(file.answerBlock, /^Copilot puts results over 20 KB/);
     assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
-    assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\.\nCopilot puts results over 20 KB/);
+    assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\./);
     assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
     assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"], copilotYesNo: true }, result).answerBlock, /^Yes: \*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\)[^]*\n\nWork IQ tool calls and the chats they ran in, /, "a yes-or-no question gets its answer first, then the reading");
     const limits = guide("wire_query", { days: 30, copilotAsked: ["limits", "context"] }, { ...result, copilotFacts: { ...copilotFacts, limits: { largeResult: ["20 KB"], contextWindow: ["922,000 tokens", "952,000 tokens"], recorded: share(6, 8) } } });
@@ -5073,7 +5074,8 @@ test("a closing sentence answers the question's own subject: a period's failures
     const refetch = calendarWeek("wire_query", { days: 30 }, "In the past 30 days, once a big result was put in a file or the chat history got trimmed, did Copilot then fetch that same Work IQ data again?", evidence);
     const refetched = guide("wire_query", refetch, { period: week, totals: { calls: 10, succeeded: 10, failed: 0 }, fetchPatterns: fetches, fetchLines: fetchLinesOf(fetches),
         copilotFacts: { version: 2, calls: 10, kept: share(10, 10), notKept: share(0, 10), notRecorded: share(0, 10), savedToFile: share(1, 10) } });
-    assert.match(refetched.answerBlock, /^- Calls repeating an operation/, "the repeats lead; Copilot's file facts follow");
+    assert.match(refetched.answerBlock, /^- Calls repeating an operation/);
+    assert.doesNotMatch(refetched.answerBlock, /saved to a file instead|kept Copilot's details/i);
     assert.equal(closingOf("wire_query", refetched, refetch), "Repeats that weren't the next page and came after a large result: 0% (0) of 4 such repeats, in 0 interactions; "
         + "Repeats that weren't the next page and came after Copilot trimmed the chat history: 0% (0) of 4 such repeats, in 0 interactions; the trim record was only partly read for 75% (3) of 4 such repeats, so a trim before those can't be ruled out.");
     assert.match(runFactLinesOf({ interactions: 3, kept: share(3, 3), agents: { calls: 7, kept: share(6, 7), byAgent: [{ label: "Main agent", text: "100% (6)" }] } }),
@@ -5124,7 +5126,25 @@ test("a closing sentence answers the question's own subject: a period's failures
         groups: [{ label: "Files", calls: 8, succeeded: 6, failed: 2 }, { label: "Mail", calls: 5, succeeded: 3, failed: 2 }], runFacts: ran, runFactLines: runFactLinesOf(ran),
         failures: { groups: [{ tool: "tool-a", kind: "service", count: 4, message: "Invented service error." }] } });
     assert.match(ended.answerBlock, /How they ended, of those 3: Finished 33\.3% \(1\)/);
-    assert.doesNotMatch(ended.answerBlock, /Why calls failed|- Files:/);
+    assert.match(ended.answerBlock, /^- How they ended/);
+    assert.doesNotMatch(ended.answerBlock, /Why calls failed|Files|went worst|Overall|requests with how/i);
+    const changes = { ...ran, readWhole: share(2, 3), trimmed: share(0, 2), modelSwitched: share(0, 2) };
+    const query = { dimension: "changes" };
+    const changed = guide("wire_query", query, { period: week, totals: one.totals, runFacts: changes, runFactLines: runFactLinesOf(changes) });
+    assert.match(changed.answerBlock, /trimmed.*wasn't read whole[^]*switched/);
+    assert.match(closingOf("wire_query", changed, query), /trimmed.*switched.*wasn't read whole/);
+    const topic = { endingAsked: true };
+    const interaction = { runEnding: "Stopped by the user.", calls: [{ outcome: "failure", tool: "tool-y" }],
+        failureFacts: { failures: [{ tool: "tool-y", count: 1, message: "Invented." }] }, copilotNotes: "Another call returned a file." };
+    const focused = guide("wire_get_interaction", topic, interaction);
+    assert.equal(focused.parts, undefined);
+    assert.equal(closingOf("wire_get_interaction", focused, topic), "Stopped by the user.");
+    assert.ok(guide("wire_get_interaction", { ...topic, failureAsked: true }, interaction).parts);
+    const grouped = calendarWeek("wire_query", { groupBy: "tool" }, "Break down my usage by tool.", evidence);
+    const totals = { period: week, totals: one.totals, groupBy: "tool", groups: [{ label: "tool-a", calls: 2, succeeded: 1, failed: 1 }, { label: "tool-b", calls: 1, succeeded: 1, failed: 0 }],
+        failures: { groups: one.groups } };
+    assert.doesNotMatch(guide("wire_query", grouped, totals).answerBlock, /Why calls failed/);
+    assert.match(guide("wire_query", { groupBy: "tool" }, totals).answerBlock, /Why calls failed/);
 });
 
 test("a comparison never counts the same days on both sides: an overlapping earlier period becomes the days just before the later one, said in the reading", async () => {
@@ -5402,6 +5422,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(lines[1], "- Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings. Seen at WIRE's checks from Dec 4, 8:00 AM UTC to Dec 4, 9:00 AM UTC.");
         assert.equal(lines.at(-1), "- Work IQ SDK: Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.", "said once, after the sources, never a number");
         assert.ok(status.guided.answerBlock.startsWith("**Work IQ plugin by source"), "the answer leads with what was asked");
+        assert.doesNotMatch(status.guided.answerBlock, /SDK|collecting|saved chats/);
         assert.equal(status.guided.closingSentence, "Copilot app: no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available; Copilot CLI in WSL: plugin 3.1.0, MCP server on at https://workiq.example.test/mcp.", "every source, each in a few words");
         assert.equal(status.guided.status.sources["cli-wsl"].workIq, undefined, "the readings themselves stay out of the result");
         // An SDK question closes on the SDK sentence, never on a plugin version that would read as the SDK's.
@@ -5689,6 +5710,11 @@ test("asked which model and effort a prompt used, a request read answers about t
         // No per-request reading, none counted, or a first request without effort: each said as such, never filled from the start or a later call.
         assert.equal((await evidence.getInteraction({ interactionId: "2", effortAsked: true })).effortLines, "- That prompt's model and effort: not kept (WIRE has no record of its model requests)");
         assert.equal((await evidence.getInteraction({ interactionId: "3", effortAsked: true })).effortLines, "- That prompt's model and effort: not recorded", "said plainly, with no internal count of model calls");
+        data.scenarios[2].originalModel = { status: "recorded", value: "claude-opus-5.5" };
+        const known = await evidence.getInteraction({ interactionId: "3", effortAsked: true });
+        assert.match(known.request, /model Claude Opus 5\.5/);
+        assert.match(known.effortLines, /Claude Opus 5\.5.*effort not recorded/);
+        assert.match(closingOf("wire_get_interaction", known), /Claude Opus 5\.5.*effort not recorded/);
         const gap = await evidence.getInteraction({ interactionId: "4", effortAsked: true });
         assert.equal(gap.effortLines, ["- That prompt used Claude Opus 5.5, effort not recorded on its model request", "- It changed later in that prompt:", "  - Dec 3, 10:00:30 AM: Claude Opus 5.5 at High effort"].join("\n"));
         assert.match(gap.request, / · model [^·]+ · effort not recorded/, "the prompt's own gap beside the model, never the chat's start");
