@@ -2498,7 +2498,27 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked during the chat");
     ({ chat } = await replay([]));
     chat.toolResult(JSON.stringify({ responseType: "value" }), "wire_status");
-    assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "a chat that has used WIRE, with any agent");
+    // A later question in a no-agent chat that used WIRE gets WIRE's answer guidance only at its first WIRE step: an unrelated turn gets none.
+    assert.equal(chat.userPrompt(turn), undefined, "a chat that has used WIRE, with no agent picked: nothing on the user's turn");
+    assert.equal(chat.postToolUse({ toolName: "powershell", toolResult: { textResultForLlm: "345" } }), undefined, "an unrelated step gets nothing");
+    assert.ok(chat.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: "{}" } }).additionalContext.startsWith(ANSWER_IN_REPLY), "the first WIRE step carries it");
+    assert.equal(chat.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: "{}" } }).additionalContext, SILENT, "once");
+    chat.userPrompt(turn);
+    chat.userPrompt({ ...turn, prompt: "<cross_session_message>\nfrom_session_id: x\n</cross_session_message>\n\nHow many files are in Downloads?" });
+    assert.equal(chat.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: "{}" } }).additionalContext, SILENT, "a message the user didn't type is owed nothing");
+    // The WIRE agent picked: opening the WIRE panel with no reply yet says the reply comes next; another chat's panel or a posted reply gets nothing.
+    const { PANEL_REPLY } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const canvas = { toolName: "open_canvas", toolArgs: { canvasId: "wire", instanceId: "wire" }, toolResult: { textResultForLlm: "{}" } };
+    ({ chat } = await replay([picked]));
+    chat.userPrompt({ ...turn, prompt: "Update WIRE" }); chat.userMessage({ content: "Update WIRE" });
+    assert.deepEqual(chat.postToolUse(canvas), { additionalContext: PANEL_REPLY }, "WIRE agent turn: the reply comes next");
+    assert.match(PANEL_REPLY, /^If you need another lookup first.*Opening the WIRE panel isn't a reply.*including any step they take in WIRE, with no tool call in that response/);
+    chat.assistantMessage("Choose Update and restart in WIRE.");
+    assert.equal(chat.postToolUse(canvas), undefined, "a posted reply ends it");
+    ({ chat } = await replay([]));
+    chat.userPrompt({ ...turn, prompt: "Open WIRE" }); chat.userMessage({ content: "Open WIRE" });
+    assert.equal(chat.postToolUse(canvas), undefined, "no agent picked: Copilot's own turn gets nothing");
+    assert.equal(chat.postToolUse({ ...canvas, toolArgs: { canvasId: "browser" } }), undefined);
     const after = (toolName, value) => guard.postToolUse({ toolName, toolResult: { textResultForLlm: JSON.stringify(value) } });
     guard.userMessage({ content: "Where do most failures come from?" });
     assert.deepEqual(after("wire_reference", { name: "x", text: "y" }), { additionalContext: SILENT }, "nothing to post yet, and no announcement before the next call");

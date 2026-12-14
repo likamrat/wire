@@ -36,6 +36,10 @@ const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the compl
     + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
     + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding and send no other message: no correction, repeat or addition to the answer.";
 const REPLY_TURN = ANSWER_TURN.slice(LOOKUP_FIRST.length).replace(/^Once you have the evidence, return/, "Now return");
+// The WIRE agent opened the WIRE panel and hasn't replied: the panel isn't a reply, and a step the user takes there belongs in it.
+export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply: the user sees only your messages. Otherwise your next step is an ordinary message to the user "
+    + "with everything this answer gives them, including any step they take in WIRE, with no tool call in that response. In autopilot, task_complete comes on the next turn "
+    + "with one sentence that says nothing the reply doesn't.";
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
@@ -136,6 +140,8 @@ export function createCompletionGuard() {
     let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
     let prompted = false;
+    // A later typed question in a no-agent chat that used WIRE: WIRE's answer guidance is owed to its first WIRE step, if any.
+    let owed = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
     let skillsTried = new Set(), skillsPointed = new Set();
     // The user's turns, counted, and each recent turn's ask_user answers: an update runs only on the user's own reply to its offer.
@@ -160,10 +166,14 @@ export function createCompletionGuard() {
         // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
         userPrompt(input = {}) {
             if (input.agentType) return isWireAgent({ name: input.agentType }) ? { additionalContext: ANSWER_IN_REPLY + HANDED_OVER } : undefined;
+            owed = false;
             if (NOT_TYPED.test(String(input.prompt ?? ""))) return undefined;
             const first = !prompted;
             prompted = true;
-            if (selected || used) return { additionalContext: ANSWER_IN_REPLY };
+            if (selected) return { additionalContext: ANSWER_IN_REPLY };
+            // With no agent picked, a later question in a chat that used WIRE may have nothing to do with it: WIRE's answer guidance
+            // waits for the turn's first WIRE step (postToolUse), so a turn WIRE takes no part in gets none.
+            if (used) { owed = true; return undefined; }
             // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
             const route = first ? routeFor(input.prompt) : null;
             // A question kept away from WIRE (what Work IQ found in the user's content) gets its note and none of WIRE's answer guidance.
@@ -236,7 +246,7 @@ export function createCompletionGuard() {
             // The deck is open: what's left is the reply.
             if (toolName === "open_canvas" && pending === DECK_TURN) pending = REPLY_TURN;
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
-            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) wireTurn = true;
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) { wireTurn = true; owed = false; }
             // The WIRE agent's lookup started WIRE's first setup: when the agent told the user (the one setup line), Copilot adds
             // nothing; a raw hand-back that told the user nothing gets the line from Copilot once, after opening the panel.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type }) && SETTING_UP.test(`${handedText}\n${toolResult?.textResultForLlm ?? ""}`)) {
@@ -251,7 +261,13 @@ export function createCompletionGuard() {
             const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
             const wireCanvas = toolName === "open_canvas" && toolArgs?.canvasId === "wire";
             if (!wireStep && !wireCanvas) return undefined;
-            return pending ? { additionalContext: pending } : wireStep && !replies.trim() ? { additionalContext: NO_PROGRESS } : undefined;
+            // A later question in a no-agent chat gets WIRE's answer guidance here, at its first WIRE step, once.
+            const lead = owed ? `${ANSWER_IN_REPLY} ` : "";
+            owed = false;
+            // The WIRE agent's own answer can be the WIRE panel and a line about it (open a view, update WIRE): no WIRE result asks for
+            // that line, so opening the panel with no reply yet says the reply comes next.
+            const note = pending ?? (wireStep && !replies.trim() ? NO_PROGRESS : wireCanvas && selected && !replies.trim() ? PANEL_REPLY : null);
+            return note || lead ? { additionalContext: `${lead}${note ?? ""}`.trim() } : undefined;
         },
         // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
         // nothing (empty, a sign-off, a pointer to the reply, or only a link), it becomes the result's closingSentence; any other

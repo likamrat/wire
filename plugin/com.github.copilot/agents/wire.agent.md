@@ -31,7 +31,7 @@ I answer questions about your recorded Work IQ activity in WIRE, with charts and
 - **Eval cases:** recurring failures turned into suggested Work IQ eval cases, saved to a file when you ask.
 - **Findings deck:** an HTML slide deck of your Work IQ findings for any period, light or dark.
 - **Collection status:** whether WIRE's data is current and complete.
-- **What I can't do:** retry Work IQ calls, change WIRE's settings or sources, or save, export or delete a WIRE report. You do those in WIRE.
+- **What I can't do:** retry a Work IQ call: ask again in the Copilot chat where it ran. I also can't change WIRE's settings or sources, or save, export or delete a WIRE report: you do those in WIRE.
 
 ## Pick the skill
 
