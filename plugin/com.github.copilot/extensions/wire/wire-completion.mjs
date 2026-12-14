@@ -4,7 +4,7 @@ import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
 
 // The closing summary (task_complete) is one sentence: the answer itself belongs in the reply. A summary that says nothing of its
-// own becomes WIRE's closing sentence for the question; anything else is left as written, and nothing is ever appended.
+// own becomes WIRE's closing sentence for the question. A complete failure breakdown keeps its own takeaway; nothing is appended.
 // A summary that only points at the reply says nothing of its own.
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 // A sign-off about the work rather than its finding ("Done.", "Completed the analysis.", "Analysis complete.").
@@ -143,7 +143,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
-    let closing = null;
+    let closing = null, breakdown = null;
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
@@ -200,7 +200,7 @@ export function createCompletionGuard() {
             turn++;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = false; pending = closing = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = false; pending = closing = breakdown = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
         },
@@ -233,13 +233,23 @@ export function createCompletionGuard() {
         confirmations() { return confirmed.map(item => ({ ...item })); },
         toolResult(text, toolName) {
             used = wireTurn = true;
-            if (toolName && !SIDE.has(toolName)) looked = true;
+            if (toolName && !SIDE.has(toolName)) {
+                looked = true;
+                breakdown = null;
+            }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
             const closed = CLOSING.exec(String(text ?? ""));
             if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
-                if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) closing = result.closingSentence.trim();
+                if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
+                    closing = result.closingSentence.trim();
+                    // Both the denominator and the complete breakdown must actually be in the reply. A group's
+                    // share cannot be reassigned to a day, another cause or a different tool in the closing.
+                    const rate = result.say?.phrases?.failed;
+                    if (toolName === "wire_find_failures" && rate && result.whereLine && !result.askedLines && closing.includes(rate))
+                        breakdown = { rate, lines: result.whereLine, closing };
+                }
             } catch {}
         },
         // After a WIRE step, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows each later
@@ -288,11 +298,11 @@ export function createCompletionGuard() {
             return note || lead ? { additionalContext: `${lead}${note ?? ""}`.trim() } : undefined;
         },
         // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
-        // nothing (empty, a sign-off, a pointer to the reply, or only a link), it becomes the result's closingSentence; any other
-        // summary, or a question with no closing sentence, is left as written. Nothing is ever appended.
+        // nothing, use the result's closingSentence. Otherwise preserve it unless the reply reproduced WIRE's full breakdown.
         preToolUse({ toolName, toolArgs }) {
             if (toolName !== "task_complete" || !wireTurn || !closing) return undefined;
-            return hollow(toolArgs?.summary) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
+            const complete = breakdown?.closing === closing && replies.includes(breakdown.rate) && replies.includes(breakdown.lines);
+            return complete || hollow(toolArgs?.summary) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };
 }

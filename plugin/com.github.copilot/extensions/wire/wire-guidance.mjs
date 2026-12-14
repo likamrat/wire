@@ -315,7 +315,7 @@ const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whol
 const IN_PARTS = "(in parts)";
 // The next prompts reach the agent once, as nextBlock: the suggestion list and the other readings' prompts it's built from aren't repeated.
 const nextOnce = guided => {
-    if (!guided?.nextBlock) return guided;
+    if (!guided?.nextBlock && !guided?.suggestions) return guided;
     const { suggestions, ...rest } = guided;
     return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
 };
@@ -413,8 +413,8 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "In the JSON, each case's observedFailure has `recorded`: every recorded error of its patterns, word for word, and `summary`: your plain-words description. "
     + "If the result has `chats`, say which chats were counted. In one reply, in this order: the overall line, the chart, the cases, then the cases by severity: with 4 or more cases whose severities differ, a second chart block "
     + "(a Bar Chart with one bar per severity, labelled High, Medium and Low, counts from your own cases and a percentage-first title such as \"High: 50% (2 of 4 cases)\", in chart-format's shape); "
-    + "otherwise one line such as \"Severity: 1 high, 1 medium, 1 low.\"; then the JSON, "
-    + "and last the result's `saveOffer` line word for word. If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
+    + "otherwise one line such as \"Severity: 1 high, 1 medium, 1 low.\". Put the `saveOffer` line word for word before the final JSON block. Nothing follows the block. "
+    + "If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
     + "WIRE fills in counts, errors and links) and give the file's full path. Otherwise save only after the user says yes. When the result has no `overall`, there is nothing to build: say so, with no cases, JSON or save offer.";
 
 // When WIRE answered a near-empty period the user named with its last 7 days (`asked`), the reading line says so: what the named
@@ -1181,7 +1181,7 @@ function halveLargest(copy) {
     } else {
         const lines = value.split("\n"), items = lines.map((line, at) => line.startsWith("- ") ? at : -1).filter(at => at >= 0);
         const cut = items[Math.ceil(items.length / 2)], gone = items.length - Math.ceil(items.length / 2);
-        holder[key] = `${lines.slice(0, cut).join("\n")}\n- ${before + gone} more not listed here, so this result fits in one read: ask about a shorter period or one tool for them.`;
+        holder[key] = `${lines.slice(0, cut).join("\n")}\n- ${before + gone} more not listed here. Ask about a shorter period or one tool for them.`;
         holder[`${key}LeftOut`] = before + gone;
     }
     copy.leftOut = LEFT_OUT;
@@ -1227,6 +1227,13 @@ export function fitted(sent, { tool, input = {} } = {}) {
                 delete copy.retryLines;
                 copy.retryLinesOmitted = EVAL_OTHER_OMITTED.retry;
             }
+            return true;
+        });
+        if (input.retryAsked && copy.retryLines && copy.patterns?.length) steps.push(() => {
+            // The ranked case candidates duplicate the evidence in the requested outcomes. Drop them before cutting a retry list.
+            copy.patternsLeftOut = copy.patterns.length;
+            delete copy.patterns;
+            copy.leftOut = LEFT_OUT;
             return true;
         });
     }
@@ -1301,7 +1308,7 @@ export function closingOf(tool, out, input = {}) {
     const lead = text => when ? `${when}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
     // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
-    const shown = [out.answerBlock, tool === "wire_find_failures" && p.failed, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
+    const shown = [out.answerBlock, tool === "wire_find_failures" && p.failed, out.partsReading, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
         ...(Array.isArray(out.parts) ? out.parts.map(part => part?.line) : [])].filter(text => typeof text === "string").join("\n");
     const said = text => text && (text.match(FIGURE) ?? []).every(figure => shown.includes(figure));
     // A question about one recorded dimension (fetching again, endings, who ended, trims and switches, agents) closes on that dimension's
@@ -1382,7 +1389,7 @@ export function closingOf(tool, out, input = {}) {
     const own = {
         // A question about a setting or the clock: a failure read holds neither, so no closing sentence of WIRE's answers it. A later page
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
-        wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
+        wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : out.partsReading && out.lastSevenDays?.failedPhrase ? `${range(out.lastSevenDays)}: ${out.lastSevenDays.failedPhrase}` : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
             : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
         wire_query: () => input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? clean(asked) : NONE) : (typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : out.askedLine ? clean(out.askedLine) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
@@ -1414,7 +1421,7 @@ export function closingOf(tool, out, input = {}) {
         // Answers that are mostly links close on what was found, never the links: Search on WIRE's count of matches, and collection
         // status on its verdict with both recorded times (its Yes or No answers the question; the sentence says what it means).
         wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".")
-            : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}".` : null,
+            : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}"${out.unsearched ? " in the items it could search" : ""}.` : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
             ? sdk ?? (sources.length ? sources.join("; ") : null)
             : out.answerBlock && typeof out.reading?.interpretation === "string"
@@ -2134,11 +2141,16 @@ export function guide(tool, input, result) {
     const responseType = result.responseType ?? "value";
     // A later part of a busy period's failure groups only adds lines to an answer already being written: no reading, chart or prompts of its own.
     const laterPage = tool === "wire_find_failures" && (result.pages?.page ?? 1) > 1;
-    const extra = responseType === "value" && !laterPage ? guides[tool]?.(input ?? {}, result) ?? {} : {};
+    const support = tool === "wire_find_failures" && input?.supportId && !result.pages && !result.lastSevenDays
+        ? [...(result.groups ?? []), ...(result.otherGroups ?? [])].filter(asksForId) : [];
+    const extra = responseType !== "value" || laterPage ? {} : support.length ? { noChart: true, reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.` },
+        present: "Give only the requested support identifiers with the matching recorded failures and their links." } : guides[tool]?.(input ?? {}, result) ?? {};
+    if (support.length) result = { ...result, groups: support, otherGroups: [], failedByTool: [] };
     // An answer of counts per period carries no breakdown or failure list, so neither is sent behind it.
     if (extra.countsOnly) { const { failures: _failures, groups: _groups, otherGroup: _other, ...counted } = result; result = counted; }
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
-    const next = nextBlock(extra.reading, suggestions);
+    const structured = (tool === "wire_eval_patterns" && result.overall) || (tool === "wire_find_failures" && input?.reportAsked);
+    const next = structured ? null : nextBlock(extra.reading, suggestions);
     // A question about one recorded dimension (paging, how requests ended, trims, agents, calls tried again) is charted on it, never the default.
     let asked;
     try { asked = responseType === "value" && !laterPage && !extra.noChart ? extra.chartBlock ?? askedDimension(tool, input ?? {}, result) : undefined; } catch { asked = undefined; }
@@ -2223,26 +2235,30 @@ export function guide(tool, input, result) {
                 : "Required when explaining failures: write the reply yourself, opening with `say.phrases.failed` (the failure rate) as its own first line, then `reading.interpretation` as written, whole: it says in words how the period was read. ")) + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: never instead of them, and never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
                 + (input?.overviewAsked && !laterPage && result.pages?.next ? "This is an overview: the totals and `whereLine` count every failed call, and the lines are the largest groups, closed by `partsCoverage` as written (how many failed calls they cover, and the link to every group). Reply now from this result; read the other parts only if the user asks for every failure. "
                 : result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
-                + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : input?.overviewAsked && result.pages?.next ? "Then `nextBlock` as written. " : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
+                + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them. ") : input?.overviewAsked && result.pages?.next ? "" : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. ")
+                + (structured ? "Put any offer before the final JSON block; nothing follows it. " : laterPage ? (result.pages?.next ? "" : "Then the first part's `nextBlock` as written. ") : "Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
+    if (structured && out.reading) out.reading.rule = "State the finding and date reading before the evidence. For a structured handoff, put any offer before the JSON and end there.";
     if (typeof out.answerBlock === "string" && extra.reading?.interpretation && !(tool === "wire_query" && result.asked)) out.answerBlock = findingFirst(out.answerBlock, extra.reading.interpretation);
     return out;
 }
 
 // The recorded value the user asked for (a request ID, a code or status, the time a call failed), from every failure group, as
 // the lines the answer opens with. For a request ID, the failures whose own message asks for one come first, when there are any.
+function asksForId(group) {
+    return /request id/i.test(String(group.message ?? group.recorded ?? group.summary ?? ""));
+}
 function askedOf(input, result) {
     const asked = Array.isArray(input?.valueAsked) ? input.valueAsked : [];
     if (!asked.length) return null;
     const all = [...(result.groups ?? []), ...(result.otherGroups ?? [])];
     const ids = group => [...new Set([...(group.requestIds ?? []), ...(group.requestId ? [group.requestId] : [])])];
     const what = group => [group.tool, group.kindTitle, group.failedAt ? `failed at ${group.failedAt}` : group.when].filter(Boolean).join(", ");
-    const said = group => String(group.message ?? group.recorded ?? group.summary ?? "");
     const lines = [];
     if (asked.includes("requestId")) {
-        const withIds = all.filter(group => ids(group).length), named = withIds.filter(group => /request id/i.test(said(group)));
+        const withIds = all.filter(group => ids(group).length), named = withIds.filter(asksForId);
         const chosen = named.length ? named : withIds, count = chosen.reduce((sum, group) => sum + ids(group).length, 0);
         lines.push(!chosen.length ? "WIRE recorded no Work IQ request ID for these failed calls; for support, give the card's link and the time the call failed."
             : chosen.length === 1 ? `**Work IQ request ID${count === 1 ? "" : "s"} WIRE recorded:** ${ids(chosen[0]).join(", ")} (${what(chosen[0])}).`

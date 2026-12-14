@@ -9,7 +9,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 2. One short Markdown section per finding, for people.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
 4. When the failures result has `partsReading` (the period asked had almost no calls), its `parts` are the last 7 days: they are the report's findings, never an empty report. `partsReading` is the report's reading line: write it once, as written, before the report, with no reading line of your own.
-5. After the report, at most: one sentence offering a WIRE draft for a report the user can save, then the result's `nextBlock` as written. Nothing introduces or describes the prompts: they ask WIRE questions, they don't file bugs or make drafts.
+5. Put any offer of a WIRE draft before the JSON. End the reply at the closing fence; no suggested questions or other text after the handoff.
 
 Write the report as ordinary Markdown in your reply, not inside another code block, so the `json` block stays its own block. A chart in the report is a WIRE result's ready block for the dimension the report is about (`modelBlock` for a report by model, `shareBlock` for shares, otherwise `chartBlock`), copied character for character, never retyped or built by hand, with its ready lines (`modelLines`) as the report's summary; when no result has one for what you want to show, use a short table instead. Just before the report, say in one line that it lives in this chat only and nothing was saved in WIRE.
 

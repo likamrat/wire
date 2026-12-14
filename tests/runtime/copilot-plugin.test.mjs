@@ -1329,6 +1329,10 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.ok(askedId.answerBlock.startsWith(askedId.askedLines), "the ready text leads with it too");
     assert.equal(guide("wire_find_failures", { days: 7 }, withIds).askedLines, undefined);
     const { calendarWeek: wordsOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const support = wordsOf("wire_find_failures", {}, "Which request ID did the error ask me to send to support?");
+    const matched = guide("wire_find_failures", support, withIds);
+    assert.equal(matched.parts.length, 1);
+    assert.doesNotMatch(matched.answerBlock, new RegExp(withIds.groups[1].requestId));
     assert.deepEqual(wordsOf("wire_find_failures", { days: 7 }, "Work IQ said to contact support with the request ID when my ask call failed on Nov 9. What was the request ID?", {}).valueAsked, ["requestId"]);
     // Every bar the failures chart draws has its share ready to quote, failures listed on a later part and Other too.
     const paged = guide("wire_find_failures", { days: 7 }, { ...four, groups: four.groups.slice(0, 2), otherGroups: four.groups.slice(2) });
@@ -1414,7 +1418,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.match(weekUrl, /\/analyze\?.*from=2026-11-27.*to=2026-12-03/);
         assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").slice(-2).map(item => [item.body.filters.from, item.body.filters.to]),
             [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
-        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
         assert.ok(!said.suggestions?.includes("What failed in Work IQ from Nov 27 to Dec 3?") && !said.reading.alternatives.some(item => /^the last 7 days/.test(item.reading)),
             "the last 7 days, answered in full, aren't offered again as a prompt");
@@ -1427,6 +1431,10 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, /\[Open in WIRE\]\(.+\).*\[Open in WIRE\]\(.+\)/.test(JSON.stringify(said.parts[0])), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and each request's link");
         assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
+        const report = guide("wire_find_failures", { reportAsked: true }, today);
+        assert.equal(report.nextBlock, undefined);
+        assert.doesNotMatch(report.answer, /nextBlock/);
+        assert.match(closingOf("wire_find_failures", report), /66\.7% \(2 of 3 Work IQ tool calls\) failed/);
         assert.match(said.answer, /never merged, shortened, put in your own words or re-tabulated into a table of your own/, "failure groups are given as their lines, never a table of the model's own");
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
         const week = await wire.evidence.findFailures({ days: 7 });
@@ -1546,11 +1554,16 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.match(retried, /"retryLines":"- workiq-tool-0/, "a retry question keeps each pattern's retry outcome");
         assert.match(retried, /"askedAgainOmitted":"The requests asked again .* a question about requests asked again gets them\."/);
         assert.match(retried, /"byKindToolsOmitted"/);
+        const long = evalResult("x".repeat(13200));
+        long.retryLines = Array.from({ length: 7 }, (_, n) => `- tool-${n}: ${"detail ".repeat(58)}${n === 6 ? "later call completed" : "not called again"}`).join("\n");
+        const outcomes = fitted(long, { tool: "wire_eval_patterns", input: { retryAsked: true } });
+        assert.ok(Buffer.byteLength(outcomes) <= 18000);
+        assert.match(resultData(outcomes).retryLines, /tool-6: .*later call completed/);
         const againAsked = fitted(evalResult("x".repeat(14000)), { tool: "wire_eval_patterns", input: {} });
         assert.ok(Buffer.byteLength(againAsked) <= 18000 && againAsked.includes("x".repeat(14000)));
         assert.match(againAsked, /"retryLinesOmitted"/);
         const data = resultData(againAsked);
-        assert.ok(data.askedAgain.endsWith(`- ${data.askedAgainLeftOut} more not listed here, so this result fits in one read: ask about a shorter period or one tool for them.`),
+        assert.ok(data.askedAgain.endsWith(`- ${data.askedAgainLeftOut} more not listed here. Ask about a shorter period or one tool for them.`),
             "a halved list says how many it leaves out");
         assert.match(data.leftOut, /^Lists ending in a leftOut count are only their first part/);
         // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
@@ -1665,7 +1678,6 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(bars.chart_spec.chartType, "Stacked Bar Chart", "calls per period are counts, not a success-rate line");
         assert.deepEqual([...new Set(bars.data.values.map(row => row.k))], ["Dec 6", "Dec 7", "Dec 8 (so far)"], "every period, the empty and partial ones too");
         assert.equal(perDay.seriesLines, "Overall, 7 Work IQ tool calls; the busiest day was Dec 8 (so far), with 57.1% (4 of 7) of them.\n\n- Dec 6: 3 Work IQ tool calls, 100% (3 of 3) succeeded\n- Dec 7: no Work IQ tool calls\n- Dec 8 (so far): 4 Work IQ tool calls, 50% (2 of 4) succeeded", "the total and busiest day lead, then every day");
-        const { closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         assert.match(closingOf("wire_trends", perDay), /^Dec 6 to Dec 8: 7 Work IQ tool calls; the busiest day was Dec 8 \(so far\), with 57\.1% \(4 of 7\) of them\.$/, "and close on call volume, not success");
         const { calendarWeek: flags } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.equal(flags("wire_trends", { splitBy: "outcome", bucket: "week" }, "Show my Work IQ calls week by week in November.", monday).countsAsked, true);
@@ -2311,7 +2323,8 @@ test("an eval answer's closing summary is one sentence: a takeaway stays, a poin
             { label: "Access refused", kind: "access", phrase: "12.5% (1 of 8 Work IQ tool calls)", calls: 1, tools: [{ tool: "workiq-fetch", calls: 1, phrase: "25% (1 of 4 workiq-fetch calls)" }] }],
         overall: "Work IQ tool calls with a problem: 62.5% (5 of 8 Work IQ tool calls).", saveOffer: SAVE_OFFER_LINE,
         mustContain: ["62.5% (5 of 8 Work IQ tool calls)", "http://127.0.0.1:4000/request?record="] });
-    assert.match(result.present, /last the result's `saveOffer` line word for word/);
+    assert.match(result.present, /`saveOffer` line word for word before the final JSON/);
+    assert.equal(result.nextBlock, undefined);
     assert.match(result.present, /with 4 or more cases whose severities differ, a second chart block/);
     assert.equal(result.kindLines, "- Timed out: 50% (4 of 8 Work IQ tool calls)\n- Access refused: 12.5% (1 of 8 Work IQ tool calls)", "every kind the chart shows is in words too");
     assert.match(result.present, /write `kindLines` as written: every kind of problem the chart shows/);
@@ -4826,6 +4839,18 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
     const overview = guide("wire_find_failures", { overviewAsked: true }, result);
     assert.deepEqual(JSON.parse(overview.chartBlock.split("\n")[1]).data.values.map(row => row.n), [4, 4, 2]);
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard(), { guided: full } = await toolResult("wire_find_failures", {}, () => result);
+    const finish = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+    guard.userMessage({ content: "Explain the errors." });
+    guard.toolResult(JSON.stringify(full), "wire_find_failures");
+    const wrong = "Most were service errors on a single Tuesday.";
+    assert.equal(finish(wrong), undefined, "a summary is never substituted for the ordinary reply");
+    guard.assistantMessage(`${full.say.phrases.failed}.\n\n${full.whereLine}`);
+    assert.equal(finish(wrong).modifiedArgs.summary, full.closingSentence);
+    guard.userMessage({ content: "New subject." });
+    assert.equal(finish(wrong), undefined);
 });
 test("Copilot's own record of a call reads as WIRE's drawer says it: its failure beside WIRE's kind, a large result handed over as a file, and the chat's effort beside its model", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -4996,6 +5021,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     assert.match(quiet.reading.rule, /opens with what WIRE found for the period/);
     assert.equal(closingOf("wire_query", quiet), "WIRE recorded no Work IQ activity on Nov 30.");
     assert.equal(closingOf("wire_search", { query: "atlsa", total: 0, matches: [] }), "WIRE Search found no matches for \"atlsa\".");
+    assert.match(closingOf("wire_search", { query: "lake", total: 0, matches: [], unsearched: "Search couldn't read one item." }), /no matches.*could search/);
     assert.equal(closingOf("wire_save_findings_deck", { slideTitles: ["Your week", "Reliability: All 12 Work IQ tool calls succeeded"] }), "Your findings deck: All 12 Work IQ tool calls succeeded.");
     assert.match(closingOf("wire_query", { period, say: { phrases: { overall: "90% (9 of 10) succeeded" } }, answerBlock: "Overall, 90% (9 of 10) succeeded",
         fetchLines: "- Next-page marker, of the results WIRE could read for one: present in 25% (2)\n- Calls repeating an operation an earlier call in the same request already fetched: 40% (4) of 10 Work IQ tool calls" }, { dimension: "fetch" }), /^Calls repeating an operation/);

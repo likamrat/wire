@@ -38,7 +38,7 @@ Otherwise, don't ask: assume, expose and recover.
 
 ## Suggested next prompts
 
-End a `value` answer with its `nextBlock` as written: the other readings and up to three `suggestions`, under a heading that says what they are. Use only WIRE's prompts, not your own; they're answerable by WIRE. Write no lead-in or closing line about them (what they'll do, or other help on offer): an offer such as a WIRE draft is its own sentence before the block. Leave it out when there is none. Never suggest restoring hidden activity.
+For a structured handoff, put any offer before the final JSON block and omit next questions. Otherwise end a `value` answer with its `nextBlock` as written: the other readings and up to three `suggestions`, under a heading that says what they are. Use only WIRE's prompts, not your own; they're answerable by WIRE. Write no lead-in or closing line about them. Leave it out when there is none. Never suggest restoring hidden activity.
 
 ## Bounded exploration
 

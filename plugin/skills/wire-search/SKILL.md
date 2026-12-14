@@ -5,6 +5,8 @@ description: WIRE Search answers "where have I seen <text>?" for the user's reco
 
 # WIRE Search
 
+Report matches as matches, not actions. Never rank dates or chats from a partial list. If something couldn't be searched, qualify a negative result in both the answer and closing. Keep any truncation marks in quoted text.
+
 **No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
 
 A question about where a setting or feature is in Windows or another app isn't about Work IQ activity: don't search. Answer it directly in a line or two, with no line about WIRE or its Search.

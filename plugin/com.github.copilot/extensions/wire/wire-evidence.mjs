@@ -119,6 +119,7 @@ export function calendarWeek(name, input, words, evidence) {
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    if (name === "wire_find_failures" && /\b(report|hand[ -]?off|json)\b/i.test(words ?? "")) input = { ...input, reportAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
         if (dimension) input = { ...input, dimension, ...(/\bhow many\b|\bnumber of\b/i.test(words ?? "") && { countAsked: true }),
@@ -204,6 +205,7 @@ export function calendarWeek(name, input, words, evidence) {
         /\b(error|status|http|response) codes?\b|\bhttp status\b|\b(what|which) (error )?codes?\b/i.test(words ?? "") && "code",
         /\b(at )?what time\b|\bexact time\b|\bwhen exactly\b/i.test(words ?? "") && "time"].filter(Boolean) : [];
     if (values.length) input = { ...input, valueAsked: values };
+    if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
     if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
     if (!WEEK_TOOLS.has(name)) return input;
