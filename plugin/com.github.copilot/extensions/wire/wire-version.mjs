@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pluginSource } from "./wire-plugin-source.mjs";
+import routesFile from "../../hooks/routes.json" with { type: "json" };
 
 // The catalog Copilot's plugin Update reads (wire@wire): the version it would install now.
 export const CATALOG_URL = "https://raw.githubusercontent.com/likamrat/wire/main/.github/plugin/marketplace.json";
@@ -149,6 +150,8 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
     if (localCopy) return { updated: false, answer: `${localCopy.notice}\n\n\`\`\`\n${localCopy.fix.split(/;\s*/).join("\n")}\n\`\`\`\n\nThe last command ends in "wire@" on purpose: it removes only the local copy and keeps wire@wire.` };
     const words = String(said ?? "");
     const declined = `Nothing changed: the WIRE agent & skills stay at ${installed ? `v${installed}` : "the version you have"}.`;
+    // Words another session sent (they keep the host's relay envelope) are never the user's yes or a request not to ask.
+    const own = !new RegExp(routesFile.relayed).test(words);
     if (REFUSED.test(words)) {
         consent.clear(chat);
         return { updated: false, answer: declined };
@@ -162,8 +165,8 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
     const repliedIn = at => [].concat(answers(at) ?? []).slice(offer?.answers ?? 0);
     const chose = Boolean(offer?.question && offer.turn === turn && repliedIn(turn).some(text => CHOSE_YES.test(String(text ?? "").trim())));
     // Typed as the next message, with no answer to the offer in between (a "No" chosen in ask_user is a decline).
-    const typed = Boolean(offer && offer.turn === turn - 1 && words.trim() && ACCEPTED.test(words) && !repliedIn(offer.turn).length);
-    if (!preapproved(words) && !chose && !typed) {
+    const typed = Boolean(own && offer && offer.turn === turn - 1 && words.trim() && ACCEPTED.test(words) && !repliedIn(offer.turn).length);
+    if (!(own && preapproved(words)) && !chose && !typed) {
         consent.offer(chat, { turn, answers: [].concat(answers(turn) ?? []).length, question: true });
         // One plain question: what changes, then yes or no.
         const from = installed ? ` from v${installed}` : "";

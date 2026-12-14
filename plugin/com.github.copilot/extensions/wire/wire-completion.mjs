@@ -72,6 +72,10 @@ const routeFor = prompt => { const asked = String(prompt ?? "").replace(APPENDED
 export const routeOf = prompt => routeFor(prompt)?.note ?? null;
 // A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
 const NOT_TYPED = new RegExp(routesFile.notTyped);
+// The time stamp the app puts ahead of every delivered turn, and the envelopes that mark a turn another session sent. App reminders
+// and notifications are appended to typed turns too, so only a relay envelope at the start marks one.
+const LEADING_STAMP = /^\s*<current_datetime>[^<]*<\/current_datetime>\s*/;
+export const RELAY = new RegExp(routesFile.relayed);
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
@@ -134,6 +138,10 @@ export function followAgent(session, guard) {
 
 export function createCompletionGuard() {
     let looked = false, pending = null, replies = "", question = "", used = false, selected = false, live = false, handedText = "";
+    // The user's turn as the app delivered it to the model: a message another session sent (a coordinator's follow-up, a relayed
+    // quote) arrives with its own words in `content` and a host envelope (<cross_session_message>, <forwarded_user_message…>) in
+    // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
+    let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
     let closing = null;
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
@@ -190,6 +198,8 @@ export function createCompletionGuard() {
             turn++;
             answerLog.delete(turn - 2);
             looked = wireTurn = false; pending = closing = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
+            relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
         },
         // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
         // post it again, and the closing summary adds nothing it already said.
@@ -211,6 +221,8 @@ export function createCompletionGuard() {
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
         // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
         words() { return question; },
+        // The words a write's consent is read from: a relayed turn keeps its envelope, so no consent check can take it for the user's own.
+        own() { return relayed ?? question; },
         // The user's turn now, and a turn's ask_user answers as Copilot reported them ("User responded: …").
         turn() { return turn; },
         answers(at = turn) { return [...(answerLog.get(at) ?? [])]; },

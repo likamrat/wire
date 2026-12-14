@@ -15,7 +15,7 @@ import os from "node:os";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
-import { askedAbout, createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
+import { askedAbout, createCompletionGuard, followAgent, questionFrom, RELAY } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
@@ -184,12 +184,16 @@ const handlers = {
     // Never starts WIRE: a capability question gets generic prompts when it isn't running.
     wire_suggest_prompts: () => suggestPrompts({ running: () => findWire(), evidence }),
     wire_eval_patterns: input => evidence.evalPatterns(input),
-    wire_save_eval_cases: input => evidence.saveEvalCases(input),
+    // A file on the user's computer: never on a turn another session sent, whatever the model says the user agreed to.
+    wire_save_eval_cases: async input => RELAY.test(((completion.words() || await questionFrom(session, completion)) && completion.own()) || "")
+        ? { saved: false, problems: [{ case: null, field: "userAgreed", expected: "the user's own yes, typed in this chat" }],
+            next: "Nothing was saved: this message came from another session, not from the user in this chat. Say so in one line, and save only after the user's own yes here." }
+        : evidence.saveEvalCases(input),
     // Saved only on the user's own direct request for a findings deck in this chat, or a light or dark copy of the deck just saved (deck-consent.mjs).
-    wire_save_findings_deck: input => deckConsent.save({ input, said: async () => completion.words() || await questionFrom(session, completion), turn: () => completion.turn(),
+    wire_save_findings_deck: input => deckConsent.save({ input, said: async () => (completion.words() || await questionFrom(session, completion)) && completion.own(), turn: () => completion.turn(),
         write: params => saveFindingsDeck(evidence, params) }),
     // Asks first (wire-version.mjs): it runs only on the user's own yes to its question or update note, read from their turn.
-    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, said: completion.words(), turn: completion.turn(), answers: at => completion.answers(at), chat: session?.sessionId ?? "this chat" })) }),
+    wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, said: completion.own(), turn: completion.turn(), answers: at => completion.answers(at), chat: session?.sessionId ?? "this chat" })) }),
 };
 // Whether a newer WIRE agent & skills is published, or WIRE and they are out of step: checked once in the background, said once.
 const versionNotice = createVersionNotice({

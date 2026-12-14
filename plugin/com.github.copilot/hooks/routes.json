@@ -3,6 +3,8 @@
     "notTyped": "^\\s*<(cross_session_message|forwarded_user_message\\w*|system_notification|system_reminder|copilot_\\w+)\\b",
     "notTypedNote": "A message that wasn't typed by the user (another session's, a forwarded or a system message) opens with one of these tags and gets no routing note; nor does a sub-agent's prompt (agentId) or any message after a chat's first question. A typed question can carry the app's own tags after it (a system notification), and is still routed.",
     "appended": "\\r?\\n\\s*<[A-Za-z_][\\w-]*>[\\s\\S]*$",
+    "relayed": "^\\s*<(cross_session_message|forwarded_user_message\\w*)\\b",
+    "relayedNote": "A turn another session sent: the app delivers its words as the user message's content and this envelope at the start of the model's copy (after the app's time stamp). WIRE reads write consent (a findings deck, an update, an eval-case file) from the user's own turn, so a relayed turn keeps the envelope and never grants a write, whatever it says.",
     "appendedNote": "What the Copilot app adds after a typed question (a system notification or reminder, each on its own tagged line) is cut off before routing: a route reads only the user's words, so a word in the app's own text (\"setting\") never decides it.",
     "routes": [
         {
