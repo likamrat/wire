@@ -1485,7 +1485,11 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             "the first line names what WIRE compared and the reading it fell back from");
         assert.deepEqual(fell.reading.alternatives, [], "the calendar weeks it fell back from aren't offered again");
         // A side with only a handful of calls gives no verdict: the answer opens by saying there's too little data to judge.
-        assert.match(fell.answerBlock, /\*\*Too little data to judge\.\*\* WIRE recorded only 4 Work IQ tool calls for Nov 27 to Dec 3, so these figures can't show which did better\./);
+        assert.match(fell.answerBlock, /^\*\*Too little data to judge\.\*\* WIRE recorded only 4 Work IQ tool calls for Nov 27 to Dec 3, so these figures can't show which did better\./, "and it leads the answer");
+        // A year against an empty year: no verdict, and no advice to compare rates there is nothing to compare with.
+        const years = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side("2025-01-01", "2025-12-31", 0, 0), later: side("2026-01-01", "2026-12-13", 535, 479) });
+        assert.doesNotMatch(years.reading.interpretation, /compare rates/);
+        assert.match(years.answerBlock, /^\*\*Too little data to judge\.\*\*/);
         assert.match(fell.present, /gives no verdict: never yes or no/);
         assert.doesNotMatch(fell.chartBlock, /points (lower|higher)/, "the chart title names no winner");
         const thin = guide("wire_compare", {}, { a: { label: "Your own prompts", period: { from: "2026-11-10", to: "2026-12-09", timeZone: "UTC" }, totals: { calls: 122, succeeded: 110, failed: 12 } },
