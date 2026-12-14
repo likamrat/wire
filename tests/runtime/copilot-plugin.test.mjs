@@ -4860,6 +4860,11 @@ test("failed calls with the same status but different recorded messages, or none
         const { groups = [], otherGroups = [] } = await evidence.findFailures({ days: 7 });
         const counted = [...groups, ...otherGroups].map(group => [group.count, group.message ?? null]).sort((p, q) => q[0] - p[0] || String(p[1]).localeCompare(String(q[1])));
         assert.deepEqual(counted, [[2, "Access denied: sharing is turned off."], [1, "Access denied: the file is in a restricted library."], [1, null]], "every call counted once, under its own message");
+        // Keyed by WIRE's signal: calls with the same message but different HTTP statuses are separate groups, each with its own status.
+        data.analytics.calls = [{ ...rows[1], toolCallId: "e", status: 500, failureReading: { ...rows[1].failureReading, status: 500, signalText: "Throttled" } },
+            { ...rows[1], toolCallId: "f", failureReading: { ...rows[1].failureReading, signalText: "Throttled" } }];
+        const signalled = (await evidence.findFailures({ days: 7 })).groups.map(group => [group.count, group.httpStatus]).sort((p, q) => p[1] - q[1]);
+        assert.deepEqual(signalled, [[1, 403], [1, 500]], "a group never shows one call's status for another's");
     } finally { await server.close(); }
 });
 

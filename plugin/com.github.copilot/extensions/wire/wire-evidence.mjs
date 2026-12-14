@@ -835,8 +835,9 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const groups = new Map();
     for (const call of calls) {
         // Calls that recorded different messages, or a message and none, are never one group, even with the same status or signal: each
-        // group's message and count are its own calls'. WIRE's own reason (reasonKey) is unchanged for other uses.
-        const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded", call.failure?.message ?? ""].join("\n");
+        // group's message and count are its own calls'. Its HTTP status and codes are too: a group keyed by WIRE's signal never shows one
+        // call's status or code for calls that recorded another. WIRE's own reason (reasonKey) is unchanged for other uses.
+        const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded", call.failure?.message ?? "", call.httpStatus ?? "", (call.failure?.codes ?? []).join(",")].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
             message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],
