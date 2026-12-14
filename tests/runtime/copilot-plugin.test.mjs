@@ -2393,7 +2393,16 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.deepEqual(await stop("edited", [asked, lookup, ev("tool.execution_start", { toolName: "edit" }), completed]), {}, "a task's summary may stand alone");
         assert.deepEqual(await stop("earlier-wire", [ev("user.message", { content: "First question" }), lookup, ev("assistant.message", { content: "First answer." }), asked, completed]), {},
             "only the current question's turn counts");
-        assert.deepEqual(await stop("follow-up", [asked, lookup, completed, ev("user.message", { content: UNPOSTED }), ev("assistant.message", { content: "The answer." })]), {});    } finally {
+        assert.deepEqual(await stop("follow-up", [asked, lookup, completed, ev("user.message", { content: UNPOSTED }), ev("assistant.message", { content: "The answer." })]), {});
+        // The chat's selected agent is WIRE: a turn it ended with only a summary is WIRE's, even with no WIRE tool (an app how-to, a
+        // declined save); with no agent selected, or another one, or WIRE deselected, the turn is left alone.
+        const chose = (type, name) => JSON.stringify({ __copilotSelectedAgentDefinitionId: name, type, data: { agentName: name, agentDisplayName: "WIRE" } });
+        const askUser = ev("tool.execution_start", { toolName: "ask_user" });
+        assert.deepEqual(await stop("selected-summary-only", [chose("subagent.selected", "wire:wire"), asked, askUser, completed]), block, "the selected WIRE agent's answer only in the summary is posted");
+        assert.deepEqual(await stop("selected-replied", [chose("subagent.selected", "wire:wire"), asked, ev("assistant.message", { content: "Open Word's options." }), completed]), {});
+        assert.deepEqual(await stop("deselected", [chose("subagent.selected", "wire:wire"), chose("subagent.deselected", "wire:wire"), asked, completed]), {}, "no agent selected now: not WIRE's turn");
+        assert.deepEqual(await stop("other-selected", [chose("subagent.selected", "explore"), asked, completed]), {});
+    } finally {
         await rm(transcripts, { recursive: true, force: true });
     }
     const summaryOnly = createCompletionGuard(); summaryOnly.userMessage({ content: "Did any of my Work IQ calls fail this month?" });

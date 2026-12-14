@@ -14,9 +14,17 @@ const TAIL = 4 * 1024 * 1024;
 const WIRE_AGENT = /(^|:)wire$/i;
 
 // The current turn's events, newest first, back to the question the user typed (a sub-agent's prompt, an empty or system
-// message, or this hook's own follow-up isn't one).
+// message, or this hook's own follow-up isn't one). A turn in a chat whose selected agent is WIRE is WIRE's turn too, even when it
+// used no WIRE tool (an app how-to it answered, a save it declined): the latest selection in the chat's own events decides.
 export function unanswered(lines) {
-    let visible = false, wire = false, changed = false;
+    let visible = false, wire = false, changed = false, selected = null;
+    for (let i = lines.length - 1; i >= 0 && selected === null; i--) {
+        if (!/"type":"subagent\.(selected|deselected)"/.test(lines[i])) continue;
+        let event;
+        try { event = JSON.parse(lines[i]); } catch { continue; }
+        if (event?.agentId) continue;
+        selected = event.type === "subagent.selected" && WIRE_AGENT.test(String(event.data?.agentName ?? ""));
+    }
     for (let i = lines.length - 1; i >= 0; i--) {
         let event;
         try { event = JSON.parse(lines[i]); } catch { continue; }
@@ -33,7 +41,7 @@ export function unanswered(lines) {
             if (main && CHANGES.test(name)) changed = true;
         }
     }
-    return wire && !visible && !changed;
+    return (wire || selected === true) && !visible && !changed;
 }
 
 function tail(file) {

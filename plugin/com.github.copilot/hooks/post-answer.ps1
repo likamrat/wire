@@ -22,7 +22,14 @@ try {
         } finally { $stream.Dispose() }
         $lines = $text -split "`n"
         if ($start -gt 0) { $lines = $lines | Select-Object -Skip 1 }
-        $visible = $false; $wire = $false; $changed = $false
+        $visible = $false; $wire = $false; $changed = $false; $selected = $null
+        # A turn in a chat whose selected agent is WIRE is WIRE's turn too, even with no WIRE tool: the latest selection decides.
+        for ($i = $lines.Count - 1; $i -ge 0 -and $null -eq $selected; $i--) {
+            if ($lines[$i] -notmatch '"type":"subagent\.(selected|deselected)"') { continue }
+            try { $event = $lines[$i] | ConvertFrom-Json } catch { continue }
+            if ($event.agentId) { continue }
+            $selected = $event.type -eq 'subagent.selected' -and [string]$event.data.agentName -match '(^|:)wire$'
+        }
         # The current turn's events, newest first, back to the question the user typed.
         for ($i = $lines.Count - 1; $i -ge 0; $i--) {
             $line = $lines[$i]
@@ -42,7 +49,7 @@ try {
                 if ($main -and $name -match '^(edit|create|write|apply_patch|str_replace\w*|powershell|bash|shell|write_\w+)$') { $changed = $true }
             }
         }
-        if ($wire -and -not $visible -and -not $changed) {
+        if (($wire -or $selected -eq $true) -and -not $visible -and -not $changed) {
             $output = @{ decision = 'block'; reason = $file.unposted } | ConvertTo-Json -Compress
         }
     }
