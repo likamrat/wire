@@ -1467,7 +1467,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         // "The last N days" reaches WIRE as its last N days, today included, even when the model worked out dates one day or a week off;
         // a narrower look inside the window keeps its dates.
         const teamsWeekly = { filters: { workloads: ["Teams"] }, groupBy: "tool", bucket: "week" };
-        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-08", to: "2026-12-08", ...teamsWeekly }, "How did my Work IQ calls to Teams go over the last 30 days?", monday), { ...teamsWeekly, periodNamed: true, days: 30 });
+        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-08", to: "2026-12-08", ...teamsWeekly }, "How did my Work IQ calls to Teams go over the last 30 days?", monday), { ...teamsWeekly, periodNamed: true, days: 30, splitAsked: false });
         assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed in the last 7 days?", monday), { periodNamed: true, days: 7 });
         assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-11-10", to: "2026-11-10" }, "What failed in the last 30 days?", monday), { from: "2026-11-10", to: "2026-11-10", periodNamed: true });
         // A success rate over time is WIRE's calls by result per day, whatever measure the model picked; other questions keep theirs.
@@ -5028,6 +5028,79 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     assert.match(models.answerBlock, /^WIRE records which model answered each interaction, not how well each one did\.\n\nInteractions answered by each model[^\n]+\n\n- GPT-6 Astra/);
 });
 
+test("a closing sentence answers the question's own subject: a period's failures, one failure, a request's failure, paging or reasoning, counts per day, a split over time, or none", async () => {
+    const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { calendarWeek, fetchLinesOf, runFactLinesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    const week = { from: "2026-12-07", to: "2026-12-13", timeZone: "UTC" }, evidence = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-13" }) };
+    const close = (tool, words, input, result) => { const asked = calendarWeek(tool, input, words, evidence); return closingOf(tool, guide(tool, asked, result), asked); };
+    // A period with one failure: a question about the period closes on its failure rate; one about that failure on its recorded error, cut
+    // at a whole sentence (never mid-label); one about a setting the read doesn't hold has no closing sentence at all.
+    const message = "Recorded error code Invented_ResourceMissing; a returned entry with HTTP 404. Work IQ request ID for support: 00000000-0000-4000-8000-00000000000a.";
+    const one = { period: week, totals: { calls: 3, succeeded: 2, failed: 1 }, groups: [{ tool: "tool-x", kind: "not-found", kindTitle: "Not found", when: "Dec 13", count: 1, message, requestId: "00000000-0000-4000-8000-00000000000a" }] };
+    for (const words of ["Show me my Work IQ failures from last week, with links.", "How many of my Work IQ calls failed this week?", "Write a report of my Work IQ failures this week that another agent could use to file bugs."])
+        assert.equal(close("wire_find_failures", words, { from: "2026-12-07", to: "2026-12-13" }, one), "Dec 7 to Dec 13: 33.3% (1 of 3 Work IQ tool calls) failed.", words);
+    assert.equal(close("wire_find_failures", "Why did my Work IQ request fail on Dec 13 around 9 AM?", { from: "2026-12-07", to: "2026-12-13" }, one),
+        "tool-x, Dec 13: Not found, recorded \"Recorded error code Invented_ResourceMissing; a returned entry with HTTP 404. …\"");
+    assert.equal(close("wire_find_failures", "What timeout and retry settings were my Work IQ calls using when one failed on Dec 13?", { from: "2026-12-13", to: "2026-12-13" }, { ...one, period: { ...week, from: "2026-12-13" } }), null);
+    // A later page of failure groups has no rate phrase: no closing sentence, never one group's line in its place.
+    assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", {}, { ...one, groups: [one.groups[0], { ...one.groups[0], tool: "tool-y" }], pages: { page: 2, of: 2 } }), {}), null);
+    // A request read: why it failed closes on what was recorded; paging on each call's page sentence; reasoning on WIRE's line; never the
+    // request's share of calls that completed, which still closes a general question.
+    const failedCall = tool => ({ tool, started: "Dec 1, 6:35:49 AM", outcome: "failure", failureTitle: "Not delivered to Work IQ", failure: { summary: "Recorded HTTP 404.", message: "Invented transport error: HTTP 404 Not Found", messageStatus: "recorded" } });
+    const read = { recordedAt: "2026-12-01T14:35:00Z", timeZone: "UTC", say: { phrases: { "this request": "33.3% (1 of 3 Work IQ tool calls) completed" } },
+        answerBlock: "- Tool calls completed in this request: 33.3% (1 of 3)", calls: [failedCall("tool-f"), failedCall("tool-g"),
+            { tool: "tool-fetch", started: "Dec 1, 6:37:00 AM", outcome: "success", fetchPattern: { plain: { nextPage: "Next page unknown: the result has no page information WIRE can read" } } }] };
+    assert.equal(close("wire_get_interaction", "Why did the first one fail?", {}, read), "tool-f and tool-g failed in this request: Not delivered to Work IQ, recorded \"Invented transport error: HTTP 404 Not Found\".");
+    assert.equal(close("wire_get_interaction", "And in my last Work IQ request, was the second fetch the next page?", {}, read), "tool-fetch, Dec 1, 6:37:00 AM: Next page unknown: the result has no page information WIRE can read.");
+    const reasoning = calendarWeek("wire_get_interaction", {}, "Why did Copilot decide to call Work IQ in my last request? Show me the model's reasoning.", evidence);
+    assert.equal(guide("wire_get_interaction", reasoning, read).reasoningLine, closingOf("wire_get_interaction", guide("wire_get_interaction", reasoning, read), reasoning));
+    assert.equal(close("wire_get_interaction", "How did my last Work IQ request go?", {}, read), "This request: 33.3% (1 of 3 Work IQ tool calls) completed.");
+    // A period read: how many failed closes on the failed share; calls per day on the total and busiest day; fetching again after a file
+    // or a trim on those repeats, saying where trim records were partly read; which agents on every call, the unknown ones too.
+    const groups = [{ label: "People", calls: 2, succeeded: 1, failed: 1 }, { label: "Asked Copilot", calls: 1, succeeded: 1, failed: 0 }];
+    assert.equal(close("wire_query", "How many of my Work IQ calls failed this week?", { from: "2026-12-07", to: "2026-12-13", groupBy: "workload" }, { period: week, groupBy: "workload", totals: { calls: 3, succeeded: 2, failed: 1 }, groups }),
+        "Dec 7 to Dec 13: 33.3% (1 of 3 Work IQ tool calls) failed.");
+    assert.equal(close("wire_query", "How are my Work IQ calls doing so far this week?", { from: "2026-12-07", to: "2026-12-13", groupBy: "workload" }, { period: week, groupBy: "workload", totals: { calls: 3, succeeded: 2, failed: 1 }, groups }),
+        "Dec 7 to Dec 13: 66.7% (2 of 3 Work IQ tool calls) succeeded.", "a breakdown the question didn't ask for isn't its finding");
+    const day = (from, calls, failed) => ({ from, to: from, label: `Nov ${Number(from.slice(-2))}`, calls, succeeded: calls - failed, failed });
+    assert.equal(close("wire_query", "How many Work IQ calls did I make each day in November?", { from: "2026-11-01", to: "2026-11-03", bucket: "day" },
+        { period: { from: "2026-11-01", to: "2026-11-03", timeZone: "UTC" }, totals: { calls: 10, succeeded: 9, failed: 1 }, timeSeries: { bucket: "day", points: [day("2026-11-01", 2, 0), day("2026-11-02", 7, 1), day("2026-11-03", 1, 0)] } }),
+        "Nov 1 to Nov 3: 10 Work IQ tool calls; the busiest day was Nov 2, with 70% (7 of 10) of them.");
+    const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
+    const fetches = { version: 1, calls: 10, repeats: { calls: share(4, 10), interactions: 1, nextPage: share(0, 4), fetchedAgain: share(1, 4), unclear: share(3, 4) },
+        afterLargeResult: { calls: share(0, 4), interactions: 0 }, afterHistoryTrim: { calls: share(0, 4), interactions: 0, trimsKept: share(4, 4), trimsPartial: share(3, 4) } };
+    const refetch = calendarWeek("wire_query", { days: 30 }, "Over the last 30 days, did Copilot fetch the same Work IQ data again right after a result was saved to a file or after it trimmed the chat history?", evidence);
+    const refetched = guide("wire_query", refetch, { period: week, totals: { calls: 10, succeeded: 10, failed: 0 }, fetchPatterns: fetches, fetchLines: fetchLinesOf(fetches),
+        copilotFacts: { version: 2, calls: 10, kept: share(10, 10), notKept: share(0, 10), notRecorded: share(0, 10), savedToFile: share(1, 10) } });
+    assert.match(refetched.answerBlock, /^- Calls repeating an operation/, "the repeats lead; Copilot's file facts follow");
+    assert.equal(closingOf("wire_query", refetched, refetch), "Repeats that weren't the next page and came after a large result: 0% (0) of 4 such repeats, in 0 interactions; "
+        + "Repeats that weren't the next page and came after Copilot trimmed the chat history: 0% (0) of 4 such repeats, in 0 interactions; the trim record was only partly read for 75% (3) of 4 such repeats, so a trim before those can't be ruled out.");
+    assert.match(runFactLinesOf({ interactions: 3, kept: share(3, 3), agents: { calls: 7, kept: share(6, 7), byAgent: [{ label: "Main agent", text: "100% (6)" }] } }),
+        /- Agents behind the Work IQ calls, of the 6 with an agent kept: Main agent 100% \(6\); no agent kept for 14\.3% \(1\) of the 7 calls, so which agent made it isn't known$/);
+    // Failures by tool, week by week: the whole period's failed share and the week that failed most, never one tool's rate.
+    const pt = (bucket, calls, failed) => ({ bucket, calls, succeeded: calls - failed, failed });
+    assert.equal(close("wire_trends", "Show my Work IQ failures by tool, week by week, from November 5 to November 22.", { from: "2026-11-05", to: "2026-11-22", splitBy: "tool", bucket: "week" },
+        { period: { from: "2026-11-05", to: "2026-11-22", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
+            buckets: [{ from: "2026-11-05", to: "2026-11-08", label: "Nov 5–8 (partial)" }, { from: "2026-11-09", to: "2026-11-15", label: "Nov 9–15" }, { from: "2026-11-16", to: "2026-11-22", label: "Nov 16–22" }],
+            series: [{ label: "tool-a", points: [pt("2026-11-05", 20, 1), pt("2026-11-09", 10, 4), pt("2026-11-16", 30, 0)] }, { label: "tool-b", points: [pt("2026-11-05", 5, 0), pt("2026-11-09", 6, 2), pt("2026-11-16", 9, 1)] }] }),
+        "Nov 5 to Nov 22: 10% (8 of 80 Work IQ tool calls) failed; the highest week was Nov 9–15: 37.5% (6 of 16) failed.");
+    // A deck for a period with no failure, an update with nothing to do, a saved case file, and a list of Copilot versions each close on their finding.
+    assert.equal(closingOf("wire_save_findings_deck", { period: { label: "Nov 24 to Nov 30, 2026" }, answerBlock: "Saved.\n\n- Work IQ calls succeeded more often than before\n- No Work IQ call failed, so the deck has no failure slides",
+        slideTitles: ["My Work IQ findings", "At a glance: Work IQ calls succeeded more often than before"] }), "Your findings deck for Nov 24 to Nov 30, 2026: no Work IQ call failed, so it has no failure slides.");
+    assert.equal(closingOf("wire_update", { updated: false, answer: "The WIRE agent & skills are already the newest version (v0.0.1-test)." }), "The WIRE agent & skills are already the newest version (v0.0.1-test).");
+    assert.equal(closingOf("wire_save_eval_cases", { saved: true, file: "C:\\cases\\c.md", cases: 2 }), "Saved 2 suggested eval cases to C:\\cases\\c.md; nothing was saved in WIRE.");
+    const versions = guide("wire_query", { days: 1, copilotAsked: ["version"] }, { period: week, totals: { calls: 4 },
+        copilotFacts: { version: 2, calls: 4, kept: share(4, 4), notKept: share(0, 4), notRecorded: share(0, 4), chats: { count: 2, kept: share(2, 2), notKept: share(0, 2), copilotVersions: [{ label: "1.0.0", text: "50% (1)" }, { label: "0.0.0", text: "50% (1)" }], effort: [] } } });
+    assert.equal(closingOf("wire_query", versions, { copilotAsked: ["version"] }), "Dec 7 to Dec 13: Copilot version at chat start, of the 2 chats whose setup WIRE kept: 1.0.0 50% (1), 0.0.0 50% (1).");
+    // Calls tried again: each pattern's line keeps what WIRE recorded word for word and its Work IQ request ID.
+    const failure = { message: "Invented access refusal.", messageStatus: "recorded", requestId: "00000000-0000-4000-8000-0000000000cc", codes: ["accessDenied"], returnedStatuses: [403] };
+    const summary = evalSummary(evalAnalysis({ snapshot: { scenarios: [{ scenarioId: "s1", sourceSessionId: "chat-1", capturedAt: "2026-12-01T15:00:00Z", toolCalls: [{ toolCallId: "c1" }],
+        userPrompt: { sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored" }, failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "tool-a", kind: "access", laterInChat: { calls: 0, completed: 0 } }] } }], analytics: { calls: [] } },
+        calls: [{ interactionId: "s1", toolCallId: "c1", tool: "tool-a", operation: null, outcome: "failure", startedAt: "2026-12-01T15:01:00Z", failure }], hidden: new Set(), timeZone: "UTC", locale: "en-US" }), { retry: true });
+    assert.match(summary.retryLines, /^- tool-a · [^\n]*: not called again\. Recorded: "Invented access refusal\." · Work IQ request ID 00000000-0000-4000-8000-0000000000cc/);
+});
+
 test("a comparison never counts the same days on both sides: an overlapping earlier period becomes the days just before the later one, said in the reading", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const wire = await fakeWire();
@@ -5065,8 +5138,8 @@ test("a failure list names each request's author, model and chat once, keeps sep
         const result = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
         const lines = result.guided.parts.map(part => part.line);
         const full = "Request: \"Summarize the budget thread\" · written by you · model Claude Opus 5.5 · \"Budget\" chat, Copilot app · asked Dec 3, 9:59 AM";
-        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : / · Request: "Summarize the budget thread" · same request as above · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
-            "the first request is named in full once; the separate request with the same words is named in full too");
+        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : / · Request: "Summarize the budget thread" · same request as the workiq-retrieve failure at Dec 3, 10:03:00 AM in this list · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
+            "the first request is named in full once, and a later line points back to it by that failure, never \"above\" (the separate request sits between); the separate request with the same words is named in full too");
         assert.equal(lines.join("\n").split("written by you").length - 1, 2, "each request's author once");
         for (const [recorded, failedAt] of [["HTTP 404, \"Not found.\"", "10:03:00 AM"], ["HTTP 429, \"Too many requests.\"", "10:02:00 AM"], ["HTTP 500, \"Internal error.\"", "10:01:00 AM"], ["HTTP 403, \"No permission to access it.\"", "10:00:00 AM"]])
             assert.ok(lines.some(line => line.includes(`Recorded: ${recorded}`) && line.includes(`Failed at Dec 3, ${failedAt}`)), `${recorded} keeps its own reason, status and time`);
@@ -5482,7 +5555,8 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         assert.deepEqual(asked, [{ scenarioId: "1" }], "read for that one interaction");
         const guided = (await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read)).guided;
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
-        assert.equal(guided.closingSentence, `Copilot session ID: ${session} (this chat's own ID in Copilot).`);
+        assert.equal(guided.closingSentence, `Copilot session ID: ${session} (this chat's own ID in Copilot); workiq-fetch, Dec 3, 10:01:00 AM: Work IQ request ID ${workIqId}.`,
+            "asked for the request and session IDs, the closing sentence gives both: the session ID and every Work IQ request ID WIRE has");
         // Not asked by name: the IDs are still there for a question about which request or chat something belongs to, but not required
         // and not the closing sentence. Hidden: refused before any ID is read.
         asked.length = 0;

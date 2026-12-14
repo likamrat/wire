@@ -420,12 +420,16 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
-        // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line.
+        // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
+        // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
         ...(retry && items.length && { retryLines: ranked.slice(0, 8).map(pattern => {
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
+            const said = pattern.recorded?.[0]?.recorded, recorded = said && said !== pattern.recordedAs && !NO_REASON.has(said) ? said : null;
+            const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id)), view = pattern.evidence?.[0]?.wireView;
             return `- ${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
-                + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`);
+                + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
+                + (recorded ? `. Recorded: "${recorded}"` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + (origin && view ? ` [Open in WIRE](${origin}${view})` : "");
         }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : []).join("\n") }),
         // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
         // them, the model and the chat said once above the list when every request shares them.

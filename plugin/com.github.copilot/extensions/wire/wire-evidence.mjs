@@ -112,7 +112,11 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
-        if (dimension) input = { ...input, dimension, ...(/\bhow many\b|\bnumber of\b/i.test(words ?? "") && { countAsked: true }) };
+        if (dimension) input = { ...input, dimension, ...(/\bhow many\b|\bnumber of\b/i.test(words ?? "") && { countAsked: true }),
+            // Fetching again after a large result (saved to a file) or a trim: the answer is about those repeats.
+            ...(dimension === "fetch" && /\b(files?|large|big|trim(s|med|ming)?|compact(ed|ion|ing)?)\b/i.test(words ?? "") && { afterAsked: true }) };
+        // A breakdown the question didn't ask for (by tool, model or service) isn't its closing finding.
+        if (words && input.groupBy && !SPLIT_WORDS.test(words)) input = { ...input, splitAsked: false };
     }
     // A period the question doesn't name: WIRE may widen a short default window that holds too few matching calls to answer.
     if (["wire_query", "wire_trends", "wire_find_failures"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
@@ -143,6 +147,11 @@ export function calendarWeek(name, input, words, evidence) {
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
+    // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
+    // lines, never the request's share of calls that completed.
+    if (name === "wire_get_interaction" && /\bwhy\b[^.?]*\bfail(s|ed|ing|ure)?\b|\bwhat went wrong\b/i.test(words ?? "")) input = { ...input, failureAsked: true };
+    if (name === "wire_get_interaction" && DIMENSION_WORDS[0][1].test(words ?? "")) input = { ...input, pageAsked: true };
+    if (name === "wire_get_interaction" && /\breasoning\b|\bthought process\b|\bthinking\b|\bwhy did copilot (decide|choose|chose|call|use|pick)\b|\bdecid(e|ed) to\b/i.test(words ?? "")) input = { ...input, reasoningAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // How something changed over time: the answer closes on its first and last period, not the whole period's rate.
@@ -162,6 +171,16 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
+    // Whether a failures question is about one failure ("why did my request fail at 9 AM") or the period's failures ("how many failed",
+    // "show my failures", a report): its closing sentence is that failure's recorded error, or the period's failure rate. A question about
+    // something a failure read doesn't hold (a setting, the clock) gets neither.
+    if (name === "wire_find_failures" && words) {
+        const unkept = /\bsettings?\b|\bconfigur\w*|\bconfig\b|\bclocks?\b/i.test(words);
+        const period = /\bhow many\b|\b(calls|requests|failures|errors|problems|issues)\b|\breports?\b|\blist\b|\bany\b/i.test(words);
+        const one = /\b(my|the|that|this|a|one)\s+(work ?iq\s+)?(request|call|prompt|failure|error)\b(?!s)|\bthe (first|second|last|latest) one\b|\bdid it fail\b/i.test(words);
+        if (unkept) input = { ...input, unkeptAsked: true };
+        else if (period || one) input = { ...input, failureScope: period ? "period" : "one" };
+    }
     // An overview of why calls failed (main reasons, where most come from, kinds of failure): answered from the first read's totals, which
     // count every failed call; a question for every failure (each, every, all of them, the full list) still reads every part.
     if (name === "wire_find_failures" && /\bmain (reasons?|causes?|types?|kinds?)\b|\bwhere (do |did )?(most|the most)\b|\bmost (common|frequent)\b|\btop (reasons?|causes?|errors?)\b|\bfailure (types?|kinds?|reasons?)\b|\b(types?|kinds?) of (failures?|errors?)\b|\bwhy (do |did |are |were |have )?(my )?(work ?iq )?(tool )?(calls? )?(been )?fail/i.test(words ?? "")
@@ -436,7 +455,9 @@ export function fetchLinesOf(summary) {
         repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
             + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
         large.calls?.of && `- Repeats that weren't the next page and came after a large result: ${of(large.calls, "such repeats")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
-        trim.calls?.of && `- Repeats that weren't the next page and came after Copilot trimmed the chat history: ${of(trim.calls, "such repeats")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`,
+        trim.calls?.of && `- Repeats that weren't the next page and came after Copilot trimmed the chat history: ${of(trim.calls, "such repeats")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
+            // A trim record WIRE read only in part can hide a trim, so none recorded there doesn't rule one out.
+            + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : ""),
         summary.meaning && `- ${summary.meaning}`,
     ].filter(Boolean).join("\n");
 }
@@ -458,7 +479,10 @@ export function runFactLinesOf(summary) {
         kept && `- Who ended them, as Copilot recorded it: ${(summary.endedBy ?? []).map(item => `${item.label} ${item.text}`).join(", ")}`,
         summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${wholeOf(summary.trimmed.of)}${unread("trimmed")}`,
         summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${wholeOf(summary.modelSwitched.of)}${unread("switched")}`,
-        summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`,
+        // Calls with no agent kept are counted apart: none of them is shown to be the main agent's or a sub-agent's.
+        summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`
+            + (Number.isSafeInteger(summary.agents.calls) && summary.agents.calls > (summary.agents.kept?.count ?? 0)
+                ? (n => `; no agent kept for ${Math.round(n / summary.agents.calls * 1000) / 10}% (${n}) of the ${summary.agents.calls} calls, so which agent made ${n === 1 ? "it" : "them"} isn't known`)(summary.agents.calls - (summary.agents.kept?.count ?? 0)) : ""),
     ].filter(Boolean).join("\n");
 }
 
@@ -1279,7 +1303,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // always stay whole. A group whose calls came from several requests (same tool, operation and reason) never takes one request's
     // line: it names each request, earliest first, with that request's own failure times, Work IQ request IDs and card.
     function requestsOnce(snapshot, failed, groups) {
-        const named = new Set(), byTime = (a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""));
+        const named = new Map(), byTime = (a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""));
         return groups.map(group => {
             // The group's own calls, as groupFailures kept them: never another group's call at the same time.
             const own = [...(group.members ?? [])].sort(byTime);
@@ -1302,9 +1326,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const latest = own.at(-1);
             const request = latest ? requestFor(snapshot, latest) : null;
             if (!request) return group;
-            if (!named.has(latest.interactionId)) { named.add(latest.interactionId); return { ...group, request }; }
+            // A request already named by an earlier group is pointed back to by that group's own failure (its tool and time), never as
+            // "above": another request's failure can sit between them.
+            if (!named.has(latest.interactionId)) { named.set(latest.interactionId, `${group.tool ?? "Work IQ"} failure${latest.started ? ` at ${latest.started}` : ""}`); return { ...group, request }; }
             const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === latest.interactionId);
-            return { ...group, request, requestAgain: `${requestOf(scenario, {}, null, { parts: true }).asked} · same request as above` };
+            const earlier = named.get(latest.interactionId);
+            return { ...group, request, requestAgain: `${requestOf(scenario, {}, null, { parts: true }).asked} · same request as the ${earlier || "earlier failure"} in this list` };
         });
     }
     function scenarioOf(snapshot, interactionId, record) {
