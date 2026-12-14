@@ -1632,7 +1632,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // WIRE's facts are copied in from the cases' pattern ids. Anything wrong comes back as a list of fields to fix,
         // never a bare failure. A case that repeats the user's own prompt words is refused; the prompt text is read
         // here only to check that and is never returned.
-        async saveEvalCases({ cases, userAgreed } = {}) {
+        async saveEvalCases({ cases, userAgreed, scope = null } = {}) {
             const notSaved = (problems, next) => ({ saved: false, problems, next, caseShape: CASE_SHAPE });
             if (userAgreed !== true) {
                 return notSaved([{ case: null, field: "userAgreed", expected: "true, only after the user said yes to saving the file" }],
@@ -1660,8 +1660,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             await mkdir(directory, { recursive: true });
             const base = path.join(directory, `wire-eval-cases-${parts.year}-${parts.month}-${parts.day}-${parts.hour}${parts.minute}${parts.second}`);
             const savedAt = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "medium", timeStyle: "short" }).format(stamp);
-            const document = { ...filled.document, source: { ...filled.document.source, product: "WIRE", timeZone, ...(anyHidden() && { basis: "visible activity only" }) } };
-            const charts = evalCharts(document, evalSummary(analysis), { timeZoneName: timeZoneName(timeZone) });
+            // The file's overview covers the calls the cases were drawn from: the scope of the read they came from (one tool, service or
+            // kind), never every tool's calls.
+            const within = Object.fromEntries(["tool", "service", "kind"].filter(key => typeof scope?.[key] === "string" && scope[key]).map(key => [key, scope[key]]));
+            const document = { ...filled.document, source: { ...filled.document.source, product: "WIRE", timeZone, ...(Object.keys(within).length && { filters: within }), ...(anyHidden() && { basis: "visible activity only" }) } };
+            const charts = evalCharts(document, evalSummary(analysis, within), { timeZoneName: timeZoneName(timeZone) });
             // Never overwrites: a second save in the same second gets a numbered name, and its charts share that name.
             let file, written;
             for (let attempt = 1; ; attempt++) {

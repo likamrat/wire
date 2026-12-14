@@ -666,11 +666,12 @@ export function svgBars({ title, subtitle, rows, color = "#0969da" }) {
  * pattern the cases rely on as a share of its tool's calls. Returns each chart's name, title and rows for the SVG and table.
  */
 export function evalCharts(document, summary, { timeZoneName }) {
+    const scoped = scopeText(document.source.filters);
     const when = `${periodText(document.source.period)}, ${timeZoneName}`;
     const charts = [];
     const tied = summary.byKind?.[1] && summary.byKind[1].calls === summary.byKind[0].calls;
     if (summary.byKind?.length) charts.push({ name: "kinds", title: tied ? "Work IQ tool calls with a problem, by kind" : `${summary.byKind[0].label}: ${summary.byKind[0].phrase}`,
-        subtitle: `Work IQ tool calls with a problem, by kind, ${when}`, head: ["Kind of problem", "Share of Work IQ tool calls"],
+        subtitle: `Work IQ tool calls with a problem, by kind${scoped ? `, ${scoped}` : ""}, ${when}`, head: ["Kind of problem", "Share of Work IQ tool calls"],
         rows: summary.byKind.map(kind => ({ label: kind.label, value: kind.calls, text: kind.phrase })) });
     const total = document.cases.length;
     const severities = SEVERITIES.map(level => ({ level, count: document.cases.filter(item => item.severity === level).length })).filter(entry => entry.count);
@@ -691,6 +692,8 @@ export function evalCharts(document, summary, { timeZoneName }) {
 }
 
 const bullet = items => items.map(item => `- ${item}`).join("\n");
+// The read a file's cases were drawn from, when it was narrower than every call ("workiq-ask only").
+const scopeText = filters => { const parts = [filters?.tool, filters?.service, filters?.kind && kindLabel(filters.kind)].filter(Boolean); return parts.length ? `${parts.join(", ")} only` : null; };
 const fence = value => { const ticks = "`".repeat(Math.max(3, ...[...String(value).matchAll(/`+/g)].map(match => match[0].length + 1))); return `${ticks}text\n${value}\n${ticks}`; };
 const cell = value => String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
 
@@ -719,7 +722,7 @@ export function renderEvalCases(document, { origin, savedAt, timeZoneName, chart
     ].filter(part => part !== "").join("\n\n"));
     return [
         "# Suggested Work IQ eval cases",
-        `From WIRE's recorded Work IQ activity, ${periodText(source.period)} (${timeZoneName})${source.basis ? `, ${source.basis}` : ""}. `
+        `From WIRE's recorded Work IQ activity, ${periodText(source.period)} (${timeZoneName})${scopeText(source.filters) ? `, ${scopeText(source.filters)}` : ""}${source.basis ? `, ${source.basis}` : ""}. `
             + `Saved ${savedAt}. Every case is a suggestion, generalized from patterns of failed interactions; no user prompt appears in it. Nothing was saved in WIRE.`,
         ...(charts.length ? ["## At a glance", ...charts.flatMap(chart => chart.line ? [chart.line] : [`![${chart.title}](${chart.file})`,
             `| ${chart.head.join(" | ")} |\n|---|---|\n${chart.rows.map(row => `| ${cell(row.label)} | ${cell(row.text)} |`).join("\n")}`])] : []),

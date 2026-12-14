@@ -3729,6 +3729,16 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         assert.deepEqual(kept.derived.notRecorded, [paraphrase]);
         assert.equal(kept.derived.summary, "The service answered HTTP 503.");
         assert.match(readFileSync(reworded.file, "utf8"), /Summary \(derived, not recorded\): The service answered HTTP 503\./);
+        // Cases drawn from a read narrowed to one tool: the file's overview counts that tool's calls only, and says so.
+        const narrowed = await wire.evidence.evalPatterns({ from: "2026-11-27", to: "2026-12-03", tool: "workiq-ask" });
+        const everyTool = await wire.evidence.evalPatterns({ from: "2026-11-27", to: "2026-12-03" });
+        const scopedSave = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C3" }), scope: { from: "2026-11-27", to: "2026-12-03", tool: "workiq-ask", service: null, kind: null } });
+        const scopedFile = readFileSync(scopedSave.file, "utf8");
+        assert.match(scopedFile, /\(Los Angeles time\), workiq-ask only, visible activity only\./);
+        const kindRows = text => [...text.split("## At a glance")[1].split("\n## ")[0].matchAll(/^\| ([^|]+) \| ([^|]+% \([^|]+\)) \|$/gm)].filter(row => !/·/.test(row[1])).map(row => `${row[1].trim()}: ${row[2].trim()}`);
+        assert.deepEqual(kindRows(scopedFile), narrowed.byKind.map(kind => `${kind.label}: ${kind.phrase}`), "each kind's share of workiq-ask calls, as the narrowed read gave it");
+        assert.notDeepEqual(narrowed.byKind.map(kind => kind.phrase), everyTool.byKind.map(kind => kind.phrase), "the fixture's other tools would change the overview");
+        assert.match(readFileSync(scopedSave.charts[0], "utf8"), /workiq-ask only/);
         assert.deepEqual(json.cases[0].expectedBehavior, ["Answers or returns a partial summary before the time limit."], "a single statement becomes a list");
         assert.doesNotMatch(markdown, /quarterly planning/);
 
