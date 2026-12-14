@@ -89,18 +89,33 @@ function kindsOf(groups, labels) {
         .map(({ tools, ...kind }) => ({ ...kind, tools: [...tools].sort((a, z) => z[1] - a[1]).map(([tool, calls]) => ({ tool, calls })) }));
 }
 
+// What WIRE recorded after a problem no later call completed for, from its pattern's own reason: "none" (the same tool and
+// operation wasn't called again), "failed" (it was called again and no later call completed, with WIRE's share when it gives one),
+// or null when a later call completed. What was recorded, never why: a later call isn't said to be a retry.
+export function laterOf(item) {
+    const why = String(item?.severityWhy ?? "");
+    if (!/^no later call/i.test(why)) return null;
+    const again = /; it was called again(.*)$/i.exec(why);
+    // Without WIRE's clause on whether it was called again, only that no later call completed.
+    return again ? { later: "failed", share: again[1].trim() || null } : /; it wasn['’]t called again/i.test(why) ? { later: "none", share: null } : { later: "unknown", share: null };
+}
+
 // What the user can do about the period's failures: WIRE's own step for each kind of failure (the one every failure line gives),
-// once per step, with the calls it covers, the kinds behind it and the calls no later call recovered from; most calls first.
+// once per step, with the calls it covers, the kinds behind it, and the calls with no later completed call: those whose tool and
+// operation weren't called again (`notAgain`), those called again with none completed (`againFailed`) and those WIRE said neither of (`noLater`).
 function stepsOf(groups, patterns, kinds) {
     const label = kind => kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     const steps = new Map();
     for (const group of groups) {
-        const step = kindStep(group), entry = steps.get(step) ?? { step, calls: 0, kinds: [], unrecovered: 0 };
+        const step = kindStep(group), entry = steps.get(step) ?? { step, calls: 0, kinds: [], notAgain: 0, againFailed: 0, noLater: 0 };
         entry.calls += group.count ?? 0;
         if (!entry.kinds.includes(label(group.kind))) entry.kinds.push(label(group.kind));
         steps.set(step, entry);
     }
-    for (const item of patterns) if (/^no later call/i.test(item.severityWhy ?? "") && steps.has(kindStep(item))) steps.get(kindStep(item)).unrecovered += item.calls ?? 0;
+    for (const item of patterns) {
+        const after = laterOf(item);
+        if (after && steps.has(kindStep(item))) steps.get(kindStep(item))[{ none: "notAgain", failed: "againFailed" }[after.later] ?? "noLater"] += item.calls ?? 0;
+    }
     return [...steps.values()].sort((a, z) => z.calls - a.calls || a.step.localeCompare(z.step));
 }
 
@@ -223,8 +238,11 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const tools = (byTool.groups ?? byTool.visibleOnly?.byTool ?? []).map(group => ({ label: group.label, calls: group.calls, succeeded: group.succeeded,
         failed: group.failed, successPercent: group.successPercent ?? tenth(group.succeeded / group.calls * 100), typical: group.typical ?? null }));
 
+    // The period's last day is still under way when it is today on WIRE's clock (its time zone): its counts aren't final.
+    const todayThere = new Intl.DateTimeFormat("en-CA", { timeZone: period.timeZone || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
     return {
         period: { from: period.from, to: period.to, timeZone: period.timeZone },
+        ...(period.from <= todayThere && todayThere <= period.to && { openDay: todayThere }),
         visibleOnly,
         totals,
         interactions,

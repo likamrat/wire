@@ -38,9 +38,9 @@ Each slide states a finding as its title; a slide with nothing to show is left o
 2. **At a glance:** the success rate against the same number of days just before, the share of interactions with a problem, and how often the user wrote again after one.
 3. **The good:** services with many calls that rarely failed, with their typical call time.
 4. **The bad:** every kind of failure, its calls, and each recorded code, HTTP status or MCP error with the error message WIRE recorded, in full, and where it happened. Many kinds, or long messages, continue on the next slide; the other slides name an error by its code or status and point here for its full message.
-5. **When it went wrong:** failed calls per day, week or month (by the period's length), and what failed in the few periods most failures fell in, when they hold at least half of them.
-6. **The ugly:** the services that failed most, the problems behind each, and the problems no retry recovered from (their own slide when there are many).
-7. **What you can do** (only with `nextSteps`): WIRE's own step for each kind of failure, once per step, most failed calls first, each with its share of the failed calls, the kinds it covers and the calls never recovered. No step of your own is added.
+5. **When it went wrong:** failed calls per day, week or month (by the period's length), and what failed in the few periods most failures fell in, when they hold at least half of them. When the period runs to today, today's bar is drawn open and marked as not over yet.
+6. **The ugly:** the services that failed most, the problems behind each, and the problems no later call completed for, each saying whether its tool and operation were called again (their own slide when there are many). The deck never says a call was retried: WIRE records later calls, not why they were made.
+7. **What you can do** (only with `nextSteps`): WIRE's own step for each kind of failure, once per step, most failed calls first, each with its share of the failed calls, the kinds it covers and its calls with no later completed call (never called again, or called again with none completed, as WIRE recorded it). No step of your own is added.
 
 The deck has no prompt text, chat names, models or request IDs, so it can be shared.
 
@@ -53,7 +53,7 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 
 The slides are fixed and always cover every tool and service; the What you can do slide is added only with `nextSteps`.
 
-- **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`), loading `wire-analyze` and `wire-visualize` with this skill. Your reply's first line says no deck was saved, before anything else: "No deck saved: a findings deck always covers every Work IQ service, so it can't be limited to <what they named>." Then WIRE's answer for that filter, whole, with its chart. End with one line offering to save the full deck.
+- **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`), loading `wire-analyze` and `wire-visualize` with this skill. Your reply's first line says no deck was saved, before anything else: "No deck saved: a findings deck always covers every Work IQ service, so it can't be limited to <what they named>." Then WIRE's answer for that filter, whole, with its chart, and nothing more: don't offer or save a deck of every service, a broader file than they asked for. A full deck is saved only when they ask for one in a later message of their own.
 - **Recommendations, insights or what to do:** save the deck with `nextSteps: true`; its What you can do slide holds WIRE's own steps, so add no line saying the deck has no recommendations. Only when the result's `nextSteps` is false (no call failed, so there's no step to give) does its `answerBlock` say so; post it as written.
 - **Other figures** the deck doesn't hold: save the deck, and say in one line before the answer which of them it doesn't show.
 

@@ -1,6 +1,6 @@
 # Recorded failure reasons and next steps
 
-Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `failure.message`, or the same fields in `failureFacts`). Quote the message; don't paraphrase it into a different cause. "Likely meaning" is a starting point: check it against the request, the timing and similar calls before you rely on it.
+Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `failure.message`, or the same fields in `failureFacts`). Quote the message; don't paraphrase it into a different cause. "Likely meaning" is a starting point: check it against the request, the timing and similar calls before you rely on it. "Retry" in Suggest means asking again in Copilot, where the call ran; WIRE only records calls and can't retry them.
 
 | Recorded evidence | Likely meaning | Suggest |
 |---|---|---|

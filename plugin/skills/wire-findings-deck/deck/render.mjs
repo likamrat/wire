@@ -7,6 +7,7 @@
 // edge and their rows a baseline; no backdrop behind a box. wrap() measures text with the font's own widths: check that a long
 // path or label in the narrowest column stays on one line when it fits, unshrunk and unclipped.
 import { readFile } from "node:fs/promises";
+import { laterOf } from "./collect.mjs";
 
 const ASSETS = new URL("./assets/", import.meta.url);
 const W = 1600, H = 900, L = 88, R = W - 88;
@@ -21,7 +22,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 6;
+export const DECK_LAYOUT = 7;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -258,7 +259,7 @@ function glance(f, k) {
     const follow = f.after?.followUp, later = f.after?.completedLater;
     if (follow) cards.push({ glyph: "user-round", label: "You wrote again", stat: follow.split(" ")[0],
         lines: [follow.slice(follow.indexOf("(")).replace(/\)$/, " with a problem)")],
-        note: later ? `A retry worked in ${later.split(" (")[0]} (${later.split(" (")[1].replace(/ interactions\)$/, ")")}` : null });
+        note: later ? `A later call to the same operation completed in ${later.split(" (")[0]} (${later.split(" (")[1].replace(/ interactions\)$/, ")")}` : null });
     const gap = 28, w = (R - L - gap * (cards.length - 1)) / cards.length, y = 286, h = 420, p = 36;
     cards.forEach((card, index) => {
         const x = L + index * (w + gap);
@@ -474,10 +475,15 @@ function when(f, kitFor) {
     const x0 = L + 48, x1 = R - 48, most = Math.max(...series.map(bucket => bucket.failedCalls), 1);
     const step = (x1 - x0) / series.length, bw = Math.max(4, Math.min(28, step * 0.6));
     b.push(k.panel(L, panelTop, R - L, ch + 120), k.caps(L + 28, panelTop + 36, `Failed calls per ${unit}`));
+    // The period runs to today on WIRE's clock: the bucket holding today isn't over, so its bar is drawn open and said so.
+    const open = f.openDay ? series.findIndex(bucket => f.days[bucket.from]?.date <= f.openDay && f.openDay <= f.days[bucket.to]?.date) : -1;
+    if (open >= 0) b.push(k.t(R - 28, panelTop + 36, esc(`${series[open].label} isn\u2019t over yet: ${unit === "day" ? "so far today" : "counted so far"}`), "small", { anchor: "end", color: c.muted }));
     b.push(`<rect x="${x0}" y="${plotTop + ch}" width="${x1 - x0}" height="1.25" fill="${c.rule}"/>`);
     series.forEach((bucket, i) => {
         const x = x0 + i * step + (step - bw) / 2, hgt = Math.max(6, bucket.failedCalls / most * (ch - 30));
-        if (bucket.failedCalls) b.push(`<rect x="${x}" y="${plotTop + ch - hgt}" width="${bw}" height="${hgt}" rx="3" fill="${c.failure}"/>`,
+        if (bucket.failedCalls) b.push(i === open
+            ? `<rect x="${x + 0.75}" y="${plotTop + ch - hgt + 0.75}" width="${bw - 1.5}" height="${hgt - 1.5}" rx="3" fill="${c.paper}" stroke="${c.failure}" stroke-width="1.5" stroke-dasharray="4 3"/>`
+            : `<rect x="${x}" y="${plotTop + ch - hgt}" width="${bw}" height="${hgt}" rx="3" fill="${c.failure}"/>`,
             k.t(x + bw / 2, plotTop + ch - hgt - 10, String(bucket.failedCalls), "small strong", { anchor: "middle" }));
     });
     // Axis labels at a regular interval on one row: weekly for days, then every second, third... bucket, as the width allows.
@@ -522,10 +528,22 @@ function when(f, kitFor) {
     return [k.svg(`When it went wrong: ${hero}`, b), k2.svg(`When it went wrong, continued: ${hero}`, b2)];    return k.svg(`When it went wrong: ${hero}`, b);
 }
 
+// What WIRE recorded after a problem with no later completed call, in its words: the tool and operation weren't called again,
+// or were and no later call completed. Never a retry or its intent, which WIRE doesn't record.
+const afterLabel = item => laterOf(item)?.later === "none" ? "never\u00a0called\u00a0again" : laterOf(item)?.later === "unknown" ? "no later call completed"
+    : `called again${laterOf(item)?.share ? ` ${laterOf(item).share}` : ""}, none\u00a0completed`;
+const noLaterHero = items => {
+    const none = items.filter(item => laterOf(item).later === "none").length, failed = items.filter(item => laterOf(item).later === "failed").length;
+    const count = `No later call completed for ${plural(items.length, "problem")}`;
+    if (none + failed < items.length) return count;
+    const one = items.length === 1;
+    return !failed ? `${count}: ${one ? "it wasn't" : "none was"} called again` : !none ? `${count}, though ${one ? "it was" : "each was"} called again`
+        : `${count}: ${none} never called again, ${failed} called again`;
+};
 function ugly(f, k) {
     const weak = f.services.filter(s => !["Multiple workloads", "Unknown"].includes(s.category) && s.calls >= RULES.weakCalls && s.successPercent < RULES.weakPercent)
         .sort((a, z) => a.successPercent - z.successPercent || z.calls - a.calls).slice(0, 3);
-    const stuck = f.patterns.filter(item => /^no later call/i.test(item.severityWhy ?? ""));
+    const stuck = f.patterns.filter(item => laterOf(item));
     if (!weak.length) return null;
     const b = k.out = [k.header("The ugly")];
     const hero = `${listOf(weak.map(s => s.label))} ${weak.length === 1 ? "was" : "were"} the weakest`;
@@ -535,7 +553,7 @@ function ugly(f, k) {
     // more get their own slide.
     const boxed = stuck.length && stuck.length <= 4 && weak.length;
     const cols = Math.min(4, stuck.length || 1), cw = (R - L - 56 - 28 * (cols - 1)) / cols;
-    const stuckEntry = item => findingOf({ ...patternError(f, item), where: opLabel(item), right: item.when });
+    const stuckEntry = item => findingOf({ ...patternError(f, item), where: `${opLabel(item)} · ${afterLabel(item)}`, right: item.when });
     const bh = boxed ? 88 + Math.max(...stuck.map(item => entryHeight(cw, stuckEntry(item)))) + 24 : 0;
     const top = 240, gap = 28, hc = boxed ? 852 - top - 24 - bh : 852 - top;
     const w = (R - L - gap * (weak.length - 1)) / Math.max(1, weak.length), p = 28;
@@ -550,27 +568,27 @@ function ugly(f, k) {
         // recovered says so.
         const own = f.patterns.filter(item => item.service === s.label).sort((a, z) => z.calls - a.calls);
         errorList(k, x + p, top + 246, w - 2 * p, top + hc - 18, own.map(item => findingOf({ ...patternError(f, item),
-            extra: kindLabel(item.kind), where: `${opLabel(item)}${stuck.includes(item) ? " · never\u00a0recovered" : ""}`, right: plural(item.calls, "call"), short: `${opLabel(item)}${stuck.includes(item) ? " · never\u00a0recovered" : ""}` })));
+            extra: kindLabel(item.kind), where: `${opLabel(item)}${stuck.includes(item) ? ` · ${afterLabel(item)}` : ""}`, right: plural(item.calls, "call"), short: `${opLabel(item)}${stuck.includes(item) ? ` · ${afterLabel(item)}` : ""}` })));
     });
     if (boxed) {
         const y = top + hc + 24;
         b.push(k.panel(L, y, R - L, bh), k.lead("rotate-ccw", L + 28, y + 44, 22));
-        b.push(k.t(after(L + 28), y + 44, esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`), "name strong", { max: R - 28 }));
+        b.push(k.t(after(L + 28), y + 44, esc(noLaterHero(stuck)), "name strong", { max: R - 28 }));
         stuck.forEach((item, n) => errorEntry(k, L + 28 + n * (cw + 28), y + 88, cw, stuckEntry(item)));
     }
     return k.svg(`The ugly: ${hero}`, b);
 }
 
-// Problems no retry recovered from, when there are more than four or no weak service to sit beside: their own slides,
+// Problems no later call completed for, when there are more than four or no weak service to sit beside: their own slides,
 // one entry each in a grid of up to three columns, every box as tall as the longest entry needs.
 function unrecovered(f, kitFor) {
-    const stuck = f.patterns.filter(item => /^no later call/i.test(item.severityWhy ?? ""));
+    const stuck = f.patterns.filter(item => laterOf(item));
     const weak = f.services.some(s => !["Multiple workloads", "Unknown"].includes(s.category) && s.calls >= RULES.weakCalls && s.successPercent < RULES.weakPercent);
     if (!stuck.length || (stuck.length <= 4 && weak)) return [];
-    const hero = `${plural(stuck.length, "problem")} never recovered: no retry worked`;
+    const hero = noLaterHero(stuck);
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     const cols = 3, gap = 24, top = 236, w = (R - L - gap * 2) / cols;
-    const entries = stuck.map(item => findingOf({ ...patternError(f, item), extra: kindLabel(item.kind), where: opLabel(item), right: item.when }));
+    const entries = stuck.map(item => findingOf({ ...patternError(f, item), extra: kindLabel(item.kind), where: `${opLabel(item)} · ${afterLabel(item)}`, right: item.when }));
     // Rows of three, each as tall as its longest entry; rows fill a slide and continue on the next.
     const rowsOf = [];
     for (let at = 0; at < entries.length; at += cols) {
@@ -584,7 +602,7 @@ function unrecovered(f, kitFor) {
         pages.at(-1).push(row); used += row.h + gap;
     }
     return pages.map((rows, page) => {
-        const k = kitFor(page), b = k.out = [k.header(page ? "Never recovered, continued" : "Never recovered")];
+        const k = kitFor(page), b = k.out = [k.header(page ? "Afterwards, continued" : "Afterwards")];
         b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
         let y = top;
         for (const { row, h } of rows) {
@@ -595,7 +613,7 @@ function unrecovered(f, kitFor) {
             });
             y += h + gap;
         }
-        return k.svg(`${page ? "Never recovered, continued" : "Never recovered"}: ${hero}`, b);
+        return k.svg(`${page ? "Afterwards, continued" : "Afterwards"}: ${hero}`, b);
     });
 }
 // What the user can do: WIRE's own step for each kind of failure, once per step, most failed calls first, each with its
@@ -609,7 +627,7 @@ function whatYouCanDo(f, k) {
     const top = 236, p = 34, w = R - L - 2 * p;
     const entries = f.steps.map(item => ({ title: item.step,
         sub: [`${tenth(item.calls / failed * 100)}% (${item.calls} of ${failed}) of the failed calls`, item.kinds.join(", "),
-            item.unrecovered && `${plural(item.unrecovered, "call")} never recovered`].filter(Boolean).join(" · "), short: item.kinds.join(", ") }));
+            item.notAgain && `${plural(item.notAgain, "call")} never called again`, item.againFailed && `${plural(item.againFailed, "call")} called again, none completed`, item.noLater && `${plural(item.noLater, "call")} with no later completed call`].filter(Boolean).join(" · "), short: item.kinds.join(", ") }));
     // The panel is as tall as its steps, up to the slide's foot.
     const h = Math.min(852 - top, 52 + listHeight(w, entries, false) + 40);
     b.push(k.panel(L, top, R - L, h));

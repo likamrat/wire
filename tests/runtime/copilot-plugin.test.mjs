@@ -3902,7 +3902,17 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.match(burst.html.slice(burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " "), />HTTP 404</);
     assert.match(burst.html, /workiq-fetch \/shares\/\{id\}\/driveItem, workiq-retrieve/, "with every tool that got it");
     assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
-    assert.match(burst.html, /1 problem never recovered: no retry worked/);
+    // After a failure, only what WIRE recorded: whether the same tool and operation were called again, never a retry.
+    assert.match(burst.html, /No later call completed for 1 problem</, "WIRE's reason doesn't say whether it was called again");
+    assert.doesNotMatch(burst.html, /retry worked|retrying|never recovered/i);
+    const later = why => renderDeck({ ...base, patterns: [{ ...base.patterns[0], severityWhy: why }] }, assets).html.replaceAll("\u00a0", " ");
+    assert.match(later("no later call to the same tool and operation completed; it was called again"), /it was called again[\s\S]*called again, none completed/);
+    assert.match(later("no later call to the same tool and operation completed; it wasn't called again"), /No later call completed for 1 problem: it wasn't called again[\s\S]*never called again/);
+    // A period that runs to today (WIRE's clock) draws today's bar open and says so; a finished one doesn't.
+    const twoDays = { ...base, days: [day("2026-12-01", 0), day("2026-12-02", 5), day("2026-12-03", 0), day("2026-12-04", 0), day("2026-12-05", 0), day("2026-12-06", 3)] };
+    const today = renderDeck({ ...twoDays, openDay: "2026-12-06" }, assets).html;
+    assert.ok(/Dec 6 isn’t over yet: so far today/.test(today) && /stroke-dasharray="4 3"/.test(today));
+    assert.ok(!/isn’t over yet|stroke-dasharray/.test(renderDeck(twoDays, assets).html));
     // The bad shows each recorded error whole: its status and code together, then the message WIRE recorded, never shortened;
     // a long message with no code continues on as many cards as it needs, and summary slides point to The bad for it.
     const rejected = "Invalid request: the path '/me/unknown' is not supported. Supported paths are " + Array.from({ length: 30 }, (_, i) => `/me/messages/{id}/part${i}`).join(", ") + ".";
