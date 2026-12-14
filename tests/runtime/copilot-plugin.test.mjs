@@ -4870,8 +4870,8 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
     assert.equal(finish(wrong), undefined);
 });
 test("Copilot's own record of a call reads as WIRE's drawer says it: its failure beside WIRE's kind, a large result handed over as a file, and the chat's effort beside its model", async () => {
-    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { requestOf, calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const plain = { largeResult: "Large (32 KB) · the AI got it as a file instead of reading it in the chat",
         whyFile: "Copilot puts results over 20 KB in a file instead of in the chat. When that happens, the AI sometimes fetches the same data again.",
         chatFullness: "19.1% (38,211 of 200,000 tokens) when this call finished" };
@@ -4884,6 +4884,10 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     const guided = guide("wire_get_interaction", {}, { ...result, copilotNotes: copilotNotesOf(result.calls) });
     assert.ok(guided.parts[0].line.includes(" · Copilot recorded a server error during the call · Recorded:"), guided.parts[0].line);
     assert.equal(guided.copilotNotes, `- workiq-fetch, Dec 3, 9:00:10 AM: ${plain.largeResult}; chat ${plain.chatFullness}\n${plain.whyFile}`);
+    const focus = calendarWeek("wire_get_interaction", {}, "Which failure type did Copilot record?");
+    const failure = guide("wire_get_interaction", focus, { ...result, copilotNotes: guided.copilotNotes });
+    assert.match(closingOf("wire_get_interaction", failure, focus) ?? "", /Copilot recorded a server error during the call/);
+    assert.doesNotMatch(failure.present, /write `copilotNotes` as written/);
     assert.match(guided.present, /write `copilotNotes` as written/);
     const scenario = { userPrompt: { text: "Find the plan" }, originalModel: { status: "recorded", value: "claude-opus-5.5" }, chatSetup: { version: 1, copilotVersion: "1.0.124", reasoningEffort: "low" },
         runFactsReading: { requestEffort: { requests: [{ at: "2026-12-03T09:00:00Z", model: "claude-opus-5.5", effort: "xhigh", status: "recorded" }] } } };
@@ -5117,7 +5121,12 @@ test("a closing sentence answers the question's own subject: a period's failures
         answerBlock: "- Tool calls completed in this request: 33.3% (1 of 3)", calls: [failedCall("tool-f"), failedCall("tool-g"),
             { tool: "tool-fetch", started: "Dec 1, 6:37:00 AM", outcome: "success", fetchPattern: { plain: { nextPage: "Next page unknown: the result has no page information WIRE can read" } } }] };
     assert.equal(close("wire_get_interaction", "So why did that one fail?", {}, read), "tool-f and tool-g failed in this request: Not delivered to Work IQ, recorded \"Invented transport error: HTTP 404 Not Found\".");
-    assert.equal(close("wire_get_interaction", "In my latest Work IQ request, did the third fetch ask for the next page?", {}, read), "tool-fetch, Dec 1, 6:37:00 AM: Next page unknown: the result has no page information WIRE can read.");
+    assert.equal(close("wire_get_interaction", "In my latest Work IQ request, did the third fetch ask for the next page?", {}, read), null,
+        "a result's own next-page marker cannot establish how the call relates to the previous fetch");
+    assert.equal(close("wire_get_interaction", "Does the result point to a next page?", {}, read), "tool-fetch, Dec 1, 6:37:00 AM: Next page unknown: the result has no page information WIRE can read.");
+    const fetch = read.calls.at(-1);
+    fetch.fetchPattern.plain.repeat = "The later call requested the next page";
+    assert.equal(close("wire_get_interaction", "Did the later call fetch the next page?", {}, read), "tool-fetch, Dec 1, 6:37:00 AM: The later call requested the next page.");
     const reasoning = calendarWeek("wire_get_interaction", {}, "What made Copilot decide to use Work IQ in my latest request? I want its thinking.", evidence);
     assert.equal(guide("wire_get_interaction", reasoning, read).reasoningLine, closingOf("wire_get_interaction", guide("wire_get_interaction", reasoning, read), reasoning));
     assert.equal(close("wire_get_interaction", "How did my latest Work IQ request turn out?", {}, read), "This request: 33.3% (1 of 3 Work IQ tool calls) completed.");
@@ -5728,6 +5737,10 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
         assert.equal(read.experimentLines, ["- workiq-fetch, Dec 3, 10:00:00 AM: Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one.",
             "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE read this call before it kept Copilot's details."].join("\n"));
         assert.match(guide("wire_get_interaction", {}, read).present, /give `experimentLines` as written.*never which experiment or variant.*"not reported" never means it wasn't in one/);
+        data.analytics.calls[1].copilotFacts = signalOnly;
+        const shared = await evidence.getInteraction({ interactionId: "1", experimentAsked: true });
+        assert.equal(shared.experimentLines.split("doesn't record which one").length, 2);
+        assert.match(shared.experimentLines, /each .*call/i);
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).experimentLines, undefined);
     } finally { await server.close(); }
 });

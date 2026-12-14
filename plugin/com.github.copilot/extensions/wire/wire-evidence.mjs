@@ -163,7 +163,10 @@ export function calendarWeek(name, input, words, evidence) {
     // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
     // lines, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bwhy\b[^.?]*\bfail(s|ed|ing|ure)?\b|\bwhat went wrong\b/i.test(words ?? "")) input = { ...input, failureAsked: true };
-    if (name === "wire_get_interaction" && DIMENSION_WORDS[0][1].test(words ?? "")) input = { ...input, pageAsked: true };
+    if (name === "wire_get_interaction" && /\bcopilot\b/i.test(words ?? "") && /\b(fail\w*|errors?)\b/i.test(words)
+        && /\b(record\w*|type|step|phase|stage)\b/i.test(words) && !/\bchat\b/i.test(words)) input = { ...input, copilotFailureAsked: true };
+    if (name === "wire_get_interaction" && DIMENSION_WORDS[0][1].test(words ?? "")) input = { ...input, pageAsked: true,
+        pageMarkerAsked: /\b(marker|continuation|next link)\b|\bresult\b[^.?]*\b(point|link|indicate|offer)\w*\b/i.test(words) };
     if (name === "wire_get_interaction" && /\breasoning\b|\bthought process\b|\bthinking\b|\bwhy did copilot (decide|choose|chose|call|use|pick)\b|\bdecid(e|ed) to\b/i.test(words ?? "")) input = { ...input, reasoningAsked: true };
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
@@ -1475,9 +1478,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(details && at === 1 && byModel.length > 1 && { byModel }),
                 // Where the failed calls came from, by tool, over every group (not only this part's), for the summary above the lines.
                 ...(at === 1 && failed.length && { failedByTool }),
-                // Failures from one request: its calls whose result Copilot handed over as a file, as the drawer says it.
-                ...(at === 1 && new Set(failed.map(call => call.interactionId)).size === 1 && copilotNotesOf(all.filter(call => call.interactionId === failed[0].interactionId))
-                    && { copilotNotes: copilotNotesOf(all.filter(call => call.interactionId === failed[0].interactionId)) }),
+                // A file handed over for another, successful call does not explain this failure.
+                ...(at === 1 && new Set(failed.map(call => call.interactionId)).size === 1 && copilotNotesOf(failed)
+                    && { copilotNotes: copilotNotesOf(failed) }),
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
@@ -1588,6 +1591,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // was for; on by default). Off only when the user turned it off; on but inactive while no Copilot source is connected. An older
             // WIRE without `on` was opt-in.
             const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {}, consent = intentions?.consent;
+            const signal = experimentAsked && own[0]?.copilotFacts?.plain?.experimentSignal;
+            const sharedSignal = signal && own.length > 1 && own.every(call => call.copilotFacts?.plain?.experimentSignal === signal);
             return {
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
@@ -1618,7 +1623,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
-                ...(experimentAsked && own.length && { experimentLines: [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
+                ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signal}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.

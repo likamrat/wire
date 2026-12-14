@@ -550,7 +550,7 @@ const RUN_FACTS = "When the user asks how this request ended, who stopped or end
     + "give the matching lines of `runLines` as written (a trim's line already lists the Work IQ calls after it, by time; an error's IDs belong to that error, never to a Work IQ call), and each call's `agent` and `endedBy` as written. "
     + "A skill counts as loaded only when `runLines` lists it: one loaded for this request is said apart from one loaded earlier in the chat, and never tied to a particular call. "
     + "A skill that's installed but not listed wasn't recorded as loaded, and instructions read another way, such as a WIRE guide fetched when a skill couldn't load, aren't a load. "
-    + "Asked whether a call was the next page or the same data fetched again, give that call's `fetchPattern.plain` sentences as written (order, never a cause; \"can't tell\" is never a loop). "
+    + "For a call's relationship to an earlier fetch, use `fetchPattern.plain.repeat` and `sequence`. Without a repeat reading, say WIRE can't tell. Its own `nextPage` describes what could follow, never what it followed. "
     + "Who ended it is only what Copilot recorded (you, Copilot, the model service, an MCP server, the Work IQ server or the network); \"Not recorded\" and \"Not kept\" are said as such, never as none or a guess. "
     + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";
 // The heading over each source's Work IQ plugin in a collection status answer about it.
@@ -937,17 +937,18 @@ const guides = {
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked,
-            input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked].some(Boolean);
+            input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked].some(Boolean);
         return {
             focused,
             present: [focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
-                result.copilotNotes && (focused || failed.length
+                result.copilotNotes && (focused || input.failureAsked
                     ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
                 !input.unkeptAsked && result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it. " + WORKIQ_SETTINGS,
                 result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
-                result.experimentLines && "Required: the question is about an experiment, so give `experimentLines` as written, one per Work IQ call: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
+                input.copilotFailureAsked && "Give each matching failed call's `copilotFacts.plain.copilotFailure` as recorded, separate from the Work IQ error. Do not substitute the overall completion rate.",
+                result.experimentLines && "Required: give `experimentLines` as written, a shared reading once: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
                 result.effortLines && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 result.previousOf && `This is the visible Work IQ request just before the one read earlier, looked for ${result.previousOf.scope === "same chat" ? "in that request's own chat only" : `across all chats${result.previousOf.sameChat === true ? " (it is in the same chat)" : result.previousOf.sameChat === false ? " (it is in a different chat)" : " (WIRE didn't record whether it is the same chat)"}`}: say so in a few words with its time, then answer the same question about it.`,
                 input.reasoningAsked && "Required: the question asks why Copilot called Work IQ or for the model's reasoning, so open the reply with `reasoningLine` as written, then the skills `runLines` lists and the calls in order, with any call description (`copilotIntention`) quoted as Copilot's note. Never a reason of your own for why Copilot called Work IQ.",
@@ -1368,10 +1369,10 @@ export function closingOf(tool, out, input = {}) {
     // A request read asked why it failed closes on what WIRE recorded for its failed calls, each kind once; asked about paging, on each
     // call's own page and repeat sentences; asked for IDs, on the session ID and every Work IQ request ID it has.
     const requestCalls = Array.isArray(out.calls) ? out.calls.filter(call => call && typeof call === "object") : [];
+    const failedCalls = requestCalls.filter(call => call.outcome === "failure");
     const recordedOf = call => call.failure?.messageStatus === "recorded" && call.failure?.message ? call.failure.message : call.failure?.summary ?? null;
     const failedKind = call => `${call.failureTitle ? `${call.failureTitle}, ` : ""}${recordedOf(call) ? `recorded "${quoted(recordedOf(call))}"` : "no message recorded"}`;
     const whyFailed = (() => {
-        const failedCalls = requestCalls.filter(call => call.outcome === "failure");
         if (!failedCalls.length) return null;
         const kinds = [...new Map(failedCalls.map(call => [failedKind(call), call])).values()];
         const names = [...new Set(failedCalls.map(call => call.tool).filter(Boolean))];
@@ -1379,9 +1380,10 @@ export function closingOf(tool, out, input = {}) {
             : kinds.slice(0, 3).map(call => `${[call.tool, call.started].filter(Boolean).join(", ")}: ${failedKind(call)}`).join("; ");
     })();
     const pageLines = (() => {
-        const paged = requestCalls.filter(call => Object.values(call.fetchPattern?.plain ?? {}).some(text => typeof text === "string" && text));
+        const key = input.pageMarkerAsked ? "nextPage" : "repeat";
+        const paged = requestCalls.filter(call => call.fetchPattern?.plain?.[key]);
         const fetches = paged.filter(call => /fetch/i.test(call.tool ?? ""));
-        return (fetches.length ? fetches : paged).slice(0, 3).map(call => `${[call.tool, call.started].filter(Boolean).join(", ")}: ${Object.values(call.fetchPattern.plain).filter(text => typeof text === "string" && text).join("; ")}`).join("; ") || null;
+        return (fetches.length ? fetches : paged).slice(0, 3).map(call => `${[call.tool, call.started].filter(Boolean).join(", ")}: ${call.fetchPattern.plain[key]}`).join("; ") || null;
     })();
     const ids = text => { const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
         const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
@@ -1399,6 +1401,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
+            ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? ids(out.idLines) : null)
             ?? (input.reasoningAsked && typeof out.reasoningLine === "string" ? out.reasoningLine : null)
             ?? (input.failureAsked ? whyFailed : null) ?? (input.pageAsked ? pageLines : null)
