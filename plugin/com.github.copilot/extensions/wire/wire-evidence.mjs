@@ -96,6 +96,9 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     if (PERIOD_TOOLS.has(name) && NAMED_PERIOD.test(words ?? "")) input = { ...input, periodNamed: true };
+    // A period the user's words don't mention at all (a suggestion they picked, "try the first one") is the one the model was given:
+    // there's no wording of the user's to read another way.
+    else if (PERIOD_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && (input.days || input.from || input.to)) input = { ...input, periodNamed: true };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
     // to a Monday): dates ending today within a week of N days become that N-day window. A narrower look inside it (one day) stays.
     const lastDays = /\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/i.exec(words ?? ""), n = Number(lastDays?.[1]);
@@ -1707,10 +1710,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 catch (error) { if (error.code !== "EEXIST" || attempt >= 50) throw error; }
             }
             for (const chart of written.filter(chart => !chart.line)) await writeFile(chart.full, svgBars(chart));
-            return { saved: true, file, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false,
+            // What the file opens with, from the charts actually written: a severity split too even to chart is one line, not a chart.
+            const drawn = written.filter(chart => !chart.line).map(chart => ({ kinds: "the problem kinds", severity: "the cases by severity", patterns: "the patterns the cases rest on" })[chart.name]).filter(Boolean);
+            const both = items => items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items[0];
+            const opensWith = drawn.length ? `It opens with ${drawn.length === 1 ? "a chart" : `${drawn.length} charts`}: ${both(drawn)}${written.some(chart => chart.line && chart.name === "severity") ? ", with the cases by severity in one line" : ""}.` : null;
+            return { saved: true, file, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false, ...(opensWith && { opensWith }),
                 // Each saved case with its own patterns, so a reply that shows the cases pairs them as saved, not by a shared evidence link.
                 casePatterns: document.cases.map(item => ({ id: item.id, title: item.title, patternIds: item.evidence?.patternIds ?? [] })),
-                note: "Give the full file path, say it opens with charts of problem kinds, cases by severity and the patterns the cases rest on, say every case is suggested, and say nothing was saved in WIRE." };
+                note: `Give the full file path, say what it opens with (${opensWith ? `\`opensWith\`, as written` : "no charts"}), say every case is suggested, and say nothing was saved in WIRE.` };
         },
         async promptText({ interactionId }) {
             const snapshot = await read();

@@ -21,7 +21,7 @@ import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
-import { createVersionNotice, publishedVersion, updatePlugin } from "./wire-version.mjs";
+import { compareVersions, createVersionNotice, installedVersion, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
 import { createDeckConsent } from "./deck-consent.mjs";
@@ -162,7 +162,11 @@ const handlers = {
     wire_status: async () => {
         // Asking about WIRE is using it: a stopped WIRE is started first, so the answer is never "start WIRE yourself".
         let wire = await findWire();
-        const plugin = localCopy ? { plugin: localCopy } : {};
+        // The WIRE agent & skills' own version beside the published one, so "is my WIRE agent up to date?" is answered without updating.
+        const published = await publishedVersion({ cacheFile: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "version-check.json") : null }).catch(() => null);
+        const installed = installedVersion(), order = compareVersions(installed, published);
+        const agentVersion = !installed ? null : `The WIRE agent & skills in Copilot are v${installed}; ${!published || order === null ? "WIRE couldn't read the published version to compare." : order >= 0 ? `that's the newest published version (v${published}) or later.` : `v${published} is published, so a newer version is available.`}`;
+        const plugin = { ...(localCopy && { plugin: localCopy }), ...(agentVersion && { agentVersion }) };
         if (!wire) {
             const result = await launcher.ensure();
             if (result.stage === "ready") wire = await findWire();

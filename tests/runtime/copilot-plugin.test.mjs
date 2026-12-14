@@ -76,7 +76,7 @@ test("a plugin running from a local copy says so above WIRE and in wire_status, 
     assert.equal(pluginSource(), null, "this checkout's plugin isn't an install");
     const source = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.mjs", import.meta.url), "utf8");
     assert.match(source, /notice: localCopy,/);
-    assert.match(source, /const plugin = localCopy \? \{ plugin: localCopy \} : \{\};/);
+    assert.match(source, /const plugin = \{ \.\.\.\(localCopy && \{ plugin: localCopy \}\), \.\.\.\(agentVersion && \{ agentVersion \}\) \};/);
     const panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => "http://127.0.0.1:4999/", notice: { ...local, notice: `${local.notice} <b>` } });
     try {
         const html = await (await fetch(await panels.panelUrl(null, { ready: true }))).text();
@@ -1560,7 +1560,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const quiet = guide("wire_query", { from: monthStart, to: utcToday, groupBy: "tool" }, { period: { from: monthStart, to: utcToday, timeZone: "UTC" }, groupBy: "tool", totals: { calls: 7, succeeded: 6, failed: 1 },
             groups: [{ label: "workiq-retrieve", calls: 6, succeeded: 5, failed: 1 }, { label: "workiq-ask", calls: 1, succeeded: 1, failed: 0 }] });
         assert.match(quiet.groupLines, /^- workiq-ask: 14\.3% \(1 of 7 Work IQ tool calls\) of all calls, of which 100% \(1 of 1\) succeeded$/m);
-        if (monthStart !== utcToday) assert.match(quiet.reading.interpretation, new RegExp(`\\((this week|${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long" }).format(new Date(`${monthStart}T00:00:00Z`))}) so far\\)\\.`), "a month so far is named by its month");
+        if (monthStart !== utcToday) assert.match(quiet.reading.interpretation, new RegExp(`\\((this week|${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long" }).format(new Date(`${monthStart}T00:00:00Z`))}) so far[^)]*; today isn't over yet\\)\\.`), "a month so far is named by its month, and today as not over");
         // A service filter is named in the chart subtitle too, as a tool filter is.
         const teams = guide("wire_query", { days: 30, groupBy: "tool", filters: { workloads: ["Teams"] } }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] },
             totals: { calls: 12, succeeded: 8, failed: 4 }, groups: [{ label: "workiq-fetch", calls: 9, succeeded: 6, failed: 3 }, { label: "workiq-ask", calls: 3, succeeded: 2, failed: 1 }] });
@@ -4557,7 +4557,7 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /^tools: .*"wire_update"/m);
     assert.match(agent, /Call `wire_update` only when the user asks to update the WIRE agent & skills .* and follow its `next` when it has one: it asks the user before anything changes\./);
-    assert.match(agent, /when they ask to update WIRE, say that in one line, and one more line that the WIRE agent & skills in Copilot update separately/);
+    assert.match(agent, /when they ask to update WIRE, say that in one line, with no promise of what the update keeps or changes, and one more line that the WIRE agent & skills in Copilot update separately/);
 });
 test("'What can you do?' ends with prompts from the user's own activity, or generic ones without starting WIRE", async () => {
     const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
@@ -5099,6 +5099,24 @@ test("a closing sentence answers the question's own subject: a period's failures
         userPrompt: { sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored" }, failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "tool-a", kind: "access", laterInChat: { calls: 0, completed: 0 } }] } }], analytics: { calls: [] } },
         calls: [{ interactionId: "s1", toolCallId: "c1", tool: "tool-a", operation: null, outcome: "failure", startedAt: "2026-12-01T15:01:00Z", failure }], hidden: new Set(), timeZone: "UTC", locale: "en-US" }), { retry: true });
     assert.match(summary.retryLines, /^- tool-a · [^\n]*: not called again\. Recorded: "Invented access refusal\." · Work IQ request ID 00000000-0000-4000-8000-0000000000cc/);
+    // Readings: a period the user's words never mention (a suggestion they picked) has no other reading; a stretch of months with no
+    // calls is named; a question scoped to one kind of problem gets no broader reading; an overview says what its groups cover.
+    const picked = calendarWeek("wire_query", { days: 30 }, "Let's try the first one.", evidence);
+    assert.equal(picked.periodNamed, true);
+    assert.doesNotMatch(guide("wire_query", picked, { period: { from: "2026-11-14", to: "2026-12-13", timeZone: "UTC" }, totals: { calls: 10, succeeded: 9, failed: 1 }, groups: [] }).reading.interpretation, /other reading/);
+    assert.equal(calendarWeek("wire_query", { days: 30 }, "How have my Work IQ calls gone lately?", evidence).periodNamed, undefined, "words with a period keep their other reading");
+    const month = (from, to, label) => ({ from, to, label }), months = [month("2025-12-01", "2025-12-31", "Dec 1–31, 2025"), month("2026-01-01", "2026-01-31", "Jan 1–31, 2026"), month("2026-02-01", "2026-02-28", "Feb 1–28, 2026"), month("2026-03-01", "2026-03-31", "Mar 1–31, 2026")];
+    const mp = (b, calls, failed) => ({ bucket: b.from, calls, succeeded: calls - failed, failed });
+    assert.match(guide("wire_trends", { failedAsked: true }, { period: { from: "2025-12-01", to: "2026-03-31", timeZone: "UTC" }, splitBy: "outcome", bucket: "month", buckets: months,
+        series: [{ label: "Tool completed", points: [mp(months[0], 5, 0), mp(months[3], 20, 0)] }, { label: "Tool failed", points: [mp(months[0], 1, 1), mp(months[3], 2, 2)] }] }).seriesLines,
+        /\n\nNo Work IQ tool calls: Jan 1 to Feb 28, 2026\.$/);
+    const patterns = { period: { from: "2026-09-15", to: "2026-12-13", timeZone: "UTC" }, calls: 31, overall: "x", patterns: [], byKind: [] };
+    assert.deepEqual(guide("wire_eval_patterns", { days: 90, kind: "timeout" }, patterns).reading.alternatives, []);
+    assert.match(guide("wire_eval_patterns", { days: 90, tool: "tool-a" }, patterns).reading.alternatives[0].prompt, /^What failed in my tool-a calls /);
+    const groupsOf = n => Array.from({ length: n }, (_, i) => ({ tool: `tool-${i}`, kind: "service", count: 1, message: "Invented." }));
+    const overview = guide("wire_find_failures", { days: 365, overviewAsked: true }, { period: week, totals: { calls: 50, succeeded: 40, failed: 10 }, groups: groupsOf(3), pages: { page: 1, of: 3, groups: 9, next: 2 }, wireUrl: "http://127.0.0.1:4999/analyze?from=2026-12-07&to=2026-12-13&result=failure" });
+    assert.match(overview.partsCoverage, /^These 3 of the 9 failure groups hold 30% \(3 of 10\) of the failed calls; the totals above count every failed call\. \[All 9 failure groups/);
+    assert.match(overview.answer, /closed by `partsCoverage` as written/);
 });
 
 test("a comparison never counts the same days on both sides: an overlapping earlier period becomes the days just before the later one, said in the reading", async () => {

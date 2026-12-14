@@ -8,7 +8,7 @@ import routesFile from "../../hooks/routes.json" with { type: "json" };
 // A summary that only points at the reply says nothing of its own.
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 // A sign-off about the work rather than its finding ("Done.", "Completed the analysis.", "Analysis complete.").
-const SIGN_OFF = /^\s*(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|here|all set|ok(ay)?|ready)\b|\b(complete|completed|done|finished)\.?\s*$/i;
+const SIGN_OFF = /^\s*(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|here|all set|ok(ay)?|ready|understood|noted|got it)\b|\b(complete|completed|done|finished)\.?\s*$/i;
 // A summary with nothing of its own: empty, only a link, a pointer to the reply, or sign-offs with no figure.
 // A summary about a link (the link itself, or words about linking or opening something in WIRE) with no figure beyond dates is the link,
 // not the finding: whatever its verb, it gives way to WIRE's closing sentence.
