@@ -209,6 +209,14 @@ export function fittedSize(value, cls, x, max, anchor = "start") {
 function kit(assets, id) {
     const t = (x, y, value, cls, { anchor = "start", color = c.ink, max } = {}) => {
         const size = fittedSize(value, cls, x, max, anchor);
+        // A headline still too long at its smallest size takes two lines at that size, above the content that starts at 236 (the
+        // lede's caps at 224): the bound a headline is drawn whole within. Longer than two lines is left at one line, never cut.
+        if (cls === "hero" && size && max != null && textWidth(plainText(value), size, 650) > max - x) {
+            let two = size, lines = wrap(plainText(value), max - x, two, 650);
+            while (lines.length > 2 && two > 28) { two = Math.max(28, Math.round((two - 0.5) * 10) / 10); lines = wrap(plainText(value), max - x, two, 650); }
+            if (lines.length === 2) return `<text x="${x}" y="${y - 28}" class="${cls}" fill="${color}" data-max="${max}" style="font-size:${two}px">`
+                + lines.map((line, n) => `<tspan x="${x}"${n ? ` dy="${Math.round(two * 1.16)}"` : ""}>${esc(line)}</tspan>`).join("") + "</text>";
+        }
         return `<text x="${x}" y="${y}" class="${cls}" fill="${color}"${anchor === "start" ? "" : ` text-anchor="${anchor}"`}${max ? ` data-max="${max}"` : ""}${size ? ` style="font-size:${size}px"` : ""}>${value}</text>`;
     };
     const icon = (name, x, y, size = 24) => {

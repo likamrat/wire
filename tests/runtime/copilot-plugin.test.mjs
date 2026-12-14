@@ -4042,6 +4042,18 @@ test("every bounded deck line is drawn whole inside its edge, the longest headli
         checked++;
     }
     assert.ok(checked >= 4 && /class="hero"[^>]*style="font-size:4\d(\.\d)?px"[^>]*>No later call completed/.test(deck.html), "the long headline is drawn smaller, whole");
+    // Too long for one line even at 70%: two lines, each inside the edge, between the header and the slide's content (which starts at 236).
+    const names = ["Invented meeting transcript and recording service", "Invented organisation directory lookup service", "Invented shared document library service"];
+    const weakest = renderDeck({ period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, visibleOnly: false, interactions: 6,
+        totals: { calls: 60, succeeded: 15, failed: 45, successPercent: 25, phrase: "25% (15 of 60 Work IQ tool calls)" }, failedPhrase: "75% (45 of 60 Work IQ tool calls)",
+        baseline: null, change: null, problems: null, after: {}, services: names.map((label, i) => ({ label, category: `Invented ${i}`, calls: 20, succeeded: 5, failed: 15, successPercent: 25, typical: "1 s" })),
+        kinds: [{ label: "Not delivered", kind: "delivery", calls: 45, phrase: "75% (45 of 60 Work IQ tool calls)", tools: [{ tool: "tool-a", calls: 45 }] }],
+        failureGroups: [{ tool: "tool-a", operation: null, kind: "delivery", count: 45, when: "Dec 2", recorded: "Invented HTTP 404" }], patterns: [],
+        days: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"].map(date => ({ date, failedCalls: date === "2026-12-02" ? 45 : 0, interactions: 1 })) }, assets);
+    const [, y, px, first, dy, second] = /<text x="88" y="(\d+)" class="hero"[^>]*style="font-size:([\d.]+)px"><tspan x="88">([^<]+)<\/tspan><tspan x="88" dy="(\d+)">([^<]+)<\/tspan><\/text>/.exec(weakest.html) ?? [];
+    assert.ok(first && second && `${first} ${second}`.endsWith("were the weakest"), "the whole headline, in two lines");
+    assert.ok([first, second].every(line => 88 + textWidth(line, Number(px), 650) <= 1512) && Number(px) >= 28, "each line inside the edge, no smaller than 28 px");
+    assert.ok(Number(y) + Number(dy) + Number(px) * 0.25 < 224, "the second line ends above the content below it");
 });
 
 test("a deck slide states only what its evidence shows, and a slide with nothing to show is left out", async () => {
