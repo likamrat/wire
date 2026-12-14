@@ -4864,6 +4864,10 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const failedPhrase = { totals: { failed: 4 }, period, say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } }, answerBlock: "40% (4 of 10 Work IQ tool calls) failed" };
     assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
     assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason: Blocked 75% \(3\)\.$/);
+    // "Most" only past half: a tool with the largest share below that is named as the largest share.
+    const byTool = (counts) => ({ ...failedPhrase, totals: { failed: counts.reduce((s, n) => s + n, 0) }, failedByTool: counts.map((count, i) => ({ tool: `tool-${i}`, count })) });
+    assert.match(closingOf("wire_find_failures", { ...byTool([4, 3, 3]), say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } } }) ?? "", /the largest share from tool-0: 40% \(4 of 10\) of failures/);
+    assert.doesNotMatch(closingOf("wire_find_failures", byTool([4, 3, 3])) ?? "", /\bmost from\b/);
     // About one failure, the close is what WIRE recorded for it; about a recorded value, that value: never the day's failure rate.
     const oneFailure = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 8, succeeded: 7, failed: 1 },
         groups: [{ tool: "tool-x", kind: "delivery", kindTitle: "Not delivered", when: "Dec 3", count: 1, message: "Invented transport error.", requestId: "00000000-0000-4000-8000-000000000001", requestIds: ["00000000-0000-4000-8000-000000000001"], evidenceUrl: "http://127.0.0.1:4999/request?record=x" }] });

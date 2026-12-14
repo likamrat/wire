@@ -1227,7 +1227,7 @@ export function closingOf(tool, out, input = {}) {
     const leading = reasons.filter(reason => reason.count === reasons[0]?.count);
     // Where most failures came from: the tool with the most, only when one leads, as its share of the failures.
     const byTool = [...(out.failedByTool ?? [])].sort((a, b) => b.count - a.count), failedAll = byTool.reduce((sum, item) => sum + item.count, 0);
-    const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `most from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
+    const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `${byTool[0].count * 2 > failedAll ? "most" : "the largest share"} from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
     const main = !reasons.length ? null : leading.length === 1 ? `main reason: ${leading[0].text}` : `main reasons, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
     // A failures answer about one recorded value (a request ID, a code, a time) closes on that value; about one failure, on what WIRE
