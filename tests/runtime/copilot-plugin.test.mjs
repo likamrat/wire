@@ -5117,6 +5117,14 @@ test("a closing sentence answers the question's own subject: a period's failures
     const overview = guide("wire_find_failures", { days: 365, overviewAsked: true }, { period: week, totals: { calls: 50, succeeded: 40, failed: 10 }, groups: groupsOf(3), pages: { page: 1, of: 3, groups: 9, next: 2 }, wireUrl: "http://127.0.0.1:4999/analyze?from=2026-12-07&to=2026-12-13&result=failure" });
     assert.match(overview.partsCoverage, /^These 3 of the 9 failure groups hold 30% \(3 of 10\) of the failed calls; the totals above count every failed call\. \[All 9 failure groups/);
     assert.match(overview.answer, /closed by `partsCoverage` as written/);
+    // A question about how requests ended (one recorded dimension) gets those lines, never a service breakdown or failure report.
+    const endings = calendarWeek("wire_query", { from: "2026-09-08", to: "2026-09-08" }, "How did my Work IQ requests on September 8 end?", evidence);
+    const ran = { interactions: 3, kept: share(3, 3), endings: [{ label: "finished", text: "33.3% (1)" }, { label: "no-recorded-end", text: "66.7% (2)" }], endedBy: [] };
+    const ended = guide("wire_query", endings, { period: { from: "2026-09-08", to: "2026-09-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 9, failed: 4 }, groupBy: "workload",
+        groups: [{ label: "Files", calls: 8, succeeded: 6, failed: 2 }, { label: "Mail", calls: 5, succeeded: 3, failed: 2 }], runFacts: ran, runFactLines: runFactLinesOf(ran),
+        failures: { groups: [{ tool: "tool-a", kind: "service", count: 4, message: "Invented service error." }] } });
+    assert.match(ended.answerBlock, /How they ended, of those 3: Finished 33\.3% \(1\)/);
+    assert.doesNotMatch(ended.answerBlock, /Why calls failed|- Files:/);
 });
 
 test("a comparison never counts the same days on both sides: an overlapping earlier period becomes the days just before the later one, said in the reading", async () => {

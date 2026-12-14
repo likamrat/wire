@@ -613,7 +613,8 @@ const guides = {
         const timing = input.about === "timing";
         // Calls per period asked for (not how they went): each period's calls lead, with no breakdown or failure list nobody asked for.
         const counting = Boolean(input.countsAsked && input.bucket) && !timing && !outcomesExcludeSuccess(result) && (result.timeSeries?.points?.length ?? 0) > 1;
-        const why = timing || counting ? null : failureLines(result.failures);
+        // A question about one recorded dimension (paging, endings, trims, agents) gets that dimension's lines, never a failure report it didn't ask for.
+        const why = timing || counting || input.dimension ? null : failureLines(result.failures);
         // One line per group the chart shows, its share of the calls and how they went, so the text answers the breakdown itself.
         const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         // With failures, each group's share of them too, so a "by model" or "by tool" failure report opens with its summary.
@@ -652,7 +653,7 @@ const guides = {
             ? `- ${run.label ?? run.from}: ${pct(badOf(run), callsOf(run))}% (${badOf(run)} of ${callsOf(run)} Work IQ tool call${callsOf(run) === 1 ? "" : "s"}) failed`
             : `- ${run.merged ? periodLabel(run.from, run.to, yearly) : run.label ?? run.from}: no Work IQ tool calls`).join("\n") : null;
         const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: the reading line already says which model a call counts under and that this shows where failures fell, not why: say it once there." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
-            groupLines && !timing && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
+            groupLines && !timing && !input.dimension && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
                 : "Required: the text answers the breakdown itself, every group the chart shows: write the ready answer's lines as written, each group's share and its success rate in the same line; the chart only supports it."),
             why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them.",
             result.fetchLines && "When the question is about paging, fetching the same data again, a large result or a trimmed chat history before a repeat: answer with `fetchLines` as written, under a short heading. They give order, never a cause: \"can't tell\" is never a loop, and a marker WIRE couldn't read is never \"no next page\".",
@@ -2107,7 +2108,7 @@ export function guide(tool, input, result) {
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
         // A question about one recorded dimension (fetching again, endings, trims and switches, agents) leads with that dimension's lines.
-        block: [extra.reading?.interpretation, tool === "wire_query" && input?.dimension && dimensionLines(input.dimension, result), extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
+        block: [extra.reading?.interpretation, tool === "wire_query" && input?.dimension && dimensionLines(input.dimension, result), extra.askedLine, tool === "wire_query" && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, !(tool === "wire_query" && input?.dimension) && (extra.groupLines ?? extra.seriesLines), ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
             // A comparison of two groups of calls (authors, tools, models) measures how the calls ended, never whether answers were right.
             tool === "wire_compare" && NOT_QUALITY, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
