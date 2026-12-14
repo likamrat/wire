@@ -859,7 +859,10 @@ const guides = {
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         return {
-            present: [failed.length && DIAGNOSIS, result.copilotNotes && COPILOT_NOTES,
+            present: [failed.length && DIAGNOSIS,
+                // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
+                result.copilotNotes && ([input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked].some(Boolean)
+                    ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
                 result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it. " + WORKIQ_SETTINGS,
                 result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),

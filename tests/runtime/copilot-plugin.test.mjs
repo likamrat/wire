@@ -5271,10 +5271,10 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.ok(!(await toolResult("wire_collection_status", {}, () => evidence.collectionStatus())).guided.answerBlock.includes("Work IQ plugin by source"), "a status question isn't answered with it");
         // A request: what was recorded for its own source at its own time.
         const line = async id => (await evidence.getInteraction({ interactionId: id, workIqAsked: true })).workIq.line;
-        assert.equal(await line("1"), "Copilot CLI in WSL, at this request's time (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings. Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.");
+        assert.equal(await line("1"), "Copilot CLI in WSL, at this request's time (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.", "a plugin-version answer carries no SDK sentence");
         assert.match(await line("2"), /^Copilot CLI in WSL: WIRE wasn't checking at this request's time \(Dec 3, 2026, 9:30 AM UTC\); the check before, on Dec 3, 2026, 9:00 AM UTC, recorded [^;]*version 3\.0\.0[^;]*, and the check after, on Dec 3, 2026, 10:00 AM UTC, recorded [^;]*version 3\.1\.0/,
             "between checks: both readings, neither chosen");
-        assert.equal(await line("3"), "Copilot CLI in WSL: WIRE started recording its Work IQ plugin on Nov 1, 2026, 8:00 AM UTC, after this request (Oct 20, 2026, 12:00 PM UTC), so it has none for it. Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.");
+        assert.equal(await line("3"), "Copilot CLI in WSL: WIRE started recording its Work IQ plugin on Nov 1, 2026, 8:00 AM UTC, after this request (Oct 20, 2026, 12:00 PM UTC), so it has none for it.");
         asked.length = 0;
         assert.match(await line("4"), /, at this request's time \(Nov 1, 2026, 12:00 PM UTC\): Work IQ plugin workiq@copilot-plugins version 2\.9\.0/, "an older reading comes from the full record");
         assert.deepEqual(asked, [false, true]);
@@ -5282,13 +5282,19 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         asked.length = 0;
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).workIq, undefined); assert.deepEqual(asked, [], "not asked: not read");
         const asked1 = (await evidence.getInteraction({ interactionId: "1", workIqAsked: true })).workIq;
-        assert.ok(asked1.line.startsWith(`${asked1.finding} Work IQ's SDK version isn't reported`), "the line adds the SDK sentence to the finding");
+        assert.equal(asked1.line, asked1.finding, "asked about the plugin, the line is the finding alone");
+        const sdk1 = (await evidence.getInteraction({ interactionId: "1", workIqAsked: true, sdkAsked: true })).workIq;
+        assert.ok(sdk1.line.startsWith(`${sdk1.finding} Work IQ's SDK version isn't reported`), "asked about the SDK, the line adds the SDK sentence to the finding");
         const interaction = guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: asked1 });
         assert.match(interaction.present, /give `workIq\.line` as written/);
+        // Copilot's file notes answer a general question about the request, never a question about its plugin.
+        const withNotes = { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: asked1, copilotNotes: "- invented-tool: Large (23 KB) · the AI got it as a file" };
+        assert.match(guide("wire_get_interaction", { workIqAsked: true }, withNotes).present, /`copilotNotes` \(results Copilot handed over as a file\) aren't part of this answer: leave them out\./);
+        assert.match(guide("wire_get_interaction", {}, withNotes).present, /Required: write `copilotNotes` as written/);
         // A setting read is never a connection test, in both places the setting is given.
         for (const text of [interaction.present, status.guided.answer]) assert.match(text, /reading them doesn't contact or test the configured server\. Never say from them that it is or was reachable/);
         assert.equal(closingOf("wire_get_interaction", interaction), asked1.finding, "the closing sentence is the finding alone: one sentence");
-        assert.equal(closingOf("wire_get_interaction", interaction, { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
+        assert.equal(closingOf("wire_get_interaction", guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: sdk1 }), { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
     } finally { await server.close(); }
 });
@@ -5542,7 +5548,7 @@ test("asked which model and effort a prompt used, a request read answers about t
         assert.equal(closingOf("wire_get_interaction", { ...read, ...guided }), "That prompt used Claude Opus 5.5 at High effort.");
         // No per-request reading, none counted, or a first request without effort: each said as such, never filled from the start or a later call.
         assert.equal((await evidence.getInteraction({ interactionId: "2", effortAsked: true })).effortLines, "- That prompt's model and effort: not kept (WIRE has no record of its model requests)");
-        assert.equal((await evidence.getInteraction({ interactionId: "3", effortAsked: true })).effortLines, "- That prompt's model and effort: not recorded, since WIRE counted no model calls for it");
+        assert.equal((await evidence.getInteraction({ interactionId: "3", effortAsked: true })).effortLines, "- That prompt's model and effort: not recorded", "said plainly, with no internal count of model calls");
         const gap = await evidence.getInteraction({ interactionId: "4", effortAsked: true });
         assert.equal(gap.effortLines, ["- That prompt used Claude Opus 5.5, effort not recorded on its model request", "- It changed later in that prompt:", "  - Dec 3, 10:00:30 AM: Claude Opus 5.5 at High effort"].join("\n"));
         assert.match(gap.request, / · model [^·]+ · effort not recorded/, "the prompt's own gap beside the model, never the chat's start");

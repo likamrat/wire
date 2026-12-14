@@ -379,7 +379,7 @@ export function promptModelRequests(requestEffort, names = null) {
 // Asked which model and effort a prompt used: that prompt's own first, then any change later in it. Never the chat's starting setting,
 // a later call's effort or a guess; a gap is said as one.
 export function promptEffortLines(reading, names, local = iso => iso) {
-    if (reading && reading.requestEffort === null) return "- That prompt's model and effort: not recorded, since WIRE counted no model calls for it";
+    if (reading && reading.requestEffort === null) return "- That prompt's model and effort: not recorded";
     const runs = promptModelRequests(reading?.requestEffort, names);
     if (!runs.length) return "- That prompt's model and effort: not kept (WIRE has no record of its model requests)";
     const changes = runs.filter((run, index) => index && run.text !== runs[index - 1].text);
@@ -1250,7 +1250,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // The Work IQ plugin WIRE's collection checks recorded for a request's own source at the request's time, as one ready line. Status
     // carries each source's latest readings; every kept reading is read only when the request is older than those.
-    async function workIqForRequest(scenario, iso) {
+    async function workIqForRequest(scenario, iso, { sdkAsked = false } = {}) {
+        // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
+        const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
         const origin = ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app", source = SURFACES[origin];
         try {
             return await withSession(async session => {
@@ -1260,13 +1262,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
                 let log = await logOf(false);
                 if (log && workIqAt(log, iso).state === "no-longer-kept" && (log.spanCount ?? 0) > (log.spans?.length ?? 0)) log = await logOf(true) ?? log;
-                // The finding alone is the answer's one closing sentence; the line adds that the SDK version isn't reported.
+                // The finding alone is the answer's one closing sentence; for an SDK question the line adds that the SDK version isn't reported.
                 const finding = workIqRequestLine(source, log, iso, at);
-                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", finding, line: `${finding} ${NO_SDK}` };
+                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", finding, line: withSdk(finding) };
             });
         } catch {
             const finding = `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.`;
-            return { source, state: "unread", finding, line: `${finding} ${NO_SDK}` };
+            return { source, state: "unread", finding, line: withSdk(finding) };
         }
     }
     // Each failure group's request, from the group's own latest call, in list order. A request several groups come from (the same
@@ -1482,7 +1484,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, experimentAsked = false, effortAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, sdkAsked = false, experimentAsked = false, effortAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1561,7 +1563,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     + " Call descriptions are kept in WIRE's local data on the computer running WIRE, never written into Copilot or OneDrive.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
                 // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
-                ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt) }),
+                ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt, { sdkAsked }) }),
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
