@@ -508,10 +508,6 @@ export function createRecordedResults({ screen = false } = {}) {
         const list = Array.isArray(reasons) ? reasons.filter(reason => words[reason]) : [];
         return list.length ? ` (${list.map(reason => `${words[reason]}: ${reason}`).join("; ")})` : "";
     }
-    // Only entries WIRE hasn't read yet have a next step: rereading the chat can restore completed results up to 64 MiB.
-    function missingResultAction(call) {
-        return ["oversized", "uncounted"].includes(missingResultKind(call)) ? { kind: "recheck-chat" } : null;
-    }
     // What happened, why as far as the evidence goes, and what the person can do: separate parts for ux.problemMessage.
     function missingResultMessage(call, name = "this call", calls = 1) {
         const read = historyRead(call), one = calls === 1, entries = n => `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
@@ -527,10 +523,10 @@ export function createRecordedResults({ screen = false } = {}) {
         }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
-            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 64 MiB each. Nothing changes until you confirm.` };
+            next: "Copilot’s reply in that chat may show what the tool returned." };
         case "uncounted": return { what: `WIRE doesn’t have the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.large.uncounted)} over 1 MiB, and WIRE kept no note of whether it read ${read.large.uncounted === 1 ? "it" : "them"} when it collected that part of the chat. The ${result} may be in ${read.large.uncounted === 1 ? "it" : one ? "one of them" : "them"}.`,
-            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 64 MiB each. Nothing changes until you confirm.` };
+            next: "Copilot’s reply in that chat may show what the tool returned." };
         case "over-limit": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.large.overLimit)} over 64 MiB, more than WIRE reads, and the ${result} may be in ${read.large.overLimit === 1 ? "it" : "one of them"}.${alsoLarge(read.large, "overLimit")}`,
             next: `Nothing in WIRE can recover ${it}. Copilot’s reply in that chat may show what the tool returned.` };
@@ -551,14 +547,14 @@ export function createRecordedResults({ screen = false } = {}) {
                     why: `${read}. ${entries(check.tooLarge)} ${check.tooLarge === 1 ? "is" : "are"} over 64 MiB, more than WIRE reads, and the ${result} may be in ${inThem(check.tooLarge)}.`, next: none },
                 "unknown-fields": { what: `WIRE couldn’t read the ${result} of ${name}.`,
                     why: `${read}. Its large entries use ${check.fields?.length === 1 ? "a field" : "fields"} WIRE doesn’t recognize (${check.fields?.join(", ")}), so WIRE didn’t read them, and the ${result} may be there.`,
-                    next: `Nothing in this version of WIRE can recover ${it}. If a later version can, this card offers the check again.` },
+                    next: none },
                 "unmatched": (() => {
                     const cause = checkRejection(check.rejection);
                     return { what: `WIRE couldn’t use the ${result} of ${name}.`,
                         why: cause ? `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${cause}, so WIRE didn’t use ${it}.`
                             : `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${one ? "it doesn’t" : "they don’t"} match the recorded start and steps of the call, so WIRE didn’t use ${it}.`,
                         next: check.rejection?.reason === "after-collected" ? "WIRE reads it at its next collection. You don’t need to do anything."
-                            : `${none} If a later version of WIRE can, this card offers the check again.` };
+                            : none };
                 })(),
                 "unreadable": { what: `WIRE couldn’t read the ${result} of ${name}.`,
                     why: `${read}. ${entries(check.unreadable)} couldn’t be read${unreadableReasons(check.reasons)}, and the ${result} may be in ${inThem(check.unreadable)}.`, next: none },
@@ -696,8 +692,8 @@ export function createRecordedResults({ screen = false } = {}) {
             if (screen && row.outcome === "unknown" && !call?.completionEventId && !call?.completedAt && !entries.length) {
                 // Calls from one chat share its read counters, so their explanation is shared too.
                 const check = historyCheck(call);
-                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), check?.outcome ?? null, JSON.stringify(check?.rejection ?? check?.reasons ?? null), missingResultAction(call)?.kind ?? null]);
-                const group = groups.get(key) ?? { rows: [], missing: call, entries: [], action: missingResultAction(call) };
+                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), check?.outcome ?? null, JSON.stringify(check?.rejection ?? check?.reasons ?? null)]);
+                const group = groups.get(key) ?? { rows: [], missing: call, entries: [] };
                 group.rows.push(row); groups.set(key, group);
                 continue;
             }
@@ -1286,5 +1282,5 @@ export function createRecordedResults({ screen = false } = {}) {
         return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
             messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

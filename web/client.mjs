@@ -1078,7 +1078,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function updateActiveCard() {
         const key = (fromReportCreation() ? "report:" : "request:") + workspaceState.route.request;
-        // The reader reuses card link styles (e.g. Look for this result again); only links on a card mark it active.
+        // The reader reuses card link styles; only links on a card mark it active.
         for (const node of document.querySelectorAll(".request-row :is(.card-glance-open,.request-card-open,.card-evidence-link)")) {
             const active = sidebarIdentity !== null && node.closest(".request-row").dataset.viewKey === key;
             node.setAttribute("aria-expanded", String(active));
@@ -6308,8 +6308,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (keep && (!active.isConnected || document.activeElement === document.body)) document.querySelector(keep)?.focus({ preventScroll: true });
         }
     }
-    // Calls without a recorded result, summarized by the same classes as each card's Problem. Only a class with a
-    // card action (results skipped in large history entries) offers the scoped check.
+    // Calls without a recorded result, summarized by the same classes as each card's Problem.
     function unknownResultsMessage() {
         if (workspaceState.scope.layer !== "tool" || underlyingRoute().widget) return null;
         const chosen = resultSelection(workspaceState.scope.filters.outcomes);
@@ -6321,16 +6320,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const row of calls) {
             const call = sourceCallFor(row);
             const kind = call?.completionEventId || call?.completedAt ? "ended" : results.missingResultKind(call);
-            const group = groups.get(kind) ?? { rows: [], chats: new Map(), action: false };
+            const group = groups.get(kind) ?? { rows: [], chats: new Map() };
             group.rows.push(row);
-            group.action ||= kind !== "ended" && Boolean(results.missingResultAction(call));
             const scenario = scenarios.get(row.scenarioId), id = row.sourceSessionId ?? scenario?.sourceSessionId;
             if (id && !group.chats.has(id)) group.chats.set(id, scenario?.sourceSessionName || chatCopy.unnamed);
             groups.set(kind, group);
         }
-        const zone = workspaceState.scope.timeContext.timeZone;
         const n = k => `${count(k)} ${k === 1 ? "call" : "calls"}`, of = k => k === calls.length && k > 1 ? `these ${n(k)}` : n(k);
-        const look = k => k === 1 ? "Look for this result again" : `Look for these ${count(k)} results again`;
         const chats = group => group.chats.size === 1 ? `“${[...group.chats.values()][0]}”` : `${count(group.chats.size)} chats`;
         const text = (kind, group) => {
             const k = group.rows.length, one = k === 1, result = one ? "result" : "results", it = one ? "it" : "them";
@@ -6340,10 +6336,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     next: `There’s no ${result} to recover. To get ${it}, ask Copilot again in ${group.chats.size === 1 ? "that chat" : "those chats"}.` },
                 oversized: { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
                     why: `The Copilot history in ${chats(group)} has entries over 1 MiB, which WIRE skips during normal collection. The ${result} may be in them.`,
-                    next: `To check, choose ${look(k)}. WIRE rereads ${group.chats.size === 1 ? "this chat’s history" : `the history of these ${count(group.chats.size)} chats`} for those days and lists what it can restore, up to 64 MiB each. A larger result can’t be recovered. Nothing changes until you confirm.` },
+                    next: `Copilot’s reply in ${group.chats.size === 1 ? "that chat" : "those chats"} may show what the tool returned.` },
                 uncounted: { what: `WIRE doesn’t have the ${result} of ${of(k)}.`,
                     why: `The Copilot history in ${chats(group)} has entries over 1 MiB, and WIRE kept no note of whether it read them when it collected ${group.chats.size === 1 ? "that part of the chat" : "those parts of the chats"}. The ${result} may be in them.`,
-                    next: `To check, choose ${look(k)}. WIRE rereads ${group.chats.size === 1 ? "this chat’s history" : `the history of these ${count(group.chats.size)} chats`} for those days and lists what it can restore, up to 64 MiB each. Nothing changes until you confirm.` },
+                    next: `Copilot’s reply in ${group.chats.size === 1 ? "that chat" : "those chats"} may show what the tool returned.` },
                 "over-limit": { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
                     why: `The Copilot history in ${chats(group)} has entries over 64 MiB, more than WIRE reads. The ${result} may be in them.`,
                     next: `Nothing in WIRE can recover ${it}. Copilot’s reply in ${group.chats.size === 1 ? "that chat" : "those chats"} may show what the tool returned.` },
@@ -6392,10 +6388,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const host = el("div", "problem-message-group");
         host.dataset.viewKey = "problem:unknown-results";
         for (const [kind, group] of [...groups].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))) {
-            const days = group.rows.map(row => row.startedAt).filter(Boolean).map(at => time.day(at, zone)).sort();
-            const action = group.action && group.chats.size && days.length ? button(look(group.rows.length),
-                event => void recollectionUI.open(event.currentTarget, { sourceSessionIds: [...group.chats.keys()], from: days[0], to: days.at(-1), correctExisting: true })) : undefined;
-            const message = ux.problemMessage({ ...text(kind, group), tone: "unknown", action });
+            const message = ux.problemMessage({ ...text(kind, group), tone: "unknown" });
             message.dataset.missingResult = kind;
             host.append(message);
         }
@@ -6795,7 +6788,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const label = `${active ? "Close" : "Open"} activity panel: ${node.textContent.trim()}`;
         node.setAttribute("aria-label", label);
     }
-    // Opens Check chats for missing calls scoped to this call's own chat and day. Preview comes before any change.
     // Inside GitHub Copilot only: hands every problem on this interaction to the WIRE agent in the
     // chat beside WIRE, in one request. WIRE stays where it is; the agent answers in chat.
     function problemCalls(scenario, issues) {
@@ -6835,19 +6827,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (compact) status.classList.add("visually-hidden");
         wrap.append(button, status);
         return wrap;
-    }
-    function recheckChatButton(scenario, call, calls = 1) {
-        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Look for this result again" : `Look for these ${count(calls)} results again`);
-        button.type = "button";
-        button.append(ux.icon("forward"));
-        ux.tooltip(button, "Opens Check chats for missing calls with this chat and day selected. Preview lists the results WIRE can restore; nothing changes until you confirm.");
-        button.addEventListener("click", event => {
-            event.preventDefault(); event.stopPropagation();
-            if (!call?.startedAt || !scenario?.sourceSessionId) return;
-            const day = time.day(call.startedAt, (workspaceState.scope?.timeContext || viewerTime).timeZone);
-            recollectionUI?.open(button, { sourceSessionIds: [scenario.sourceSessionId], from: day, to: day, correctExisting: true });
-        });
-        return button;
     }
     function requestCard(scenario, { reportPicker = false, eventSignal, underDay = false } = {}) {
         const authority = api.publicationToken();
@@ -7019,7 +6998,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             // Each reason is one row led by its tool: what happened with its codes, the recorded words and one next step.
             // Meaning, counted facts and the full next step are in the calls reader.
             const CAP = 4;
-            const overflow = sorted.slice(CAP).filter(group => !group.action), shown = sorted.filter(group => !overflow.includes(group));
+            const overflow = sorted.slice(CAP), shown = sorted.slice(0, CAP);
             const rowsList = el("dl", "card-problem-rows"), steps = [];
             const titleOf = (group, guide) => group.tone === "unknown" ? results.missingResultReason(sourceCallFor(group.rows[0]))
                 : guide?.title ?? (group.entries.length ? "Returned errors" : !group.rows.every(r => r.outcome === "failure") ? "Result error"
@@ -7071,17 +7050,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     cause.append(block);
                 }
                 const next = guide?.step ?? message?.next ?? group.next ?? null;
-                if (next || group.action) steps.push([cause, next, group.action ? recheckChatButton(scenario, sourceCallFor(first), group.rows.length) : null]);
+                if (next) steps.push([cause, next]);
                 rowsList.append(cause);
             }
             const shared = new Set(steps.map(([, next]) => next));
-            if (steps.length > 1 && shared.size === 1 && steps.length === shown.length && !steps.some(([, , action]) => action)) {
+            if (steps.length > 1 && shared.size === 1 && steps.length === shown.length) {
                 rowsList.append(el("dt", "card-problem-more", "What you can do"), el("dd", "card-problem-cause", [...shared][0]));
                 rowsList.lastChild.classList.add("card-problem-next");
-            } else for (const [cause, next, action] of steps) {
-                if (next) cause.append(el("p", "card-problem-next", next));
-                if (action) { action.classList.add("card-problem-action"); cause.append(action); }
-            }
+            } else for (const [cause, next] of steps) cause.append(el("p", "card-problem-next", next));
             if (overflow.length) {
                 const rest = el("dd", "card-problem-cause card-problem-overflow");
                 rest.append(overflow.map(group => {
@@ -8233,11 +8209,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const note = el("div", "reader-call-evidence reader-failure-guide");
                 note.append(...factsLine());
                 item.append(note);
-            }
-            if (row?.outcome === "unknown" && results.missingResultAction(tool)) {
-                const next = el("p", "reader-call-evidence reader-next-step");
-                next.append(recheckChatButton(scenario, tool));
-                item.append(next);
             }
             callDetails(item, heading, key, groupVisibility, row?.id, visibility => {
             const expert = el("div");

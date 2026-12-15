@@ -9,8 +9,8 @@ import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { loadHistoryChecks } from "../../lib/history-checks.mjs";
-import { privateFixture, chooseTheme } from "../support/helpers.mjs";
+import { loadHistoryChecks, saveHistoryChecks } from "../../lib/history-checks.mjs";
+import { privateFixture, chooseTheme, navigateMain, navigateSettings } from "../support/helpers.mjs";
 
 const chats = {
     files: { id: "33333333-3333-4333-8333-333333333331", title: "Invented budget files", prompt: "Find the invented budget files." },
@@ -63,7 +63,7 @@ function sourceEvents() {
     };
 }
 
-test("each call without a usable result says what happened, why and what to do, and its offered action works", { timeout: 180000 }, async t => {
+test("missing results keep the recorded reason and prior checks without offering to rewrite a saved call", { timeout: 180000 }, async t => {
     const { root, context } = await privateFixture(t, []);
     const config = { appDbPath: path.join(root, "data.db"), sessionRoot: path.join(root, "session-state") };
     const db = new DatabaseSync(config.appDbPath);
@@ -135,7 +135,7 @@ test("each call without a usable result says what happened, why and what to do, 
         await page.locator("#closeContextSidebar").click();
         await expect(page.locator("#contextSidebar[open]")).toHaveCount(0);
     };
-    // Both calls whose results may be in skipped history entries say so and offer the scoped check.
+    // Both calls whose results may be in skipped history entries say so without offering a reread.
     await read(files, 2);
     for (const id of ["call-1", "call-2"]) {
         const call = callOf(id);
@@ -143,9 +143,8 @@ test("each call without a usable result says what happened, why and what to do, 
         await expect(call).toContainText("has no recorded result");
         await expect(call).toContainText("WIRE doesn’t have the result of this call.");
         await expect(call).toContainText("This chat’s Copilot history has 2 entries over 1 MiB, and WIRE kept no note of whether it read them when it collected that part of the chat.");
-        await expect(call).toContainText("To check, choose Look for this result again.");
-        await expect(call).toContainText("Nothing changes until you confirm.");
-        await expect(lookOf(call)).toHaveText("Look for this result again");
+        await expect(call).toContainText("Copilot’s reply in that chat may show what the tool returned.");
+        await expect(lookOf(call)).toHaveCount(0);
     }
     await close();
     // An app chat's calls name the one cause that applies, say what's possible, and offer no check that can't help.
@@ -180,7 +179,7 @@ test("each call without a usable result says what happened, why and what to do, 
     await expect(callOf("call-4")).toContainText("WIRE couldn’t read the error it sent, so the reason wasn’t saved.");
     await close();
 
-    // The report picker's card keeps the Problem area: each reason is led by its tool and what happened, with one grouped check.
+    // The report picker's card keeps the Problem area: each reason is led by its tool and what happened.
     const pickReasons = async () => {
         await page.goto(new URL("/reports", runtime.url).href);
         await page.locator("#reportDeskActivity").click();
@@ -197,7 +196,7 @@ test("each call without a usable result says what happened, why and what to do, 
     let reasons = await picked(chats.files.prompt);
     await expect(problemOf(reasons).locator(".card-problem-tool")).toHaveText("workiq-fetch_blob");
     await expect(kindOf(reasons)).toHaveText("Result not read: in a history entry WIRE may have skipped");
-    await expect(reasons.getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
+    await expect(lookOf(reasons)).toHaveCount(0);
     for (const [name, kind] of [[chats.tooLarge.prompt, "Result not read: in a history entry over 64 MiB"],
         [chats.field.prompt, "Result not read: entry with a field WIRE doesn’t recognize"], [chats.unmatched.prompt, "Result didn’t match its call"],
         [chats.stopped.prompt, "Request stopped before the tool finished"], [chats.plan.prompt, "Copilot didn’t record a result"]]) {
@@ -217,7 +216,8 @@ test("each call without a usable result says what happened, why and what to do, 
         .getByRole("link", { name: /^No result recorded: .* View matching records/ }).click();
     const summary = page.locator('[data-view-key="problem:unknown-results"]');
     await expect(summary.locator('[data-missing-result="stopped"]')).toContainText("The request was stopped before 1 call finished.");
-    await expect(summary.locator('[data-missing-result="uncounted"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
+    await expect(summary.locator('[data-missing-result="uncounted"]')).toContainText("Copilot’s reply");
+    await expect(lookOf(summary)).toHaveCount(0);
     await expect(summary.locator('[data-missing-result="over-limit"]')).toContainText("has entries over 64 MiB, more than WIRE reads");
     await expect(summary.locator('[data-missing-result="unknown-field"]')).toContainText("use a field WIRE doesn’t recognize");
     await expect(summary.locator('[data-missing-result="unmatched"]')).toContainText("couldn’t match to their calls’ recorded start and steps");
@@ -236,24 +236,17 @@ test("each call without a usable result says what happened, why and what to do, 
     }
     await chooseTheme(page, "light");
 
-    // The reader's action is a real button, reached with Tab from its call, with a visible focus ring; closing the reader leaves no page error.
-    await read(files, 2);
-    const look = lookOf(callOf("call-1"));
-    await callOf("call-1").locator(".reader-call-toggle").focus();
-    await page.keyboard.press("Tab");
-    await expect(look).toBeFocused();
-    expect(await look.evaluate(node => node.matches(":focus-visible"))).toBe(true);
-    if (shots) await callOf("call-1").screenshot({ path: path.join(shots, "reader-unread-focus.png") });
     assert.deepEqual(errors, []);
-    // The Copilot app keeps saving its chats while WIRE reads the list: the call's chat and day wait for a working read.
+    // Missing calls can still be checked from Privacy, without a saved-result correction.
+    await navigateMain(page, "settings");
+    await navigateSettings(page, "privacy");
     let refusedList = 0;
     await page.route("**/api/recollection/sources", route => refusedList++ ? route.fallback() : route.fulfill({ status: 409,
         json: { code: "COLLECTION_SOURCE_CHANGED", error: "The Copilot app kept saving changes to its chats while WIRE read the list, even after WIRE read it again." } }));
-    await page.keyboard.press("Enter");
+    await page.locator("#recollectActivity").press("Enter");
     const dialog = page.locator("#recollectDialog");
     await expect(dialog).toBeVisible();
     await expect(page.locator("#recollectStatus")).toContainText("WIRE couldn’t read the list of chats to check. The Copilot app kept saving changes");
-    await expect(page.locator("#recollectStatus")).toContainText("Choose Read chats again. The chat and dates you chose stay selected when the list loads.");
     if (shots) await dialog.screenshot({ path: path.join(shots, "dialog-list-refused.png") });
     if (shots) for (const theme of ["dark", "light"]) {
         await page.evaluate(value => { document.documentElement.dataset.evidenceTheme = value; }, theme);
@@ -265,33 +258,19 @@ test("each call without a usable result says what happened, why and what to do, 
     assert.equal(refusedList, 2);
     await page.unroute("**/api/recollection/sources");
     await expect(page.locator("#recollectTitle")).toHaveText("Check chats for missing calls");
-    await expect(page.locator("#recollectStatus")).toContainText(`Selected “${chats.files.title}”`);
-    await expect(page.locator("#recollectStatus")).toContainText("Nothing changes until you confirm.");
-    await expect(page.locator("#recollectCorrections")).toBeChecked();
-    await expect(page.locator(`#recollectSources input[value="${chats.files.id}"]`)).toBeChecked();
-    await expect(page.locator("#recollectSources input:checked")).toHaveCount(1);
-    await capture("dialog-prefilled");
-    const previewed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/preview");
-    await page.locator("#recollectPreview").click();
-    const preview = await (await previewed).json();
-    assert.equal(preview.counts.verifiedCompletions, 1);
-    assert.deepEqual(preview.stillMissing.map(({ toolCallId, outcome, fields }) => [toolCallId, outcome, fields]),
-        [["call-2", "unknown-fields", ["data.laterCopilotField"]]]);
-    await expect(page.locator("#recollectSummary")).toContainText("1 may be in entries with fields WIRE doesn't recognize (data.laterCopilotField)");
-    assert.equal((await loadHistoryChecks(context.dataDir)).size, 0, "Preview only reads; the reader changes on Confirm");
-    await capture("dialog-preview");
-    const confirmed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/confirm");
-    await page.locator("#recollectConfirm").click();
-    assert.equal((await (await confirmed).json()).phase, "complete");
-    await capture("dialog-complete");
-    await page.locator("#recollectClose").click();
-
-    const restored = (await loadBoardState(context)).evidence.flatMap(r => r.toolCalls);
-    assert.deepEqual(restored.find(c => c.toolCallId === "call-1"), call("call-1"));
-    assert.equal(restored.find(c => c.toolCallId === "call-2").reportedOutcome, "unknown");
-    await page.goto(runtime.url);
-    await ready();
-    // The check already came back without call 2's result, so its reason says what it found and nothing offers the check again.
+    await expect(page.locator(`#recollectSources input[value="${chats.files.id}"]`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#recollectActivity")).toBeFocused();
+    assert.equal((await loadHistoryChecks(context.dataDir)).size, 0);
+    // Previously saved checks remain readable even though WIRE no longer offers to run them.
+    const prior = { checkedAt: new Date().toISOString(), tooLarge: 0, unreadable: 0 };
+    await saveHistoryChecks(context.dataDir, [
+        { ...prior, sourceSessionId: chats.files.id, toolCallId: "call-2", outcome: "unknown-fields", fields: ["data.laterCopilotField"] },
+        { ...prior, sourceSessionId: chats.unmatched.id, toolCallId: "call-8", outcome: "unmatched",
+            rejection: { reason: "unresolved-parent-chain", rule: "parent-not-found", hop: 1 } },
+    ]);
+    await page.goto(runtime.url); await ready();
     await expect(files.getByRole("button", { name: /Look for/ })).toHaveCount(0);
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
@@ -301,13 +280,12 @@ test("each call without a usable result says what happened, why and what to do, 
     await chooseTheme(page, "light");
     await files.locator(".card-glance-open").press("Enter");
     const row = callOf("call-2");
-    // Only call 2 is still without a result; call 1's restored result is read as recorded.
-    await expect(callOf("call-1")).not.toContainText("has no recorded result");
+    await expect(callOf("call-1")).toContainText("has no recorded result");
     await expect(row).toContainText("has no recorded result");
     await expect(row.locator(".reader-tool-name")).toHaveText("workiq-fetch_blob");
     await expect(row).toContainText("Check chats for missing calls read this chat’s history on");
     await expect(row).toContainText("a field WIRE doesn’t recognize (data.laterCopilotField)");
-    await expect(row).toContainText("If a later version can, this card offers the check again.");
+    await expect(row).not.toContainText("offers the check again");
     await expect(lookOf(reader)).toHaveCount(0);
     await page.waitForTimeout(400);
     await capture("reader-checked-light");
@@ -317,23 +295,9 @@ test("each call without a usable result says what happened, why and what to do, 
     picked = await pickReasons();
     reasons = await picked(chats.files.prompt);
     await expect(problemOf(reasons).locator(".card-problem-tool")).toHaveText("workiq-fetch_blob");
-    await expect(kindOf(reasons)).toHaveText("Checked: entries with fields WIRE doesn’t recognize");
+    await expect(kindOf(reasons)).toHaveText(["Result not read: in a history entry WIRE may have skipped", "Checked: entries with fields WIRE doesn’t recognize"]);
     await expect(reasons.getByRole("button", { name: /Look for/ })).toHaveCount(0);
-    // A check of the chat whose result can't be matched names what differed, after Confirm.
-    const origin = new URL(runtime.url).origin;
-    const post = async (url, input, auth) => {
-        const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
-            "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
-        const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
-    };
-    const panel = (await post("/api/session", {})).capability, day = call("call-8").startedAt.slice(0, 10);
-    const checked = await post("/api/recollection/preview", { sourceSessionIds: [chats.unmatched.id], from: day, to: day,
-        timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
-    assert.deepEqual(checked.stillMissing.map(({ outcome, rejection }) => [outcome, rejection]),
-        [["unmatched", { reason: "unresolved-parent-chain", rule: "parent-not-found", hop: 1 }]]);
-    assert.equal((await post("/api/recollection/confirm", { operationId: checked.operationId, confirmed: true }, panel)).phase, "complete");
-    await page.goto(runtime.url);
-    await ready();
+    await page.goto(runtime.url); await ready();
     await read(unmatched, 1);
     await expect(callOf("call-8")).toContainText("but a step Copilot recorded between the call and its result isn’t in the chat’s history (parent-not-found), so WIRE didn’t use it.");
     await close();
