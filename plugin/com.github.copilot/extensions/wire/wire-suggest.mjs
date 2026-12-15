@@ -62,6 +62,7 @@ export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retr
         responseType: "value",
         basedOn,
         prompts,
+        closingSentence: `${prompts.length} ${basedOn ? `prompts based on ${basedOn}` : "general Work IQ prompts"} are ready to try.`,
         promptsBlock: ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n"),
         answer: "Post `promptsBlock` as written, as the last part of your reply, after the list of what you can do. Add no line about how the prompts were chosen.",
     };

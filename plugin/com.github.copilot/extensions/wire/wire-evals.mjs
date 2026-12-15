@@ -381,11 +381,20 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     if (details?.length) {
         const wanted = new Set(details.slice(0, MAX_DETAILS));
         const found = analysis.patterns.filter(pattern => wanted.has(pattern.id)).sort(byStrength);
-        // A request is named once, under its first link: a later pattern's link to the same interaction comes without its request line.
-        const named = new Set();
-        const once = entry => entry.request && (named.has(entry.interactionId) || !named.add(entry.interactionId)) ? (({ request: _request, ...rest }) => rest)(entry) : entry;
+        // A shared interaction is not a shared pattern. Point back to the request without merging case evidence.
+        const named = new Map();
+        const once = (entry, id) => {
+            if (!entry.request || !entry.interactionId) return entry;
+            const first = named.get(entry.interactionId);
+            if (!first) {
+                named.set(entry.interactionId, `${id} · ${entry.started ?? "first linked request"}`);
+                return entry;
+            }
+            const { request, ...rest } = entry;
+            return { ...rest, sameRequestAs: first };
+        };
         return { ...base, ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
-            details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, evidence: item.evidence.map(once) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
+            details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
     for (const item of items) {
@@ -412,7 +421,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const afterPhrases = [retry && [after.sameCallLater.phrase, "had the same tool and operation called again"],
         after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
         after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
-    const overall = items.length ? `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`
+    const problemLine = `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
+    const overall = items.length ? problemLine
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
     const ranked = [...patterns].sort(byStrength);
     const firstLink = ranked.map(pattern => pattern.evidence[0]?.wireView).find(Boolean);
@@ -423,7 +433,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         // The strongest patterns with agent-written prompts, so an author question can build a case from each side.
         ...(authors && authorShares(analysis, inScope) && { agentWritten: ranked.filter(pattern => pattern.promptAuthors?.agent).slice(0, 3).map(pattern => pattern.id) }),
         ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
-        ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
+        ...(overall && { overall, problemLine: `${problemLine}.`, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
         // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
@@ -693,10 +703,12 @@ export function evalCharts(document, summary, { timeZoneName }) {
         subtitle: `${unit(total, "suggested case")} in this file`, head: ["Severity", "Share of cases"],
         rows: severities.map(({ level, count }) => ({ label: level[0].toUpperCase() + level.slice(1), value: count, text: phraseOf(count, total, "case"), color: SEVERITY_COLORS[level] })) });
     const patterns = [...new Map(document.cases.flatMap(item => item.evidence.patterns ?? []).map(pattern => [pattern.id, pattern])).values()];
-    if (patterns.length) charts.push({ name: "patterns", title: "What the cases rest on: each pattern's share of its tool's calls",
-        subtitle: when, head: ["Pattern", "Share of that tool's calls"],
-        rows: patterns.sort((a, b) => b.calls / b.of - a.calls / a.of).map(pattern => ({ label: `${pattern.tool} · ${pattern.kind}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`,
-            value: pattern.calls / pattern.of, text: pattern.phrase })) });
+    if (patterns.length) {
+        const rows = patterns.sort((a, b) => b.calls / b.of - a.calls / a.of).map(pattern => ({ label: `${pattern.tool} · ${pattern.kind}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`,
+            value: pattern.calls / pattern.of, text: pattern.phrase }));
+        charts.push({ name: "patterns", title: `${rows[0].label}: ${rows[0].text}`,
+            subtitle: `Each pattern's share of its tool's calls, ${when}`, head: ["Pattern", "Share of that tool's calls"], rows });
+    }
     return charts;
 }
 

@@ -253,6 +253,8 @@ export function createCompletionGuard() {
                     proof = toolName === "wire_find_failures" && rate && result.whereLine && !result.askedLines && closing.includes(rate)
                         ? [rate, result.whereLine]
                         : toolName === "wire_search" && result.found ? [result.found]
+                        : toolName === "wire_suggest_prompts" && result.promptsBlock ? [result.promptsBlock]
+                        : toolName === "wire_update" && result.updated === false && result.to && result.answer === closing && !result.answer.includes("\n") ? [result.answer]
                         : result.finding && closing === result.finding ? [result.finding]
                         : result.opening && closing === result.opening ? [result.opening] : null;
                 }

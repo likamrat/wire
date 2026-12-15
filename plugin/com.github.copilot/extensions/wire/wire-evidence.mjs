@@ -120,6 +120,7 @@ export function calendarWeek(name, input, words, evidence) {
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
     if (name === "wire_find_failures" && /\b(report|hand[ -]?off|json)\b/i.test(words ?? "")) input = { ...input, reportAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
@@ -1750,7 +1751,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // What the file opens with, from the charts actually written: a severity split too even to chart is one line, not a chart.
             const drawn = written.filter(chart => !chart.line).map(chart => ({ kinds: "the problem kinds", severity: "the cases by severity", patterns: "the patterns the cases rest on" })[chart.name]).filter(Boolean);
             const both = items => items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items[0];
-            const opensWith = drawn.length ? `It opens with ${drawn.length === 1 ? "a chart" : `${drawn.length} charts`}: ${both(drawn)}${written.some(chart => chart.line && chart.name === "severity") ? ", with the cases by severity in one line" : ""}.` : null;
+            const opensWith = drawn.length ? `It opens with ${drawn.length === 1 ? "a chart" : `${drawn.length} charts`}: ${both(drawn)}${written.some(chart => chart.line && chart.name === "severity") ? `, with a severity line ${drawn.length === 2 ? "between them" : "alongside it"}` : ""}.` : null;
             return { saved: true, file, period: document.source.period, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false, ...(opensWith && { opensWith }),
                 // Each saved case with its own patterns, so a reply that shows the cases pairs them as saved, not by a shared evidence link.
                 casePatterns: document.cases.map(item => ({ id: item.id, title: item.title, patternIds: item.evidence?.patternIds ?? [] })),

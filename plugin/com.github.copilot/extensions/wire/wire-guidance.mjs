@@ -344,7 +344,7 @@ export function forAgent(tool, full) {
     const guided = nextOnce(full?.failureLines ? lined : full);
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
-        const { reply: _reply, ...summary } = guided;
+        const { reply: _reply, problemLine: _line, ...summary } = guided;
         return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." };
     }
     if (tool === "wire_get_interaction" && guided?.idLines && guided.answerBlock?.startsWith(guided.idLines))
@@ -1141,8 +1141,8 @@ const guides = {
 
     wire_eval_patterns(input, result) {
         const period = result.period;
-        if (result.details) return { ...(result.rankedCases && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
-            present: `${EVAL_ANSWER} Name each request once: under the first evidence link to it, its \`request\` line as written ("Request: …"), unless the reply's list of requests asked again already names it; any later link to it goes alone. It stays in the chat: never in the JSON or a case's fields (a saved file carries it without the prompt).` };
+        if (result.details) return { ...(result.rankedCases && !input.followUpAsked && !input.retryAsked && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
+            present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
         if (!result.overall) return {
             reading: { interpretation: `Work IQ tool calls with a problem, ${range(period)}, ${timeZoneName(period.timeZone)}.`, alternatives: [] },
             suggestions: [`Which of my failed Work IQ interactions from the last 30 days would make good Work IQ eval cases?`],
@@ -1153,7 +1153,12 @@ const guides = {
         // Every kind of problem the chart shows, in words too, each with its share percentage first: the text never names only some.
         const kinds = (result.byKind ?? []).filter(entry => entry?.label && entry.phrase);
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
+        const after = result.afterProblems;
+        const finding = input.retryAsked && after?.sameCallLater && after.sameCallCompletedLater
+            ? `The same tool and operation were called again in ${after.sameCallLater} with a problem and a later call completed in ${after.sameCallCompletedLater}; this shows order, not a confirmed retry.`
+            : input.followUpAsked && after?.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with a problem; WIRE can't tell whether you repeated the request.` : null;
         return {
+            ...(finding && { finding }),
             ...(kindLines && { kindLines }),
             reading: { interpretation: `Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
                 // A question already scoped to one kind of problem (timeouts) has no broader reading; one scoped to a tool keeps that tool.
@@ -1401,7 +1406,7 @@ export function closingOf(tool, out, input = {}) {
     const lead = text => when ? `${when}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
     // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
-    const shown = [out.answerBlock, tool === "wire_find_failures" && p.failed, out.partsReading, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
+    const shown = [out.answerBlock, out.opening, tool === "wire_find_failures" && p.failed, out.partsReading, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
         ...(Array.isArray(out.parts) ? out.parts.map(part => part?.line) : [])].filter(text => typeof text === "string").join("\n");
     const said = text => text && (text.match(FIGURE) ?? []).every(figure => shown.includes(figure));
     // A question about one recorded dimension (fetching again, endings, who ended, trims and switches, agents) closes on that dimension's
@@ -1487,6 +1492,7 @@ export function closingOf(tool, out, input = {}) {
         wire_trends: () => tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
+        wire_eval_patterns: () => out.finding ?? NONE,
         wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
@@ -2360,7 +2366,8 @@ export function guide(tool, input, result) {
         ...(extra.opening && { opening: extra.opening }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
-            opening: `${result.overall} ${extra.reading.interpretation}` }) };
+            ...(extra.finding && { finding: extra.finding, overall: result.problemLine ?? result.overall }),
+            opening: `${extra.finding ?? result.overall} ${extra.reading.interpretation}` }) };
     if (structured && out.reading) out.reading.rule = "State the finding and date reading before the evidence. For a structured handoff, put any offer before the JSON and end there.";
     if (typeof out.answerBlock === "string" && extra.reading?.interpretation && !(tool === "wire_query" && result.asked)) out.answerBlock = findingFirst(out.answerBlock, extra.reading.interpretation);
     return out;

@@ -3622,6 +3622,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         const selected = resultData((await toolResult("wire_eval_patterns", { days: 7, details },
             () => wire.evidence.evalPatterns({ days: 7, details }))).textResultForLlm);
         assert.deepEqual(selected.details.map(item => [item.caseId, item.id]), picks.map(item => [item.caseId, item.id]));
+        for (const item of selected.details) assert.deepEqual(item.patternIds, [item.id]);
         for (const pick of picks) assert.ok(selected.rankedCases.includes(`${pick.caseId}: ${pick.label}`));
         assert.equal(narrowed.patterns.find(item => item.id === ask.id).caseId, ask.caseId);
         const long = selected.details.map(item => ({ ...item, recorded: [{ recorded: "Example. ".repeat(300) }] }));
@@ -3643,6 +3644,12 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.equal(full.evidence[0].request, "\"hidden request words\" · written by you · model not recorded · effort unavailable for this request", "each named failure says what was asked and by whom");
         assert.deepEqual(full.recorded.map(({ recorded, mcpError, calls }) => ({ recorded, mcpError, calls })), [{ recorded: wire.TIMEOUT, mcpError: "1004", calls: 2 }]);
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
+        const shared = await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id, ask.id] });
+        const [first, second] = shared.details.map(item => item.evidence.find(entry => entry.interactionId === "s-1"));
+        assert.ok(first.request);
+        assert.equal(second.sameRequestAs, `${ask.caseId} · ${first.started}`);
+        assert.equal(second.request, undefined);
+        assert.deepEqual(shared.details.map(item => item.patternIds), [[ask.id], [retrieve.id]]);
         const retried = (await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id] })).details[0].afterward;
         assert.equal(retried, "Your next request came within 30 minutes; a later call to the same tool and operation completed.");
         // Every request where you wrote again after a problem comes back as a ready list, one line each, with its link.
@@ -3803,6 +3810,8 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         assert.match(markdown, /\| workiq-ask · Timed out \(MCP error 1004\) \| 33\.3% \(1 of 3 workiq-ask calls\) \|/);
         assert.match(readFileSync(saved.charts[1], "utf8"), /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
         assert.match(readFileSync(saved.charts[0], "utf8"), /Los Angeles time/);
+        assert.match(readFileSync(saved.charts[1], "utf8"), /aria-label="[^"]*workiq-ask[^"]*33\.3% \(1 of 3 workiq-ask calls\)/);
+        assert.match(saved.opensWith, /severity.*between/);
         assert.ok(markdown.includes(wire.TIMEOUT), "the recorded error stays word for word");
         assert.match(markdown, /\) · Request: written by you · model not recorded/, "the file names who wrote each request and the model");
         assert.doesNotMatch(markdown, /quarterly planning|summarize every message/, "but never the prompt excerpt, in a file meant for others");
@@ -4692,6 +4701,7 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     assert.deepEqual(asked, [{ days: 30, groupBy: "tool" }]);
     assert.deepEqual(mine.prompts.slice(0, 2), ["How did my workiq-fetch calls go over the last 30 days?", "Why did my workiq-retrieve calls fail in the last 30 days?"]);
     assert.match(mine.promptsBlock, /^\*\*Try asking:\*\*\n- "How did my workiq-fetch calls go/);
+    assert.match(mine.closingSentence, /4 .*Work IQ/);
     assert.equal(mine.totals ?? mine.groups, undefined, "no counts for the answer rules to attach a statistics answer to");
     const clean = await suggestPrompts({ running: async () => ({}), evidence: evidence({ groups: [{ label: "workiq-ask", calls: 2, failed: 0 }] }) });
     assert.equal(clean.prompts[1], "Did any of my Work IQ calls fail this month?");
@@ -4866,6 +4876,8 @@ test("answers say each fact once: requests asked again name their own words and 
     const analysis = evalAnalysis({ snapshot: { scenarios, analytics: { calls: [] } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US",
         request: (call, options) => requestOf(scenarios.find(item => item.scenarioId === call.interactionId), {}, null, options) });
     const [lead, ...lines] = evalSummary(analysis, { origin: "http://127.0.0.1:4000" }).askedAgain.split("\n");
+    const again = guide("wire_eval_patterns", { followUpAsked: true }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, ...evalSummary(analysis) });
+    assert.match(again.opening, /^You wrote again.*100% \(2 of 2 interactions\).*Dec 1 to Dec 3/);
     assert.equal(lead, "All written by you, with model GPT-6.2 Astra · effort unavailable for this request, in the Copilot app:", "what every request shares is said once");
     assert.equal(lines[0], `- Dec 1, 3:01 PM · \"Find the plan Josh shared\" · workiq-fetch · Not delivered · \"Plan review\" chat · [Open in WIRE](http://127.0.0.1:4000/request?record=interaction-bookmark-v2-1${"0".repeat(31)})`,
         "each line names its own request and only what differs");
@@ -5059,7 +5071,9 @@ test("an answer leads with what was asked: a named model first, each retry outco
     assert.match(summary.retryLines, /- workiq-ask · Timed out \(no message recorded\), Dec 2: not called again\n- workiq-retrieve · Not delivered \(no message recorded\), Dec 1: called again and a later call completed/);
     assert.ok(summary.patterns.some(pattern => pattern.severityWhy === "no later call to the same tool and operation completed; it wasn't called again"), "never read as a retry that failed");
     // A question about calls tried again is charted on that, out of the interactions with a problem, and says it shows order, not a retry.
-    const retryChart = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_eval_patterns", { days: 30, retryAsked: true }, { ...summary, period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" } }).chartBlock)[1]);
+    const repeated = guide("wire_eval_patterns", { days: 30, retryAsked: true }, { ...summary, period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" } });
+    assert.match(repeated.opening, /^The same tool and operation.*50% \(1 of 2 interactions\).*50% \(1 of 2 interactions\).*not.*retry.*Nov 12 to Dec 11/);
+    const retryChart = JSON.parse(/```chart\n(.*)\n```/s.exec(repeated.chartBlock)[1]);
     assert.deepEqual(retryChart.data.values, [{ k: "Same tool and operation called again later", n: 50 }, { k: "A later call to it completed", n: 50 }]);
     assert.match(retryChart.chart_spec.subtitle, /WIRE records the order, not that a later call was a retry/);
     // A findings deck finds the patterns that never recovered by the reason's opening words.
