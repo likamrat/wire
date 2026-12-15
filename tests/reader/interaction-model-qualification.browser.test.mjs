@@ -12,7 +12,7 @@ import { loadBoardState } from "../../lib/store.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 import { streamPanel } from "../search/live-search-fixture.mjs";
 
-test("explicit guarded model qualification updates the exact interaction, call and reader without capturing replies", async t => {
+test("retired model qualification leaves the exact interaction, reader and search receipt unchanged", async t => {
     const id = randomUUID(), now = Date.now() - 5000;
     const event = (type, data, ms, id) => ({ id, type, timestamp: new Date(now + ms).toISOString(), data });
     const events = [
@@ -81,40 +81,25 @@ test("explicit guarded model qualification updates the exact interaction, call a
     assert.ok(found.matches.hits.length);
     const opened = { id: found.matches.hits[0].id, receipt: found.matches.receipt, openId: 1 };
     assert.equal((await searchPanel.api("/api/search/open", opened)).code, 200);
-    const result = await runtime.collector.qualifyInteractionModels(input);
-    assert.equal(result.applied, 1);
-    assert.equal((await searchPanel.api("/api/search/status")).body.indexId, null,
-        "The direct collector commit must fence a ready index without an HTTP mutation wrapper or later heartbeat/source check.");
-    assert.equal((await searchPanel.api("/api/search/open", { ...opened, openId: 2 })).code, 409);
-    assert.equal(commits.length, 1);
-    assert.equal(commits[0].change.kind, "model-metadata");
-    await searchPanel.api("/api/search/query", { query: "workiq-fetch", requestId: 2 });
-    const fresh = await searchPanel.wait(event => event.event === "results" && event.requestId === 2);
-    assert.notEqual(fresh.matches.receipt.indexId, found.matches.receipt.indexId);
+    await assert.rejects(runtime.collector.qualifyInteractionModels(input), /only as new activity arrives/);
+    assert.equal((await searchPanel.api("/api/search/open", { ...opened, openId: 2 })).code, 200);
     const qualified = await page.request.post(endpoint, { headers, data: input });
-    assert.equal(qualified.status(), 200);
-    assert.deepEqual(await qualified.json(), result);
-    assert.equal((await searchPanel.api("/api/search/status")).body.indexId, fresh.matches.receipt.indexId,
-        "A successful receipt replay must not enter the generic mutation fence.");
+    assert.equal(qualified.status(), 409);
+    assert.match((await qualified.json()).error, /only as new activity arrives/);
     const canvasReplay = await page.request.post(origin + "/api/canvas", {
         headers, data: { action: "qualify_interaction_models", input },
     });
-    assert.deepEqual(await canvasReplay.json(), result);
-    assert.equal((await searchPanel.api("/api/search/status")).body.indexId, fresh.matches.receipt.indexId);
-    const beforeNoOp = await loadBoardState(context);
-    const noOp = await page.request.post(endpoint, { headers, data: { ...input, operationId: randomUUID(),
-        expectedSourceRevision: beforeNoOp.evidenceRevision } });
-    assert.equal((await noOp.json()).applied, 0);
-    assert.equal((await loadBoardState(context)).revision, beforeNoOp.revision);
-    assert.equal((await searchPanel.api("/api/search/status")).body.indexId, fresh.matches.receipt.indexId);
-    assert.equal(commits.length, 1, "Only applied model metadata emits a commit signal.");
+    assert.equal(canvasReplay.status(), 409);
+    assert.equal((await loadBoardState(context)).revision, before.revision);
+    assert.equal((await searchPanel.api("/api/search/status")).body.indexId, found.matches.receipt.indexId);
+    assert.equal(commits.length, 0);
     await page.reload(); await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     // The row no longer lists each tool's call link; the reader it opens shows the same exact call.
     await card.locator(".card-glance-open").press("Enter");
     await expect(page.locator('#requestContent [data-tool-call-id="call"]')).toBeVisible();
     await expect(page.locator('#requestContent [data-tool-call-id="call"]')).toContainText("workiq-fetch");
     await page.getByRole("button", { name: "Interaction details" }).click();
-    await expect(model).toContainText("original-model");
+    await expect(model).toContainText("tool metadata only");
     await expect(page.locator("#requestContent .response-timing data")).toHaveAttribute("value", "99");
     await expect(page.locator(".request-original")).toContainText("Invented original model request");
     await expect(page.locator("body")).not.toContainText("PRIVATE_RESPONSE");
