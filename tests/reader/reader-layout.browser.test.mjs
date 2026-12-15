@@ -55,7 +55,7 @@ function readerRecord() {
     return record;
 }
 
-async function setup(t, records = [readerRecord()], { responseText, assessmentFixture, responseCompleteness = "bounded-fragment", motion = "reduce", sidebarMotion, saveFrozen = false, initialStorage = {}, touch = false } = {}) {
+async function setup(t, records = [readerRecord()], { frontend, responseText, assessmentFixture, responseCompleteness = "bounded-fragment", motion = "reduce", sidebarMotion, saveFrozen = false, initialStorage = {}, touch = false } = {}) {
     const cleanups = [], errors = [], requests = [];
     let runtime, browser, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
@@ -83,7 +83,7 @@ async function setup(t, records = [readerRecord()], { responseText, assessmentFi
         frozen = { files: saved.bundle.files, exports: (await loadBoardState(context)).exports, bytes: new Map() };
         for (const file of Object.values(frozen.files)) frozen.bytes.set(file, await readFile(file));
     }
-    runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
+    runtime = await startServer(context, reports, { port: 0, frontend, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: motion, hasTouch: touch });
     page.setDefaultTimeout(6000);
@@ -379,6 +379,66 @@ test("combined reader bounds, touch alternatives and responsive single-pane pres
     await readerShot(page, "combined-enlarged");
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();
+});
+
+for (const frontend of [undefined, "react"]) test(`compare calls keeps each entry with its call and restores the status link (${frontend ?? "standalone"})`, async t => {
+    const record = readerRecord();
+    record.followUpPrompts = [{ ...record.userPrompt, text: "Who sent the invite?", sourceEventId: "later",
+        sourceTimestamp: "2026-09-30T12:05:00.000Z", association: "Nearest following user message only; follow-up relationship inferred, not confirmed." }];
+    record.toolCalls = ["/me/calendarView", "/me/drive/root/children", "/me/messages"].map((path, i) => ({
+        ...record.toolCalls[0], toolCallId: `visit-${i}`, startEventId: `start-${i}`, completionEventId: `end-${i}`,
+        requestArgs: { entityUrls: [path] }, requestedApiPath: path,
+        apiResults: [{ index: 0, path, statusCode: 200, evidenceLevel: "intermediary-reported" }],
+    }));
+    const { page } = await setup(t, [record], { frontend });
+    const reader = page.locator("#requestContent"), calls = reader.locator(".reader-call-row");
+    await expect(calls).toHaveCount(3);
+    for (const width of [1440, 390]) {
+        if (width === 390) await chooseTheme(page, "dark");
+        await page.setViewportSize({ width, height: 960 });
+        await readerSettled(page);
+        for (const row of await calls.all()) {
+            const call = row.locator(".reader-call-toggle"), entry = row.locator(".reader-returned-facts summary");
+            await entry.click(); await expect(entry).toBeFocused();
+            await expect(row.locator(".api-result-entry")).toContainText("HTTP 200");
+            await expect(row.locator(".reader-api-duration")).toHaveText("Not recorded");
+            await call.press("Enter"); await expect(call).toHaveAttribute("aria-expanded", "true");
+            await expect(call).toBeFocused();
+            await expect(call).toHaveCSS("outline-style", "solid");
+            await expect(call.locator(".reader-call-disclosure")).toHaveCSS("outline-style", "none");
+            await expect(row.locator(".api-result-entry")).toBeVisible();
+            const geometry = await row.evaluate(node => {
+                const rect = selector => node.querySelector(selector).getBoundingClientRect();
+                const center = selector => { const box = rect(selector); return box.y + box.height / 2; };
+                const action = rect(".reader-call-toggle"), entry = rect(".reader-returned-facts summary");
+                return { offset: Math.abs(center(".reader-call-disclosure") - center(".reader-call-duration")),
+                    overlap: action.right > entry.left && action.bottom > entry.top && entry.bottom > action.top,
+                    fits: node.scrollWidth <= node.clientWidth + 1 };
+            });
+            assert.ok(geometry.offset <= 1 && !geometry.overlap && geometry.fits, JSON.stringify(geometry));
+            await call.press("Enter"); await entry.press("Enter");
+        }
+    }
+    await reader.locator(".reader-section-jumps").getByText("Details", { exact: true }).press("Enter");
+    const next = reader.locator(".reader-linked-context summary");
+    await expect(next).toHaveText("Next saved message");
+    await next.click();
+    await expect(reader.locator(".reader-linked-context")).toContainText("Not a confirmed follow-up");
+    const starts = await reader.evaluate(node => [".reader-linked-context summary", ".reader-identifiers-toggle"].map(selector => {
+        const control = node.querySelector(selector), range = document.createRange();
+        range.selectNodeContents(control.lastChild);
+        return [control.querySelector("svg").getBoundingClientRect().left, range.getBoundingClientRect().left];
+    }));
+    assert.deepEqual(starts[0], starts[1]);
+    const status = reader.getByRole("link", { name: "View collection status", exact: true });
+    await status.focus();
+    const position = await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop);
+    await status.press("Enter");
+    await expect(page.locator("#collectionStatusView")).toBeVisible();
+    await expect(page.locator("#pageTitle")).toBeFocused();
+    await expect(page.locator("#collectionSetup")).not.toHaveAttribute("open", "");
+    await page.goBack(); await expect(status).toBeFocused();
+    await expect(page.locator("#contextSidebarBody")).toHaveJSProperty("scrollTop", position);
 });
 
 test("Source identifiers can be selected without copying or folding the prompt", async t => {
@@ -1007,7 +1067,9 @@ test("following message Copy belongs only to the open linked context", { timeout
     await linked.locator(":scope > summary").focus();
     await page.keyboard.press("Enter");
     await expect(linked.locator(".full-text-content")).toHaveText(following);
-    await expect(linked.locator(".reader-context-heading")).toHaveText("Following message · Agent prompt");
+    await expect(linked.locator("summary")).toHaveText("Other saved message");
+    await expect(linked.locator(".reader-context-heading")).toHaveText("Agent prompt");
+    await expect(linked).toContainText("WIRE can’t verify whether this message belongs to the request.");
     assert.equal(await linked.locator("[data-prompt-actor=agent]").evaluate(node => getComputedStyle(node).color),
         await reader.locator('[data-reader-section="prompt"] [data-prompt-actor=agent]').first().evaluate(node => getComputedStyle(node).color),
         "Subordinate context retains the shared author meaning without a primary prompt treatment");

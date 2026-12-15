@@ -1285,7 +1285,7 @@ async function tokenRecordChat(t, { repeatedSteering = false, twoRequestsInRound
             const missing = reading.locator(".problem-message[data-usage-gap]");
             await expect(missing).toContainText("WIRE has no verified token count for this prompt.");
             await expect(missing.getByRole("button", { name: "Check this chat log" })).toHaveCount(0);
-        } else await expect(reading.locator(".usage-lead").first()).toContainText(/^Input: /);
+        } else await expect(reading.locator(".usage-lead").first()).toContainText(/^Input added /);
         // The request totals sit in the folded breakdown; open it as a reader would.
         if (await reading.locator("details.usage-details").count()) await reading.locator("details.usage-details > summary").click();
         if (total !== "Unavailable") assert.equal(await tokenPairTotal(reading.locator(".usage-headline")), total);
@@ -1404,7 +1404,7 @@ test("leaving token records on binds the grant to the account and file, and turn
     await expect(page.locator("#sourceUsageRecordsState")).toHaveText("On");
     const counted = await tokens(11400);
     assert.match(counted, /Input tokens 11,000 Output tokens 400 Across 2 model requests/);
-    assert.match(counted, /Input: 5,900 tokens this prompt brought into the conversation.* Output: 400 tokens\./);
+    assert.match(counted, /Input added 5,900.*Output 400\b/);
     assert.match(counted, /counted from the Copilot app's own usage records/);
     await navigateMain(page, "settings"); await openSourceEditor(page);
     await swtch.uncheck(); await page.locator("#connectCollection").click();
@@ -1620,7 +1620,7 @@ for (const aligned of [false, true]) test(`a delegated charge must belong to the
     if (aligned) {
         const delegated = await tokens(12300);
         assert.match(delegated, /Input tokens 11,800 Output tokens 500 Across 3 model requests, including 1 by a sub-agent, counted from the Copilot app's own usage records/);
-        assert.match(delegated, /Input: 5,900 tokens this prompt brought into the conversation.* Output: 500 tokens\./);
+        assert.match(delegated, /Input added 5,900.*Output 500\b/);
         return;
     }
     assert.ok((await tokens("Unavailable")).includes(reason));
@@ -2196,7 +2196,7 @@ test("each approved source shows Running or Paused with its own switch; a found 
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);
     await expect(page.locator("#activityList .request-row")).toContainText("Read the invented CLI schedule.");
     const counted = await openTokens(page);
-    await expect(counted.locator(".usage-lead").first()).toContainText(/^Input: /);
+    await expect(counted.locator(".usage-lead").first()).toContainText(/^Input added /);
     await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(43);
     await page.locator("#closeContextSidebar").click(); await page.goBack(); await ready(page);
     await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
@@ -2268,7 +2268,7 @@ for (const observed of ["while Copilot writes", "read once", "after another exch
     await read("Response in progress", "WIRE saw Copilot writing this response at");
     await append([{ type: "tool.execution_complete", data: { toolCallId: "third-fetch", success: true } }, receipt("third", 10), ...end]); await refresh();
     await openTokens(page, text);
-    await expect(reader.locator(".usage-lead").first()).toContainText("Input: 20 tokens this prompt brought into the conversation");
-    await expect(reader).toContainText("Output: 20 tokens.");
+    await expect(reader.locator(".usage-lead").first()).toHaveText("Input added 20");
+    await expect(reader.locator(".usage-output")).toHaveText("Output 20");
     await expect.poll(() => tokenPairTotal(reader.locator(".usage-headline"))).toBe(140);
 });

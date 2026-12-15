@@ -73,7 +73,7 @@ test("Analyze does not count the same saved model receipt under two different pr
         if (await usage.locator('.problem-message[data-usage-gap="shared-model-charge"]').count()) withheld.push(id);
         if (id === "separate-chat") {
             await expect(usage.locator(".usage-input-unavailable")).toHaveText("Input unavailable");
-            await expect(usage.locator(".usage-explained")).toContainText("Output: 3 tokens.");
+            await expect(usage.locator(".usage-output")).toHaveText("Output 3");
         } else {
             await expect(usage.locator(".problem-message[data-usage-gap]")).toContainText("WIRE has no verified token count for this prompt.");
             await expect(usage).toContainText("Different prompts in this chat claim the same model charge.");
@@ -110,10 +110,12 @@ for (const frontend of [undefined, "react"]) test(`the reader shows known prompt
         await open.press("Enter");
         const usage = page.locator("[data-reader-section=usage] .usage-explained");
         const growth = record.scenarioId === "growth";
-        await expect(usage.locator(".usage-lead")).toContainText(growth ? "Input: 7,446 tokens" : "Input: 6,320 tokens");
-        await expect(usage.locator(".usage-sources li")).toHaveText([
-            "Your message and what Copilot attached to it: 6,320", ...(growth ? ["workiq-fetch results: 1,126"] : []),
+        await expect(usage.locator(".usage-lead")).toHaveText(growth ? "Input added 7,446" : "Input added 6,320");
+        await expect(usage.locator(".usage-lead + .usage-sources li")).toHaveText([
+            "Prompt and attached context 6,320", ...(growth ? ["workiq-fetch results 1,126"] : []),
         ]);
+        await expect(usage.locator(".usage-output")).toHaveText(growth ? "Output 618" : "Output 484");
+        await expect(usage.locator(".usage-output-parts")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(open).toBeFocused();
     }
 });

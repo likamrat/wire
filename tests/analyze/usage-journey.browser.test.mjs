@@ -24,8 +24,8 @@ async function readerTokens(page, card) {
 }
 async function expectTokenReading(usage, input, output) {
     const lead=usage.locator(".usage-explained");
-    await expect(lead.locator(".usage-lead")).toContainText(`Input: ${input} tokens this prompt brought into the conversation`);
-    await expect(lead).toContainText(`Output: ${output} tokens.`);
+    await expect(lead.locator(".usage-lead")).toHaveText(`Input added ${input}`);
+    await expect(lead.locator(".usage-output")).toHaveText(`Output ${output}`);
     await expect(usage.locator(".problem-message[data-usage-gap]")).toHaveCount(0);
 }
 // Pausing or resuming collection cannot add a missing total to a saved prompt.
@@ -808,7 +808,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const usageLink=outline.locator(".card-glance-open");
     const reader=await readerTokens(page,outline);
     await expectTokenReading(reader,"29,000","1,500");
-    await expect(reader.locator(".usage-lead")).toContainText("including Copilot's setup, because this prompt started the chat.");
+    await expect(reader.locator(".usage-counting")).toContainText("This prompt started the chat, so its input includes Copilot’s setup.");
     await expect(reader.locator(".usage-headline")).toHaveText("Input tokens 29,000 Output tokens 1,500"); await expect(reader).toContainText("preview-model");
     await capture("reader-tokens",reader);
     await page.keyboard.press("Escape");
@@ -817,7 +817,11 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await direct.press("Enter"); await expect(reader.locator(".usage-timeline li").filter({hasText:"workiq-retrieve"})).toContainText("34,000 bytes (~8,500 tokens) of returned text");
     // Each limitation says what happened, why and what can be done, in that order.
     await expect(reader.locator(".problem-message")).toHaveCount(0);
-    await expect(reader.locator(".usage-explained")).toContainText("Input: 30,000 tokens this prompt brought into the conversation, including Copilot's setup, because this prompt started the chat.Copilot's setup, your message and what Copilot attached to it: 30,000Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.Output: 3,000 tokens.How to read token numbers");
+    await expect(reader.locator(".usage-lead")).toHaveText("Input added 30,000");
+    await expect(reader.locator(".usage-lead + .usage-sources")).toHaveText("Copilot setup, prompt and attached context 30,000");
+    await expect(reader.locator(".usage-counting")).toContainText("This prompt started the chat, so its input includes Copilot’s setup.Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.");
+    await expect(reader.locator(".usage-output")).toHaveText("Output 3,000");
+    await expect(reader.getByRole("link", { name: "How to read token numbers" })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
     const launchOpen=cards.filter({hasText:"Launch notes"}).locator(".card-glance-open");
     await launchOpen.press("Enter");

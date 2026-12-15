@@ -311,19 +311,18 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-jump-actions>.report-draft-trigger>.wire-icon {color:var(--accent)}
 /* Result: how the request went, the run's own problems, each failed call with its reason, then Copilot's reply. */
 #requestContent .reader-result-lead {display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;color:var(--ink)}
-#requestContent .reader-result-lead>.wire-icon {flex:none;width:20px;height:20px;margin-top:1px;color:var(--tool-positive)}
-#requestContent .reader-result-lead[data-outcome=failure]>.wire-icon {color:var(--tool-negative)}
 #requestContent .reader-result-lead+:is(.reader-run-ending,.reader-run-problems),#requestContent .reader-run-ending+.reader-run-problems {margin-top:0}
 #requestContent :is(.reader-run-ending,.reader-run-problems) {margin:0 0 12px}
 #requestContent .reader-result-failures {margin:16px 0 0;padding-top:12px;border-top:1px solid var(--surface-divider)}
 #requestContent .reader-result-failures:first-child {margin-top:0;padding-top:0;border-top:0}
 #requestContent .reader-result-subheading,#requestContent .reader-reply-title {margin:0;font:var(--weight-strong) var(--type-reading)/1.5 var(--font)}
 #requestContent .reader-result-failure-list {list-style:none;margin:4px 0 0;padding:0}
-#requestContent .reader-result-failure {display:grid;grid-template-columns:var(--call-key-width,5.5rem) minmax(0,1fr);align-items:baseline;gap:0 var(--call-key-gap,16px);padding:8px 0;margin:0}
+#requestContent .reader-result-failure {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:8px 0;margin:0}
 #requestContent .reader-result-failure+.reader-result-failure {border-top:1px solid var(--surface-divider)}
 #requestContent .reader-result-failure:last-child {padding-bottom:0}
-#requestContent .reader-result-failure>.reader-result-tool {grid-column:2;font-weight:var(--weight-strong);overflow-wrap:anywhere}
-#requestContent .reader-result-why {grid-column:2;margin:2px 0 0;color:var(--ink)}
+#requestContent .reader-result-failure>.reader-result-tool {font-weight:var(--weight-strong);overflow-wrap:anywhere}
+#requestContent .reader-result-target {color:var(--muted)}
+#requestContent .reader-result-why {flex-basis:100%;margin:2px 0 0;color:var(--ink)}
 #requestContent .reader-result-kind {color:var(--tool-negative);font-weight:var(--weight-strong)}
 #requestContent button.reader-result-call {justify-self:start;min-height:32px;padding:4px 0;border:0;background:none;color:var(--accent);font:inherit;text-align:start;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
 #requestContent button.reader-result-call::before {content:none}
@@ -334,45 +333,123 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-reply:first-child {margin-top:0;padding-top:0;border-top:0}
 #requestContent .reader-reply-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 8px}
 #requestContent .reader-result-failures+.interaction-response:empty,#requestContent .reader-section-content>.interaction-response:empty {display:none}
-/* Back to where a jump began floats at the reader's lower edge until it's used or dismissed. */
-#requestContent>.reader-return {position:sticky;bottom:12px;z-index:2;display:flex;justify-content:center;gap:4px;width:fit-content;margin:12px auto 0;padding:4px;
- background:var(--toast-paper);border:1px solid var(--toast-edge);border-radius:var(--radius-pill);box-shadow:var(--toast-shadow)}
-#requestContent>.reader-return[hidden] {display:none}
-#requestContent>.reader-return>.reader-return-back {display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-pill)}
-#requestContent>.reader-return .wire-icon {width:18px;height:18px}
-/* Calls as one table: Call, Tool, Outcome and Time line up across rows; each call's targets and facts sit under its tool.
-   The last row ends at the surface's edge with its own padding, so no empty band is left below it. */
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log {--calls-key:min(5rem,21cqi);--calls-time:min(4.5rem,17cqi)}
+/* Reserve space for the return action rather than covering the evidence. */
+#contextSidebarFooter:has(>.reader-return[hidden]:only-child) {display:none}
+#contextSidebarFooter:has(>.reader-return:not([hidden])) {border-top-color:var(--surface-divider);padding-block-start:4px}
+#contextSidebarFooter>.reader-return:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:4px}
+#contextSidebarFooter .reader-return-back {display:inline-flex;align-items:center;gap:6px;padding-inline-start:0;color:var(--accent)}
+#contextSidebarFooter .reader-return .wire-icon {width:18px;height:18px}
+/* Call and entry disclosures are siblings. Both use the same column tracks, including when an entry opens. */
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log {--calls-gap:10px;--calls-grid:minmax(0,1fr) 7rem 3.75rem 6.4rem}
 #requestContent .reader-calls-columns {display:none}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns {display:grid;grid-template-columns:var(--calls-key) minmax(min(8.5rem,28cqi),1fr) minmax(0,1fr) var(--calls-time) 16px;column-gap:12px;
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns {display:grid;grid-template-columns:var(--calls-grid);column-gap:var(--calls-gap);
  margin:0 -16px;padding:0 16px 8px;border-bottom:1px solid var(--surface-divider);color:var(--muted)}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns>:nth-child(4) {text-align:end}
+#requestContent .reader-calls-columns>:nth-child(n+3) {text-align:end}
 #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log [data-reader-section=activity]>.reader-section-clip>.reader-section-content {padding-bottom:0}
 #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log [data-reader-section=activity] .request-context-timeline {margin:0}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action],
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action]:is(:first-child,:last-child) {box-sizing:border-box;width:calc(100% + 32px);max-width:none;margin:0 -16px;padding:10px 16px}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-services>.card-identity-field {grid-template-columns:minmax(0,min(8.5rem,30cqi)) minmax(0,1fr)}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action]:first-child {border-block-start:0}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-selected-action=true] {padding-inline-start:14px}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle {display:grid;grid-template-columns:var(--calls-key) minmax(min(8.5rem,28cqi),1fr) minmax(0,1fr) var(--calls-time) 16px;column-gap:12px;align-items:center;min-height:44px}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle :is(.reader-call-identity-line,.reader-tool-meta,.reader-call-summary) {display:contents}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-entry-label {grid-area:1/1;margin:0;color:var(--muted);white-space:nowrap}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-tool-name {grid-area:1/2;min-width:0}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-summary>.recorded-results {grid-area:1/3;min-width:0}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-duration {grid-area:1/4;justify-self:end;text-align:end;white-space:nowrap}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-disclosure {grid-area:1/5;margin:0}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle :is(.reader-outcome-label,.reader-duration-label) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-secondary {margin-inline-start:calc(var(--calls-key) + 12px)}
+#contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .request-context-timeline>.reader-call-row[data-context-kind=action] {
+ display:grid;grid-template-columns:var(--calls-grid);column-gap:var(--calls-gap);align-items:start;position:relative;
+ box-sizing:border-box;width:calc(100% + 32px);max-width:none;margin:0 -16px;padding:10px 16px;border-bottom:0;
+ &>* {grid-column:1/-1;min-width:0}
+ &:first-child {border-block-start:0}
+ &:last-child {border-end-start-radius:var(--radius-dialog);border-end-end-radius:var(--radius-dialog)}
+ &>.tool-call-heading {grid-area:1/1/2/4;container-type:normal;container-name:none}
+ & .reader-call-toggle {display:grid;grid-template-columns:minmax(0,1fr) 7rem 3.75rem;column-gap:var(--calls-gap);row-gap:0;align-items:center;min-height:44px}
+ & .reader-call-toggle :is(.reader-call-identity-line,.reader-tool-meta,.reader-call-summary) {display:contents}
+ & .reader-entry-label {grid-area:1/1/3/2;justify-self:start;margin:0 0 0 20px;color:var(--muted);max-width:4ch;overflow-wrap:anywhere}
+ & .reader-call-toggle .reader-call-disclosure {grid-area:1/1/3/2;align-self:center;justify-self:start;margin:0;outline:none;background:none}
+ & .reader-tool-name {grid-area:1/1/3/2;margin-left:3.25rem;min-width:0;overflow-wrap:anywhere}
+ & .reader-call-target {grid-area:1/1;margin-left:3.25rem;min-width:0;display:flex;align-items:center}
+ & .reader-call-target+.reader-tool-name {grid-row:2;color:var(--muted);font-weight:var(--weight-regular)}
+ & .reader-call-target .service-cue {align-items:center;gap:6px;font-weight:var(--weight-strong);min-width:0;overflow-wrap:anywhere}
+ & .reader-call-target .wire-icon {width:16px;height:16px;margin:0;flex:none}
+ & .reader-call-summary>.recorded-results {grid-area:1/2/3/3;min-width:0;justify-self:start}
+ & .reader-call-duration {grid-area:1/3/3/4;justify-self:end;text-align:end;overflow-wrap:anywhere}
+ & :is(.reader-outcome-label,.reader-duration-label) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ & .reader-call-secondary:not(:has(.card-identity-field:not([hidden]),.reader-selected-record)) {display:none}
+ & .reader-selected-record {margin:0;color:var(--accent)}
+ & .reader-call-secondary .card-identity-field:not([hidden]) {grid-template-columns:minmax(0,min(8rem,30cqi)) minmax(0,1fr)}
+ & .reader-call-secondary .card-identity-field[hidden] {display:none}
+ &>.reader-returned-facts {display:contents}
+ &>.reader-returned-facts::details-content {grid-column:1/-1;min-width:0}
+ &>.reader-returned-facts>summary {grid-area:1/4;display:flex;justify-self:end;align-items:center;gap:3px;min-height:44px;max-width:100%;padding:0}
+ &>.reader-returned-facts>summary>.disclosure-icon {order:1;margin:0;flex:none}
+ &>.reader-returned-facts>summary>.reader-returned-unit {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ &>.tool-call-heading:has(.reader-no-entry) {grid-column:1/-1}
+ & .reader-call-toggle:has(.reader-no-entry) {grid-template-columns:var(--calls-grid)}
+ & .reader-no-entry {display:block;grid-area:1/4/3/5;justify-self:end;color:var(--muted)}
+ & .duration-primary {white-space:nowrap}
+ & .reader-call-summary>.recorded-results:has(.result-story),& .reader-call-summary .result-story {display:contents}
+ & .result-story>.result-status {grid-area:1/2/3/3;min-width:0;justify-self:start}
+ & .result-story>:is(.result-cause,.returned-coverage) {grid-column:1/-1;min-width:0;margin:8px 0 0}
+ & .reader-call-summary .result-cause .call-reason-item {margin:0;padding:0;border:0;min-width:0}
+ & :is(.reader-issue-note:has(strong),.reader-interpretation>.call-reason-item,.reader-next-step,.reader-failure-meaning,.reader-failure-comparison .reader-fields>div) {
+    display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:2px 14px;align-items:baseline;overflow-wrap:anywhere}
+ & :is(.reader-issue-note,.reader-interpretation>.call-reason-item)::before {content:none}
+ & .reader-issue-note>strong {color:var(--tool-negative)}
+ & .reader-interpretation {margin-top:8px;color:var(--ink)}
+ & .reader-interpretation .call-reason-label {font-weight:var(--weight-strong)}
+ & .reader-failure-guide {gap:8px}
+ & .reader-failure-comparison {border-top:1px solid var(--surface-divider);margin-top:4px;padding-top:10px}
+ & .reader-failure-comparison .reader-fields {gap:5px}
+ & .reader-failure-comparison dd {margin:0}
+ & :is(.reader-failure-comparison,.reader-call-detail) h4 {margin:0 0 7px;font-weight:var(--weight-strong)}
+ & .technical-detail,& .reader-call-run>section+section,& .reader-returned-facts[open]>.returned-api-entries {margin-top:10px;border-top:1px solid var(--surface-divider);padding-top:10px}
+ & .reader-call-detail .reader-input {margin:0 0 8px}
+ & .reader-call-detail .reader-input:not(.reader-input-copy) {grid-template-columns:8.5rem minmax(0,1fr);gap:2px 14px}
+ & .reader-call-detail .reader-input:not(.reader-input-copy)>.reader-input-value {grid-area:1/2}
+ & .reader-returned-facts .returned-entries-heading {display:block;margin:0 0 6px;font-weight:var(--weight-strong);color:var(--ink)}
+ & .reader-returned-facts .api-result-entry {padding:4px 0}
+ & .reader-returned-facts .api-result-entry>.action-fields {grid-template-columns:8.5rem minmax(0,1fr);gap:6px 14px}
+ & .reader-returned-facts .api-result-entry>.action-fields>:is(.api-path-label,.api-path-value) {grid-column:auto}
+ & .reader-returned-facts .api-result-entry .action-service .service-cue {--cue-icon-size:16px}
+ & .reader-call-toggle:is(:hover,:focus-visible),&>.reader-returned-facts>summary:hover {background:var(--hover)}
+ & .reader-call-toggle:focus-visible,&>.reader-returned-facts>summary:focus-visible {outline:2px solid var(--focus);outline-offset:2px;border-radius:4px;position:relative}
+ &:has(.reader-call-toggle[aria-expanded=true],>.reader-returned-facts[open]) {background:color-mix(in srgb,var(--hover) 55%,var(--paper))}
+ &[data-selected-action=true],&:focus-visible {border-inline-start:0;outline:2px solid var(--accent);outline-offset:-4px}
+ &:focus-visible {outline-color:var(--focus)}
+}
+#requestContent .reader-status-word {display:inline-block;text-transform:capitalize}
+#requestContent .reader-no-entry {display:none}
 #contextSidebarBody {container-name:reader}
-@container reader (max-width:28rem) {
- #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log :is(.reader-calls-columns,.tool-call-heading .reader-call-toggle) {grid-template-columns:var(--calls-key) minmax(0,1fr) var(--calls-time) 16px}
- #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns>:nth-child(3) {display:none}
- #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .reader-calls-columns>:nth-child(4) {grid-column:3}
- #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-summary>.recorded-results {grid-area:2/2/3/4}
- #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-duration {grid-area:1/3}
- #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log .tool-call-heading .reader-call-toggle .reader-call-disclosure {grid-area:1/4}
- #requestContent .reader-result-failure {grid-template-columns:minmax(0,1fr)}
- #requestContent .reader-result-failure>:is(.reader-result-tool,.reader-result-why) {grid-column:1}
+@container reader (max-width:29rem) {
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log {
+  --calls-gap:6px;--calls-grid:minmax(0,1fr) 6rem 3.25rem;
+  & .reader-calls-columns>:last-child {display:none}
+  & .request-context-timeline>.reader-call-row[data-context-kind=action] {
+   & .reader-call-toggle {grid-template-columns:var(--calls-grid)}
+   & :is(.reader-call-target,.reader-tool-name) {margin-left:2.875rem}
+   & .reader-call-target .service-cue {gap:4px}
+   & :is(.reader-issue-note:has(strong),.reader-interpretation>.call-reason-item,.reader-next-step,.reader-failure-meaning,.reader-failure-comparison .reader-fields>div),
+   & .reader-call-detail .reader-input:not(.reader-input-copy),& .reader-returned-facts .api-result-entry>.action-fields {grid-template-columns:6.6rem minmax(0,1fr);column-gap:10px}
+   &>.reader-returned-facts>summary {grid-area:2/1/3/-1;justify-self:start;min-height:36px;margin-left:2.875rem}
+   & .reader-call-toggle:has(.reader-no-entry) :is(.reader-call-disclosure,.reader-entry-label,.reader-call-duration,.result-status) {grid-row:1}
+   & .reader-call-toggle:has(.reader-no-entry) .recorded-results:not(:has(.result-story)) {grid-row:1}
+   & .reader-no-entry {grid-area:2/2/3/4;justify-self:start}
+   &>.reader-returned-facts>summary>.reader-returned-unit {position:static;clip-path:none;overflow:visible;width:auto;height:auto}
+  }
+ }
+}
+@container reader (max-width:19rem) {
+ #contextSidebar:not([data-mode=expanded]) #requestContent.tool-activity-log {
+  --calls-grid:minmax(0,1fr);
+  & .reader-calls-columns {display:none}
+  & .request-context-timeline>.reader-call-row[data-context-kind=action] {
+   &>.tool-call-heading {grid-column:1/-1}
+   & .reader-call-toggle {grid-template-columns:minmax(0,1fr);gap:4px}
+   & .reader-call-summary>.recorded-results,& .result-story>.result-status {grid-area:3/1}
+   & .reader-call-duration {grid-area:4/1;justify-self:start}
+   & .reader-duration-label {position:static;clip-path:none;overflow:visible;width:auto;height:auto}
+   &>.reader-returned-facts>summary {grid-column:1;margin-left:0}
+   & .reader-call-toggle:has(.reader-no-entry) :is(.result-status,.recorded-results:not(:has(.result-story))) {grid-row:3}
+   & .reader-call-toggle:has(.reader-no-entry) .reader-call-duration {grid-row:5}
+   & .reader-no-entry {grid-area:4/1}
+   & .duration-primary {white-space:normal}
+   & :is(.reader-issue-note:has(strong),.reader-interpretation>.call-reason-item,.reader-next-step,.reader-failure-meaning,.reader-failure-comparison .reader-fields>div),
+   & .reader-call-detail .reader-input:not(.reader-input-copy),& .reader-returned-facts .api-result-entry>.action-fields {grid-template-columns:minmax(0,1fr)}
+   & .reader-call-detail .reader-input:not(.reader-input-copy)>.reader-input-value {grid-area:2/1}
+  }
+ }
 }
 #requestContent .reader-input>.ux-copy {border:0;background:transparent;color:var(--muted)}
 #requestContent .reader-input>.ux-copy::before {content:none}
@@ -391,18 +468,33 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .prompt-preview-toggle {display:inline-flex;align-items:center;gap:4px;min-height:44px;font-size:var(--type-control);color:var(--accent)}
 #requestContent .prompt-preview-toggle[aria-expanded=true]>.wire-icon {transform:rotate(90deg)}
 #requestContent .prompt-preview-toggle:is(:hover,:focus-visible)>.wire-icon {color:var(--ink);background:var(--hover);outline:4px solid var(--hover);border-radius:2px}
-#requestContent .reader-section .reader-facts {display:grid;gap:12px;margin:12px 0 0}
-#requestContent .reader-section .reader-facts>.reader-fields {display:grid;gap:12px;margin:0}
-#requestContent .reader-section .reader-facts>.reader-fields>div {display:flex;flex-wrap:wrap;gap:2px 8px}
-#requestContent .reader-section .reader-facts>.reader-fields dd {flex:1 1 14ch;margin:0}
-#requestContent .reader-section .reader-facts>.reader-fields .model-recording-note {flex-basis:100%;font-size:var(--type-small);color:var(--muted)}
+#requestContent .reader-section .reader-facts {display:grid;gap:0;margin:0;min-width:0}
+#requestContent .reader-prompt-meta {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 14px;margin-top:10px}
+#requestContent .reader-prompt-meta .reader-interaction-time {margin:0}
+#requestContent .reader-fact-group,#requestContent .reader-workiq {min-width:0}
+#requestContent .reader-fact-group+.reader-fact-group,#requestContent .reader-workiq,#requestContent .request-support {border-top:1px solid var(--surface-divider);padding-top:12px;margin-top:14px}
+#contextSidebar #requestContent .reader-section .reader-group-title {margin:0 0 8px}
+#requestContent .reader-setting-note {margin:8px 0 0;color:var(--muted)}
+#requestContent .reader-model-effort {display:block;color:var(--muted)}
+#requestContent .reader-section :is(.reader-facts,.reader-identifiers,.technical-detail) .reader-fields,#requestContent :is(.reader-run-ending,.reader-run-problems) {gap:7px}
+#requestContent .reader-section :is(.reader-facts,.reader-identifiers,.technical-detail) .reader-fields+.reader-fields {margin-top:7px}
+#requestContent .reader-section :is(.reader-facts,.reader-identifiers,.technical-detail) .reader-fields>div,
+#requestContent .reader-section :is(.reader-run-ending,.reader-run-problems)>div {display:grid;grid-template-columns:8.5rem minmax(0,1fr);align-items:baseline;gap:1px 14px}
+#requestContent .reader-section :is(.reader-facts,.reader-identifiers,.technical-detail,.reader-run-ending,.reader-run-problems) dd {margin:0}
+#requestContent .reader-section .reader-facts .model-recording-note {grid-column:2;color:var(--muted)}
+#requestContent .reader-workiq>strong {display:block;margin-block:10px 6px}
+@container reader (max-width:29rem) {
+ #requestContent .reader-section :is(.reader-facts,.reader-identifiers,.technical-detail) .reader-fields>div,
+ #requestContent .reader-section :is(.reader-run-ending,.reader-run-problems)>div {grid-template-columns:6.6rem minmax(0,1fr);column-gap:10px}
+}
+@container reader (max-width:19rem) {
+ #requestContent .reader-section :is(.reader-facts,.reader-identifiers,.technical-detail) .reader-fields>div,
+ #requestContent .reader-section :is(.reader-run-ending,.reader-run-problems)>div {grid-template-columns:minmax(0,1fr)}
+ #requestContent .reader-section .reader-facts .model-recording-note {grid-column:1}
+}
 #requestContent .reader-recorded-at {margin:12px 0 0;color:var(--muted);font:inherit;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #requestContent .reader-interaction-time {font-size:var(--type-caption)}
-#requestContent .reader-prompt-timing {margin-top:12px}
-#requestContent .reader-prompt-timing>.reader-recorded-at {margin:0}
-#requestContent .reader-prompt-timing>.reader-response-timing {margin-top:8px}
-#requestContent .reader-section .reader-prompt-timing>.reader-response-timing>div {display:flex;flex-wrap:wrap;gap:2px 8px}
-#requestContent .reader-section .reader-response-timing dd {margin:0}
+#requestContent .reader-prompt-timing .reader-recorded-at {margin:0}
 #requestContent .reader-fields {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0;min-width:0;font-size:var(--type-body);line-height:1.5}
 #requestContent .reader-section .reader-fields>div {display:block;min-width:0}
 #requestContent .reader-fields dt {margin:0;color:var(--muted);font:inherit;overflow-wrap:anywhere}
@@ -411,7 +503,15 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-check-counts {grid-template-columns:repeat(3,minmax(0,1fr))}
 #requestContent .reader-check-counts dd.negative {color:var(--danger)}
 #requestContent .reader-fields+.reader-fields,#requestContent .reader-source-record>.reader-fields+.reader-fields {margin-top:12px}
-#requestContent .reader-identifiers-toggle {margin-top:8px;color:var(--muted)}
+#requestContent .reader-section .reader-linked-context {margin:0;padding:0;border:0;background:none;box-shadow:none}
+#requestContent .reader-section :is(.reader-linked-context>summary,.reader-identifiers-toggle,.reader-evidence-scope>a) {
+ display:flex;align-items:center;gap:6px;width:fit-content;min-height:44px;padding:0;margin:0;border:0;background:none;
+ font:inherit;color:var(--accent);text-align:start;white-space:normal;cursor:pointer}
+#requestContent .reader-section :is(.reader-linked-context>summary,.reader-identifiers-toggle,.reader-evidence-scope>a)>.wire-icon {margin:0;flex:none;width:16px;height:16px}
+#requestContent .reader-section .reader-identifiers-toggle[aria-expanded=true]>.wire-icon {transform:rotate(90deg)}
+#requestContent .reader-section .reader-identifiers-toggle::before {content:none}
+#requestContent .reader-section :is(.reader-linked-context>summary,.reader-identifiers-toggle,.reader-evidence-scope>a):hover {background:var(--hover);text-decoration:none}
+#requestContent .reader-section .reader-evidence-scope {margin:4px 0 0;border-top:1px solid var(--surface-divider);padding-top:4px}
 #requestContent .reader-identifiers:not([hidden]) {margin-top:8px}
 #requestContent .reader-time-offset {white-space:nowrap}
 #requestContent .reader-local-timing:not(:empty) {margin-top:16px}
@@ -425,7 +525,7 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-call-summary .result-cause {color:var(--ink);font:var(--weight-regular) var(--type-reading)/1.5 var(--font)}
 #requestContent .reader-call-row>.returned-api-entries,#requestContent .reader-call-row>.selected-api-result {margin:16px 0 0 8px;padding:0 0 0 16px;border-inline-start:1px solid var(--rule);min-width:0}
 #requestContent .returned-entries-heading {margin:0 0 8px;color:var(--muted);font:var(--weight-medium) var(--type-small)/1.5 var(--font)}
-#requestContent .reader-returned-facts .returned-entries-heading {display:none}
+#requestContent .reader-returned-facts .returned-entries-heading {font-weight:var(--weight-strong);color:var(--ink)}
 #requestContent .reader-batch-gap {margin:8px 12px;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 #requestContent .reader-entry-problem {margin:4px 0 0;color:var(--ink);font:var(--type-reading)/1.5 var(--font)}
 #requestContent .reader-diagnostic {max-width:100%;min-width:0}
@@ -435,8 +535,9 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .api-result-entry {position:relative;padding:10px 12px;min-width:0;border-radius:4px}
 #requestContent .api-result-entry:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
 #requestContent .api-result-entry>.returned-call-parent {margin:0 0 6px}
-/* Focus inside an unselected entry names its call on the entry's top edge, so tabbing through entries never moves them. */
-#requestContent .api-result-entry:not([aria-current=true])>.returned-call-parent {position:absolute;inset-block-start:0;inset-inline-start:12px;max-width:calc(100% - 24px);margin:0;padding:0;translate:0 -50%;background:var(--paper);box-shadow:-4px 0 0 var(--paper),4px 0 0 var(--paper);line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+/* Reserve the parent cue only for a focusable entry. It must not cover its divider or move its controls. */
+#requestContent .api-result-entry:not([aria-current=true]):has(button,a,[tabindex])>.returned-call-parent {display:block;visibility:hidden;margin:0 0 6px 10px;color:var(--muted);overflow-wrap:anywhere}
+#requestContent .api-result-entry:not([aria-current=true]):has(button,a,[tabindex]):focus-within>.returned-call-parent {visibility:visible}
 #requestContent .api-result-entry .action-service>.metadata-item {line-height:1.5}
 #requestContent .api-result-entry .action-service .metadata-tail {vertical-align:baseline}
 #requestContent .api-result-entry .recorded-result {padding:0;border:0;border-radius:0;background:none;box-shadow:none;font:var(--weight-regular) var(--type-body)/1.5 var(--font)}
@@ -475,7 +576,7 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-response-availability[hidden] {display:none}
 #requestContent .reader-response-availability.interaction-response>h2 {position:static;inline-size:auto;block-size:auto;overflow:visible;clip-path:none;white-space:normal;font:inherit;margin:0 0 8px}
 #requestContent .reader-linked-context>summary {min-height:44px;font:inherit}
-#requestContent .reader-linked-context .reader-context-heading {font:inherit;margin:0 0 6px}
+#requestContent .reader-linked-context .reader-context-heading {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;font:inherit;margin:0}
 #requestContent .reader-linked-context .full-text-body {border:0;padding:0;background:none}
 #requestContent .reader-input>.reader-fields {grid-column:1/-1;margin-top:12px}
 #requestContent .reader-input>.ux-copy-status.error {grid-column:1/-1}
@@ -489,7 +590,7 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-section .action-fields>.action-attribution {grid-column:1/-1;color:var(--muted)}
 #requestContent .reader-source-record+.reader-source-record {margin-top:20px}
 #requestContent .reader-source-heading {font:inherit;margin-bottom:12px}
-#requestContent .reader-record-limits {display:grid;gap:10px;margin-top:16px;color:var(--muted)}
+#requestContent .reader-record-limits {display:grid;gap:7px;margin:0 0 8px;color:var(--muted)}
 #requestContent .reader-record-limits>p {margin:0;font:inherit;line-height:1.5}
 #requestContent .reader-error-details {display:grid;gap:8px;margin:12px 0;min-width:0}
 #requestContent .reader-error-message {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:var(--ink)}
@@ -525,8 +626,8 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-call-toggle[aria-expanded=true] .reader-call-disclosure {transform:rotate(90deg)}
 #requestContent .reader-call-toggle::before {content:none}
 #requestContent .reader-call-toggle:hover {background:transparent;text-decoration:none}
-#requestContent .reader-call-toggle:is(:hover,:focus-visible) .reader-call-disclosure {color:var(--accent);outline:4px solid var(--hover);background:var(--hover);border-radius:2px}
-#requestContent .reader-call-toggle:active .reader-call-disclosure {outline-color:var(--accent-soft);background:var(--accent-soft);color:var(--ink)}
+#requestContent .reader-call-toggle:is(:hover,:focus-visible) .reader-call-disclosure {color:var(--accent)}
+#requestContent .reader-call-toggle:active .reader-call-disclosure {color:var(--ink)}
 #requestContent .technical-detail[hidden] {display:none}
 #requestContent .reader-call-row .reader-call-duration {font-size:var(--type-small);color:var(--muted)}
 #requestContent .reader-call-row .reader-call-duration data {color:var(--muted)}
@@ -535,7 +636,7 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .tool-call-heading .reader-call-identity-line {grid-template-columns:var(--call-key-width) minmax(0,1fr) auto}
 #requestContent .reader-tool-meta {grid-column:2;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0}
 #requestContent .reader-tool-meta .reader-tool-name {font:var(--weight-strong) var(--type-reading)/1.45 var(--font);overflow-wrap:anywhere}
-#requestContent .tool-call-heading .reader-call-disclosure {grid-column:3;grid-row:1;align-self:start;margin-block-start:3px}
+#requestContent .tool-call-heading .reader-call-disclosure {grid-column:3;grid-row:1;align-self:center;margin:0}
 #requestContent .reader-outcome-label {color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 #requestContent .tool-call-heading .card-outcome-face {padding:0;border:0;background:none;font-weight:var(--weight-regular)}
 #requestContent .tool-call-heading .reader-call-secondary {margin-top:6px;align-items:stretch}
@@ -573,9 +674,9 @@ body[data-reader-expanded]>main {visibility:hidden}
 }
 #requestContent.tool-activity-log [data-reader-section=activity]>.reader-section-heading {position:sticky;top:calc(-1 * var(--reader-timing-padding,20px));z-index:1;background:var(--paper)}
 #requestContent.tool-activity-log [data-reader-section=activity] :is(.reader-call-row,.reader-call-row .call-heading,.reader-call-toggle) {scroll-margin-block-start:var(--reader-timing-inset,16px)}
-#requestContent .reader-response-availability:has(>.reader-empty) {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin-top:24px;padding-top:20px}
-#requestContent .reader-response-availability:has(>.reader-empty)>h2 {margin:0;font-weight:var(--weight-medium)}
-#requestContent .reader-response-availability:has(>.reader-empty)>h2::after {content:":"}
+#requestContent .reader-section .reader-response-availability:has(>.reader-empty) {display:block;margin-top:14px;padding-top:12px;border-top:1px solid var(--surface-divider)}
+#contextSidebar #requestContent .reader-section .reader-response-availability:has(>.reader-empty)>h2 {margin:0 0 4px;font:var(--weight-strong) var(--type-reading)/1.5 var(--font)}
+#requestContent .reader-response-availability:has(>.reader-empty)>p {margin:4px 0 0}
 #requestContent .reader-response-availability>.reader-response-note {flex-basis:100%}
 @container(max-width:28rem) {
  #requestContent .reader-check-counts {grid-template-columns:minmax(0,1fr)}
@@ -607,4 +708,19 @@ body[data-reader-expanded]>main {visibility:hidden}
 /* Section headings and the headings that name each of several replies (Response 1, Earlier linked response) share one role. */
 #contextSidebar #requestContent :is(.reader-section-heading,.full-text-header>:is(h2,h3)) {font-size:var(--type-reading);line-height:var(--leading-body);font-weight:var(--weight-strong)}
 #contextSidebar #requestContent .full-text-content {font-size:var(--type-reading);line-height:var(--leading-reading);font-weight:var(--weight-regular)}
+#contextSidebar #requestContent .reader-section .reader-group-title {font-size:var(--type-reading);font-weight:var(--weight-strong)}
+#requestContent .reader-section .reader-fields:is(.reader-run-ending,.reader-run-problems)>div {display:grid}
+#requestContent .reader-call-run>section+section {margin-top:14px}
+#requestContent .reader-call-run h4 {margin:0 0 7px}
+#requestContent .usage-explained {gap:7px}
+#requestContent .usage-explained :is(.usage-total,.usage-sources li) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:0;margin:0}
+#requestContent .usage-explained .usage-total {font-weight:var(--weight-strong)}
+#requestContent .usage-explained .usage-output {margin-top:6px}
+#requestContent .usage-explained .usage-sources {display:grid;gap:7px;list-style:none;padding-left:14px;color:var(--muted)}
+#requestContent .usage-explained .token-pair-value {font-variant-numeric:tabular-nums;color:var(--ink);font-weight:inherit}
+#requestContent .usage-counting,#requestContent .usage-details {border-top:1px solid var(--surface-divider);margin-top:8px;padding-top:12px}
+#requestContent .usage-counting p {margin:0 0 8px}
+#requestContent .usage-counting p:last-child {margin-bottom:0}
+#requestContent .usage-timeline {list-style:none;padding:0;margin:0}
+#requestContent .usage-timeline li {padding:8px 0;border-top:1px solid var(--surface-divider)}
 `;

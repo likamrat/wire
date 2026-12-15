@@ -263,10 +263,21 @@ test("focusing help in an entry the reader didn't open on names its call without
     const page = await setup(t, { laterBatch: true });
     const later = page.locator('#requestContent [data-tool-call-id="test-call-geometry-later"]');
     async function openLater() {
-        await page.locator("#activityList .card-glance-open").press("Enter");
+        // Reopening the reader may restore the expanded call. Only its own lookup is allowed, once per opening.
+        const ids = new URL("/api/interaction/client-ids", page.url());
+        const selected = page.locator("#activityList .card-glance-open");
+        const read = page.waitForRequest(request => request.url() === ids.href);
+        await page.route(ids.href, route => {
+            const request = route.request();
+            if (request.method() !== "POST" || request.postData() !== JSON.stringify({ scenarioId: "geometry-batch" })) return route.fallback();
+            return route.continue();
+        }, { times: 1 });
+        await selected.press("Enter");
         await expect(later).toHaveCount(1);
         const toggle = later.locator(".reader-call-toggle");
         if (await toggle.count() && await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        await read;
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
         const facts = later.locator(".reader-returned-facts:not([open]) > summary");
         if (await facts.count()) await facts.click();
     }

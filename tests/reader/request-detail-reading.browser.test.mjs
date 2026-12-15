@@ -296,10 +296,12 @@ test("reader exposes exact operations and useful evidence without identifier but
     await sourceToggle.press("Space");
     await expect(sourceToggle).toBeFocused();
     const readerUrl = page.url();
-    await reader.getByRole("link", { name: "Collection coverage", exact: true }).click(); await ready(page);
+    const collection = reader.getByRole("link", { name: "View collection status", exact: true });
+    await collection.click(); await ready(page);
     assert.equal(await page.locator("#collectionStatusView").isVisible(), true);
     await page.goBack(); await ready(page);
     assert.equal(page.url(), readerUrl);
+    await expect(collection).toBeFocused();
     await reader.getByRole("link", { name: "Filter to chat: Synthetic planning chat", exact: true }).click(); await ready(page);
     await expect(page.locator("#pageProject")).toContainText("Filtered to chat: Synthetic planning chat");
     await page.goBack(); await ready(page);
