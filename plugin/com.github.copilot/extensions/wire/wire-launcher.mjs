@@ -236,10 +236,15 @@ $generation = $null
 $verify = $job.stopOnly -or $job.enrolled
 if ($verify) { Assert-WireReady }
 $shell = New-Object -ComObject WScript.Shell
+$onError = if ($job.enrolled) { 'Stop' } else { 'SilentlyContinue' }
+if ($job.enrolled -and !$job.folders) { throw 'Shortcut locations unavailable.' }
 foreach ($folder in $job.folders) {
     $place = if ($folder.desktop) { [Environment]::GetFolderPath('Desktop') } else { $folder.path }
-    if (-not $place -or -not (Test-Path -LiteralPath $place)) { continue }
-    foreach ($file in Get-ChildItem -LiteralPath $place -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction SilentlyContinue) {
+    if (-not $place -or -not (Test-Path -LiteralPath $place)) {
+        if ($job.enrolled) { throw 'Shortcut location unavailable.' }
+        continue
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $place -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction $onError) {
         try {
             $s = $shell.CreateShortcut($file.FullName)
             $argsText = ([string]$s.Arguments).Trim()
@@ -247,7 +252,8 @@ foreach ($folder in $job.folders) {
                 if ($argsText -cnotin @('', 'stop')) { continue }
                 $verb = if ($argsText) { 'stop' } else { 'start' }
                 if ($s.TargetPath -ieq $job.to) {
-                    if (Test-Path -LiteralPath $file.FullName -PathType Leaf) { "WIRE-VERIFIED: $verb" }
+                    if (!(Test-Path -LiteralPath $file.FullName -PathType Leaf)) { throw 'Shortcut changed during verification.' }
+                    "WIRE-VERIFIED: $verb"
                     continue
                 }
             }
@@ -262,7 +268,10 @@ foreach ($folder in $job.folders) {
             $s.TargetPath = $job.to
             if ($s.WorkingDirectory -ieq (Split-Path $old)) { $s.WorkingDirectory = Split-Path $job.to }
             if ($s.IconLocation.StartsWith("$old,", [StringComparison]::OrdinalIgnoreCase)) { $s.IconLocation = $job.to + $s.IconLocation.Substring($old.Length) }
-            if ($verify -and !(Test-Path -LiteralPath $file.FullName -PathType Leaf)) { continue }
+            if ($verify -and !(Test-Path -LiteralPath $file.FullName -PathType Leaf)) {
+                if ($job.enrolled) { throw 'Shortcut changed during verification.' }
+                continue
+            }
             $s.Save()
             if ($verify) {
                 $saved = $shell.CreateShortcut($file.FullName)
@@ -273,7 +282,7 @@ foreach ($folder in $job.folders) {
         } catch { "WIRE-RELINK-FAILED: $($file.FullName): $($_.Exception.Message)" }
     }
 }
-if ($job.enrolled) { Assert-WireReady }`;
+if ($job.enrolled) { Assert-WireReady; "WIRE-INVENTORY-COMPLETE" }`;
 
 // Points every Start menu and desktop entry for the hosts an installed-launcher host replaced at that host, so after a
 // restart each of them starts the installed release through the launcher that reopens it. Returns the entries changed ([]
@@ -321,8 +330,13 @@ export async function relinkToInstalled(host, { appData, folders = null, exec = 
         const lines = stdout.split(/\r?\n/);
         const changed = lines.filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
         if (lines.some(line => line.startsWith("WIRE-RELINK-FAILED: "))) throw failed(null, changed);
-        if (enrolled) return lines.includes("WIRE-VERIFIED: start") && lines.includes("WIRE-VERIFIED: stop")
-            ? { verified: true, host: job.to, start: true, stop: true } : null;
+        if (enrolled) {
+            if (!lines.includes("WIRE-INVENTORY-COMPLETE")) return null;
+            const missing = ["start", "stop"].filter(verb => !lines.includes(`WIRE-VERIFIED: ${verb}`));
+            if (!missing.length) return { verified: true, host: job.to, start: true, stop: true };
+            const what = missing.length === 2 ? "Start WIRE and Stop WIRE shortcuts are" : `${missing[0] === "start" ? "Start" : "Stop"} WIRE shortcut is`;
+            return { verified: false, missing, message: `The ${what} missing for this installation. If you need shortcuts, ask the person who set up WIRE to restore them.` };
+        }
         if (stopFor && !changed.length && lines.includes("WIRE-STOP-VERIFIED")) return { alreadyCorrect: true };
         return changed;
     } finally {
@@ -535,7 +549,7 @@ export async function followRunningHost({ port, installation, appData = () => lo
         if (!host.exe || !await owned(host.home)) return unverifiedEntries;
         try {
             const result = await relink(host, data);
-            return result?.verified ? result : unverifiedEntries;
+            return result?.verified || result?.missing ? result : unverifiedEntries;
         } catch (error) {
             if (error.code !== ENTRIES_NOT_MOVED) throw error;
             return unverifiedEntries;

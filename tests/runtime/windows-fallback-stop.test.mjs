@@ -188,17 +188,38 @@ test("a ready enrolled host verifies Start and Stop, including already moved ent
     const exec = shortcutWriter(selected, links, () => ({ owned: true, ready, denied }));
     const follow = () => followRunningHost({ port, installation: path.join(root, "installation"), appData: async () => appData, owned: async dir => dir === home,
         relink: host => relinkToInstalled(host, { appData, folders: [{ path: root, depth: 0 }], exec }) });
-    assert.equal((await follow()).verified, false, "no ready generation");
+    const uncertain = await follow();
+    assert.equal(uncertain.verified, false, "no ready generation");
+    assert.equal(uncertain.missing, undefined);
+    assert.match(uncertain.message, /couldn't verify/);
     assert.deepEqual(links.map(([exe]) => exe), [original, installed, other, installed]);
     ready = true;
+    const partial = await followRunningHost({ port, appData: async () => appData, owned: async () => true,
+        relink: host => relinkToInstalled(host, { appData, folders: [{ path: root, depth: 0 }],
+            exec: async () => ({ stdout: "WIRE-VERIFIED: start\r\n" }) }) });
+    assert.deepEqual(partial, uncertain, "incomplete inventory is not a missing Stop");
     const result = { verified: true, host: selected, start: true, stop: true };
     assert.deepEqual(await follow(), result);
     assert.deepEqual(links, [[selected, ""], [selected, "stop"], [other, "stop"], [installed, "start-main something"]]);
     denied = true;
     assert.deepEqual(await follow(), result, "no rewrite needed");
-    links.splice(1, 1);
-    assert.equal((await follow()).verified, false, "Start alone isn't success");
+    const [stop] = links.splice(1, 1);
+    const noStop = await follow();
+    assert.equal(noStop.verified, false);
+    assert.deepEqual(noStop.missing, ["stop"]);
+    assert.match(noStop.message, /Stop WIRE shortcut is missing/);
     assert.equal(links.length, 3);
+    links[0] = stop;
+    const noStart = await follow();
+    assert.deepEqual(noStart.missing, ["start"]);
+    assert.match(noStart.message, /Start WIRE shortcut is missing/);
+    links.shift();
+    const neither = await follow();
+    assert.deepEqual(neither.missing, ["start", "stop"]);
+    assert.match(neither.message, /Start WIRE and Stop WIRE shortcuts are missing/);
+    assert.deepEqual(links, [[other, "stop"], [installed, "start-main something"]]);
+    links.push([original, ""]);
+    assert.deepEqual(await follow(), uncertain, "a denied write is not a missing shortcut");
 });
 
 test("only a serving fallback takes Stop, and the next installed start gets it back", { skip: process.platform !== "win32" }, async t => {
