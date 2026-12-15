@@ -113,7 +113,7 @@ test("a shared request does not merge ranked cases or add another tool's errors 
         ...(index !== 2 && { failureReading: { message: index ? "File access refused." : "The summary timed out.", messageStatus: "recorded" } }),
     }));
     const scenarios = [{ scenarioId: "shared", interactionBookmark: `interaction-bookmark-v2-${"1".repeat(32)}`,
-        followUpPrompts: [{ provenance: "human-authored", sourceTimestamp: "2026-04-10T10:00:30Z" }],
+        followUpPrompts: [{ provenance: "human-authored", requestRelation: "same-request", sourceTimestamp: "2026-04-10T10:00:30Z" }],
         toolCalls: calls.map(({ toolCallId }) => ({ toolCallId })),
         failureFacts: { failures: [{ tool: other, toolCallIds: ["call-0"], kind: "timeout" }, { tool, toolCallIds: ["call-1"], kind: "access" }] } }];
     const evidence = createWireEvidence({
