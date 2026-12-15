@@ -662,6 +662,14 @@ function experimentFinding(result) {
     const positive = result.calls?.some(call => call.copilotFacts?.experimentSignal === "on");
     return `Copilot's experiment signals vary across calls${positive ? " and at least one was positive" : ""}; the record doesn't identify a specific experiment.`;
 }
+const RESULT_FACTS = "Use responseTiming only for elapsed time from the prompt to the final response. Never add call times or infer a missing interval. "
+    + "returnedTextBytes measures text the call put in chat. When savedToFile is true, originalBytes measures the separate full result. Give bytes, never a token estimate. "
+    + "Keep returnedEntries under their own parent tool and start time. Give each entry's service, operation, HTTP status and durationMs separately. A single call target is inherited, not a returned path. "
+    + "A tool can complete with an error entry or fail with successful entries. Never copy times, services or statuses between them. Null means unavailable, zero is measured. An empty list means no entries were recorded. Explicitly note any omitted entries.";
+function elapsedLine(timing) {
+    if (timing?.status === "measured") return `Prompt to final response: ${timing.durationMs.toLocaleString("en-US")} ms.`;
+    return timing?.status === "error" ? "WIRE couldn't verify the time from prompt to final response." : "Time from prompt to final response: unavailable.";
+}
 function movementAnswer(input, { a, b, groupChange: change }) {
     const dates = comparisonDates(a, b);
     const scope = `${timeZoneName(a.period.timeZone)}. Only groups with calls on both sides can be compared.`;
@@ -1068,7 +1076,7 @@ const guides = {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
-        const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked,
+        const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, input.textSizeAsked, input.entriesAsked,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
         const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
@@ -1083,6 +1091,7 @@ const guides = {
             ...(focused && input.idsAsked && result.idLines && { answerBlock: [result.idLines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
+                (input.elapsedAsked || input.textSizeAsked || input.entriesAsked) && RESULT_FACTS,
                 context ? "Use `failureContext` whole once, including the request and its evidence. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
@@ -1561,7 +1570,8 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
-        wire_get_interaction: () => input.tokensAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
+        wire_get_interaction: () => input.tokensAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
+            : input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
             ? `${out.workIq.finding.replace(/\.$/, "")}; ${sdk}` : sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
@@ -1572,7 +1582,7 @@ export function closingOf(tool, out, input = {}) {
             // plugin, why it failed, paging, the model's reasoning) never does, and with no fitting line it has no closing sentence.
             ?? experimentFinding(out)
             ?? (input.endingAsked && typeof out.runEnding === "string" ? out.runEnding : null)
-            ?? ([input.timingAsked, input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
+            ?? ([input.timingAsked, input.textSizeAsked, input.entriesAsked, input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
                 : p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => { const none = /^- (No Work IQ call failed)\b/m.exec(String(out.answerBlock ?? ""))?.[1];
             // A period with no failure: that's its finding, never a headline that gives only a direction and no figure.
@@ -2384,6 +2394,19 @@ function nextBlock(reading, suggestions) {
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
+    if (tool === "wire_get_interaction" && responseType === "value" && (input?.elapsedAsked || input?.textSizeAsked || input?.entriesAsked)
+        && !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && !["elapsedAsked", "timingAsked", "textSizeAsked", "entriesAsked"].includes(key))) {
+        const { interactionId, previousOf, recorded, timeZone, responseTiming, evidenceUrl } = result;
+        return { responseType, interactionId, previousOf, recorded, timeZone, evidenceUrl,
+            ...(input.elapsedAsked && { responseTiming, opening: elapsedLine(responseTiming) }),
+            ...((input.entriesAsked || input.textSizeAsked || input.timingAsked) && { calls: (result.calls ?? []).map(call => ({
+                tool: call.tool, started: call.started, outcome: call.outcome, durationMs: call.durationMs,
+                ...(input.entriesAsked && { returnedEntries: call.returnedEntries }),
+                ...(input.textSizeAsked && { returnedTextBytes: call.returnedTextBytes, copilotFacts: call.copilotFacts?.kept
+                    ? { savedToFile: call.copilotFacts.savedToFile, originalBytes: call.copilotFacts.originalBytes } : null }),
+            })) }),
+            reply: "Answer only the requested facts in the ordinary reply with the card link. Start with opening when present.", present: RESULT_FACTS };
+    }
     if (tool === "wire_get_interaction" && result.tokenLines && responseType === "value"
         && !Object.keys(input ?? {}).some(key => key !== "tokensAsked" && key.endsWith("Asked") && input[key])) {
         const { interactionId, previousOf, recorded, timeZone, tokenLines, evidenceUrl } = result;

@@ -177,7 +177,14 @@ export function calendarWeek(name, input, words, evidence) {
         && !/\b(?:access|authentication|refresh|bearer) tokens?\b/i.test(words)) input = { ...input, tokensAsked: true };
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
-    if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
+    if (name === "wire_get_interaction") {
+        const timing = TIMING_WORDS.test(words ?? "") || /\belapsed\b|\bend[- ]to[- ]end\b|\btime from\b/i.test(words ?? "");
+        if (timing) input = { ...input, timingAsked: true };
+        if (timing && (/\b(?:final (?:answer|reply|response)|response time|end[- ]to[- ]end)\b/i.test(words)
+            || /\b(?:prompt|request|interaction)\b/i.test(words) && !/\b(?:tool|api|each|slowest|fastest) calls?\b/i.test(words))) input = { ...input, elapsedAsked: true };
+        if (/\b(?:bytes?|returned text|text size|file size|original size|how (?:much text|large|big))\b/i.test(words ?? "")) input = { ...input, textSizeAsked: true };
+        if (/\b(?:returned|reported|api) (?:api )?(?:entr(?:y|ies)|results?)\b|\b(?:each|every|individual) (?:returned )?(?:entr(?:y|ies)|result)\b/i.test(words ?? "")) input = { ...input, entriesAsked: true };
+    }
     if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
     if (name === "wire_get_interaction" && /\bchat (?:itself )?(?:(?:hit|have|record|show) (?:any )?)?(?:copilot )?errors?\b/i.test(words ?? "")) input = { ...input, chatErrorsAsked: true };
     if (name === "wire_get_interaction" && /\b(fail\w*|errors?)\b/i.test(words ?? "")) input = { ...input, failureMentioned: true };
@@ -310,6 +317,57 @@ function namedService(group, readings) {
     const reading = readings?.[group.label];
     return reading?.label ? { ...group, label: reading.label, category: group.label, ...(reading.description && { description: reading.description }),
         ...(reading.nextStep && { nextStep: reading.nextStep }) } : group;
+}
+
+// The standalone plugin uses the same qualified catalog mapping as web/request-timing.mjs.
+// The unqualified timing on a scenario and the times of its calls cannot establish this interval.
+function finalResponseTiming(assessment, id) {
+    const unavailable = { status: "unavailable", durationMs: null }, error = { status: "error", durationMs: null };
+    if (!Array.isArray(assessment?.catalog)) return unavailable;
+    const rows = assessment.catalog.filter(row => row.scenarioId === id);
+    if (rows.length > 1) return error;
+    const [row] = rows, timing = row?.responseTiming;
+    if (row?.status !== "retained" || timing === undefined) return unavailable;
+    if (timing?.schemaVersion !== 1 || !Number.isSafeInteger(timing.sourceRevision) || timing.sourceRevision < 0
+        || timing.sourceRevision !== assessment.basis?.sourceRevision || !row.interactionRef || timing.interactionRef !== row.interactionRef
+        || row.interactionRefs?.length !== 1 || row.interactionRefs[0] !== row.interactionRef
+        || timing.boundary !== "recorded-request-to-final-answer") return error;
+    if (timing.status === "unavailable" && timing.durationMs === null) return unavailable;
+    return timing.status === "measured" && Number.isFinite(timing.durationMs) && timing.durationMs >= 0
+        ? { status: "measured", durationMs: timing.durationMs } : error;
+}
+
+// WIRE keys each returned row by parent and filtered metadata offset, not by the optional, reusable source index.
+// Only read duration and path provenance from retained metadata. The path itself must be WIRE's normalized template.
+function interactionResults(scenario, activity) {
+    const byParent = Array.isArray(activity?.["reported-api"]) ? Map.groupBy(activity["reported-api"]
+        .filter(entry => entry.scenarioId === scenario.scenarioId), entry => entry.parentCallId) : null;
+    const callKey = call => call.toolCallId ? `call:${JSON.stringify([scenario.sourceSessionId, call.toolCallId])}`
+        : call.startEventId && `event:${JSON.stringify([scenario.sourceSessionId, call.startEventId])}`;
+    const retained = Map.groupBy(scenario.toolCalls ?? [], callKey);
+    return row => {
+        const sources = retained.get(row.toolCallId ? callKey(row) : row.id);
+        const source = sources?.length && (!row.sourceSessionId || row.sourceSessionId === scenario.sourceSessionId)
+            && sources.every(item => item === sources[0] || JSON.stringify(item) === JSON.stringify(sources[0])) ? sources[0] : null;
+        const bytes = source?.returnedTextBytes;
+        const returnedTextBytes = Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
+        if (!source || !byParent || !row.id) return { returnedTextBytes, returnedEntries: null };
+        const rows = byParent.get(row.id) ?? [];
+        const entries = new Map(rows.map(entry => [entry.id, entry]));
+        const metadata = (source.apiResults ?? []).filter(entry => entry && typeof entry === "object"
+            && (Number.isSafeInteger(entry.index) || Object.hasOwn(entry, "statusCode") || Object.hasOwn(entry, "status") || Object.hasOwn(entry, "errorCode")));
+        const returnedEntries = metadata.map((entry, offset) => {
+            const result = entries.get(`result:${JSON.stringify([row.id, offset])}`);
+            if (!result || result.toolCallId !== row.toolCallId || result.sourceSessionId !== row.sourceSessionId) return null;
+            const services = result.serviceAssociation?.layer === "reported-api" ? result.serviceAssociation.services : null;
+            const operation = result.endpoint?.path?.startsWith("/") ? result.endpoint.path : null;
+            return { service: services?.join(", ") || null, operation,
+                ...(operation && entry.path == null && entry.requestedApiPath == null && { operationSource: "single call target" }),
+                outcome: result.outcome, httpStatus: result.status ?? null,
+                durationMs: Number.isFinite(entry.durationMs) && entry.durationMs >= 0 ? entry.durationMs : null };
+        });
+        return { returnedTextBytes, returnedEntries: rows.length === returnedEntries.length && returnedEntries.every(Boolean) ? returnedEntries : null };
+    };
 }
 
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
@@ -1405,12 +1463,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
             data: await snapshotOf(session, { filters }) }));
     }
-    function calls(snapshot) {
-        const evidence = index(snapshot.data.scenarios);
+    function calls(snapshot, scenario = null) {
+        const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
         const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
-        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local, snapshot.data.modelNames));
+        const rows = snapshot.data.analytics?.calls ?? [];
+        const project = row => projectCall(row, evidence, snapshot.origin, local, snapshot.data.modelNames);
+        if (!scenario) return rows.map(project);
+        const results = interactionResults(scenario, snapshot.data.requestActivity);
+        return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row) }));
     }
     // The request line for one projected call, from its interaction and WIRE's own row for that call.
     function requestFor(snapshot, call) {
@@ -1719,12 +1781,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, sdkAsked = false, experimentAsked = false, effortAsked = false, tokensAsked = false }) {
             const snapshot = await read();
-            const all = calls(snapshot);
+            const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
             const newest = () => {
-                const hidden = hiddenIds(snapshot.data), withCalls = new Set(all.map(call => call.interactionId));
+                const hidden = hiddenIds(snapshot.data), withCalls = new Set(all.map(call => call.scenarioId));
                 const found = (snapshot.data.scenarios ?? []).filter(item => withCalls.has(item.scenarioId) && !hidden.has(item.scenarioId))
-                    .map(item => ({ item, at: cardTime(snapshot, item, all.filter(call => call.interactionId === item.scenarioId)).recordedAt ?? "" }))
+                    .map(item => ({ item, at: cardTime(snapshot, item, all.filter(call => call.scenarioId === item.scenarioId)).recordedAt ?? "" }))
                     .sort((a, b) => b.at.localeCompare(a.at))[0]?.item;
                 if (!found) throw new WireToolError("interaction_not_found", "WIRE has no visible recorded interaction with Work IQ tool calls.");
                 return found;
@@ -1741,7 +1803,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     return origin && raw ? `${origin}\n${raw}` : null; };
                 const chat = chatOf(anchor);
                 if (inChat && !chat) throw new WireToolError("chat_not_recorded", "WIRE didn't record which chat that request was in, so it can't find the one before it in the same chat.");
-                const byInteraction = Map.groupBy(all, call => call.interactionId), hidden = hiddenIds(snapshot.data);
+                const byInteraction = Map.groupBy(all, call => call.scenarioId), hidden = hiddenIds(snapshot.data);
                 const key = item => [cardTime(snapshot, item, byInteraction.get(item.scenarioId) ?? []).recordedAt ?? "", item.scenarioId];
                 const earlier = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
                 const limit = key(anchor);
@@ -1758,7 +1820,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const prior = previousOf ? before() : null;
             const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const id = scenario.scenarioId, own = all.filter(call => call.interactionId === id);
+            const id = scenario.scenarioId, own = calls(snapshot, scenario);
             // How the request ran and which agent ran (and who ended) each call, from WIRE's run reading; not kept when WIRE has none.
             const reading = scenario.runFactsReading ?? null;
             const { timeZone, locale } = snapshot.context;
@@ -1778,6 +1840,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
                 ...cardTime(snapshot, scenario, own),
+                responseTiming: finalResponseTiming(snapshot.data.assessment, id),
                 timeZone: snapshot.context.timeZone,
                 capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,

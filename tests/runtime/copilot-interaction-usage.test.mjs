@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { addedSources, recordedUsage } from "../../lib/interaction-usage.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
+import { recordedResponseTiming } from "../../lib/response-timing.mjs";
+import { createRequestTiming } from "../../web/request-timing.mjs";
+import { createRecordedResults } from "../../web/recorded-results.mjs";
+import { createCallInvestigation } from "../../web/call-investigation.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { askedAbout } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
@@ -26,6 +30,89 @@ function readCard(snapshot, { hidden = false } = {}) {
         return toolResult("wire_get_interaction", input, () => evidence.getInteraction(input));
     };
 }
+
+test("a card reports only its verified prompt-to-final interval, including zero and unmeasured time", async t => {
+    const r = fixture("elapsed");
+    const prompt = { id: "prompt", type: "user.message", timestamp: "2026-10-01T10:00:00Z", data: {} };
+    r.userPrompt = { ...r.userPrompt, sourceEventId: prompt.id, sourceTimestamp: prompt.timestamp };
+    r.responseTiming = recordedResponseTiming([prompt,
+        { id: "final", type: "assistant.message", timestamp: "2026-10-01T10:00:12.345Z", data: { content: "Private response", turnId: "turn", phase: "final_answer" } },
+        { id: "end", type: "assistant.turn_end", timestamp: "2026-10-01T10:00:15Z", data: { turnId: "turn" } }], r.userPrompt);
+    r.toolCalls[0].durationMs = 452;
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = readCard(snapshot);
+    const reader = createRequestTiming();
+    const answer = () => read("How much time elapsed from my prompt to Copilot's final response?");
+    const result = await answer();
+    assert.deepEqual(reader.response(r.scenarioId, snapshot.assessment), { status: "measured", durationMs: 12345 });
+    assert.deepEqual(result.guided.responseTiming, reader.response(r.scenarioId, snapshot.assessment));
+    assert.match(result.guided.opening, /prompt to final response.*12,345 ms/i);
+    assert.equal(result.guided.closingSentence, result.guided.opening);
+    assert.equal(result.guided.calls[0].durationMs, 452, "call time is separate from end-to-end time");
+    assert.doesNotMatch(result.textResultForLlm, /Private response|promptEventId|completionEventId|finalEventId/);
+    const timing = snapshot.assessment.catalog[0].responseTiming;
+    timing.durationMs = 0;
+    assert.match((await answer()).guided.opening, /: 0 ms/);
+    timing.durationMs = null;
+    timing.status = "unavailable";
+    assert.match((await answer()).guided.opening, /unavailable/i);
+    timing.sourceRevision++;
+    assert.equal((await answer()).guided.responseTiming.status, "error");
+    snapshot.assessment.catalog = [];
+    assert.equal((await answer()).guided.responseTiming.durationMs, null, "a raw timing on the record cannot replace a missing qualified reading");
+});
+
+test("returned text and reported entries belong to one call, not the file, sibling or parent duration", async t => {
+    const r = fixture("results");
+    const call = r.toolCalls[0];
+    call.durationMs = 4123;
+    call.returnedTextBytes = 81;
+    call.copilotFacts = { version: 1, status: "recorded", savedToFile: { originalBytes: 48230 } };
+    call.requestArgs = { entityUrls: ["/me/messages", "/me/drive"] };
+    delete call.requestedApiPath;
+    call.apiResults = [
+        { index: 4, path: "/me/messages/private-message-id", statusCode: 200, durationMs: 0 },
+        { index: 4, path: "/me/drive/items/private-drive-id", statusCode: 403, durationMs: 127 },
+        { index: 7, statusCode: null },
+    ];
+    r.toolCalls.push({ ...call, toolCallId: "second", startEventId: "second-start", returnedTextBytes: 0,
+        toolSucceeded: false, reportedOutcome: "failed", copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 200, durationMs: 10 }] });
+    r.toolCalls.push({ ...call, toolCallId: "third", startEventId: "third-start", requestArgs: { entityUrls: ["/me/calendarView"] },
+        reportedOutcome: "partial", returnedTextBytes: undefined, copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 206 }] });
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const question = "What was the returned text size versus the original file size? Show the service, operation, status and duration of each returned entry.";
+    const answer = await readCard(snapshot)(question);
+    const { calls } = JSON.parse(answer.textResultForLlm);
+    const completed = calls.find(c => c.outcome === "success"), failed = calls.find(c => c.outcome === "failure");
+    const entries = snapshot.requestActivity["reported-api"].filter(row => row.toolCallId === call.toolCallId);
+    const reader = createRecordedResults({ screen: true }), investigation = createCallInvestigation();
+    assert.equal(entries.length, 3);
+    assert.equal(completed.returnedTextBytes, 81);
+    assert.equal(completed.copilotFacts.originalBytes, 48230);
+    assert.equal(failed.returnedTextBytes, 0);
+    assert.deepEqual(completed.returnedEntries.map(e => [e.service, e.operation, e.httpStatus, e.durationMs]), [
+        ["Mail", "/me/messages/{id}", 200, 0], ["Files", "/me/drive/items/{id}", 403, 127], [null, null, null, null],
+    ]);
+    assert.deepEqual(completed.returnedEntries.map(e => e.durationMs), entries.map(row => investigation.duration(reader.returnedResult(call, row), "reported-api")));
+    assert.deepEqual(failed.returnedEntries.map(e => [e.httpStatus, e.durationMs]), [[200, 10]]);
+    const partial = calls.find(c => c.outcome === "partial");
+    assert.deepEqual(partial.returnedEntries, [{ service: "Calendar", operation: "/me/calendarView", operationSource: "single call target",
+        outcome: "success", httpStatus: 206, durationMs: null }]);
+    assert.doesNotMatch(answer.textResultForLlm, /private-message-id|private-drive-id|result:\[|second-start|toolCallId|model request ID|SYNTHETIC_PRIVATE/);
+    assert.match(answer.guided.present, /returnedTextBytes.*originalBytes/s);
+    assert.match(answer.guided.present, /returnedEntries.*parent/s);
+    const denied = await readCard(snapshot, { hidden: true })(question);
+    assert.match(denied.textResultForLlm, /interaction_hidden/);
+    assert.doesNotMatch(denied.textResultForLlm, /48230|returnedEntries/);
+    delete snapshot.scenarios[0].toolCalls[0].returnedTextBytes;
+    delete snapshot.requestActivity;
+    const missing = (await readCard(snapshot)(question)).guided.calls.find(c => c.outcome === "success");
+    assert.equal(missing.returnedTextBytes, null);
+    assert.equal(missing.copilotFacts.originalBytes, 48230);
+    assert.equal(missing.returnedEntries, null);
+});
 
 test("a selected card's added input, grouped results and output match the reader, not period usage or result bytes", async t => {
     const record = fixture("metered");
