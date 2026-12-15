@@ -1614,10 +1614,15 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             totals: { calls: 24, succeeded: 18, failed: 6 }, groups: [{ label: "workiq-fetch", calls: 20, succeeded: 16, failed: 4 }, { label: "workiq-ask", calls: 4, succeeded: 2, failed: 2 }] });
         assert.match(share.answerBlock, /^Overall, 25% \(6 of 24 Work IQ tool calls\) failed, and 75% \(18 of 24 Work IQ tool calls\) succeeded/, "the failed share opens the answer");
         // Each compared side is a ready line with both rates, percentage first, and its call times.
-        const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
-            b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
-        assert.equal(sides.groupLines, "- workiq-ask: 53.8% (7 of 13) succeeded; 46.2% (6 of 13) failed; typical 12 s, slowest 5% 1 min\n- workiq-retrieve: 93.4% (114 of 122) succeeded; 6.6% (8 of 122) failed");
-        assert.ok(sides.answerBlock.includes(sides.groupLines.slice(2)), "the first side follows the scope, then the other side");
+        const askUrl = "http://127.0.0.1:4000/analyze?from=2026-11-09&to=2026-12-08&tool=workiq-ask";
+        const retrieveUrl = "http://127.0.0.1:4000/analyze?from=2026-11-09&to=2026-12-08&tool=workiq-retrieve";
+        const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", wireUrl: askUrl, period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
+            b: { label: "workiq-retrieve", wireUrl: retrieveUrl, period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
+        const firstSide = `workiq-ask: 53.8% (7 of 13) succeeded; 46.2% (6 of 13) failed; typical 12 s, slowest 5% 1 min · [Open workiq-ask, Nov 9 to Dec 8 in WIRE](${askUrl})`;
+        const secondSide = `workiq-retrieve: 93.4% (114 of 122) succeeded; 6.6% (8 of 122) failed · [Open workiq-retrieve, Nov 9 to Dec 8 in WIRE](${retrieveUrl})`;
+        const scopeLine = "workiq-ask (Nov 9 to Dec 8) against workiq-retrieve (Nov 9 to Dec 8), counted in Work IQ tool calls, UTC.";
+        assert.equal(sides.groupLines, `- ${firstSide}\n- ${secondSide}`);
+        assert.equal(sides.answerBlock.split("\n\n")[0], `${firstSide} ${scopeLine}\n- ${secondSide}`, "the opening pairs the first finding with scope, then gives the second side");
         // Two rolling weeks ending today also name the calendar weeks as the other reading, except on Sunday, the week's last day,
         // when they're the same dates. Today is fixed, so neither case depends on the day the test runs.
         const rollingWeeks = today => {
