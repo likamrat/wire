@@ -650,16 +650,16 @@ export function workIqAt(log, at) {
 // settings have no field for it and its chat records carry none. The reading says so rather than leaving the plugin version to stand in.
 const onOff = value => value === false ? "off" : "on";
 const NO_SDK = "Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.";
-export function workIqReading(span, versionOnly = false) {
+export function workIqReading(span, versionOnly = false, historical = false) {
     const plugins = span?.plugins ?? [];
     if (!plugins.length) return "no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available";
     return plugins.map(plugin => {
         if (versionOnly) return `plugin ${plugin.version ?? "version not recorded"}`;
         // Each server's on/off is Copilot's MCP setting for that server, apart from the plugin's own on/off; neither says it was reached.
-        const servers = (plugin.servers ?? []).map(server => `MCP server ${server.name} ${server.address ? `at ${server.address}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
-            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address in its settings"}${server.transport ? ` over ${server.transport}` : ""}, ${server.enabled === false ? "turned off" : "on"} in Copilot's MCP settings`);
+        const servers = (plugin.servers ?? []).map(server => `MCP server ${server.name} ${server.address ? `at ${server.address}${historical && server.partsRemoved ? " (private parts not kept)" : ""}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
+            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address in its settings"}${server.transport ? ` over ${server.transport}` : ""}, ${historical && server.enabled == null ? "setting not recorded" : server.enabled === false ? "turned off" : "on"} in Copilot's MCP settings`);
         const missing = plugin.mcpConfig === "unreadable" ? ", whose MCP settings WIRE couldn't read" : plugin.mcpConfig !== "read" ? ", with no MCP settings found" : ", naming no MCP server";
-        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (plugin ${onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : missing}`;
+        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (plugin ${historical && plugin.enabled == null ? "setting not recorded" : onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : missing}`;
     }).join("; ");
 }
 // The source's current reading for collection status, one ready line.
@@ -670,19 +670,49 @@ export function workIqStatusLine(label, workIq, at, versionOnly = false) {
     const { observedAt, confirmedAt } = workIq.current;
     return `- ${label}: ${workIqReading(workIq.current, versionOnly)}. Seen at WIRE's checks ${observedAt === confirmedAt ? `on ${at(observedAt)}` : `from ${at(observedAt)} to ${at(confirmedAt)}`}.${problem}`;
 }
-// What WIRE recorded for one request's source at the request's own time, one ready line; never a reading from before or after it as its own.
+// One call's own start time, never the time of the prompt or of collection.
 export function workIqRequestLine(label, workIq, iso, at) {
-    const when = at(iso) ?? "this request's time";
+    const when = at(iso);
+    if (!when) return `${label}: WIRE has no call start time to match to a settings check.`;
     if (!workIq) return `${label}: WIRE has no record of its Work IQ plugin for this source.`;
     const found = workIqAt(workIq, iso);
     switch (found.state) {
-        case "recorded": return `${label}, at this request's time (${when}): ${workIqReading(found.span)}.`;
-        case "between-checks": return `${label}: WIRE wasn't checking at this request's time (${when}); the check before, on ${at(found.before.confirmedAt)}, recorded ${workIqReading(found.before)}, and the check after, on ${at(found.after.observedAt)}, recorded ${workIqReading(found.after)}.`;
-        case "after-last-check": return `${label}: WIRE's last check before this request (${when}) was on ${at(found.before.confirmedAt)} and recorded ${workIqReading(found.before)}; no check has recorded it since.`;
-        case "before-recording": return `${label}: WIRE started recording its Work IQ plugin on ${at(found.recordedSince)}, after this request (${when}), so it has none for it.`;
-        case "no-longer-kept": return `${label}: WIRE no longer keeps its Work IQ plugin readings from this request's time (${when}); the oldest it keeps is from ${at(found.keptSince)}.`;
-        default: return `${label}: WIRE hasn't recorded its Work IQ plugin yet, so it has none for this request.`;
+        case "recorded": return `${label}, at this call's start (${when}): ${workIqReading(found.span, false, true)}.`;
+        case "between-checks": return `${label}: no check covered this call (${when}); the check before, on ${at(found.before.confirmedAt)}, recorded ${workIqReading(found.before, false, true)}, and the check after, on ${at(found.after.observedAt)}, recorded ${workIqReading(found.after, false, true)}.`;
+        case "after-last-check": return `${label}: no check covered this call (${when}); WIRE's last check was on ${at(found.before.confirmedAt)}.`;
+        case "before-recording": return `${label}: WIRE started recording its Work IQ plugin on ${at(found.recordedSince)}, after this call (${when}), so it has none for it.`;
+        case "no-longer-kept": return `${label}: WIRE no longer keeps its Work IQ plugin readings from this call (${when}); the oldest it keeps is from ${at(found.keptSince)}.`;
+        default: return `${label}: WIRE hasn't recorded its Work IQ plugin yet, so it has none for this call.`;
     }
+}
+
+function workIqForCalls(source, calls, log, at) {
+    if (calls.length === 1) {
+        const iso = calls[0].startedAt;
+        return { state: workIqAt(log, iso).state, finding: workIqRequestLine(source, log, iso, at) };
+    }
+    const groups = new Map();
+    for (const call of calls) {
+        const when = at(call.startedAt);
+        const found = when ? workIqAt(log, call.startedAt) : { state: "unknown-time" };
+        const reading = found.state === "recorded" ? workIqReading(found.span, false, true)
+            : found.state === "between-checks" ? `no check covered the time between ${at(found.before.confirmedAt)} and ${at(found.after.observedAt)}`
+            : found.state === "before-recording" ? `checks started later, on ${at(found.recordedSince)}`
+            : found.state === "after-last-check" ? `the last check was earlier, on ${at(found.before.confirmedAt)}`
+            : found.state === "no-longer-kept" ? `settings no longer kept before ${at(found.keptSince)}`
+            : found.state === "unknown-time" ? "start time not recorded" : "no settings recorded for this source";
+        const group = groups.get(reading) ?? { state: found.state, names: [] };
+        group.names.push(when ? `${call.tool} at ${when}` : call.tool);
+        groups.set(reading, group);
+    }
+    const [first] = groups.values();
+    if (groups.size === 1 && first.state === "recorded") {
+        return { state: "recorded", finding: `${source}: the same settings were recorded at every call's start: ${groups.keys().next().value}.` };
+    }
+    const complete = [...groups.values()].every(group => group.state === "recorded");
+    const finding = `${source}: ${complete ? "Work IQ settings differed between calls" : "WIRE couldn't match every call to a Work IQ settings check"}.`;
+    const lines = [...groups].map(([reading, group]) => `- ${group.names.join(", ")}: ${reading}.`);
+    return { state: groups.size === 1 ? first.state : "mixed", finding, line: [finding, ...lines, "These settings don't identify which server handled the calls."].join("\n") };
 }
 
 const CARD_REF = /^card-[a-f0-9]{32}$/;
@@ -1396,9 +1426,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
         catch (error) { return error?.status === 404 && /^Not found\./.test(error.message ?? "") ? null : { unread: true }; }
     }
-    // The Work IQ plugin WIRE's collection checks recorded for a request's own source at the request's time, as one ready line. Status
-    // carries each source's latest readings; every kept reading is read only when the request is older than those.
-    async function workIqForRequest(scenario, iso, { sdkAsked = false } = {}) {
+    async function workIqForRequest(scenario, { sdkAsked = false } = {}) {
         // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
         const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
         const origin = chatOrigin(scenario), source = SURFACES[origin];
@@ -1406,17 +1434,23 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const finding = "WIRE can't identify this chat's history source, so it can't match a Work IQ plugin check to this request.";
             return { source: null, state: "unknown-source", finding, line: withSdk(finding) };
         }
+        const calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-"));
+        if (!calls.some(call => Number.isFinite(Date.parse(call.startedAt)))) {
+            const finding = `${source}: WIRE has no Work IQ call start time to match to a settings check.`;
+            return { source, state: "unknown-time", finding, line: withSdk(finding) };
+        }
         try {
             return await withSession(async session => {
                 const { timeZone, locale } = session.context, zone = timeZoneName(timeZone);
+                const clock = new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric",
+                    hour: "numeric", minute: "2-digit", ...(calls.length > 1 && { second: "2-digit" }) });
                 const at = value => value && !Number.isNaN(Date.parse(value))
-                    ? `${new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value))} ${zone}` : null;
+                    ? `${clock.format(new Date(value))} ${zone}` : null;
                 const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
                 let log = await logOf(false);
-                if (log && workIqAt(log, iso).state === "no-longer-kept" && (log.spanCount ?? 0) > (log.spans?.length ?? 0)) log = await logOf(true) ?? log;
-                // The finding alone is the answer's one closing sentence; for an SDK question the line adds that the SDK version isn't reported.
-                const finding = workIqRequestLine(source, log, iso, at);
-                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", finding, line: withSdk(finding) };
+                if (log?.spanCount > log?.spans?.length && calls.some(call => workIqAt(log, call.startedAt).state === "no-longer-kept")) log = await logOf(true);
+                const { state, finding, line } = workIqForCalls(source, calls, log, at);
+                return { source, state, finding, line: withSdk(line ?? finding) };
             });
         } catch {
             const finding = `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.`;
@@ -1765,8 +1799,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.")
                     + " Call descriptions are kept in WIRE's local data on the computer running WIRE, never written into Copilot or OneDrive.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
-                // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
-                ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt, { sdkAsked }) }),
+                ...(workIqAsked && { workIq: await workIqForRequest(scenario, { sdkAsked }) }),
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),

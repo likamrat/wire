@@ -5886,7 +5886,7 @@ test("a closing summary about a link, whatever its words, gives way to WIRE's cl
         "Most calls worked.", "WIRE can't compare models."]) assert.ok(!hollow(summary), summary);
 });
 
-test("WIRE's recorded Work IQ plugin version and address reach answers per source, and per request at its own time, never backdated", async () => {
+test("WIRE's recorded Work IQ plugin version and address reach answers per source and at each call's start, never backdated", async () => {
     const { calendarWeek, workIqAt } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const { toolResult, closingOf, guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const plugin = version => [{ id: "workiq@copilot-plugins", name: "workiq", marketplace: "copilot-plugins", version, enabled: true,
@@ -5899,7 +5899,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
     const wsl = details => ({ basis: "collection-time", recordedSince: "2026-11-01T08:00:00Z", current: spans.at(-1), spans: details ? spans : spans.slice(-5), ...(!details && { spanCount: spans.length }), lastReadProblem: null, managedConnectorAddress: "not-in-local-configuration" });
     const app = { basis: "collection-time", recordedSince: "2026-12-01T08:00:00Z", current: { observedAt: "2026-12-01T08:00:00Z", confirmedAt: "2026-12-04T09:00:00Z", plugins: [] }, spans: [{ observedAt: "2026-12-01T08:00:00Z", confirmedAt: "2026-12-04T09:00:00Z", plugins: [] }], spanCount: 1, lastReadProblem: null, managedConnectorAddress: "not-in-local-configuration" };
     const scenario = (id, origin, at) => ({ scenarioId: id, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, sourceHost: "copilot-app", ...(origin && { sourceOrigin: origin }),
-        toolCalls: [{ toolCallId: `c${id}` }], userPrompt: { text: "Find the plan", sourceTimestamp: at, provenance: "human-authored" } });
+        toolCalls: [{ tool: "workiq-fetch", toolCallId: `c${id}`, startedAt: at }], userPrompt: { text: "Find the plan", sourceTimestamp: at, provenance: "human-authored" } });
     const scenarios = [scenario("1", "cli-wsl", "2026-12-03T12:00:00Z"), scenario("2", "cli-wsl", "2026-12-03T09:30:00Z"), scenario("3", "cli-wsl", "2026-10-20T12:00:00Z"),
         scenario("4", "cli-wsl", "2026-11-01T12:00:00Z"), scenario("5", null, "2026-12-02T12:00:00Z")];
     const asked = [];
@@ -5946,14 +5946,14 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.ok(!(await toolResult("wire_collection_status", {}, () => evidence.collectionStatus())).guided.answerBlock.includes("Work IQ plugin by source"), "a status question isn't answered with it");
         // A request: what was recorded for its own source at its own time.
         const line = async id => (await evidence.getInteraction({ interactionId: id, workIqAsked: true })).workIq.line;
-        assert.equal(await line("1"), "Copilot CLI in WSL, at this request's time (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.", "a plugin-version answer carries no SDK sentence");
-        assert.match(await line("2"), /^Copilot CLI in WSL: WIRE wasn't checking at this request's time \(Dec 3, 2026, 9:30 AM UTC\); the check before, on Dec 3, 2026, 9:00 AM UTC, recorded [^;]*version 3\.0\.0[^;]*, and the check after, on Dec 3, 2026, 10:00 AM UTC, recorded [^;]*version 3\.1\.0/,
+        assert.equal(await line("1"), "Copilot CLI in WSL, at this call's start (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.", "a plugin-version answer carries no SDK sentence");
+        assert.match(await line("2"), /^Copilot CLI in WSL: no check covered this call \(Dec 3, 2026, 9:30 AM UTC\); the check before, on Dec 3, 2026, 9:00 AM UTC, recorded [^;]*version 3\.0\.0[^;]*, and the check after, on Dec 3, 2026, 10:00 AM UTC, recorded [^;]*version 3\.1\.0/,
             "between checks: both readings, neither chosen");
-        assert.equal(await line("3"), "Copilot CLI in WSL: WIRE started recording its Work IQ plugin on Nov 1, 2026, 8:00 AM UTC, after this request (Oct 20, 2026, 12:00 PM UTC), so it has none for it.");
+        assert.equal(await line("3"), "Copilot CLI in WSL: WIRE started recording its Work IQ plugin on Nov 1, 2026, 8:00 AM UTC, after this call (Oct 20, 2026, 12:00 PM UTC), so it has none for it.");
         asked.length = 0;
-        assert.match(await line("4"), /, at this request's time \(Nov 1, 2026, 12:00 PM UTC\): Work IQ plugin workiq@copilot-plugins version 2\.9\.0/, "an older reading comes from the full record");
+        assert.match(await line("4"), /, at this call's start \(Nov 1, 2026, 12:00 PM UTC\): Work IQ plugin workiq@copilot-plugins version 2\.9\.0/, "an older reading comes from the full record");
         assert.deepEqual(asked, [false, true]);
-        assert.match(await line("5"), /^Copilot app, at this request's time \(Dec 2, 2026, 12:00 PM UTC\): no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used/);
+        assert.match(await line("5"), /^Copilot app, at this call's start \(Dec 2, 2026, 12:00 PM UTC\): no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used/);
         asked.length = 0;
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).workIq, undefined); assert.deepEqual(asked, [], "not asked: not read");
         const asked1 = (await evidence.getInteraction({ interactionId: "1", workIqAsked: true })).workIq;
@@ -5972,8 +5972,53 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(closingOf("wire_get_interaction", guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: sdk1 }), { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
         const pair = calendarWeek("wire_get_interaction", {}, "What Work IQ plugin and SDK versions applied to this request?");
         const old = await evidence.getInteraction({ ...pair, interactionId: "3" });
-        assert.match(closingOf("wire_get_interaction", guide("wire_get_interaction", pair, old), pair), /plugin.*after this request.*SDK version isn't reported/);
+        assert.match(closingOf("wire_get_interaction", guide("wire_get_interaction", pair, old), pair), /plugin.*after this call.*SDK version isn't reported/);
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
+        // The card's prompt is in the older span. Its calls cross a coverage gap and a settings change.
+        const mixed = scenario("6", "cli-wsl", "2026-12-03T08:15:00Z");
+        const call = (tool, startedAt) => ({ tool, startedAt });
+        mixed.toolCalls = [call("workiq-fetch", "2026-12-03T09:00:00Z"), call("workiq-ask", "2026-12-03T09:30:00Z"),
+            call("workiq-retrieve", "2026-12-03T10:00:00Z"), call("workiq-fetch", "2026-12-03T10:20:00Z"), call("workiq-list_agents", null)];
+        scenarios.push(mixed);
+        spans[4].plugins[0].servers[0] = { name: "prior", address: "https://prior.example.test", partsRemoved: true, enabled: false };
+        asked.length = 0;
+        const select = { interactionId: "6", workIqAsked: true };
+        const answer = await toolResult("wire_get_interaction", select, () => evidence.getInteraction(select));
+        assert.deepEqual(asked, [false], "one retained status read for all call times");
+        const message = JSON.parse(answer.textResultForLlm).workIq.line;
+        assert.match(message, /workiq-fetch.*9:00.*version 3\.0\.0.*prior\.example\.test.*private parts not kept.*turned off/);
+        assert.match(message, /workiq-ask.*9:30.*no check/i);
+        assert.doesNotMatch(message.split("\n").find(line => line.includes("workiq-ask")), /https:|version 3/);
+        assert.match(message, /workiq-retrieve.*10:00.*workiq-fetch.*10:20.*version 3\.1\.0.*workiq\.example\.test/);
+        assert.equal(message.match(/version 3\.1\.0/g).length, 1, "one reading for both later calls");
+        assert.match(message, /workiq-list_agents.*start time/i);
+        assert.match(message, /don't identify which server handled/i);
+        assert.doesNotMatch(answer.guided.closingSentence, /version 3|https:/, "the closing must not choose one reading");
+        assert.equal(answer.guided.opening, answer.guided.closingSentence);
+        assert.match(answer.guided.present, /each call's start, not the prompt time/);
+        mixed.toolCalls = [call("workiq-fetch", "2026-12-03T08:30:00Z"), call("workiq-fetch", "2026-12-03T10:00:00Z")];
+        const changed = await line("6");
+        assert.match(changed, /settings differed.*\n- workiq-fetch.*8:30.*3\.0\.0.*\n- workiq-fetch.*10:00.*3\.1\.0/);
+        mixed.toolCalls = [call("workiq-fetch", "2026-12-03T10:00:00Z")];
+        assert.match(await line("6"), /call's start.*10:00 AM.*version 3\.1\.0/);
+        mixed.toolCalls = [call("workiq-fetch", "2026-12-03T10:10:00Z"), call("workiq-ask", "2026-12-03T10:20:00Z")];
+        const unchanged = await line("6");
+        assert.equal(unchanged.match(/version 3\.1\.0/g).length, 1);
+        assert.doesNotMatch(unchanged, /3\.0\.0|8:15/);
+        mixed.toolCalls = [call("workiq-ask", null)];
+        asked.length = 0;
+        assert.match(await line("6"), /start time/i);
+        assert.deepEqual(asked, [], "no settings read for an undated call");
+        mixed.toolCalls = [call("workiq-fetch", "2026-11-01T12:00:00Z"), call("workiq-fetch", "2026-12-03T08:30:00Z")];
+        assert.match(await line("6"), /2\.9\.0[\s\S]+3\.0\.0/);
+        assert.deepEqual(asked, [false, true], "fetch older retained checks once when any call needs them");
+        mixed.chatOrigin = "app";
+        assert.match(await line("6"), /Copilot app.*no Work IQ plugin installed/s);
+        mixed.chatOrigin = "cli-windows";
+        assert.match(await line("6"), /Copilot CLI on Windows.*no settings recorded/s);
+        assert.doesNotMatch(await line("6"), /3\.0\.0|workiq\.example|prior\.example|Copilot app/);
+        mixed.chatOrigin = null;
+        assert.match(await line("6"), /can't identify this chat's history source/);
     } finally { await server.close(); }
 });
 

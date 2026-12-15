@@ -1075,7 +1075,7 @@ const guides = {
         const opening = input.idsAsked && result.idLines ? requestIds(result.idLines) : chatErrors || (input.experimentAsked ? experimentFinding(result)
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
             : input.reasoningAsked ? [REASONING_LINE, result.callIntentions && !result.calls?.some(call => call.copilotIntention) && "WIRE has no call description available for this request."].filter(Boolean).join(" ")
-            : input.workIqAsked && !input.unkeptAsked ? result.workIq?.line : null);
+            : input.workIqAsked && !input.unkeptAsked ? result.workIq?.finding ?? result.workIq?.line : null);
         return {
             focused,
             ...(opening && { opening }),
@@ -1087,7 +1087,7 @@ const guides = {
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
                     ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
-                !input.unkeptAsked && result.workIq?.line && "Required: the question is about the Work IQ plugin, so give `workIq.line` as written: what WIRE's collection checks recorded in this request's source at the request's time. Never a version or address from another source or time, and no guess beyond it. " + WORKIQ_SETTINGS,
+                !input.unkeptAsked && result.workIq?.line && "Required: give `workIq.line` as written once, including all calls and coverage gaps. Its first sentence is the opening, not a separate preface. Settings belong to this source at each call's start, not the prompt time. " + WORKIQ_SETTINGS,
                 result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 input.copilotFailureAsked && "Give each matching failed call's `copilotFacts.plain.copilotFailure` as recorded, separate from the Work IQ error. Do not substitute the overall completion rate.",
