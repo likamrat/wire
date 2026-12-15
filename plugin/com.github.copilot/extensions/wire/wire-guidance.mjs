@@ -132,7 +132,7 @@ const rolling = (input, period, result = null) => {
     return ` ("last ${input.days ?? 7} days" counts today as one of them${other ? `; the other reading is ${other.reading}` : ""})`;
 };
 // Readings the model chose itself (for example turning "last week" into dates) are invisible to WIRE, so the rule travels with every reading.
-const READING = "Required: the answer opens with its finding (the result or figure that answers the question), and the line after it states this reading. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
+const READING = "Required: the opening line gives the requested finding and this reading together. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
     + "\"errors\" as failed calls or interactions with a problem), that reading line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
     + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
@@ -148,15 +148,14 @@ function dimensionLines({ dimension, afterAsked }, result) {
     return own.join("\n");
 }
 const EMPTY_READING = "Required: answerBlock opens with what WIRE found for the period (no Work IQ activity, with its dates), then its reading line: write them as written, in that order, and no reading line of your own.";
-const READY_READING = "Required: answerBlock opens with the finding, then this answer's reading line, already naming any other reading: write both as written, in that order, and no line of your own about how you read the question. "
+const READY_READING = "Required: answerBlock opens with the finding and reading together, already naming any other reading: use that line once. "
     + "If you chose a reading of words it doesn't name (\"lately\" as the last 7 days), add that choice to the end of the reading line, never as a line of its own.";
-// The finding leads a ready answer and its reading line (period, time zone, any other reading) follows it, so the first line a user
-// reads answers the question. A block that opens with its reading has the paragraph after it moved up; a chart never leads.
+// Attach the scope to the first finding, not below an entire list. Leave chart fences on their own lines.
 export function findingFirst(block, reading) {
     if (typeof block !== "string" || !reading || !block.startsWith(`${reading}\n\n`)) return block;
-    const rest = block.slice(reading.length + 2), cut = rest.indexOf("\n\n"), first = cut < 0 ? rest : rest.slice(0, cut);
-    if (!first.trim() || first.startsWith("```")) return block;
-    return `${first}\n\n${reading}${cut < 0 ? "" : rest.slice(cut)}`;
+    const rest = block.slice(reading.length + 2);
+    if (!rest.trim() || rest.startsWith("```")) return block;
+    return rest.replace(/^[^\n]+/, first => first.endsWith(":") || first.startsWith("- ") ? `${reading} ${first.replace(/^- /, "")}` : `${first} ${reading}`);
 }
 const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
     + "The period asked had almost no calls, so the answer is the last 7 days WIRE gives here, in this same reply: never stop at the near-empty period, and never look up collection status for it. "
@@ -219,18 +218,17 @@ const MODELS = "Required: open with the limit in one line: WIRE records which mo
 // had a token count, and the largest interaction with its link.
 function tokenAnswer(result, named = "", costAsked = false) {
     const tokens = result.tokens, n = value => value.toLocaleString("en-US");
+    const cost = costAsked ? "WIRE doesn't record prices, so it can't tell you what this cost in money. " : "";
     // No interaction in the period has a token count: unknown, never zero tokens.
     if (tokens?.total == null && tokens?.interactions > 0 && !tokens.withTokens) {
-        const lines = [...(costAsked ? ["WIRE doesn't record prices, so it can't tell you what this cost in money. What it records is tokens:", ""] : []),
-            `**No token count**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}: WIRE has no token record for any of the ${n(tokens.interactions)} interaction${tokens.interactions === 1 ? "" : "s"} that called Work IQ (0% (0 of ${n(tokens.interactions)} interactions) had a token count). That's unknown, not zero tokens.`];
-        return { answerBlock: lines.join("\n"), mustContain: ["not zero tokens"],
+        return { answerBlock: `${cost}**No token count**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}: WIRE has no token record for any of the ${n(tokens.interactions)} interaction${tokens.interactions === 1 ? "" : "s"} that called Work IQ (0% (0 of ${n(tokens.interactions)} interactions) had a token count). That's unknown, not zero tokens.`, mustContain: ["not zero tokens"],
             answer: "Required: your reply starts with answerBlock as written: WIRE has no token count for this period, which is unknown, never 0 tokens; no figure of your own and no chart." };
     }
     if (!tokens?.total) return null;
     const share = (part, whole) => `${tenth(part / whole * 100)}%`;
     const top = tokens.largest?.[0];
-    const lines = [...(costAsked ? ["WIRE doesn't record prices, so it can't tell you what this cost in money. What it records is tokens:", ""] : []),
-        `**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
+    const lines = [
+        `${cost}**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
         ...(Number.isSafeInteger(tokens.output) ? [
             `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${tokens.input ? `${share(tokens.inputParts.cacheRead, tokens.input)} (${n(tokens.inputParts.cacheRead)} of ${n(tokens.input)} input tokens)` : n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
             `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`]
@@ -282,10 +280,12 @@ function trendOf(result) {
     const yearly = yearLong(period.from, period.to);
     const problemDays = days.filter(day => day.count > 0).map(day => `${dayLabel(day.date, yearly)}: ${day.eligible ? `${Math.round(day.count / day.eligible * 1000) / 10}% (${day.count} of ${day.eligible} interaction${day.eligible === 1 ? "" : "s"})` : `${day.count} interaction${day.count === 1 ? "" : "s"}`} had a problem`);
     const dayLine = problemDays.length && problemDays.length <= 12 ? ` Any day you name is given as written here, percentage first, never as a bare count: ${problemDays.join("; ")}; every other day had none.` : "";
-    if (a.eligible < 10 || b.eligible < 10) return `Required: don't call the trend better or worse; each half of the period had too few interactions to tell (${a.eligible} and ${b.eligible}). Describe the days as the counts show them.${dayLine}`;
+    if (a.eligible < 10 || b.eligible < 10) return {
+        finding: `Too few interactions to judge a change: ${a.eligible} in the first half and ${b.eligible} in the second.`,
+        guidance: `Describe the days as the counts show them.${dayLine}` };
     const points = Math.round((b.percent - a.percent) * 10) / 10;
-    return `Required: say whether it got better or worse only from this comparison of the period's two halves, never from your impression of the daily counts: ${phrase(a)}; ${phrase(b)}; `
-        + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + ` Say once, in one sentence, that it's a difference between the halves, not why, and no other sentence about causes.${dayLine}`;
+    return { finding: `${phrase(a)}; ${phrase(b)}; ` + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`),
+        guidance: `This compares the halves, not why they differed.${dayLine}` };
 }
 
 // What the closing summary may say, and how any count you add reads: the same for every ready answer.
@@ -295,7 +295,7 @@ const COUNTS = "Any count you add carries its share, percentage first, as WIRE g
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
     + "The user sees only your messages, never this result, so never \"the links above\". Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn: "
     + "completion instructions may call the summary your only chance to tell the user, but for a WIRE answer the message is the answer. " + SUMMARY;
-const LEAD = ["reply", "closingSentence", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
+const LEAD = ["reply", "opening", "closingSentence", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
@@ -327,6 +327,13 @@ export function forAgent(tool, full) {
     // Failed-call groups reach the agent once, as their ready lines.
     const { failures: _failures, ...lined } = full ?? {};
     const guided = nextOnce(full?.failureLines ? lined : full);
+    // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
+    if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
+        const { reply: _reply, ...summary } = guided;
+        return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." };
+    }
+    if (tool === "wire_get_interaction" && guided?.idLines && guided.answerBlock?.startsWith(guided.idLines))
+        return { ...guided, idLines: SHOWN };
     if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
     const { answerBlock, listBlock, ...sent } = guided;
     // A group's request or recorded error already in its own part isn't sent twice. Parts are the first groups in order (none when
@@ -345,7 +352,10 @@ export function forAgent(tool, full) {
     const { otherGroups: _otherGroups, ...withoutOther } = sent;
     // Search matches reach the agent once, as their ready lines under each heading.
     if (sent.sections) { const { matches: _matches, ...lines } = sent; return { ...lines, reply: COMPOSE_FIRST }; }
-    return { ...(sent.otherParts ? withoutOther : sent), reply: COMPOSE_FIRST, ...(groups && { groups }), ...(parts && { parts }) };
+    const { reply: _reply, ...data } = sent.otherParts ? withoutOther : sent;
+    const next = tool === "wire_find_failures" && sent.pages?.next;
+    return { ...(next ? { continueWith: `Call wire_find_failures with the same input and page ${next} before replying.` } : { reply: COMPOSE_FIRST }),
+        ...data, ...(groups && { groups }), ...(parts && { parts }) };
 }
 // Ready lines already in the answer, paragraph by paragraph: the reading line may sit between a finding and the lines after it.
 export const shownIn = (block, text) => typeof block === "string" && typeof text === "string" && text.split("\n\n").every(part => block.includes(part));
@@ -358,7 +368,7 @@ export function answerText(guided) {
     // with them (the finding first), then the note on chats not fully read (with its counts) and the next prompts, each said once.
     const said = text => typeof text === "string" && text && blocks.some(block => block.includes(text));
     const opening = !guided.answerBlock && !guided.listBlock && typeof guided.reading?.interpretation === "string"
-        ? [guided.say?.phrases?.overall && !said(guided.say.phrases.overall) && `Overall, ${guided.say.phrases.overall}.`, guided.reading.interpretation].filter(Boolean).join("\n\n") : null;
+        ? [guided.say?.phrases?.overall && !said(guided.say.phrases.overall) && `Overall, ${guided.say.phrases.overall}.`, guided.reading.interpretation].filter(Boolean).join(" ") : null;
     // The view's link, named by its dates, unless a link to those dates is already in the answer.
     const viewed = /^\[Open (.+) in WIRE\]/.exec(guided.wireLink ?? "")?.[1];
     const closing = ["wireLink", "unreadChats", "nextBlock"].filter(key => typeof guided[key] === "string" && guided[key] && !said(guided[key]) && !(key === "wireLink" && said(`${viewed} in WIRE]`)));
@@ -380,7 +390,7 @@ export function resultData(text) {
     try { return JSON.parse(at < 0 ? value : value.slice(at + DATA_MARK.length, end > at ? end : undefined)); } catch { return null; }
 }
 // How a wire-evals answer uses WIRE's numbers and when it saves, decided here so it holds whether or not the skill loaded.
-const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply opens with WIRE's finding (its `overall` line, or that the period had nothing to build a case from), and the reading line follows it. "
+const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead with the requested result and dates together. For a shortlist use `rankedCases` for the selected cases; for a save use the receipt. "
     + "A comparison word (most, fewest, best, led) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total. "
     + "A case's severity is its pattern's `severity` exactly as WIRE gives it (a case built from several patterns takes the highest of theirs), with `severityWhy` as the reason; never rate it yourself. Next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
@@ -389,7 +399,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "For a question about requests asked again, list `askedAgain` as written, every line (it is all of them, each with what was asked), and say nothing about how WIRE stores or finds them (no \"pattern details\", \"flags\" or field names). "
     + "Call them requests where you wrote again after a problem: WIRE records that a later message followed, not that it repeated the request or that you had to ask again (telling a rewording apart needs the prompt text), so say that once and never call one a retry or a repeat. "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 66.7% (2 of 3) of interactions\"), not its phrase, which would read as a follow-up rate. "
-    + "Number cases C1, C2, C3… in the order the reply gives them. A case's title says what Work IQ should do, neutrally, never that a safeguard is skipped; a step names only what the user can do, never \"re-run it in WIRE\" (WIRE only shows recorded activity). Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id, and a tool by its name (workiq-ask), never by what you take it to do (\"search\"). Every case gives its pattern's share of the calls, from its phrase. A pattern's call times come only from its `timing` phrase, as written: never \"each call ran\" a typical time. "
+    + "Use the same `caseId` in the list, details and JSON. A case's title says what Work IQ should do, neutrally, never that a safeguard is skipped; a step names only what the user can do, never \"re-run it in WIRE\" (WIRE only shows recorded activity). Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id, and a tool by its name (workiq-ask), never by what you take it to do (\"search\"). Every case gives its pattern's share of the calls, from its phrase. A pattern's call times come only from its `timing` phrase, as written: never \"each call ran\" a typical time. "
     + "Every rate comes from WIRE's own text (`overall`, `byAuthor`, a phrase), copied character for character, never retyped: check each percentage against its count before you send. "
     + "When the result has `byAuthor` (asked with authors: true), write its lines as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When `byAuthor` opens with \"Too little data to judge\", the reply opens with that line and gives no verdict: never yes or no, never that the sides differ or don't, or that one side has no failures as a finding. "
@@ -438,6 +448,13 @@ const filtersOf = (input, result) => {
 const toServices = (input, result) => { const { services } = filtersOf(input, result); return services.length ? ` to ${services.join(" and ")}` : ""; };
 const callsOf = (input, result) => { const { tools } = filtersOf(input, result); return `${tools.length ? tools.join(" and ") : "Work IQ"} calls${toServices(input, result)}`; };
 const scoped = (input, result) => callsOf(input, result) !== "Work IQ calls";
+function mostCalls(input, result) {
+    if (!input.groupBy || input.splitAsked === false || !result.totals?.calls || !Array.isArray(result.groups)) return null;
+    const [first, second] = result.groups.filter(group => group && Number.isSafeInteger(group.calls) && typeof group.label === "string")
+        .sort((a, b) => b.calls - a.calls);
+    if (!second || first.calls <= second.calls || first.calls <= result.otherGroup?.calls || /^(Other|Several models|Model not recorded|Unknown)$/.test(first.label)) return null;
+    return `${first.label} had the most calls: ${pct(first.calls, result.totals.calls)}% (${first.calls} of ${result.totals.calls})`;
+}
 // When a period is read the other way, the prompt for it asks the same question: by model stays by model, by service by service.
 const sameQuestion = (input, result) => range => {
     const span = when(range.from, range.to), calls = callsOf(input, result);
@@ -492,6 +509,13 @@ function copilotAnswer(input, result) {
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
     const sf = f.savedToFile, fl = f.chatFullness, fa = f.failures, ch = f.chats;
+    if (asked.has("file") && sf?.count && sf.byTool?.length > 1 && sf.byTool.every(item => Number.isSafeInteger(item.count))) {
+        base.noChart = false;
+        base.answer = "Give the saved-result figures and matching calls with the chart of saved results by tool.";
+        base.chartBlock = block({ rows: sf.byTool.map(item => ({ k: item.tool, n: item.count })), category: "Tool", measure: "Results saved to a file",
+            stacked: false, order: sf.byTool.map(item => item.tool), title: `${sf.text} of the ${sf.of} calls with Copilot's details had results saved to a file`,
+            subtitle: `Saved results by tool${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}` });
+    }
     const yes = input.copilotYesNo ? (sf.count ? "Yes: " : "No: ") : "";
     // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
     const lim = f.limits;
@@ -501,6 +525,8 @@ function copilotAnswer(input, result) {
     if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${sf.text} of the ${plural(sf.of, "call")} with Copilot's details.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${item.text} of them`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
         ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`] : []),
+        ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
+            ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
         yes && sf.meaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details.`);
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
         + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + "."
@@ -570,7 +596,7 @@ function movementAnswer(input, { a, b, groupChange: change }) {
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
     const chart = groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side.period), n: (i ? g.b : g.a).successPercent }))),
         "Percentage", "Success rate (%)", "Period", match ? `${rank.tied > 1 ? `${rank.tied} groups tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none, reading) : null;
-    return { finding, answerBlock: [finding, reading, !match && groups[0]?.line, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
+    return { finding, answerBlock: [`${finding} ${reading}`, !match && groups[0]?.line, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
@@ -614,7 +640,7 @@ const guides = {
                 `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`]).filter(prompt => prompt !== failures),
         };
         return {
-            present: `Open with say.phrases.failed; a failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.copilotNotes ? `${COPILOT_NOTES} ` : ""}${result.otherGroups ? "The smaller groups come as `otherParts`: each one's line written whole, under a short heading, with the same parts as the others; never an unnamed \"Other\"." : ""}${weekLine}`,
+            present: `A failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.copilotNotes ? `${COPILOT_NOTES} ` : ""}${result.otherGroups ? "The smaller groups come as `otherParts`: each one's line written whole, under a short heading, with the same parts as the others; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.${input.errorsAsked ? " This counts failed calls; the other reading is interactions with any problem." : ""}`, alternatives },
             suggestions: take([
                 weekPrompt,
@@ -629,7 +655,7 @@ const guides = {
     wire_query(input, result) {
         if (input.linkOnly && viewDates(result.wireUrl) && !result.asked) {
             const reading = `Work IQ activity${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.`;
-            return { countsOnly: true, noChart: true, answerBlock: `[Open ${viewDates(result.wireUrl)} in WIRE](${result.wireUrl})\n\n${reading}`,
+            return { countsOnly: true, noChart: true, answerBlock: `[Open ${viewDates(result.wireUrl)} in WIRE](${result.wireUrl}) ${reading}`,
                 answer: "Give just this view link and its date reading." };
         }
         if (input.dimension && (result.totals?.calls || result.visibleOnly?.totals?.calls)) {
@@ -637,7 +663,7 @@ const guides = {
             const reading = `Work IQ activity${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.`;
             const missing = result.fetchPatternsWithheld || result.runFactsWithheld
                 ? "WIRE can't show these details while activity is hidden." : "WIRE has no recorded details for this measure.";
-            return { countsOnly: true, noChart: !lines || input.afterAsked, reading: { interpretation: reading }, answerBlock: [lines || missing, reading].join("\n\n"),
+            return { countsOnly: true, noChart: !lines, reading: { interpretation: reading }, answerBlock: [reading, lines || missing].join("\n\n"),
                 answer: "Give the requested measure and its limits as written. Missing or partial history never rules an event out." };
         }
         if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
@@ -691,9 +717,8 @@ const guides = {
             ? `- ${run.label ?? run.from}: ${pct(badOf(run), callsOf(run))}% (${badOf(run)} of ${callsOf(run)} Work IQ tool call${callsOf(run) === 1 ? "" : "s"}) failed`
             : `- ${run.merged ? periodLabel(run.from, run.to, yearly) : run.label ?? run.from}: no Work IQ tool calls`).join("\n") : null;
         const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: the reading line already says which model a call counts under and that this shows where failures fell, not why: say it once there." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
-            groupLines && !timing && !input.dimension && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
-                : "Required: the text answers the breakdown itself, every group the chart shows: write the ready answer's lines as written, each group's share and its success rate in the same line; the chart only supports it."),
-            why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them.",
+            groupLines && !timing && !input.dimension && failuresOnly && "Failed calls only: give each group's share, never a success rate.",
+            why && "Keep every failure line whole, including its request, recorded error, step and link.",
             result.fetchLines && "When the question is about paging, fetching the same data again, a large result or a trimmed chat history before a repeat: answer with `fetchLines` as written, under a short heading. They give order, never a cause: \"can't tell\" is never a loop, and a marker WIRE couldn't read is never \"no next page\".",
             result.runFactLines && "When the question is about how requests ended, who ended them, history trims, model switches or which agents made the calls: answer with `runFactLines` as written, under a short heading; \"not kept\" is never none.",
             (result.fetchPatternsWithheld || result.runFactsWithheld) && "While any card is hidden, WIRE doesn't give its period reading of paging and repeated fetches, or of how requests ended: if asked, say so plainly, with no figures of your own."].filter(Boolean);
@@ -716,7 +741,8 @@ const guides = {
             suggestions: take([failing && `What failed in Work IQ ${when(period.from, period.to)}?`]),
         };
         const asked = result.groupBy === "model" && groups.find(named);
-        const askedLine = asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : null;
+        const leader = !timing && !failuresOnly && !input.bucket && !input.failedAsked && result.groupBy === "tool" && mostCalls(input, result);
+        const askedLine = asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : leader ? `${leader}.` : null;
         return {
             ...(askedLine && { askedLine }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
@@ -853,15 +879,16 @@ const guides = {
         const dayLines = rhythm && periodCounts(rhythm.days.map(day => ({ ...day, from: day.date, to: day.date })), "day", rhythm.yearly,
             day => `${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}`);
         return {
-            ...(tokens ?? {}), ...(tokens && named && { readingRule: `Required: answerBlock's ${input.costAsked ? "line after its prices line" : "first line"} is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with \`nextBlock\` as written and no sentence of your own about it.` }),
+            ...(tokens ?? {}), ...(tokens && named && { readingRule: "Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with `nextBlock` as written and no sentence of your own about it." }),
             ...(lines && !tokens && { groupLines: lines }),
             ...(chosen.includes("models") && { present: modelLines ? MODEL_LINES : MODELS, ...(modelLines && !tokens && { standout: MODEL_LIMIT }) }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "")
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
                 + (largestLines ? " Required: for the largest prompts, write their lines in `groupLines` as written, under their heading, which says whose prompts they are: never \"your\" prompts when an agent wrote them." : "") }),
-            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing") || chosen.includes("problems")) && { present: [chosen.includes("timing") && TIMING, direction,
+            ...(direction && chosen.every(key => ["rhythm", "problems"].includes(key)) && { groupLines: direction.finding }),
+            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing") || chosen.includes("problems")) && { present: [chosen.includes("timing") && TIMING, direction?.guidance,
                 chosen.includes("problems") && "Required: a day's failed calls are named only with WIRE's phrase as written (say.phrases \"most failed calls\"), never as a count such as \"5 failed calls\" or \"5 in total\"."].filter(Boolean).join(" ") }),
-            ...(dayLines && { groupLines: dayLines, present: ["Required: write `groupLines` as written: the busiest day, the days without calls and every day, with dates as given, never as numbers such as 2026-11-27; the chart only supports it.", direction].filter(Boolean).join(" ") }),
+            ...(dayLines && { groupLines: dayLines, present: "Required: write `groupLines` as written: the busiest day, the days without calls and every day, with dates as given, never as numbers such as 2026-11-27; the chart only supports it." }),
             reading: { interpretation: `${chosen.length ? sentenceCase(chosen.map(measure => units[measure] ?? PLAIN_MEASURES[measure] ?? measure).join("; ")) : "Calls, failed calls and interactions per day"}, ${range(period)}${named}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
@@ -901,7 +928,7 @@ const guides = {
         const moved = result.overlap?.asked ? ` ${side(result.overlap.asked)} shares days with ${side(later)}, so the earlier period is the ${lengths[0]} days just before it.` : "";
         const asked = result.asked ? ` This week so far (${range(result.asked.period)}) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, too few to compare.` : "";
         return {
-            present: `${thin ? NO_VERDICT : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
+            present: `${thin ? "Keep the sample warning. A measured difference between periods is not a reliability verdict or a cause." : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
             groupLines: [sideLine(side(baseline), baseline), sideLine(side(later), later)].join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
             reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
@@ -940,6 +967,7 @@ const guides = {
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked].some(Boolean);
         return {
             focused,
+            ...(focused && input.idsAsked && result.idLines && { answerBlock: [result.idLines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
             present: [focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
@@ -1057,7 +1085,8 @@ const guides = {
 
     wire_eval_patterns(input, result) {
         const period = result.period;
-        if (result.details) return { present: `${EVAL_ANSWER} Name each request once: under the first evidence link to it, its \`request\` line as written ("Request: …"), unless the reply's list of requests asked again already names it; any later link to it goes alone. It stays in the chat: never in the JSON or a case's fields (a saved file carries it without the prompt).` };
+        if (result.details) return { ...(result.rankedCases && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
+            present: `${EVAL_ANSWER} Name each request once: under the first evidence link to it, its \`request\` line as written ("Request: …"), unless the reply's list of requests asked again already names it; any later link to it goes alone. It stays in the chat: never in the JSON or a case's fields (a saved file carries it without the prompt).` };
         if (!result.overall) return {
             reading: { interpretation: `Work IQ tool calls with a problem, ${range(period)}, ${timeZoneName(period.timeZone)}.`, alternatives: [] },
             suggestions: [`Which of my failed Work IQ interactions from the last 30 days would make good Work IQ eval cases?`],
@@ -1086,10 +1115,10 @@ const guides = {
     wire_save_eval_cases(input, result) {
         if (result.saved !== true || typeof result.file !== "string") return {};
         const cases = Number.isInteger(result.cases) ? `${result.cases} suggested eval case${result.cases === 1 ? "" : "s"}` : "The suggested eval cases";
-        const answerBlock = [`Saved ${cases} to ${result.file}.`, "",
+        const answerBlock = [`Saved ${cases}${result.period ? ` for ${range(result.period)}` : ""} to ${result.file}.`, "",
             `${typeof result.opensWith === "string" ? `${result.opensWith} ` : result.charts?.length ? "It opens with charts of the problem kinds and the cases by severity, then the patterns the cases rest on. " : ""}Every case is a suggestion. `
                 + "Nothing was saved in WIRE: its own records weren't changed."].join("\n");
-        return { answerBlock, mustContain: [result.file, "Nothing was saved in WIRE"],
+        return { answerBlock, opening: answerBlock.split("\n")[0], mustContain: [result.file, "Nothing was saved in WIRE"],
             answer: "Required: write the reply yourself (never check the file with a shell or file tool: it is saved): the full path (`file`), what the file opens with, that every case is a suggestion, and that nothing was saved in WIRE (its own records weren't changed); add only what the user asked beyond it. "
                 + "Wherever the reply shows the cases (a list or a json block), each case's patternIds are exactly its `casePatterns` entry, as saved: never pair a case with a pattern by its evidence link, since cases from different patterns can share an interaction." };
     },
@@ -1159,7 +1188,7 @@ const EVAL_OTHER_OMITTED = {
     retry: "Each pattern's outcome when its call was tried again (retryLines) was left out so this result fits in one read; a question about calls tried again gets it.",
 };
 // Last, for any tool: the data's largest list is halved, again until the result fits, never the guidance or the ready answer.
-const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock",
+const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock", "parts", "otherParts",
     "nextBlock", "mustContain", "overall", "saveOffer", "ranking", "updateNote", "wireLink", "unreadChats", "evalAnswer", "rule"]);
 const LEFT_OUT = "Lists ending in a leftOut count are only their first part, so this result fits in one read; ask about a shorter period, one tool or one kind of problem for the rest.";
 function halveLargest(copy) {
@@ -1211,6 +1240,12 @@ export function fitted(sent, { tool, input = {} } = {}) {
         return true;
     });
     if (tool === "wire_eval_patterns") {
+        if (copy.details?.length && copy.present?.startsWith(EVAL_ANSWER)) steps.push(() => {
+            // Keep the selected evidence before repeating the skill's full case-writing rules.
+            copy.present = "Use wire-evals and its case format. Keep each caseId with its own pattern IDs, severity, strength, recorded errors, criteria and links. Never quote prompts in cases or save without consent."
+                + copy.present.slice(EVAL_ANSWER.length);
+            return true;
+        });
         steps.push(() => {
             const kinds = (Array.isArray(copy.byKind) ? copy.byKind : []).filter(kind => kind && Array.isArray(kind.tools));
             if (!kinds.length) return false;
@@ -1326,7 +1361,7 @@ export function closingOf(tool, out, input = {}) {
     })();
     // Calls per period: the total and the busiest period, as the answer's own "Busiest" line gives it.
     const busiest = (match => match && Number.isSafeInteger(out.totals?.calls) ? `${out.totals.calls.toLocaleString("en-US")} Work IQ tool calls; the busiest ${match[1]} was ${match[2]}, with ${match[3]}) of them` : null)(
-        /^Busiest (\w+): (.+?), (\d+(?:\.\d+)?% \(\d[\d,]* of \d[\d,]*)[^)\n]*\)\.?$/m.exec(String(out.answerBlock ?? "")));
+        /^Busiest (\w+): (.+?), (\d+(?:\.\d+)?% \(\d[\d,]* of \d[\d,]*)[^)\n]*\)/m.exec(String(out.groupLines ?? out.answerBlock ?? "")));
     const thin = typeof out.standout === "string" && /Too little data to judge/.test(out.standout) ? clean(out.standout).replace(/^Too little data to judge\.\s*/, "Too little data to judge: ") : null;
     // A deck's finding: its first slide title with a share, or, in a period with no failure, the slide that says every call succeeded.
     const titles = (out.slideTitles ?? []).slice(1).map(title => String(title).replace(/^[^:]{1,40}:\s*/, ""));
@@ -1341,11 +1376,9 @@ export function closingOf(tool, out, input = {}) {
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
     // A breakdown (by tool, model or service) closes on the group with the most calls and, when WIRE names one, the weakest group:
     // the ranking it was asked for, never only the period's overall rate.
-    const ranked = (Array.isArray(out.groups) ? out.groups : []).filter(group => group && Number.isSafeInteger(group.calls) && typeof group.label === "string" && !/^(Other|Several models|Model not recorded|Unknown)$/.test(group.label))
-        .sort((a, b) => b.calls - a.calls);
+    const leader = mostCalls(input, out);
     const worst = typeof out.standout === "string" && /\bwent worst\b/.test(out.standout) ? clean(out.standout).replace(/\.$/, "") : null;
-    const breakdown = input.groupBy && out.totals?.calls && ranked.length > 1 && ranked[0].calls > ranked[1].calls
-        ? `${ranked[0].label} had the most calls: ${tenth(ranked[0].calls / out.totals.calls * 100)}% (${ranked[0].calls} of ${out.totals.calls})${worst ? `; ${worst}` : ""}` : null;
+    const breakdown = leader && `${leader}${worst ? `; ${worst}` : ""}`;
     // A rate over time adds its lowest period; a question about how it changed closes on its first and last period, as WIRE lists them.
     const lowest = /^- Lowest \w+: ([^;\n]+)/m.exec(out.seriesLines ?? "")?.[1]?.trim();
     const perPeriod = /\*\*Failed calls by \w+:\*\*\n((?:- [^\n]+\n?)+)/.exec(out.seriesLines ?? "")?.[1]?.trim().split("\n").map(line => line.replace(/^- /, "").replace(/ Work IQ tool calls?\)/, ")")) ?? [];
@@ -1391,7 +1424,7 @@ export function closingOf(tool, out, input = {}) {
     const own = {
         // A question about a setting or the clock: a failure read holds neither, so no closing sentence of WIRE's answers it. A later page
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
-        wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : out.partsReading && out.lastSevenDays?.failedPhrase ? `${range(out.lastSevenDays)}: ${out.lastSevenDays.failedPhrase}` : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
+        wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : out.partsReading ? lead(out.totals.calls ? `${pct(out.totals.failed, out.totals.calls)}% (${out.totals.failed} of ${out.totals.calls} Work IQ tool call${out.totals.calls === 1 ? "" : "s"}) failed` : "no Work IQ tool calls") : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
             : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
         wire_query: () => input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? clean(asked) : NONE) : (typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : out.askedLine ? clean(out.askedLine) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
@@ -1434,7 +1467,7 @@ export function closingOf(tool, out, input = {}) {
     const empty = /^(WIRE recorded no Work IQ activity .+?), so there's nothing/.exec(String(out.answerBlock ?? ""))?.[1];
     if (empty && ["wire_query", "wire_trends", "wire_find_failures"].includes(tool)) return `${empty}.`;
     // Otherwise the answer's first line with a figure after its reading line.
-    const first = () => { const line = String(out.answerBlock ?? "").split("\n").filter(text => text !== out.reading?.interpretation).map(clean).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line}, ${when}` : lead(line.replace(/^Overall, /, "")); };
+    const first = () => { const line = String(out.answerBlock ?? "").split("\n").map(text => clean(text.replace(out.reading?.interpretation ?? "", ""))).find(text => HAS_FIGURE.test(text)); return !line ? null : line.includes(":") && when ? `${line.replace(/\.$/, "")}, ${when}` : lead(line.replace(/^Overall, /, "")); };
     // A request read has no general fallback: its figure lines (the share of calls that completed) answer none of its questions. Nor does
     // a failures read: its first line with a figure is one failure group's line, never the answer's finding.
     if (own === NONE) return null;
@@ -1633,11 +1666,11 @@ function groupedBlock(rows, type, measure, group, title, subtitle) {
             x: { field: "k", sortBy: JSON.stringify([...new Set(rows.map(row => row.k))]) }, y: { field: "n" }, group: { field: "series" } } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
-function block({ rows, category, measure, title, subtitle, order, horizontal = false, stacked = true }) {
+function block({ rows, category, measure, title, subtitle, order, horizontal = false, stacked = true, type = "Count" }) {
     const zone = { semanticType: "Status", sortOrder: Object.keys(OUTCOME_COLORS), colors: OUTCOME_COLORS };
     const spec = {
         data: { values: rows },
-        semantic_types: { k: "Category", n: "Count", ...(stacked && { result: zone }) },
+        semantic_types: { k: "Category", n: type, ...(stacked && { result: zone }) },
         field_display_names: { k: category, n: measure, ...(stacked && { result: "Result" }) },
         chart_spec: { chartType: stacked ? "Stacked Bar Chart" : "Bar Chart", title, subtitle,
             encodings: { [horizontal ? "y" : "x"]: { field: "k", sortBy: JSON.stringify(order) }, [horizontal ? "x" : "y"]: { field: "n" }, ...(stacked && { color: { field: "result" } }) },
@@ -1888,6 +1921,10 @@ const chartBlocks = {
     wire_compare(input, { a, b }) {
         if (!a?.totals?.calls || !b?.totals?.calls) return null;
         const names = [a.label ?? "A", b.label ?? "B"], [x, y] = [a, b].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
+        if (a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length)
+            return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Prompt author", measure: "Success rate (%)", order: names,
+                stacked: false, type: "Percentage", title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
+                subtitle: `Work IQ call success rates, ${range(a.period)}${a.period.from === b.period.from && a.period.to === b.period.to ? "" : ` against ${range(b.period)}`}, ${timeZoneName(a.period.timeZone)}` });
         return block({ rows: [...outcomeRows(names[0], a.totals), ...outcomeRows(names[1], b.totals)], category: "Compared", measure: "Work IQ tool calls", order: names,
             horizontal: names.some(name => name.length > 12),
             title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
@@ -1933,6 +1970,11 @@ const chartBlocks = {
                 title: `${leader.label}: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of these calls`,
                 subtitle: `${what} by ${category.toLowerCase()}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
         }
+        if (result.groupBy === "model" && groups.every(group => group.calls && Number.isFinite(group.succeeded)))
+            return block({ rows: groups.map(group => ({ k: group.label, n: group.successPercent ?? pct(group.succeeded, group.calls) })), category, measure: "Success rate (%)", order,
+                stacked: false, type: "Percentage", horizontal: true,
+                title: `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`,
+                subtitle: `Work IQ call success rates by response model${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
         return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
             horizontal: order.some(label => String(label).length > 12),
             title: result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
@@ -2034,8 +2076,12 @@ function supportIds(item) {
 }
 // WIRE's card sentence on how often this tool failed this way across the activity it kept ("Of the workiq-retrieve calls WIRE kept
 // since Oct 2, 2.5% (3 of 122) failed this way…"), for one failure's line; absent while cards are hidden (WIRE withholds it).
-const historyOf = (facts, ids) => (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)))
-    ?.sentences?.filter(sentence => /WIRE kept/.test(sentence)).join(" ") || null;
+export function historyOf(facts, ids) {
+    const own = facts?.shown?.failures?.find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
+    const later = own?.insights?.find(item => item.lead === "Later in this chat");
+    return [...(own?.sentences ?? []).filter(sentence => /WIRE kept/.test(sentence)),
+        later?.text && `${later.lead}: ${later.text}`].filter(Boolean).join(" ") || null;
+}
 // WIRE's card sentences on the rest of that request, led by its share of the request's calls that completed, so a line about one
 // request carries every WIRE line about it.
 const inRequestOf = (facts, ids) => { const own = (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
@@ -2083,8 +2129,6 @@ function failureAnswer(result, reading, suggestions) {
     // Groups past the first few (WIRE's otherGroups) get the same complete line, then one link to all of them in WIRE: never a count
     // of groups "not shown". A busy period's groups come in pages; a later page is more lines for the same answer.
     const more = rest.length, paged = result.pages ?? null, later = (paged?.page ?? 1) > 1;
-    const covered = () => { const listed = [...(result.groups ?? []), ...rest], shown = listed.reduce((sum, group) => sum + (group.count ?? 1), 0);
-        return `These ${listed.length} of the ${paged?.groups ?? listed.length} failure groups hold ${failedAll ? `${pct(shown, failedAll)}% (${shown} of ${failedAll})` : shown} of the failed calls; the totals above count every failed call.`; };
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
@@ -2099,8 +2143,7 @@ function failureAnswer(result, reading, suggestions) {
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.map(lineOf), "",
         ...(more ? ["**The other failure groups:**", ...rest.map(brief), ""] : [])])
-        // An overview answered from the first read: how many failed calls the groups listed here cover, then the link to every group.
-        .concat(result.overview && paged?.next ? [covered(), allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : more && !paged?.next ? [allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : [],
+        .concat(more && !paged?.next ? [allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : [],
             !later && suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : []).join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     // What was asked is a prompt excerpt an answer (a report, say) may leave out on purpose: never a part the summary adds back.
@@ -2110,8 +2153,7 @@ function failureAnswer(result, reading, suggestions) {
     // itself stays with the completion check, which carries whatever the reply left out.
     const parts = failures.map(item => ({ line: lineOf(item), head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
-    return { answerBlock: block, parts, ...(more && { otherParts: rest.map(brief), more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), mustContain: [...new Set(mustContain)],
-        ...(result.overview && paged?.next && !later && { partsCoverage: `${covered()} ${allFailedLink(result.wireUrl, `All ${all} failure groups`)}` }) };
+    return { answerBlock: block, parts, ...(more && { otherParts: rest.map(brief), more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), mustContain: [...new Set(mustContain)] };
 }
 
 // Why a count's failed calls failed, one line per group, ready to paste: what WIRE recorded word for word, the next step and the
@@ -2123,7 +2165,8 @@ function failureLines(failures) {
         const group = idsOnce(given), note = notKeptNote(!group.message && group.noMessage);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
             + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, group.recorded)}"${group.recorded}"${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
-            + ((group.requestAgain ?? group.request) ? ` · Request: ${group.requestAgain ?? group.request}` : "");
+            + ((group.requestAgain ?? group.request) ? ` · Request: ${group.requestAgain ?? group.request}` : "")
+            + (group.failedAt ? ` · Failed at ${group.failedAt}` : "");
     };
     return [...all.map(line), ...(failures.moreGroups ? [`- ${failures.moreGroups} smaller failure group${failures.moreGroups === 1 ? "" : "s"}, with ${failures.moreGroups === 1 ? "its" : "their"} recorded errors: ${allFailedLink(failures.wireUrl)}`] : []),
         ...(failures.wireUrl && !failures.moreGroups ? [allFailedLink(failures.wireUrl)] : [])].join("\n");
@@ -2187,10 +2230,17 @@ export function guide(tool, input, result) {
     const week = responseType === "value" && tool === "wire_find_failures" && result.lastSevenDays?.groups?.length ? result.lastSevenDays : null;
     const weekLead = week && [`${extra.reading?.interpretation ?? ""} WIRE recorded ${result.totals?.calls ? `${result.totals.calls} Work IQ tool call${result.totals.calls === 1 ? "" : "s"} in it: ${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls}) failed` : "no Work IQ tool calls in it"}.`.trim(),
         `With so few calls there, here are the last 7 days (${range(week)}) for context: ${week.failedPhrase}.`].join("\n");
+    const askedLines = tool === "wire_find_failures" && !week && !laterPage ? askedOf(input, result) : null;
+    const reasons = input?.overviewAsked && !laterPage ? reasonsByCount(result.failedByTool ?? []) : [];
+    const topReasons = reasons.filter(([, count]) => count === reasons[0][1]);
+    const error = groups?.length === 1 && !result.otherGroups?.length && !result.pages && (input?.errorsAsked || input?.failureScope === "one") ? groups[0] : null;
+    const finding = topReasons.length ? `${topReasons.map(([title]) => title).join(" and ")}: ${pct(topReasons[0][1], result.totals.failed)}% (${topReasons[0][1]} of ${result.totals.failed}) of failures${topReasons.length > 1 ? " each" : ""}.`
+        : error ? `${error.tool}: ${error.kindTitle ?? error.recorded}${error.kindTitle && error.codes?.length ? ` (${error.codes.join(", ")})` : ""}.` : null;
+    const opening = !week && !laterPage && tool === "wire_find_failures" && result.totals?.failed
+        ? [askedLines ?? finding, !askedLines && say?.phrases?.failed && `**${say.phrases.failed}.**`, extra.reading?.interpretation].filter(Boolean).join(" ") : null;
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && !extra.focused && result.failureFacts?.failures?.length))
-        ? failureAnswer({ ...result, ...(groups && { groups }), ...(input?.overviewAsked && !laterPage && { overview: true }) }, [askedOf(input, result) ?? (tool === "wire_find_failures" && say?.phrases?.failed ? `**${say.phrases.failed}.**` : null), extra.reading?.interpretation].filter(Boolean).join("\n\n"), suggestions) : null;
-    const askedLines = failed && !week && !laterPage ? askedOf(input, result) : null;
+        ? failureAnswer({ ...result, ...(groups && { groups }) }, opening, suggestions) : null;
     const shown = chartBlock ? PASTE + (asked !== undefined ? "" : VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock, failedAsked: Boolean(input?.failedAsked) }) ?? "") : chart;
     // A named day or range with no activity is answered as that range, plainly: never replaced by another period.
     const callsIn = result.totals?.calls ?? result.visibleOnly?.totals?.calls ?? (Array.isArray(result.series) ? result.series.reduce((sum, s) => sum + (s.calls ?? (s.points ?? []).reduce((n, point) => n + (point.calls ?? 0), 0)), 0) : null)
@@ -2206,7 +2256,8 @@ export function guide(tool, input, result) {
         // A question about one recorded dimension (fetching again, endings, trims and switches, agents) leads with that dimension's lines.
         block: [extra.reading?.interpretation, extra.askedLine, tool === "wire_query" && !extra.countsOnly && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
             // A comparison of two groups of calls (authors, tools, models) measures how the calls ended, never whether answers were right.
-            tool === "wire_compare" && NOT_QUALITY, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+            tool === "wire_compare" && NOT_QUALITY, tool === "wire_query" && extra.countsOnly && input?.countsAsked && say?.phrases?.overall && `Overall, ${say.phrases.overall}.`,
+            extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(extra.focused || chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
@@ -2231,18 +2282,17 @@ export function guide(tool, input, result) {
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer, ...(extra.finding && { finding: extra.finding }) }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }), ...(extra.reasoningLine && { reasoningLine: extra.reasoningLine }),
-        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.partsCoverage && { partsCoverage: failed.partsCoverage }), ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
+        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(opening && { opening }), ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : (askedLines ? "Required: write the reply yourself, opening with `askedLines` as written: it is the value the user asked for, so it comes first, never only inside a failure line. Then `reading.interpretation` as written, whole: it says in words how the period was read. "
-                : "Required when explaining failures: write the reply yourself, opening with `say.phrases.failed` (the failure rate) as its own first line, then `reading.interpretation` as written, whole: it says in words how the period was read. ")) + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own, whatever the question (\"where do most failures come from\" too: never instead of them, and never a summary of your own by day, chat, error type or which groups are largest): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
-                + (input?.overviewAsked && !laterPage && result.pages?.next ? "This is an overview: the totals and `whereLine` count every failed call, and the lines are the largest groups, closed by `partsCoverage` as written (how many failed calls they cover, and the link to every group). Reply now from this result; read the other parts only if the user asks for every failure. "
-                : result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, and with no message first (never \"Need page ${result.pages.next}\", \"Reading more\" or \"Let me fetch the rest\"), call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
-                + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them. ") : input?.overviewAsked && result.pages?.next ? "" : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. ")
+                : opening ? "Required: start with `opening` as written. " : "Required: lead with the requested finding. ") + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own: WIRE's kind of failure is never contradicted. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                + (result.pages?.next ? `Before replying, call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. ")
                 + (structured ? "Put any offer before the final JSON block; nothing follows it. " : laterPage ? (result.pages?.next ? "" : "Then the first part's `nextBlock` as written. ") : "Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
-        ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
+        ...(extra.opening && { opening: extra.opening }),
+        ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
+            opening: `${result.overall} ${extra.reading.interpretation}` }) };
     if (structured && out.reading) out.reading.rule = "State the finding and date reading before the evidence. For a structured handoff, put any offer before the JSON and end there.";
     if (typeof out.answerBlock === "string" && extra.reading?.interpretation && !(tool === "wire_query" && result.asked)) out.answerBlock = findingFirst(out.answerBlock, extra.reading.interpretation);
     return out;
@@ -2354,8 +2404,8 @@ function rates(result) {
     }
     if (!lines.length) return null;
     const pair = [[result.baseline, result.later], [result.a, result.b]].find(([x, y]) => x?.totals?.calls && y?.totals?.calls && Number.isFinite(x.totals.succeeded) && Number.isFinite(y.totals.succeeded));
-    // With too few calls on a side there's no change to report, so no phrase invites one.
-    if (pair && pair.every(side => side.totals.calls >= TOO_FEW)) {
+    // A period comparison can state its observed change even when the sample cannot support a verdict.
+    if (pair && (result.baseline || pair.every(side => side.totals.calls >= TOO_FEW))) {
         const [x, y] = pair.map(side => side.totals.successPercent ?? Math.round(side.totals.succeeded / side.totals.calls * 1000) / 10);
         const points = Math.round((y - x) * 10) / 10;
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));

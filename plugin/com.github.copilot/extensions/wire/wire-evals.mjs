@@ -323,11 +323,13 @@ function askedAgainList(calls, items, analysis, origin) {
     return [...(shared.length ? [`All ${shared.join(", ")}:`] : []), ...kept, ...(rest ? [`- ${rest} more in this period: ask about a shorter period to list each one.`] : [])].join("\n");
 }
 
+const caseId = pattern => `C${pattern.id.slice(1)}`;
+const patternLabel = pattern => `${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`;
 // One short row per pattern: enough to choose candidates and quote WIRE's numbers. Empty fields are left out.
 function row(pattern, origin) {
     const view = pattern.evidence[0]?.wireView;
     return {
-        id: pattern.id, label: `${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`, kind: pattern.kind,
+        id: pattern.id, caseId: caseId(pattern), label: patternLabel(pattern), kind: pattern.kind,
         ...(pattern.operation && { operation: pattern.operation }), ...(pattern.service && { service: pattern.service }),
         ...(pattern.recordedAs && { recordedAs: pattern.recordedAs }), phrase: pattern.share.phrase,
         // How long its calls ran, as a ready phrase: a typical (median) time is never one call's time.
@@ -350,7 +352,7 @@ function row(pattern, origin) {
 // Everything WIRE knows about a pattern, for the few the agent asks about.
 function detail(pattern, origin) {
     const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered: _recovered, retried: _retried, ...rest } = pattern;
-    return { ...rest, ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
+    return { ...rest, caseId: caseId(pattern), ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
         // Each link also as a ready Markdown link to paste whole, so no answer retypes an address.
         evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}`, md: `[Open in WIRE](${origin}${entry.wireView})` }) })) };
 }
@@ -374,13 +376,16 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const patterns = analysis.patterns.filter(pattern => (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
         && (!kind || pattern.kind === kind || pattern.problemClass === kind));
     const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
+    // Rank and identity are separate: filtering or grouping a shortlist must not renumber it.
+    const byStrength = (a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true });
     if (details?.length) {
         const wanted = new Set(details.slice(0, MAX_DETAILS));
-        const found = analysis.patterns.filter(pattern => wanted.has(pattern.id));
+        const found = analysis.patterns.filter(pattern => wanted.has(pattern.id)).sort(byStrength);
         // A request is named once, under its first link: a later pattern's link to the same interaction comes without its request line.
         const named = new Set();
         const once = entry => entry.request && (named.has(entry.interactionId) || !named.add(entry.interactionId)) ? (({ request: _request, ...rest }) => rest)(entry) : entry;
-        return { ...base, details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, evidence: item.evidence.map(once) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
+        return { ...base, ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
+            details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, evidence: item.evidence.map(once) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
     for (const item of items) {
@@ -409,7 +414,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
     const overall = items.length ? `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
-    const ranked = [...patterns].sort((a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true }));
+    const ranked = [...patterns].sort(byStrength);
     const firstLink = ranked.map(pattern => pattern.evidence[0]?.wireView).find(Boolean);
     return {
         ...base, classes,

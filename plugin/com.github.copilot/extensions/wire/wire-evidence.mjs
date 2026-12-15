@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, missingText, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, historyOf, missingText, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -149,6 +149,8 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
+    if (name === "wire_collection_status" && input.workIqAsked && /\bversions?\b/i.test(words) && !/\b(servers?|mcp|addresses|address|urls?|endpoints?|settings?|configuration|sdks?)\b/i.test(words))
+        input = { ...input, versionOnly: true };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
     if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing)|call|error)[ -]?ids?\b|\bidentifiers?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
     // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
@@ -197,9 +199,8 @@ export function calendarWeek(name, input, words, evidence) {
         if (unkept) input = { ...input, unkeptAsked: true };
         else if (period || one) input = { ...input, failureScope: period ? "period" : "one" };
     }
-    // An overview of why calls failed (main reasons, where most come from, kinds of failure): answered from the first read's totals, which
-    // count every failed call; a question for every failure (each, every, all of them, the full list) still reads every part.
-    if (name === "wire_find_failures" && /\bmain (reasons?|causes?|types?|kinds?)\b|\bwhere (do |did )?(most|the most)\b|\bmost (common|frequent)\b|\btop (reasons?|causes?|errors?)\b|\bfailure (types?|kinds?|reasons?)\b|\b(types?|kinds?) of (failures?|errors?)\b|\bwhy (do |did |are |were |have )?(my )?(work ?iq )?(tool )?(calls? )?(been )?fail/i.test(words ?? "")
+    // The overview ranks reasons across all failures. The evidence still spans every page.
+    if (name === "wire_find_failures" && /\bmain (reasons?|causes?|types?|kinds?)\b|\bwhere (do |did )?(most|the most)\b|\bmost (common|frequent)\b|\btop (reasons?|causes?|errors?)\b|\bfailure (types?|kinds?|reasons?)\b|\b(types?|kinds?) of (failures?|errors?)\b|\bwhy (do |did |are |were |have )?(my )?(work ?iq )?(tool )?(calls? )?(been |keep |repeatedly |often )?fail/i.test(words ?? "")
         && !/\b(every|each)\b|\ball (of )?(the |my )?(failures?|errors?|groups?|calls?|them)\b|\b(full|whole|complete) (list|detail)\b|\bin full\b|\blist (them|all)\b/i.test(words ?? "")) input = { ...input, overviewAsked: true };
     // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.
     if (name === "wire_query" && /\bfail(s|ed|ing|ures?)?\b/i.test(words ?? "") && /\b(share|percent(age)?|rate|proportion|fraction|how (many|much|often))\b/i.test(words ?? "")) input = { ...input, failedAsked: true };
@@ -385,10 +386,10 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const actor = row?.promptAuthor ?? prompt.authorship?.actor;
     const author = actor === "user" ? "written by you" : actor === "agent" ? `written by an agent${prompt.authorship?.basis === "autopilot" ? " (autopilot)" : ""}` : "author not recorded";
     const named = recordedModel(scenario, names, row);
-    // The effort this prompt itself ran at (its first model request, as Copilot recorded it there), beside its model, only when recorded.
+    // The effort this prompt itself ran at, or the gap in this reading.
     // Never the chat's starting setting: every prompt has its own.
     const ran = promptModelRequests(scenario.runFactsReading?.requestEffort, names)[0];
-    const effort = !ran ? null : ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
+    const effort = !ran ? "effort unavailable for this request" : ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
     if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
@@ -473,7 +474,8 @@ export function fetchLinesOf(summary) {
     const of = (share, unit) => share?.text ? `${share.text} of ${share.of.toLocaleString("en-US")} ${unit}` : null;
     const { nextPage: page = {}, repeats = {}, afterLargeResult: large = {}, afterHistoryTrim: trim = {} } = summary;
     return [
-        page.kept?.of && `- Next-page marker, of the results WIRE could read for one: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
+        repeats.calls?.count === 0 && "- WIRE found no linked repeats. It can't tell whether an unlinked fetch was the next page or fetched the same data again.",
+        page.kept?.of && `- Next-page marker: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
         repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
             + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
         large.calls?.of && `- Repeats that weren't the next page and came after a large result: ${of(large.calls, "such repeats")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
@@ -562,10 +564,11 @@ export function workIqAt(log, at) {
 // settings have no field for it and its chat records carry none. The reading says so rather than leaving the plugin version to stand in.
 const onOff = value => value === false ? "off" : "on";
 const NO_SDK = "Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.";
-export function workIqReading(span) {
+export function workIqReading(span, versionOnly = false) {
     const plugins = span?.plugins ?? [];
     if (!plugins.length) return "no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available";
     return plugins.map(plugin => {
+        if (versionOnly) return `plugin ${plugin.version ?? "version not recorded"}`;
         // Each server's on/off is Copilot's MCP setting for that server, apart from the plugin's own on/off; neither says it was reached.
         const servers = (plugin.servers ?? []).map(server => `MCP server ${server.name} ${server.address ? `at ${server.address}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
             : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address in its settings"}${server.transport ? ` over ${server.transport}` : ""}, ${server.enabled === false ? "turned off" : "on"} in Copilot's MCP settings`);
@@ -574,12 +577,12 @@ export function workIqReading(span) {
     }).join("; ");
 }
 // The source's current reading for collection status, one ready line.
-export function workIqStatusLine(label, workIq, at) {
+export function workIqStatusLine(label, workIq, at, versionOnly = false) {
     if (!workIq) return null;
     const problem = workIq.lastReadProblem ? ` WIRE couldn't read its Copilot home at the check on ${at(workIq.lastReadProblem.at) ?? "a time WIRE didn't record"}.` : "";
     if (!workIq.current) return `- ${label}: WIRE hasn't recorded its Work IQ plugin yet; it records it at each collection check.${problem}`;
     const { observedAt, confirmedAt } = workIq.current;
-    return `- ${label}: ${workIqReading(workIq.current)}. Seen at WIRE's checks ${observedAt === confirmedAt ? `on ${at(observedAt)}` : `from ${at(observedAt)} to ${at(confirmedAt)}`}.${problem}`;
+    return `- ${label}: ${workIqReading(workIq.current, versionOnly)}. Seen at WIRE's checks ${observedAt === confirmedAt ? `on ${at(observedAt)}` : `from ${at(observedAt)} to ${at(confirmedAt)}`}.${problem}`;
 }
 // What WIRE recorded for one request's source at the request's own time, one ready line; never a reading from before or after it as its own.
 export function workIqRequestLine(label, workIq, iso, at) {
@@ -870,9 +873,6 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         facts.set(ref(scenario.scenarioId, id), entry); cards.set(ref(scenario.scenarioId, id), scenario);
     }
     const sentencesOf = key => (cards.get(key)?.failureFacts?.shown?.failures ?? []).find(item => item.toolCallIds?.includes(key.slice(key.indexOf("\n") + 1)))?.sentences;
-    // WIRE's card sentence on how often this tool failed this way across retained activity ("Of the workiq-retrieve calls WIRE kept
-    // since Oct 2, 2.5% (3 of 122) failed this way…"), for an answer about one or a few failures; withheld while cards are hidden.
-    const historyOf = key => hiding || groups.length > 3 ? null : sentencesOf(key)?.filter(sentence => /WIRE kept/.test(sentence)).join(" ") || null;
     // WIRE's card sentences about the rest of that request ("Both other workiq-retrieve calls in this request completed."), so an
     // answer about one failure says whether the request's other calls worked.
     const inRequestOf = key => groups.length > 3 ? null : sentencesOf(key)?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
@@ -884,7 +884,8 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         // A group from one request also carries that request's share of calls that completed, its card and its link. A group from
         // several requests never carries one request's sentences or card.
         const single = Boolean(key) && new Set(members.map(call => call.interactionId)).size === 1, oneRequest = single && groups.length <= 3;
-        const history = key ? historyOf(key) : null, inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
+        const history = oneRequest && !hiding ? historyOf(cards.get(key).failureFacts, members.map(call => call.toolCallId)) : null;
+        const inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
         return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(single && { evidenceUrl: evidenceUrl(origin, cards.get(key)) }) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
@@ -1737,7 +1738,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const drawn = written.filter(chart => !chart.line).map(chart => ({ kinds: "the problem kinds", severity: "the cases by severity", patterns: "the patterns the cases rest on" })[chart.name]).filter(Boolean);
             const both = items => items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items[0];
             const opensWith = drawn.length ? `It opens with ${drawn.length === 1 ? "a chart" : `${drawn.length} charts`}: ${both(drawn)}${written.some(chart => chart.line && chart.name === "severity") ? ", with the cases by severity in one line" : ""}.` : null;
-            return { saved: true, file, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false, ...(opensWith && { opensWith }),
+            return { saved: true, file, period: document.source.period, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false, ...(opensWith && { opensWith }),
                 // Each saved case with its own patterns, so a reply that shows the cases pairs them as saved, not by a shared evidence link.
                 casePatterns: document.cases.map(item => ({ id: item.id, title: item.title, patternIds: item.evidence?.patternIds ?? [] })),
                 note: `Give the full file path, say what it opens with (${opensWith ? `\`opensWith\`, as written` : "no charts"}), say every case is suggested, and say nothing was saved in WIRE.` };
@@ -1775,7 +1776,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return widened(input, await nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)), next => this.trendsPeriod(next));
         },
 
-        async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about } = {}) {
+        async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about, copilotAsked } = {}) {
             // A question about one service, with no breakdown asked for, splits by tool (WIRE's default, by service, would be one row).
             const groupBy = asked ?? ([].concat(filters.workloads ?? []).length === 1 && !filters.tools?.length ? "tool" : undefined);
             if (groupBy === "model") return byModel({ days, from, to, filters });
@@ -1808,6 +1809,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const named = id => typeof snapshot.modelNames?.[id] === "string" && snapshot.modelNames[id].trim() ? snapshot.modelNames[id].trim() : id;
                 const copilotFacts = analytics.copilotFacts ? { ...analytics.copilotFacts, ...(analytics.copilotFacts.chats && { chats: { ...analytics.copilotFacts.chats,
                     effortByModel: (analytics.copilotFacts.chats.effortByModel ?? []).map(entry => ({ ...entry, model: named(entry.model) })) } }) } : null;
+                if (copilotAsked?.includes("file") && copilotFacts?.savedToFile?.count && base.layer === "tool") {
+                    const saved = calls({ data: snapshot, context: session.context, origin: session.origin })
+                        .filter(call => call.copilotFacts?.savedToFile && call.evidenceUrl).sort(newestFirst);
+                    copilotFacts.savedToFile = { ...copilotFacts.savedToFile, examples: saved.slice(0, 5).map(({ tool, started, evidenceUrl }) => ({ tool, started, evidenceUrl })) };
+                }
                 return {
                     ...base,
                     ...(copilotFacts && { copilotFacts }),
@@ -2228,7 +2234,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async collectionStatus() {
+        async collectionStatus({ versionOnly } = {}) {
             return withSession(async session => {
                 const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");
                 const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources", "historyGap"];
@@ -2246,7 +2252,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const { workIq: _workIq, ...rest } = entry;
                     return [origin, rest];
                 }));
-                const sourceLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at)).filter(Boolean);
+                const sourceLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at, versionOnly)).filter(Boolean);
                 // Work IQ's SDK version is the same for every source: not reported. Said once, after the sources.
                 const workIqLines = sourceLines.length ? [...sourceLines, `- Work IQ SDK: ${NO_SDK}`].join("\n") : "";
                 return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, key === "sources" ? sources : status[key]]))), times,

@@ -259,7 +259,7 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 - **Say "this".** The agent reads what the WIRE panel shows: the row you have open,
   or the cards on the page as soon as the panel opens, even before you scroll.
 
-Answers open with how the agent read your question, give WIRE's numbers
+Answers open with the finding and its date range together, give WIRE's numbers
 percentage first, and include a chart when they count across many
 interactions. The chart measures what you asked about, such as failures,
 paging or how requests ended over a period, and is left out when WIRE didn't
@@ -274,7 +274,7 @@ to narrow them.
   the last 7 days for context. A period that crosses January 1 or lasts a year or more names its
   years, such as Dec 15, 2025 to Jan 15, 2026.
 - **Failures.** For each kind of failure you get what was asked (who wrote it,
-  the model and the chat), when its calls failed, the recorded error word for
+  the model, its recorded effort or a gap, and the chat), when its calls failed, the recorded error word for
   word with its code and status (or why WIRE has no text for it), the Work IQ
   request IDs WIRE kept, how the other calls in that request went, a next step
   and a link to it in WIRE. Calls with the same status but a different

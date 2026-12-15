@@ -262,7 +262,8 @@ export function createCompletionGuard() {
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
-                if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
+                if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
+                else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;

@@ -22,7 +22,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 7;
+export const DECK_LAYOUT = 8;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
