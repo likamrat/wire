@@ -336,14 +336,23 @@ const nextOnce = guided => {
     const { suggestions, ...rest } = guided;
     return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
 };
-export function forAgent(tool, full) {
+export function forAgent(tool, full, input = {}) {
     // Where failed calls came from reaches the agent once, as its ready line.
     if (full?.whereLine) { const { failedByTool: _byTool, ...rest } = full; full = rest; }
     // A chart's rows reach the agent once, in its ready block.
     if (full?.chartBlock && full.chartBars) { const { chartBars: _bars, ...rest } = full; full = rest; }
     // Failed-call groups reach the agent once, as their ready lines.
     const { failures: _failures, ...lined } = full ?? {};
+    // Leave room for each failure's next step. The ready answer already says to paste its chart verbatim.
+    if (lined.failureLines && lined.chartRequired && lined.chartBlock && lined.chart?.startsWith(PASTE))
+        lined.chart = `Paste the chart above verbatim in the reply.${lined.chart.slice(PASTE.length)}`;
     const guided = nextOnce(full?.failureLines ? lined : full);
+    // A link to open later is itself the deliverable, not a panel action or an analysis.
+    if (tool === "wire_query" && input.linkOnly && guided?.wireLink && guided.answerBlock?.startsWith(guided.wireLink)) {
+        const { responseType, answerBlock, hidden, unreadChats, updateNote } = guided;
+        return { responseType, reply: "Post linkReply as written in the ordinary reply, including its Markdown link and dates. Keep any unreadChats and updateNote.",
+            linkReply: answerBlock, hidden, unreadChats, updateNote };
+    }
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
@@ -1415,7 +1424,7 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         if (typeof note === "function") note = await note();
         if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
-        const sent = forAgent(tool, guided);
+        const sent = forAgent(tool, guided, input ?? {});
         const result = { textResultForLlm: fitted(sent, { tool, input: input ?? {} }), resultType: "success" };
         // The whole guided result for the completion check, which isn't sent to the app.
         Object.defineProperty(result, "guided", { value: guided, enumerable: false });
@@ -1547,8 +1556,9 @@ export function closingOf(tool, out, input = {}) {
             // A period with no failure: that's its finding, never a headline that gives only a direction and no figure.
             const finding = deck ?? (none ? `${none.toLowerCase().replace(/^no work iq/, "no Work IQ")}, so it has no failure slides` : null) ?? titles.find(Boolean);
             return finding ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${finding}` : null; },
-        // An update answer closes on its own line (already up to date, updated, or waiting for a yes), never a bare "Done.".
-        wire_update: () => typeof out.closingSentence === "string" ? out.closingSentence : typeof out.answer === "string" && !/^Required/.test(out.answer) ? out.answer.split(/(?<=\.)\s+|\n/)[0] : null,
+        wire_update: () => typeof out.closingSentence === "string" ? out.closingSentence
+            : out.updated === false && out.to && out.published && out.answer?.includes(`already the newest version (v${out.to})`) ? `No update needed for v${out.to}.`
+            : typeof out.answer === "string" && !/^Required/.test(out.answer) ? out.answer.split(/(?<=\.)\s+|\n/)[0] : null,
         // A saved eval-case file closes on what was saved and where.
         wire_save_eval_cases: () => out.saved === true && typeof out.file === "string" && Number.isSafeInteger(out.cases)
             ? `Saved ${out.cases} suggested eval case${out.cases === 1 ? "" : "s"} to ${out.file}; nothing was saved in WIRE` : null,
@@ -2154,22 +2164,27 @@ const VARIANTS = {
 
 // By WIRE's failure kind: one concrete next step. A message that gives its own advice is followed instead, and a service error
 // quotes Work IQ's request ID for support when WIRE recorded one.
-const KIND_STEPS = {
-    delivery: "Ask Copilot again; if it keeps failing, reconnect Work IQ in Copilot.",
-    service: "Ask Copilot again; if it fails again, report it with the card's link.",
-    timeout: "Ask Copilot again later, or ask smaller questions.",
-    access: "Check that you can open the item yourself; if you should have access, report it with the card's link.",
-    "sign-in": "Sign in to Work IQ again in Copilot, then ask Copilot again.",
-    invalid: "Report it with the card's link: the service didn't accept the request Work IQ sent.",
-};
-// The step for a kind of failure in WIRE's words, without the request IDs a single failure adds (a findings deck has none).
-export const kindStep = item => /contact support/i.test(item.recorded ?? "") ? "Ask Copilot again; if it fails again, contact support with the card's link, as the message says."
-    : KIND_STEPS[item.kind] ?? "Ask Copilot again; if it keeps failing, report it with the card's link.";
-const stepFor = item => kindStep(item) + supportIds(item);
+const RETRY = "Ask again in the original Copilot chat";
+export function kindStep(item, retry = "Ask Copilot again") {
+    if (/contact support/i.test(item.recorded ?? "")) return `${retry}; if it fails again, contact support with the card's link, as the message says.`;
+    switch (item.kind) {
+        case "delivery": return `${retry}; if it keeps failing, reconnect Work IQ in Copilot.`;
+        case "service": return `${retry}; if it fails again, report it with the card's link.`;
+        case "timeout": return `${retry} later, or ask smaller questions.`;
+        case "access": return "Check that you can open the item yourself; if you should have access, report it with the card's link.";
+        case "sign-in": return `Sign in to Work IQ again in Copilot, then ${retry.replace(/^Ask /, "ask ")}.`;
+        case "invalid": return "Report it with the card's link: the service didn't accept the request Work IQ sent.";
+        default: return `${retry}; if it keeps failing, report it with the card's link.`;
+    }
+}
+// Don't add a retry prerequisite when the message asks the person to contact support directly.
+const directSupport = item => /contact support/i.test(item.recorded ?? "") && !/\b(persists?|continues?|recurs?|again)\b/i.test(item.recorded);
+const stepFor = item => (directSupport(item) ? "Contact support as the message directs." : kindStep(item, RETRY)) + supportIds(item);
 const briefStep = item => {
+    if (directSupport(item)) return "Contact support as directed.";
     if (/contact support/i.test(item.recorded ?? "")) return "Contact support if it persists.";
     return ({ access: "Check your access.", "sign-in": "Sign in again.", invalid: "Report this with the link.",
-        timeout: "Ask a smaller question.", delivery: "Ask Copilot again." })[item.kind] ?? "Ask Copilot again.";
+        timeout: "Narrow the question in that Copilot chat." })[item.kind] ?? "Retry in that Copilot chat.";
 };
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated. A message that asks for an ID WIRE didn't record: what to give support instead.
@@ -2209,7 +2224,8 @@ export const withCompletion = (facts, said) => { const completion = typeof facts
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 export const unrecordedOf = item => {
     const text = `${item.recorded ?? ""} ${item.kindTitle ?? ""}`;
-    const missing = [item.httpStatus == null && !item.returnedStatuses?.length && !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status", !item.requestId && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
+    const status = item.returnedStatuses?.length ? "call HTTP status" : !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status";
+    const missing = [item.httpStatus == null && status, !item.requestId && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
     return missing.length ? `no ${missing.join(" or ")} recorded` : null;
 };
 
@@ -2427,7 +2443,7 @@ export function guide(tool, input, result) {
             ...(extra.finding && { finding: extra.finding, overall: result.problemLine ?? result.overall }),
             opening: `${extra.finding ?? result.overall} ${extra.reading.interpretation}` }) };
     if (structured && out.reading) out.reading.rule = "Use the opening or partsReading once as the scope. Do not add a separate preface. Use only recorded operations and services in reproduction steps. Put any offer before the final JSON.";
-    if (updateAnswer) out.reply = "Post `answer` verbatim as an ordinary message now, including any commands. Don't run them. Only then close with `closingSentence`.";
+    if (updateAnswer) out.reply = "Post `answer` verbatim as an ordinary message now, including any commands, with no tool call. Don't run them. Only then close with `closingSentence`.";
     if (typeof out.answerBlock === "string" && extra.reading?.interpretation && !(tool === "wire_query" && result.asked)) out.answerBlock = findingFirst(out.answerBlock, extra.reading.interpretation);
     if (scopedDeck) {
         const support = out.answerBlock ?? [say?.phrases?.overall && `Overall, ${say.phrases.overall}.`, out.reading?.interpretation].filter(Boolean).join(" ");

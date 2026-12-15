@@ -70,6 +70,10 @@ If you found something countable that WIRE doesn't show, such as a time cluster,
 
 Present with `wire-visualize`: percentage first, then the count in parentheses. Failures across a period always include a chart: draw the result's `chart` exactly when it has one. Each call's `evidenceUrl` holds the `/request?record=…` view for the WIRE canvas.
 
+**Advice after a diagnosis:** Answer the person’s decision, not the whole earlier investigation. For each relevant Work IQ problem, keep the recorded next step and its conditions with the evidence link and any Work IQ request ID. A retry belongs in the original Copilot chat, not WIRE. A reported access problem and a service error can need different actions. Do not file anything or ask the person to report a WIRE bug.
+
+For a follow-up about what Copilot recorded, put its plain failure category and stage beside the Work IQ reason. A status on a returned entry is not the call’s status. Use start times for sequence, not list positions. A later call to the same tool is not necessarily the same operation.
+
 **A report to act on:** when the user asks for a report of failures for filing bugs, tickets or evals, also load `wire-reports` and write it in its engineering-report format, ending with the `json` block.
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.

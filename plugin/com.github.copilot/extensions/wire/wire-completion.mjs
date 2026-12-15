@@ -38,7 +38,7 @@ const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the compl
 const REPLY_TURN = ANSWER_TURN.slice(LOOKUP_FIRST.length).replace(/^Once you have the evidence, return/, "Now return");
 // The WIRE agent opened the WIRE panel and hasn't replied: the panel isn't a reply, and a step the user takes there belongs in it.
 export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply: the user sees only your messages. Otherwise your next step is an ordinary message to the user "
-    + "with everything this answer gives them, including any step they take in WIRE, with no tool call in that response. In autopilot, task_complete comes on the next turn "
+    + "with everything this answer gives them, including any step they take in WIRE, with no tool call in that response. For an app update, name **Update and restart** in the reply, not just its location. In autopilot, task_complete comes on the next turn "
     + "with one sentence that says nothing the reply doesn't.";
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
@@ -58,6 +58,7 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
     + "however short the question. Send it with no tool call in the same response. Only a question asked as yes or no starts with the block's Yes or No; any other question (what, how much, which, show, write) never opens with Yes, No or \"No:\", but with what was asked for. Every link the block has stays a link in the reply. "
     + "State only shares and rates WIRE gave (its `say` phrases and ready text), labelled as WIRE labels them; never work out a share of your own. Each is percentage first with the count in parentheses (\"65% (13 of 20)\"), never the count first, and never a count of failures without its rate (\"18 calls failed\"). "
     + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, no line about what wasn't applied, filtered, checked or compared (never \"WIRE didn't compare this with…\"), nothing about a chart you don't draw, and each caveat said once; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
+    + "For follow-up advice, keep each relevant Work IQ failure's own action, conditions, support ID and evidence link. Address the person directly. A count of calls is not a count of requests. "
     + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
     + SAVED_TRUSTED;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
@@ -258,7 +259,7 @@ export function createCompletionGuard() {
                         : deckFinding && result.answerBlock?.includes(deckFinding) ? [result.period.label, deckFinding]
                         : toolName === "wire_search" && result.found ? [result.found]
                         : toolName === "wire_suggest_prompts" && result.promptsBlock ? [result.promptsBlock]
-                        : toolName === "wire_update" && result.updated === false && result.to && result.answer === closing && !result.answer.includes("\n") ? [result.answer]
+                        : toolName === "wire_update" && result.updated === false && result.to && result.answer && !result.answer.includes("\n") ? [result.answer]
                         : result.finding && closing === result.finding ? [result.finding]
                         : result.opening && closing === result.opening ? [result.opening] : null;
                 }
@@ -273,6 +274,9 @@ export function createCompletionGuard() {
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
                 if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
+                else if (toolName === "wire_query" && sent?.linkReply)
+                    pending = "Reply now with `linkReply` intact, including the clickable Markdown link. Do not open a panel or announce an opening. Include any unreadChats and updateNote. End the message without a tool call; a closing summary cannot deliver the link.";
+                else if (toolName === "wire_update" && sent?.reply && sent.answer && !sent.question) pending = sent.reply;
                 else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
@@ -320,7 +324,7 @@ export function createCompletionGuard() {
         // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
         // nothing, use the result's closingSentence. Otherwise use only a finding already posted for this question.
         preToolUse({ toolName, toolArgs }) {
-            if (toolName !== "task_complete" || !wireTurn || !closing) return undefined;
+            if (toolName !== "task_complete" || !wireTurn || !closing || !replies.trim()) return undefined;
             const complete = proof?.every(line => replies.includes(line));
             return complete || hollow(toolArgs?.summary) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },

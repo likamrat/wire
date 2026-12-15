@@ -100,7 +100,9 @@ export function calendarWeek(name, input, words, evidence) {
         const down = /\b(worse|declin\w*|drop\w*|fell|decreas\w*)\b/i.test(words), up = /\b(better|improv\w*|rose|increas\w*)\b/i.test(words);
         if (down !== up && /\b(which|most|largest|biggest|rank\w*)\b/i.test(words)) input = { ...input, movement: down ? "largestDecline" : "largestRise" };
     }
-    if (name === "wire_query" && /\b(link|url)\b/i.test(words ?? "") && !/\b(and|also|chart|breakdown|compare|how|why|list|summari[sz]e)\b/i.test(words)) input = { ...input, linkOnly: true };
+    if (name === "wire_query" && /\b(link|url)\b/i.test(words ?? "")
+        && !/\b(and|also|chart|breakdown|compare|how|why|list|summari[sz]e|summary|percent(age)?|rates?|counts?|totals?|which|when|what (failed|worked|happened))\b/i.test(words))
+        input = { ...input, linkOnly: true };
     if (name === "wire_query" && /\bthis week\b/i.test(words ?? "")) input = { ...input, currentWeek: true };
     if (name === "wire_query" && words && scopedDeckRequest(words)) input = { ...input, scopedDeck: true };
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
