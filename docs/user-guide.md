@@ -594,8 +594,9 @@ Choose **Tokens** in the reader. **Token usage** starts with the prompt's
 - **Input unavailable** means WIRE can't separate this prompt's part. Hover over
   or tab to the **?** beside it to see why.
 
-It also shows where the input came from, what isn't counted and how the output
-splits into the final answer and working steps.
+The period total in Analyze includes all the input and output for matching
+interactions with a verified count. It can be larger even for one interaction
+because it includes earlier conversation the model read again.
 
 <img src="images/interaction-tokens.png" alt="The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers." width="523">
 
@@ -631,8 +632,11 @@ reads the result and writes the answer. Each call sends the whole conversation
 again, so WIRE counts **Input** as how much each call grew from the one before
 it, starting from the last call before your prompt.
 
-- **Counted:** your message and attachments, one line per Work IQ tool such as
-  **workiq-fetch results**, and **Other tools and context**.
+- **Counted:** your message and attachments, Work IQ results such as
+  **workiq-fetch results**, and **Other tools and context**. If one model
+  request started several Work IQ tools, their results can share a line.
+  The number applies to the group once. WIRE can't divide it among the
+  tools or reconstruct the returned text from the count.
 - **Not counted:** the conversation each call re-reads, setup or conversation
   sent again when Copilot's cache expired, and Copilot's own replies read by
   its next call (they're in **Output**). A call smaller than the one before it
@@ -655,9 +659,9 @@ questions from a meeting:
 | Total | | | 3,600 | 950 |
 
 The reader shows an input of 3,600 and an output of 950, even if the cache
-expired and call 1 sent all 20,600 tokens again. When the call before your
-prompt is missing or has no count, it shows **Input unavailable**, with the
-reason behind its **?**. See
+expired and call 1 sent all 20,600 tokens again. If WIRE can't separate the
+new input from the earlier conversation, it shows **Input unavailable**.
+The **?** explains why. WIRE can still show the recorded output. See
 [The call before a prompt](collection.md#the-call-before-a-prompt).
 
 ### Prompt sender
