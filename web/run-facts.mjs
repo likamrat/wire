@@ -216,24 +216,30 @@ export function createRunFacts() {
     function switchReading(event) {
         const by = event.cause ? "Copilot" : event.source ? SWITCH_BY[event.source] ?? `“${words(event.source)}”` : null;
         const effort = event.effortTo && event.effortTo !== event.effortFrom ? `, effort ${event.effortFrom ? `${event.effortFrom} → ` : ""}${event.effortTo}` : "";
-        return { at: event.at, eventId: event.eventId, from: event.from ?? null, to: event.to ?? null, cause: event.cause ?? null, source: event.source ?? null,
+        const subject = event.scope === "sub-agent" ? `Model for sub-agent ${event.agentName ?? "(name not recorded)"}`
+            : event.beforeRequest ? "Before this request, model" : "Model";
+        return { at: event.at, eventId: event.eventId, scope: event.scope, agentName: event.agentName ?? null,
+            from: event.from ?? null, to: event.to ?? null, effortFrom: event.effortFrom ?? null, effortTo: event.effortTo ?? null,
+            cause: event.cause ?? null, source: event.source ?? null,
             beforeRequest: event.beforeRequest === true, by: by ?? "not recorded",
-            text: `${event.beforeRequest ? "Before this request, model" : "Model"} switched ${event.from ? `from ${event.from} ` : ""}to ${event.to ?? "an unrecorded model"}${effort}`
+            text: `${subject} switched ${event.from ? `from ${event.from} ` : ""}to ${event.to ?? "an unrecorded model"}${effort}`
                 + `${event.cause ? ` (${CAUSE_TEXT[event.cause] ?? words(event.cause)})` : ""}${by ? `, by ${by}` : ", by whom not recorded"}` };
     }
     const TRIGGER_TEXT = { threshold: "the chat was getting full", context_limit_retry: "the model said the chat was too long", manual: "you asked",
         memory_pressure: "Copilot was low on memory", model_switch: "the new model has a smaller context" };
     function trimReading(event) {
+        const details = { at: event.at, eventId: event.eventId, kind: event.kind, scope: event.scope, agentName: event.agentName ?? null,
+            preTokens: event.preTokens ?? null, postTokens: event.postTokens ?? null, tokensRemoved: event.tokensRemoved ?? null };
         const sizes = event.preTokens !== undefined && event.postTokens !== undefined
             ? `${event.preTokens.toLocaleString("en-US")} → ${event.postTokens.toLocaleString("en-US")} tokens`
             : event.tokensRemoved !== undefined ? `${event.tokensRemoved.toLocaleString("en-US")} tokens removed` : null;
         const who = event.scope === "sub-agent" ? ` in ${event.agentName ? `sub-agent ${event.agentName}` : "a sub-agent"}` : "";
-        if (event.kind === "truncation") return { at: event.at, eventId: event.eventId, kind: event.kind, scope: event.scope,
+        if (event.kind === "truncation") return { ...details,
             text: `Copilot cut older messages${who} to fit${sizes ? ` (${sizes})` : ""}` };
         const why = event.trigger ? ` because ${TRIGGER_TEXT[event.trigger] ?? `“${words(event.trigger)}”`}` : "";
         const result = event.success === false ? `, but it failed${event.failureReason ? ` (${event.failureReason})` : ""}` : event.success === undefined ? ", with no completion recorded" : "";
-        return { at: event.at, eventId: event.eventId, kind: event.kind, scope: event.scope, success: event.success ?? null, trigger: event.trigger ?? null,
-            text: `Copilot summarized the chat history${who}${why}${sizes && event.success !== false ? ` (${sizes})` : ""}${result}` };
+        return { ...details, success: event.success ?? null, trigger: event.trigger ?? null,
+            text: `Copilot ${event.success ? "summarized" : "tried to summarize"} the chat history${who}${why}${sizes && event.success ? ` (${sizes})` : ""}${result}` };
     }
 
     // The trims that actually shortened history, for patterns such as "history trimmed, then the same data fetched again".
@@ -310,9 +316,11 @@ export function createRunFacts() {
     function rowRunFacts(record) {
         const run = runReading(record);
         if (!run.kept) return { kept: false };
-        return { kept: true, complete: run.complete, ending: { kind: run.ending.kind, actor: run.ending.actor, text: run.ending.text },
+        const unresolved = run.trims.some(trim => trim.scope === "main" && trim.kind === "compaction" && trim.success === null);
+        return { kept: true, complete: run.complete && !unresolved, ending: { kind: run.ending.kind, actor: run.ending.actor, text: run.ending.text },
             endedBy: { actor: run.endedBy.actor, text: run.endedBy.text },
-            trimmedMain: run.trims.some(trim => trim.scope === "main" && trim.success !== false), modelSwitched: run.modelSwitches.length > 0 };
+            trimmedMain: run.trims.some(trim => trim.scope === "main" && (trim.kind === "truncation" || trim.success === true)),
+            modelSwitched: run.modelSwitches.some(change => change.scope === "main" && change.from !== change.to) };
     }
 
     // A period's reading over Analyze's tool rows (each carries `runFacts` from rowRunFacts and `agent` from callAgentReading).
@@ -347,7 +355,7 @@ export function createRunFacts() {
     const EFFORT_PLAIN = {
         "not-recorded": "Not recorded: Copilot's record of the model request behind this call has no effort level",
         unreadable: "Not readable: Copilot recorded an effort level WIRE can't read for the model request behind this call",
-        "not-kept": "Not kept: WIRE saved this model request before it kept effort. It's added from the chat's history while it's still on this computer",
+        "not-kept": "Not kept: WIRE saved this model request before it kept effort",
         conflicting: "Conflicting: WIRE has different records of the model request behind this call, so it shows none",
     };
     const UNLINKED_PLAIN = {

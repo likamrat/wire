@@ -99,6 +99,8 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     assert.equal(one.errors[0].serviceRequestId, "svc-1");
     assert.deepEqual(one.modelSwitches.map(change => [change.from, change.to, change.by]), [["model-a", "model-b", "you"]]);
     assert.deepEqual(one.trims.map(trim => [trim.kind, trim.scope, trim.success]), [["compaction", "main", true]], "a start and its completion are one trim");
+    assert.deepEqual(one.trims.map(trim => [trim.at, trim.preTokens, trim.postTokens, trim.tokensRemoved]),
+        [[byPrompt.get("p1").runFacts.events.find(e => e.eventId === "trim-end").at, 150000, 30000, 120000]]);
     assert.deepEqual(historyTrims(byPrompt.get("p1")), { version: 1, complete: true,
         events: [{ eventId: "trim-end", at: byPrompt.get("p1").runFacts.events.find(e => e.eventId === "trim-end").at, kind: "compaction", scope: "main" }] });
     const trimAt = Date.parse(historyTrims(byPrompt.get("p1")).events[0].at);
@@ -106,6 +108,7 @@ test("collection keeps how each request ended, who ended it, trims, model switch
 
     assert.deepEqual([two.ending.kind, two.endedBy.actor], ["stopped", "you"]);
     assert.deepEqual(two.trims.map(trim => [trim.kind, trim.scope]), [["truncation", "sub-agent"]]);
+    assert.deepEqual([two.trims[0].tokensRemoved, two.trims[0].preTokens, two.trims[0].postTokens], [500, null, null]);
     assert.deepEqual(historyTrims(byPrompt.get("p2")).events.map(trim => trim.scope), ["sub-agent"], "a sub-agent's trim isn't the main chat's");
     assert.equal(callAgentReading(calls.get("call-3")).text, "Sub-agent Explore");
     assert.equal(callAgentReading(calls.get("call-1")).text, "Main agent (Copilot recorded no agent selection in this chat)");
@@ -130,7 +133,25 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     }
 });
 
-test("a request first read partway is made whole from history still on disk, and with the history gone stays not kept", async t => {
+test("unfinished history summaries and sub-agent switches are not completed main-chat changes", async t => {
+    const events = chat().filter(event => event.id !== "trim-end");
+    const turn = events.find(event => event.id === "sub-turn");
+    events.splice(events.indexOf(turn) + 1, 0, { ...turn, id: "sub-switch", type: "session.model_change",
+        data: { previousModel: "old", newModel: "new", previousReasoningEffort: "high", reasoningEffort: "low", source: "agent" } });
+    const app = await installation(t, events);
+    const { state } = await settle(app);
+    const snapshot = await currentStatePayload(app.context, state);
+    const request = id => snapshot.scenarios.find(record => record.userPrompt.sourceEventId === id).runFactsReading;
+    assert.equal(request("p1").historyTrims.complete, false);
+    assert.equal(snapshot.analytics.rows.find(row => row.toolCallId === "call-1").runFacts.trimmedMain, false);
+    assert.doesNotMatch(request("p1").run.trims[0].text, /summarized the chat history/);
+    const [change] = request("p2").run.modelSwitches;
+    assert.deepEqual([change.scope, change.from, change.to, change.effortFrom, change.effortTo], ["sub-agent", "old", "new", "high", "low"]);
+    assert.match(change.text, /sub-agent/i);
+    assert.equal(snapshot.analytics.rows.find(row => row.toolCallId === "call-6").runFacts.modelSwitched, false);
+});
+
+test("new calls keep their agents without filling an earlier request's missing run facts", async t => {
     const events = chat();
     const app = await installation(t, events.slice(0, events.findIndex(e => e.id === "end-1") + 1));
     const first = await settle(app);
@@ -143,9 +164,11 @@ test("a request first read partway is made whole from history still on disk, and
     await fs.appendFile(app.file, encoded(events.slice(events.findIndex(e => e.id === "end-1") + 1)));
     const second = await settle(app);
     const one = runReading(second.byPrompt.get("p1"));
-    assert.deepEqual([one.kept, one.complete, one.ending.kind], [true, true, "limit"]);
-    assert.deepEqual(one.modelSwitches.map(change => change.to), ["model-b"], "the switch before the upgrade is read back from the chat");
-    assert.equal(historyTrims(second.byPrompt.get("p1")).complete, true);
+    assert.equal(one.kept, false);
+    assert.equal(historyTrims(second.byPrompt.get("p1")), null);
+    assert.equal(callAgentReading(second.calls.get("call-1")).kept, false);
+    assert.equal(callAgentReading(second.calls.get("call-2")).scope, "main");
+    assert.equal(runReading(second.byPrompt.get("p2")).ending.kind, "stopped");
     // The chat's history file is gone: what wasn't kept stays not kept, never none.
     await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => record), importCoverage: second.state.importCoverage }));
     await fs.rm(app.file);
@@ -154,10 +177,9 @@ test("a request first read partway is made whole from history still on disk, and
     assert.equal(historyTrims(byPrompt.get("p1")), null);
 });
 
-test("an interaction saved before WIRE kept run facts gets them from history still on disk, once, the same as a new read", async t => {
+test("available history does not fill missing agents or run facts in older interactions", async t => {
     const app = await installation(t, chat());
     const fresh = await settle(app);
-    const kept = record => ({ runFacts: record.runFacts, agents: record.toolCalls.map(call => [call.toolCallId, call.agentAttribution]) });
     // An older WIRE saved these interactions with no run facts, no agents and no run state for the chat.
     await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => ({ ...record,
         toolCalls: record.toolCalls.map(({ agentAttribution: _a, ...call }) => call) })), importCoverage: fresh.state.importCoverage }));
@@ -165,10 +187,11 @@ test("an interaction saved before WIRE kept run facts gets them from history sti
     const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
     delete index.sources[sourceId].runFactsState;
     await fs.writeFile(indexFile, JSON.stringify(index));
+    const older = await loadBoardState(app.context);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     const { state } = await settle(app);
-    assert.deepEqual(state.evidence.map(kept), fresh.state.evidence.map(kept));
-    assert.equal(runReading(state.evidence.find(record => record.userPrompt.sourceEventId === "p1")).complete, true);
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    assert.deepEqual(state.evidence, older.evidence);
+    assert.ok(state.evidence.every(record => !runReading(record).kept && record.toolCalls.every(call => !callAgentReading(call).kept)));
 });
 
 // Three requests: the main agent loads a plugin skill, then a sub-agent loads its own, then nothing is loaded. One skill is only installed.
@@ -254,7 +277,7 @@ test("a chat WIRE was already reading keeps skill loads only from requests it re
         "with the chat's earlier loads not all kept, a load WIRE still holds is listed and the list isn't claimed complete");
 });
 
-test("updating from the previous release fills skill loads through the once-per-chat read, and corrects what ordinary collection saved meanwhile", async t => {
+test("new skill loads do not fill older requests or turn partial earlier context into a complete list", async t => {
     const events = skillChat(), split = events.findIndex(e => e.id === "p3");
     const app = await installation(t, events.slice(0, split));
     const fresh = await settle(app);
@@ -266,19 +289,20 @@ test("updating from the previous release fills skill loads through the once-per-
     const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
     delete index.sources[sourceId].runFactsState;
     await fs.writeFile(indexFile, JSON.stringify(index));
-    // After the update, the chat goes on before its earlier requests are read again.
+    // A new load belongs to the new request, not to the earlier chat.
+    events.splice(split + 1, 0, { ...events.find(event => event.id === "load-1"), id: "load-3",
+        timestamp: events[split + 1].timestamp, data: { name: "current-skill", source: "sdk", trigger: "context-load" } });
     await fs.appendFile(app.file, encoded(events.slice(split)));
     const collector = await createCollector(app.context, { timers: false });
     t.after(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
     const { byPrompt } = await settle({ ...app, collector });
     const [one, two, three] = ["p1", "p2", "p3"].map(prompt => skillsReading(byPrompt.get(prompt)));
-    assert.deepEqual([one.complete, one.plain.loaded, one.plain.earlier], [true, "wire-analyze (plugin wire, Copilot chose it)", "None earlier in this chat"]);
-    assert.deepEqual([two.complete, two.plain.loaded, two.plain.earlier],
-        [true, "research-notes (your personal skills, loaded with its agent, by sub-agent explore)", "wire-analyze (plugin wire, Copilot chose it)"]);
-    assert.deepEqual([three.complete, three.plain.loaded, three.plain.earlier], [true, "None recorded for this request", "wire-analyze (plugin wire, Copilot chose it)"],
-        "the request saved before the chat was read again gets its earlier loads from that read, complete");
-    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    assert.deepEqual([one.kept, two.kept], [false, false]);
+    assert.deepEqual([three.complete, three.loaded.map(load => [load.skillName, load.source, load.scope])],
+        [true, [["current-skill", "sdk", "main"]]]);
+    assert.deepEqual([three.earlier.complete, three.earlier.loaded.map(load => load.skillName)], [false, ["wire-analyze"]]);
+    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0);
 });
 
 test("an ending that later work superseded isn't the ending, and a final reply is", () => {
@@ -509,6 +533,8 @@ test("each prompt keeps the model and effort of its own first model request, and
     assert.deepEqual(reading("p1").run.modelSwitches, [], "the first prompt ran wholly before the switch");
     assert.deepEqual(reading("p2").run.modelSwitches.map(change => change.text),
         ["Before this request, model switched from gpt-6.1-sol to claude-opus-5.5, effort high → medium, by you"]);
+    assert.deepEqual(["p1", "p2"].map(id => rowRunFacts(byPrompt.get(id)).modelSwitched), [false, true],
+        "the mid-chat change is counted once, with the next request");
 });
 test("a missing effort and a receipt saved without effort stay distinct across checks", async t => {
     const app = await installation(t, effortChat({ firstEffort: null, secondEffort: "high" }));
@@ -525,6 +551,7 @@ test("a missing effort and a receipt saved without effort stay distinct across c
     const before = requestEffortReadings(older.evidence).get(record().scenarioId);
     assert.equal(before.calls.get("call-a").status, "not-kept");
     assert.match(before.calls.get("call-a").plain, /^Not kept:/);
+    assert.doesNotMatch(before.calls.get("call-a").plain, /added from|will add/i);
     assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     const { state } = await settle(app);
     assert.deepEqual(state.evidence, older.evidence);
