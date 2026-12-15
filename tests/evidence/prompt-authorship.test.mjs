@@ -153,7 +153,7 @@ test("a canvas before the direct reference and image notice preserves the exact 
     }
 });
 
-test("source-reference origins survive collection, restart and append, and an older unclear copy is rechecked automatically", async t => {
+test("source-reference origins survive collection, restart and append while an older unclear copy stays unclear", async t => {
     const app = await promptInstallation(t), file = app.sourceFiles[1];
     const human = app.cases.find(item => item.name === "human"), agent = app.cases.find(item => item.name === "enveloped-agent");
     const old = app.cases.find(item => item.name === "imitation"), targets = [human, agent, old];
@@ -193,29 +193,28 @@ test("source-reference origins survive collection, restart and append, and an ol
     await app.runtime().collector.collectNow();
     let state = await loadBoardState(app.context);
     assert.deepEqual(JSON.parse(await readFile(indexFile, "utf8")).sources[app.child].cursor, cursor);
-    // An older rule's unclear sender is rechecked against the original automatically; the source cursor doesn't move.
-    assert.ok((await app.runtime().collector.status()).metrics.lastBytesRead > 0, "A version 8 unclear original is rechecked by the current rule.");
+    assert.equal((await app.runtime().collector.status()).metrics.lastBytesRead, 0);
     const records = targets.map(item => state.evidence.find(record => record.scenarioId === item.scenarioId));
-    const expected = ["user", "agent", "user"];
+    const expected = ["user", "agent", "unknown"];
     const model = buildAssessmentModel(state);
     for (const [i, record] of records.entries()) {
         const author = promptAuthorship.read(record.userPrompt);
         assert.equal(author.actor, expected[i]);
         const detail = model.details.get(model.catalog.find(row => row.scenarioId === record.scenarioId).interactionRef);
         assert.deepEqual(detail.interaction.message.authorship, author);
-        assert.equal(promptAuthorship.display(record.userPrompt).label, expected[i] === "user" ? "Human prompt" : "Agent prompt");
+        assert.equal(promptAuthorship.display(record.userPrompt).label, ["Human prompt", "Agent prompt", "Prompt"][i]);
     }
-    assert.deepEqual(records[2].userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
-    assert.equal(records[2].userPrompt.authorshipVersion, promptAuthorship.version);
+    assert.deepEqual(records[2].userPrompt.authorship, historical);
+    assert.equal(records[2].userPrompt.authorshipVersion, 8);
     for (const actor of ["user", "agent"]) {
         const filtered = buildActivityAnalytics(records, { filters: { scope: "all", promptAuthors: [actor] } });
         assert.deepEqual(filtered.rows.map(row => row.scenarioId).sort(), records.filter((_, i) => expected[i] === actor).map(r => r.scenarioId).sort());
     }
-    assert.deepEqual(createPercentageCharts({ authorship: promptAuthorship }).authorUsage(records).rows.map(row => row.count), [2, 1, 0]);
+    assert.deepEqual(createPercentageCharts({ authorship: promptAuthorship }).authorUsage(records).rows.map(row => row.count), [1, 1, 1]);
     const date = events.find(event => event.id === human.promptId).timestamp.slice(0, 10);
     const trends = buildTrends(state, { expectedRevision: state.revision, from: date, to: date, filters: {},
         timeContext: { timeZone: "UTC", locale: "en-US" } }, { records });
-    assert.deepEqual(trends.totals.values.authors.map(row => row.count), [2, 1]);
+    assert.deepEqual(trends.totals.values.authors.map(row => row.count), [1, 1]);
 
     const exports = createExportController(app.context);
     const preview = await exports.preview("source-reference-proof", undefined, { promptMode: "original", formats: ["json", "markdown"] },
@@ -244,8 +243,8 @@ test("source-reference origins survive collection, restart and append, and an ol
     await app.runtime().collector.collectNow();
     state = await loadBoardState(app.context);
     const previous = state.evidence.find(record => record.scenarioId === old.scenarioId);
-    assert.deepEqual(previous.userPrompt.authorship, { actor: "user", basis: "host-direct-input" }, "A retained older copy doesn't revert the rechecked sender.");
-    assert.equal(previous.userPrompt.authorshipVersion, promptAuthorship.version);
+    assert.deepEqual(previous.userPrompt.authorship, historical);
+    assert.equal(previous.userPrompt.authorshipVersion, 8);
     assert.ok(previous.toolCalls.some(call => call.toolCallId === "invented-old-late-call"));
     const later = state.evidence.find(record => record.userPrompt.sourceEventId === laterId);
     assert.deepEqual(later.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
@@ -255,7 +254,7 @@ test("source-reference origins survive collection, restart and append, and an ol
     assert.doesNotMatch(JSON.stringify(state.evidence), /app_user_message_source_json/);
 });
 
-test("a follow-up copy that never started a group of its own is rechecked from its original", async t => {
+test("a saved follow-up copy that never started a group of its own is not read again", async t => {
     const app = await promptInstallation(t), file = app.sourceFiles[1];
     const events = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     const human = app.cases.find(item => item.name === "human");
@@ -292,13 +291,10 @@ test("a follow-up copy that never started a group of its own is rechecked from i
         }
         await writeFile(checkpointFile, JSON.stringify(checkpoint));
     });
-    assert.deepEqual(copies(await loadBoardState(app.context)).map(prompt => promptAuthorship.read(prompt).actor), ["unknown", "unknown"]);
+    const saved = copies(await loadBoardState(app.context));
+    assert.deepEqual(saved.map(prompt => promptAuthorship.read(prompt).actor), ["unknown", "unknown"]);
     await app.runtime().collector.collectNow();
-    for (const prompt of copies(await loadBoardState(app.context))) {
-        assert.deepEqual(prompt.authorship, { actor: "user", basis: "host-unmarked-input" });
-        assert.equal(prompt.authorshipVersion, promptAuthorship.version);
-        assert.equal(promptAuthorship.senderProblem(prompt), null);
-    }
+    assert.deepEqual(copies(await loadBoardState(app.context)), saved);
 });
 
 test("host source, not user.message role or text, identifies the prompt author", () => {
@@ -787,7 +783,7 @@ async function makeOldCheckpoint(app) {
     });
 }
 
-test("an existing retained kickoff gains author metadata without rewinding cursors, changing membership or rewriting frozen reports", async t => {
+test("an existing retained kickoff keeps its saved author, cursors, membership and frozen reports", async t => {
     const app = await promptInstallation(t);
     await makeOldCheckpoint(app);
     const before = await loadBoardState(app.context), originalFiles = await Promise.all(app.sourceFiles.map(file => readFile(file)));
@@ -802,10 +798,7 @@ test("an existing retained kickoff gains author metadata without rewinding curso
     assert.match(preview.previewHtml, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
     await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context), afterIndex = JSON.parse(await readFile(indexPath, "utf8"));
-    assert.deepEqual(after.evidence.find(record => record.scenarioId === app.cases[0].scenarioId).userPrompt.authorship,
-        { actor: "agent", basis: "parent-kickoff" });
-    assert.deepEqual(after.evidence.find(record => record.scenarioId === app.cases.find(item => item.name === "human").scenarioId).userPrompt.authorship,
-        { actor: "user", basis: "host-direct-input" }, "Recover the original host envelope, never default stripped retained metadata");
+    assert.deepEqual(after.evidence, before.evidence);
     for (const record of after.evidence) {
         const previous = before.evidence.find(value => value.scenarioId === record.scenarioId);
         assert.equal(record.userPrompt.text, previous.userPrompt.text);
@@ -816,13 +809,14 @@ test("an existing retained kickoff gains author metadata without rewinding curso
     assert.deepEqual(after.deletion, before.deletion);
     assert.deepEqual(await Promise.all(frozenFiles.map(file => readFile(file))), frozenBytes);
     assert.deepEqual(await Promise.all(app.sourceFiles.map(file => readFile(file))), originalFiles);
-    assert.ok(afterIndex.metrics.lastBytesRead > 0 && afterIndex.metrics.lastBytesRead <= TAIL_LIMITS.cycleBytes);
+    assert.equal((await app.runtime().collector.status()).metrics.lastBytesRead, 0);
     await app.runtime().collector.collectNow();
     assert.equal((await app.runtime().collector.status()).metrics.lastBytesRead, 0, "Unchanged logs are not scanned again for already-qualified origins");
     const newPreview = await exports.preview("invented-panel", undefined, { promptMode: "original", formats: ["html"] },
         { kind: "selected", scenarioIds: [app.cases[0].scenarioId], revision: (await loadBoardState(app.context)).revision });
     const heading = newPreview.previewHtml.match(/<h4\b[^>]*data-prompt-actor="agent"[^>]*>([^]*?)<\/h4>/);
-    assert.equal(heading?.[1].replace(/<[^>]+>/g, "").trim(), "Agent prompt");
+    assert.equal(heading, null);
+    assert.match(newPreview.previewHtml, /WIRE couldn(?:'|&#39;)t read who sent this prompt/);
 });
 
 test("missing original creator history never invents the legacy kickoff author", async t => {
@@ -833,15 +827,15 @@ test("missing original creator history never invents the legacy kickoff author",
     const state = await loadBoardState(app.context);
     assert.equal(promptAuthorship.read(state.evidence.find(record => record.scenarioId === app.cases[0].scenarioId).userPrompt).actor, "unknown");
     const index = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8"));
-    assert.equal(index.sources[app.child].promptQualification.reason, "creator-history-missing");
+    assert.equal(index.sources[app.child].promptQualification, undefined);
     await app.runtime().collector.collectNow();
     assert.equal((await app.runtime().collector.status()).metrics.lastBytesRead, 0);
     await rename(app.sourceFiles[0] + ".missing", app.sourceFiles[0]);
     await app.runtime().collector.collectNow();
-    assert.equal(promptAuthorship.read((await loadBoardState(app.context)).evidence.find(record => record.scenarioId === app.cases[0].scenarioId).userPrompt).actor, "agent");
+    assert.equal(promptAuthorship.read((await loadBoardState(app.context)).evidence.find(record => record.scenarioId === app.cases[0].scenarioId).userPrompt).actor, "unknown");
 });
 
-test("old completed classifier lookups do not strand exact image and system records or rescan after qualification", async t => {
+test("old completed classifier lookups never trigger rescan of exact image and system records", async t => {
     const app = await promptInstallation(t);
     const file = app.sourceFiles[1];
     const events = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
@@ -873,10 +867,11 @@ test("old completed classifier lookups do not strand exact image and system reco
     });
     await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context);
-    assert.deepEqual(after.evidence.find(record => record.scenarioId === human.scenarioId).userPrompt.authorship,
+    assert.deepEqual(before.evidence.find(record => record.scenarioId === human.scenarioId).userPrompt.authorship,
         { actor: "user", basis: "host-direct-input" });
-    assert.deepEqual(after.evidence.find(record => record.scenarioId === system.scenarioId).userPrompt.authorship,
+    assert.deepEqual(before.evidence.find(record => record.scenarioId === system.scenarioId).userPrompt.authorship,
         { actor: "agent", basis: "host-system" });
+    assert.deepEqual(after.evidence, old.evidence);
     for (const record of after.evidence) {
         assert.equal(evaluationRecordFingerprint(record), evaluationRecordFingerprint(old.evidence.find(item => item.scenarioId === record.scenarioId)));
     }
@@ -887,7 +882,7 @@ test("old completed classifier lookups do not strand exact image and system reco
     assert.equal((await app.runtime().collector.status()).metrics.lastBytesRead, 0);
 });
 
-test("author-only recovery preserves the full fingerprint and absent Graph field through late replay and restart", async t => {
+test("saved author gaps preserve the full fingerprint and absent Graph field through late replay and restart", async t => {
     const app = await promptInstallation(t);
     const human = app.cases.find(row => row.name === "human");
     await app.runtime().collector.collectNow();
@@ -903,8 +898,7 @@ test("author-only recovery preserves the full fingerprint and absent Graph field
     const recovered = (await loadBoardState(app.context)).evidence.find(row => row.scenarioId === human.scenarioId);
     assert.equal(evaluationRecordFingerprint(recovered), fingerprint);
     assert.equal(Object.hasOwn(recovered, "graphActivities"), false);
-    assert.deepEqual(recovered, { ...before, userPrompt: { ...before.userPrompt,
-        authorship: { actor: "user", basis: "host-direct-input" }, authorshipVersion: promptAuthorship.version } });
+    assert.deepEqual(recovered, before);
     await app.restart();
     await app.runtime().collector.collectNow();
     assert.deepEqual((await loadBoardState(app.context)).evidence.find(row => row.scenarioId === human.scenarioId), recovered);
@@ -992,7 +986,7 @@ test("author corrections still merge explicit empty Graph and genuinely new Grap
     }
 });
 
-test("a sparse saved start receives its matching late completion and author through collection and restart", async t => {
+test("a sparse saved start receives its matching late completion without a new author through collection and restart", async t => {
     const app = await promptInstallation(t), human = app.cases.find(item => item.name === "human"), file = app.sourceFiles[1];
     const rows = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     const end = rows.find(row => row.type === "tool.execution_complete" && row.data.toolCallId === human.callId);
@@ -1010,7 +1004,7 @@ test("a sparse saved start receives its matching late completion and author thro
         await app.runtime().collector.collectNow();
         const saved = await loadBoardState(app.context);
         const target = saved.evidence.find(row => row.scenarioId === record.scenarioId);
-        assert.deepEqual(target.userPrompt, record.userPrompt);
+        assert.deepEqual(target.userPrompt, { ...record.userPrompt, authorship: { actor: "unknown", basis: "invalid-source" }, authorshipVersion: 4 });
         assert.deepEqual(target.toolCalls, [{ ...savedStart, completionEventId: end.id, completedAt: end.timestamp,
             durationMs: Date.parse(end.timestamp) - Date.parse(savedStart.startedAt), reportedOutcome: "succeeded", toolSucceeded: true,
             // The late completion is the original entry, so Copilot's own call facts come with it; this one recorded none.
@@ -1051,8 +1045,9 @@ test("qualified mode-free authors survive a stale checkpoint and late activity w
     await app.runtime().collector.collectNow();
     const qualified = await loadBoardState(app.context);
     const corrected = qualified.evidence.find(row => row.scenarioId === human.scenarioId).userPrompt;
-    assert.deepEqual(corrected.authorship, { actor: "user", basis: "host-direct-input" });
-    assert.equal(corrected.authorshipVersion, promptAuthorship.version);
+    assert.deepEqual(before.evidence.find(row => row.scenarioId === human.scenarioId).userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+    assert.deepEqual(corrected.authorship, { actor: "unknown", basis: "invalid-source" });
+    assert.equal(corrected.authorshipVersion, 4);
     const index = JSON.parse(await readFile(indexFile, "utf8"));
     await app.restart();
     await appendFile(file, JSON.stringify({ id: randomUUID(), type: "tool.execution_complete",
@@ -1126,7 +1121,7 @@ test("manual Graph scan cannot promote an agent-created first prompt whose creat
     assert.deepEqual(retained.userPrompt.authorship, { actor: "unknown", basis: "missing-source" });
     const indexFile = path.join(app.context.dataDir, "collector", "index.json");
     const index = JSON.parse(await readFile(indexFile, "utf8"));
-    assert.equal(index.sources[app.child].promptQualification.reason, "creator-history-missing");
+    assert.equal(index.sources[app.child].promptQualification, undefined);
     const source = (await discoverSources(app.config)).roster.find(row => row.sessionId === app.child);
     const since = new Date(Date.now() - 86400000).toISOString(), until = new Date().toISOString();
     const inventoryPath = path.join(app.root, "invented-inventory.json");

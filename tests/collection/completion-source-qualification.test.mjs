@@ -312,7 +312,7 @@ test("a completion whose read back begins inside its large hook still finds the 
     assert.deepEqual([call.reportedOutcome, call.completionEventId], ["succeeded", "completion"]);
 });
 
-test("after an update that accepts more, ordinary collection restores a saved call without a result once, with no new history", async t => {
+test("after an update a missing result stays unknown without a new completion", async t => {
     const app = await installation(t, newerCopilot(sourceEvents({ server: "cc-invented" })), { managed: true });
     const { call: collected } = await finish(app);
     assert.equal(collected.reportedOutcome, "succeeded");
@@ -323,22 +323,21 @@ test("after an update that accepts more, ordinary collection restores a saved ca
         ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
     importCoverage: initial.importCoverage }));
     const indexFile = path.join(app.context.dataDir, "collector", "index.json"), index = JSON.parse(await fs.readFile(indexFile, "utf8"));
-    assert.equal(index.sources[sourceId].completionQualification, 2);
+    const saved = (await loadBoardState(app.context)).evidence;
     delete index.sources[sourceId].completionQualification;
     await fs.writeFile(indexFile, JSON.stringify(index));
     const before = await fs.stat(app.file);
     await app.restart();
-    const { call: restored, reads } = await finish(app);
-    assert.deepEqual(restored, collected);
-    assert.ok(reads[0].metrics.lastBytesRead >= before.size, "The chat was read again from its start");
-    assert.equal(JSON.parse(await fs.readFile(indexFile, "utf8")).sources[sourceId].completionQualification, 2);
-    // Once is enough: an unchanged chat is not read again, even if a call were still without a result.
+    const { state, reads } = await finish(app);
+    assert.deepEqual(state.evidence, saved);
+    assert.equal(reads[0].metrics.lastBytesRead, 0);
+    assert.deepEqual(JSON.parse(await fs.readFile(indexFile, "utf8")).sources[sourceId].cursor, index.sources[sourceId].cursor);
     assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     assert.deepEqual((await fs.stat(app.file)).mtimeMs, before.mtimeMs);
 });
 
 // As on two real Oct chats: a saved blob call whose result an older reader skipped, now older than the collection window.
-test("after an update, ordinary collection restores a saved call from before the collection window once, with no Check or Confirm", async t => {
+test("an older completion qualification marker does not reopen a saved call before the window", async t => {
     const app = await installation(t, newerCopilot(sourceEvents({ server: "cc-invented", ago: 10 * 86400000 })), { managed: true });
     const { call: collected } = await finish(app);
     assert.equal(collected.reportedOutcome, "succeeded");
@@ -353,15 +352,17 @@ test("after an update, ordinary collection restores a saved call from before the
     const indexFile = path.join(app.context.dataDir, "collector", "index.json"), index = JSON.parse(await fs.readFile(indexFile, "utf8"));
     index.sources[sourceId].completionQualification = 1;
     await fs.writeFile(indexFile, JSON.stringify(index));
+    const saved = (await loadBoardState(app.context)).evidence;
     await app.restart();
-    const { call: restored, state } = await finish(app);
-    assert.deepEqual(restored, collected);
+    const { state, reads } = await finish(app);
+    assert.deepEqual(state.evidence, saved);
+    assert.equal(reads[0].metrics.lastBytesRead, 0);
     assert.deepEqual(state.evidence.map(record => record.scenarioId), initial.evidence.map(record => record.scenarioId), "Nothing is added from those dates");
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
 });
 
 // As on real Dec 1-2 chats: an older decoder saved these failed calls as code "failure" with an unreadable reason.
-test("after an update, ordinary collection fills in a failed call's reason an older decoder dropped, once, and only while its history exists", async t => {
+test("new errors keep their reasons and older failures stay unchanged with or without the original history", async t => {
     const now = Date.now() - 60000, at = ms => new Date(now + ms).toISOString();
     const failed = message => ({ events: [
         { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
@@ -394,8 +395,8 @@ test("after an update, ordinary collection fills in a failed call's reason an ol
             importCoverage: initial.importCoverage }));
         await app.restart();
         const { call: restored } = await finish(app);
-        assert.deepEqual(restored, collected);
-        assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+        assert.deepEqual(restored, dropped(collected));
+        assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     }
     // Without its history the call keeps what was saved, and the card keeps saying the reason wasn't saved.
     const app = await installation(t, failed(batch), { managed: true });
@@ -411,7 +412,7 @@ test("after an update, ordinary collection fills in a failed call's reason an ol
     assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], saved);
 });
 
-test("after an update, ordinary collection adds Work IQ's request ID to a failed call saved before WIRE kept it, and records the outcome", async t => {
+test("Work IQ request IDs are captured on new failures only", async t => {
     const now = Date.now() - 60000, at = ms => new Date(now + ms).toISOString(), requestId = "500e97db-b7ab-4e78-bac6-a51a040a1adf";
     const message = "MCP server 'cc-invented': " + JSON.stringify({ response: null, conversationId: "invented", error: "Tenant source policy could not be loaded.",
         errorCode: "PolicyUnavailable", recoveryAction: "None", requestId });
@@ -434,18 +435,18 @@ test("after an update, ordinary collection adds Work IQ's request ID to a failed
         importCoverage: initial.importCoverage }));
     await app.restart();
     const { call: restored } = await finish(app);
-    assert.deepEqual(restored, collected);
+    assert.deepEqual(restored, strip(collected));
     const index = JSON.parse(await fs.readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8"));
-    assert.deepEqual(index.sources[sourceId].failureReasonRead.restored, ["call"]);
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
-    // An older decoder's other summary fields stay as saved; the matching error still takes its request ID.
+    assert.equal(index.sources[sourceId].failureReasonRead, undefined);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
+    // An older decoder's summary and request ID stay as saved.
     await app.collector.close();
     const older = call => ({ ...strip(call), failureEvidence: { ...strip(call.failureEvidence), code: "failure", reason: "error-details-excluded" } });
     await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(older) })),
         importCoverage: initial.importCoverage }));
     await app.restart();
     const { call: traced } = await finish(app);
-    assert.deepEqual(traced, { ...older(collected), failureEvidence: { ...older(collected).failureEvidence, diagnostic: collected.failureEvidence.diagnostic } });
+    assert.deepEqual(traced, older(collected));
     // A saved error that reads back differently is left as saved.
     await app.collector.close();
     const changed = call => ({ ...strip(call), failureEvidence: { ...strip(call.failureEvidence),
@@ -458,7 +459,7 @@ test("after an update, ordinary collection adds Work IQ's request ID to a failed
     assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], saved);
 });
 
-test("after an update, ordinary collection adds a withheld Work IQ error's entry statuses and codes, once, and nothing else", async t => {
+test("only new withheld Work IQ errors keep entry statuses and codes", async t => {
     const now = Date.now() - 60000, at = ms => new Date(now + ms).toISOString();
     // An invented returned page with a sensitivity marking makes the privacy screen withhold the error.
     const message = "MCP server 'workiq': " + JSON.stringify({ results: [
@@ -485,15 +486,14 @@ test("after an update, ordinary collection adds a withheld Work IQ error's entry
     const before = (await loadBoardState(app.context)).evidence[0];
     await app.restart();
     const { call: restored } = await finish(app);
-    assert.deepEqual(restored.apiResults, collected.apiResults);
-    assert.equal(restored.failureEvidence.code, "InternalServerError");
+    assert.deepEqual(restored, older(collected));
     assert.deepEqual(restored.failureEvidence.diagnostic, collected.failureEvidence.diagnostic, "the error stays withheld");
     const after = (await loadBoardState(app.context)).evidence[0];
     assert.deepEqual({ ...after, toolCalls: [] }, { ...before, toolCalls: [] }, "nothing else in the interaction changes");
     assert.doesNotMatch(JSON.stringify(after), /INVENTED_PRIVATE_PAGE|Highly Confidential|processing response/);
     const index = JSON.parse(await fs.readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8"));
-    assert.deepEqual(index.sources[sourceId].failureReasonRead.restored, ["call"]);
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    assert.equal(index.sources[sourceId].failureReasonRead, undefined);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
 });
 
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {

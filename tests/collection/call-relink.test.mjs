@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { appendFile, readFile, readdir } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promptInstallation, directMessageReference } from "../analyze/prompt-authorship-fixture.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
@@ -12,7 +12,7 @@ import { applyCallRelinks, mergeSamePromptGroups, relinkProofs, relinkTargets } 
 import { createDeletionController } from "../../lib/deletion.mjs";
 
 // Invented history: calls an older WIRE saved without their originating prompt, or under skill instructions it saved as the prompt.
-test("saved calls move once to the prompt Copilot's recorded links name, through restart, without changing frozen reports", { timeout: 90000 }, async t => {
+test("new calls link directly but saved groups never move on restart or append, including frozen reports", { timeout: 90000 }, async t => {
     const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
     await app.runtime().collector.collectNow();
     let clock = Math.max(...(await readFile(file, "utf8")).trim().split("\n").map(line => Date.parse(JSON.parse(line).timestamp)));
@@ -86,31 +86,23 @@ test("saved calls move once to the prompt Copilot's recorded links name, through
     await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context);
     const only = call => { const rows = owner(after, call); assert.equal(rows.length, 1, "Each call lives in exactly one interaction"); return rows[0]; };
-    const a = only(delegatedA);
-    assert.equal(a.scenarioId, ownerA.scenarioId);
-    assert.deepEqual(a.toolCalls.map(c => c.toolCallId), [ownA.toolCallId, delegatedA.toolCallId]);
-    assert.equal(a.toolCalls[1].delegation.taskCallId, spawnA.task);
-    assert.equal(a.promptAssociationEvidence.method, "delegated-task");
-    const b = only(delegatedB);
-    assert.equal(b.scenarioId, `history-${child}-${humanB.id}`);
-    assert.deepEqual(b.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
-    const d = only(viaSkill);
-    assert.equal(d.userPrompt.sourceEventId, humanD.id);
-    assert.equal(d.toolCalls[0].promptLink.promptEventId, humanD.id, "The run's reply links the call; the skill instructions aren't its prompt");
+    assert.equal(owner(current, delegatedA)[0].toolCalls[1].delegation.taskCallId, spawnA.task);
+    assert.deepEqual(owner(current, delegatedB)[0].userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+    assert.equal(owner(current, viaSkill)[0].toolCalls[0].promptLink.promptEventId, humanD.id);
+    assert.deepEqual(after.evidence, before.evidence);
     assert.equal(only(plain).userPrompt.capture.reason, "unlinked", "No recorded link, no move");
-    for (const record of old) assert.ok(!after.evidence.some(r => r.scenarioId === record.scenarioId), "Emptied old groups are gone");
     const savedFacts = call => { const { delegation: _d, promptLink: _l, order: _o, ...facts } = call; return facts; };
     for (const call of [delegatedA, delegatedB, viaSkill]) {
         const prior = before.evidence.flatMap(r => r.toolCalls).find(c => c.toolCallId === call.toolCallId);
         assert.deepEqual(savedFacts(only(call).toolCalls.find(c => c.toolCallId === call.toolCallId)), savedFacts(prior), "Saved call facts are unchanged");
     }
     const callIds = state => state.evidence.flatMap(r => r.toolCalls.map(c => c.toolCallId)).sort();
-    assert.deepEqual(callIds(after), callIds(before), "The move changes interactions, not the call total");
+    assert.deepEqual(callIds(after), callIds(before));
     const interactions = state => new Set(state.evidence.filter(r => r.sourceSessionId === child).map(r => promptAuthorship.interactionIdentity(r))).size;
-    assert.equal(interactions(after), interactions(before) - 1, "The group whose prompt was already saved joins it and is counted once");
+    assert.equal(interactions(after), interactions(before));
     assert.deepEqual(await Promise.all(Object.values(saved.bundle.files).map(path => readFile(path))), frozen);
 
-    // Idempotent: restart, a later read of the same context and new activity leave the moved calls where they are.
+    // Restart and new activity leave the saved calls where they are.
     await app.restart();
     await app.runtime().collector.collectNow();
     const later = prompt("Invented later request."), laterCall = workiq(undefined, randomUUID(), later.data.messageId);
@@ -126,7 +118,7 @@ test("saved calls move once to the prompt Copilot's recorded links name, through
 });
 
 
-// A chat larger than one cycle's read bound, with a sub-agent's call saved in the older unlinked shape and its read left pending.
+// A chat larger than one cycle's read bound with a sub-agent's call saved in the older unlinked shape.
 async function pendingLongChat(t) {
     const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
     await app.runtime().collector.collectNow();
@@ -162,33 +154,27 @@ async function pendingLongChat(t) {
     const pageDir = path.join(app.context.dataDir, "collector", "call-relink");
     const pages = async () => (await readdir(pageDir).catch(() => [])).map(name => path.join(pageDir, name));
     await app.runtime().collector.collectNow();
-    assert.equal((await relinkState()).status, "pending", "One cycle's bound stops the read partway");
-    assert.equal((await pages()).length, 1);
-    assert.equal(owner(await loadBoardState(app.context)).scenarioId, unlinked.scenarioId, "Nothing moves before the whole history is read");
+    assert.equal(await relinkState(), undefined);
+    assert.deepEqual(await pages(), []);
+    assert.equal(owner(await loadBoardState(app.context)).scenarioId, unlinked.scenarioId);
     return { app, human, task, toolCallId, unlinked, owner, relinkState, pages };
 }
 
-test("a chat larger than one cycle's bound is read in text-free pages across cycles before its saved call moves", { timeout: 240000 }, async t => {
-    const { app, human, task, toolCallId, unlinked, owner, relinkState, pages } = await pendingLongChat(t);
-    const kept = await readFile((await pages())[0], "utf8");
-    assert.doesNotMatch(kept, /INVENTED_LONG_CHAT_PROMPT|INVENTED_REPLY_TEXT|INVENTED_ARGUMENT|"content"/, "Pages keep link IDs, never prompt, reply or argument text");
-    for (let n = 0; n < 4 && (await relinkState()).status === "pending"; n++) await app.runtime().collector.collectNow();
-    const after = await loadBoardState(app.context), moved = owner(after);
-    assert.equal((await relinkState()).status, "complete");
-    assert.deepEqual(await pages(), [], "The pages are removed once the read completes");
-    assert.equal(moved.userPrompt.sourceEventId, human.id);
-    assert.equal(moved.userPrompt.text, human.data.content, "The new interaction's prompt text comes from rereading its own page");
-    assert.equal(moved.toolCalls.find(c => c.toolCallId === toolCallId).delegation.taskCallId, task);
-    assert.ok(!after.evidence.some(r => r.scenarioId === unlinked.scenarioId));
+test("a chat larger than one cycle never schedules an extra read for a saved gap", { timeout: 240000 }, async t => {
+    const { app, unlinked, owner, pages } = await pendingLongChat(t);
     await app.restart();
-    await app.runtime().collector.collectNow();
+    assert.equal((await app.runtime().collector.collectNow()).metrics.lastBytesRead, 0);
     const settled = await loadBoardState(app.context);
-    assert.deepEqual([owner(settled).scenarioId, owner(settled).userPrompt, owner(settled).toolCalls], [moved.scenarioId, moved.userPrompt, moved.toolCalls]);
+    assert.deepEqual(owner(settled), unlinked);
     assert.deepEqual(await pages(), []);
 });
 
-test("deleting activity removes a paused relink read, and a chat with nothing left to move drops its pages", { timeout: 240000 }, async t => {
+test("deleting activity removes a paused relink read left by an older version", { timeout: 240000 }, async t => {
     const first = await pendingLongChat(t);
+    const dir = path.join(first.app.context.dataDir, "collector", "call-relink");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "a".repeat(64) + ".json"), JSON.stringify({ sessionId: first.app.child, pages: [null] }));
+    assert.equal((await first.pages()).length, 1);
     const deletion = createDeletionController(first.app.context);
     const preview = await deletion.preview("invented-owner", { scope: "all" });
     assert.equal((await deletion.confirm("invented-owner", { operationId: preview.operationId, confirmed: true })).phase, "complete");
@@ -202,7 +188,7 @@ test("deleting activity removes a paused relink read, and a chat with nothing le
     assert.deepEqual(await second.pages(), [], "No saved call left to move, so the paused read is dropped");
 });
 // The live shape after an older collection linked each unlinked group to the prompt in place: one interaction, several cards.
-test("saved groups that already name the same prompt fold into one card; an unproven call stays put", { timeout: 90000 }, async t => {
+test("saved groups sharing a prompt keep their own membership and still count as one interaction", { timeout: 90000 }, async t => {
     const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
     await app.runtime().collector.collectNow();
     let clock = Math.max(...(await readFile(file, "utf8")).trim().split("\n").map(line => Date.parse(JSON.parse(line).timestamp)));
@@ -230,7 +216,7 @@ test("saved groups that already name the same prompt fold into one card; an unpr
     await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context);
     const grouped = cards(after).map(r => r.toolCalls.map(c => c.toolCallId).sort());
-    assert.deepEqual(grouped.map(calls => calls.length).sort(), [1, 2], "The two linked calls share one card; the unproven one isn't folded");
+    assert.deepEqual(cards(after), cards(before));
     assert.deepEqual(grouped.flat().sort(), callIds.toSorted());
     assert.equal(new Set(cards(after).map(r => promptAuthorship.interactionIdentity(r))).size, 1, "Still one interaction");
     await app.restart();

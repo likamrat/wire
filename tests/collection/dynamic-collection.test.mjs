@@ -309,6 +309,32 @@ for (const namesSteering of [false, true]) test(`history compatibility: a steeri
     assert.equal(separated.find(s => s.userPrompt.sourceEventId === root.id).toolCalls.length, 1);
 });
 
+test("history compatibility: a second steering message and a fresh completion survive a disputed agent marker", async t => {
+    const app = await installation(t), id = app.session(), interactionId = randomUUID();
+    const message = (messageId, delivery) => event("user.message", { interactionId, messageId, delivery, content: `Invented ${messageId}` });
+    const root = message("root", "idle"), one = message("one", "steering"), two = message("two", "steering");
+    const start = call("still-running");
+    const finish = event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: true });
+    const batch = [root, one, start, two, finish];
+    batch.forEach((e, i) => { e.timestamp = new Date(Date.now() - 10000 + i * 100).toISOString(); });
+    const file = await logFor(app, id, batch.slice(0, 3));
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+    const read = async () => (await loadBoardState(app.context)).evidence[0];
+    assert.deepEqual((await read()).followUpPrompts.map(p => p.sourceEventId), [one.id]);
+    await appendFile(file, [two, { ...start, agentId: "another-agent" }, finish].map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    const after = await read();
+    assert.equal(after.toolCalls[0].agentMarkerEvidence, "conflict");
+    assert.equal(after.toolCalls[0].completionEventId, finish.id);
+    assert.equal(after.toolCalls[0].reportedOutcome, "succeeded");
+    assert.deepEqual(after.followUpPrompts.map(p => p.sourceEventId), [one.id, two.id]);
+    await appendFile(file, JSON.stringify(two) + "\n");
+    await collector.collectNow();
+    assert.deepEqual((await read()).followUpPrompts, after.followUpPrompts);
+});
+
 test("history compatibility: a retained steering-anchored request keeps its identity and later calls in its exchange", async t => {
     const app = await installation(t), id = app.session(), interactionId = randomUUID();
     const root = event("user.message", { interactionId, messageId: "root", delivery: "idle", content: "Review the invented plan." });
@@ -1082,7 +1108,7 @@ async function readChatsWithoutTotals(t, { stopped = false, unidentified = false
     return { app, id, other, unmatched, file, index, usage, text, settings, counting, read, after: ms => new Date(Date.parse(unmatched.at(-1).timestamp) + ms).toISOString(),
         collector: () => collector, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
-test("history compatibility: an unchanged chat says why a saved interaction has no total, until the chat is read again", async t => {
+test("history compatibility: an unchanged chat and an unrelated append leave absent totals and reasons alone", async t => {
     const f = await readChatsWithoutTotals(t);
     // A record saved without a total or a reason, as WIRE kept interactions before it counted tokens.
     await replaceEvidence(f.app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
@@ -1094,18 +1120,19 @@ test("history compatibility: an unchanged chat says why a saved interaction has 
     await f.collector().collectNow();
     const unchanged = await f.read();
     assert.equal(unchanged.usage, null, "Explaining the gap never counts tokens");
-    assert.equal(unchanged.usageGap, "not-counted-since-read");
+    assert.equal(unchanged.usageGap, undefined);
     const text = scenario => {
         const nodes = [], el = (tag, cls, value) => { const node = { textContent: value ?? "", append: (...c) => nodes.push(...c), classList: { add() {} } }; nodes.push(node); return node; };
         createUsageReading({}).usageReading(el, el("div"), scenario, String, () => "");
         return nodes.map(n => n.textContent).join(" ");
     };
-    assert.match(text(unchanged), /hasn't counted tokens for this interaction since it read this chat/);
+    assert.doesNotMatch(text(unchanged), /hasn't counted tokens for this interaction since it read this chat/);
     await f.collector().collectNow();
-    assert.equal((await f.read()).usageGap, "not-counted-since-read", "Later unchanged checks keep the same reason");
+    assert.equal((await f.read()).usageGap, undefined);
     await appendFile(f.file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: f.after(100) }) + "\n");
     await f.collector().collectNow();
-    assert.notEqual((await f.read()).usageGap, "not-counted-since-read", "Reading the chat again replaces the reason");
+    assert.equal((await f.read()).usageGap, undefined);
+    assert.equal((await f.read()).usage, null);
 });
 // An invented chat with two exchanges and their own model receipts, read and counted by the current collector.
 // `padding` earlier entries of 800 KiB each come before either prompt.
@@ -1175,6 +1202,32 @@ async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = fal
         collector: () => collector,
         reopen: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); } };
 }
+test("history compatibility: a pending recount from an earlier release skips consumed bytes and still collects the next prompt", async t => {
+    const f = await chatReadBeforeCounting(t);
+    await f.collector().close();
+    const index = JSON.parse(await readFile(f.indexFile)), source = index.sources[f.id];
+    const file = path.join(f.dir, index.fingerprint, `${f.id}.json`);
+    const checkpoint = JSON.parse(await readFile(file));
+    const first = (await readFile(f.file, "utf8")).split("\n")[0] + "\n";
+    const offset = Buffer.byteLength(first);
+    source.usageQualifying = { version: 1, stamp: source.fileStamp };
+    source.cursor = checkpoint.cursor = { ...source.cursor, offset, anchor: createHash("sha256").update(Buffer.from(first).subarray(-128)).digest("hex"),
+        backlogBytes: source.cursor.logBytes - offset };
+    checkpoint.events = [];
+    await writeFile(file, JSON.stringify(checkpoint));
+    await writeFile(f.indexFile, JSON.stringify(index));
+    await f.reopen();
+    const before = await f.records();
+    const next = [event("user.message", { content: "Invented new activity." }), call("new-lookup")].map(e => JSON.stringify(e) + "\n").join("");
+    await appendFile(f.file, next);
+    const check = await f.collector().collectNow();
+    assert.equal(check.metrics.lastBytesRead, Buffer.byteLength(next));
+    assert.equal((await f.sourceIndex()).cursor.offset, (await stat(f.file)).size);
+    const after = await f.records();
+    assert.deepEqual(after.filter(r => r.toolCalls[0].toolCallId !== "new-lookup"), before);
+    assert.equal(after.at(-1).toolCalls[0].toolCallId, "new-lookup");
+});
+
 test("admission: an unchanged idle chat never shows a total before a later existing conflicting charge is read", async t => {
     const f = await chatReadBeforeCounting(t, 6, true);
     const read = async () => {
@@ -1861,7 +1914,7 @@ test("history compatibility: a verified oversized Work IQ result keeps its excha
         }
     }
 });
-test("history compatibility: a count saved before WIRE kept the call before its prompt takes it from the chat's log on the next collection", async t => {
+test("history compatibility: a new count keeps the call before its prompt but a saved count never gains it", async t => {
     const app = await installation(t), id = app.session(), start = call("later-fetch");
     const model = "claude-sonnet-5-5";
     const receipt = (n, apiCallId, interactionId, input, read, output) => event("session.usage_record", { usage: { apiCallId, model, interactionId,
@@ -1892,7 +1945,7 @@ test("history compatibility: a count saved before WIRE kept the call before its 
     await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
     assert.equal((await read()).input, null, "Without the call before, the cold first call can't be separated");
     await collector.collectNow();
-    assert.deepEqual([(await read()).input, (await read()).basis], [3500, "previous-call"], "The same figure, from the chat's own log");
+    assert.deepEqual([(await read()).input, (await read()).basis], [null, null]);
     const index = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json")));
     assert.equal(index.sources[id].usageBaselineRead, undefined, "Nothing is kept once every count has its call");
     const evidence = (await loadBoardState(app.context)).evidence;
@@ -1980,11 +2033,11 @@ test("history compatibility: two explicitly linked usage receipts survive restar
     assert.equal(record.usage?.total, 34000);
     assert.deepEqual([record.usage.prompt.basis, record.usage.prompt.input], ["chat-start", 16000],
         "The chat's first prompt brings in everything its first call sent, once");
-    // A count saved before WIRE kept the call before each prompt learns the chat's start without the chat changing.
+    // A saved count without a baseline never acquires one from the same checkpoint.
     await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
     assert.equal((await read()).usage.prompt.input, null);
     await collector.collectNow();
-    assert.deepEqual([(await read()).usage.prompt.basis, (await read()).usage.total], ["chat-start", 34000]);
+    assert.deepEqual([(await read()).usage.prompt.basis, (await read()).usage.total], [null, 34000]);
     assert.equal(JSON.stringify(await loadBoardState(app.context)).includes(opaque),false);
     assert.equal(JSON.stringify(record).includes(opaque),false);
     assert.deepEqual(record.usage.tokens, { freshInput: 10000, cacheRead: 20000, cacheWrite: 2000, output: 2000 });
