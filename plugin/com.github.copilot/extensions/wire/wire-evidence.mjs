@@ -162,6 +162,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
     if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
+    if (name === "wire_get_interaction" && /\b(fail\w*|errors?)\b/i.test(words ?? "")) input = { ...input, failureMentioned: true };
     if (name === "wire_get_interaction" && /\b(settings?|configuration|clock)\b/i.test(words ?? "") && !WORKIQ_SETUP.test(words)) input = { ...input, unkeptAsked: true };
     // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
     // lines, never the request's share of calls that completed.
@@ -455,7 +456,7 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
     const none = run.complete === false ? "none seen; part of this run wasn't read" : "none recorded";
     const listed = (label, items, line) => items.length ? [`- ${label}:`, ...items.map(item => `  - ${line(item)}, at ${local(item.at) ?? "a time not recorded"}`)] : [`- ${label}: ${none}`];
     const errorIds = error => [error.serviceRequestId && `Copilot service request ID ${error.serviceRequestId}`, error.providerCallId && `provider call ID ${error.providerCallId}`].filter(Boolean).join(", ");
-    const problems = [...listed("Copilot errors", run.errors ?? [], error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
+    const problems = [...listed("Copilot chat errors", run.errors ?? [], error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
         ...listed("Copilot warnings", run.warnings ?? [], warning => warning.text), ...listed("Sub-agents that didn't finish", run.subAgents ?? [], agent => agent.text)];
     // The skills Copilot recorded loading: for this request, then earlier in the chat. A load is never tied to one call.
     const skills = reading?.skills;
@@ -1328,8 +1329,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // (`requestAgain`) by its own words only, so a failure list gives each request's author, model and chat once. Separate requests
     // always stay whole. A group whose calls came from several requests (same tool, operation and reason) never takes one request's
     // line: it names each request, earliest first, with that request's own failure times, Work IQ request IDs and card.
-    function requestsOnce(snapshot, failed, groups) {
+    function requestsOnce(snapshot, failed, groups, overview = false) {
         const named = new Map(), byTime = (a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""));
+        // Assign references before paging, by interaction rather than excerpt, time or reused call ID.
+        const compact = overview && groups.length > 7;
+        const reference = (call, request) => {
+            const id = call.interactionId;
+            if (!id || !request) return request;
+            if (named.has(id)) return `same request ${named.get(id)}`;
+            named.set(id, named.size + 1);
+            return `${named.get(id)}: ${request}`;
+        };
         return groups.map(group => {
             // The group's own calls, as groupFailures kept them: never another group's call at the same time.
             const own = [...(group.members ?? [])].sort(byTime);
@@ -1338,7 +1348,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const lineOf = calls => {
                     const times = [...new Set(calls.map(call => call.started).filter(Boolean))], ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
                     const link = calls.find(call => call.evidenceUrl)?.evidenceUrl;
-                    return `${requestFor(snapshot, calls.at(-1)) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
+                    const last = calls.at(-1), request = requestFor(snapshot, last);
+                    return `${(compact ? reference(last, request) : request) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
                         + `${ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : ""}${link ? ` [Open in WIRE](${link})` : ""}`;
                 };
                 const lines = requests.slice(0, 3).map(lineOf);
@@ -1346,12 +1357,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // A group in brief names only its latest request in full and counts the rest, so a busy period's parts stay few.
                 return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${requests.length > 3 ? `; and ${requests.length - 3} more on the cards in WIRE` : ""}`,
                     // The request holding the group's latest failing call, with its own times, IDs and link (never the last one to appear).
-                    requestBrief: `${requests.length} requests, the one with the latest failing call: ${lineOf(requests.find(calls => calls.includes(own.at(-1))))}; the other ${requests.length - 1} on the cards in WIRE` };
+                    ...(!compact && { requestBrief: `${requests.length} requests, the one with the latest failing call: ${lineOf(requests.find(calls => calls.includes(own.at(-1))))}; the other ${requests.length - 1} on the cards in WIRE` }) };
             }
             // No exact call: no request, never one found by tool, operation and time.
             const latest = own.at(-1);
             const request = latest ? requestFor(snapshot, latest) : null;
             if (!request) return group;
+            if (compact) return { ...group, request: reference(latest, request) };
             // A request already named by an earlier group is pointed back to by that group's own failure (its tool and time), never as
             // "above": another request's failure can sit between them.
             if (!named.has(latest.interactionId)) { named.set(latest.interactionId, `${group.tool ?? "Work IQ"} failure${latest.started ? ` at ${latest.started}` : ""}`); return { ...group, request }; }
@@ -1383,7 +1395,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async findFailures(input = {}) {
             return widened(input, await this.findFailuresPeriod(input), next => this.findFailuresPeriod(next), { failures: true });
         },
-        async findFailuresPeriod({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false } = {}) {
+        async findFailuresPeriod({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = {}) {
             const context = timeContext();
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
@@ -1414,7 +1426,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Every group in full or in brief, each complete: its kind, recorded error, what was asked (the request line of its latest
             // call) and its link. The largest groups come in full; the rest in brief, as many as fit this result, and the remainder on
             // further pages (`page`), so a busy period never leaves a group bare. Pages are cut the same way on every call.
-            const groups = requestsOnce(snapshot, failed, groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }));
+            const groups = requestsOnce(snapshot, failed, groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }), overviewAsked && !details);
             const size = value => JSON.stringify(value ?? []).length;
             // A group in brief becomes one ready line: its data plus its step and labels.
             // A group's line adds its heading, share and step to its data.

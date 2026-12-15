@@ -1332,6 +1332,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     const support = wordsOf("wire_find_failures", {}, "Which request ID did the error ask me to send to support?");
     const matched = guide("wire_find_failures", support, withIds);
     assert.equal(matched.parts.length, 1);
+    assert.match(matched.opening, /only failures whose messages mention a request ID/i);
     assert.doesNotMatch(matched.answerBlock, new RegExp(withIds.groups[1].requestId));
     assert.deepEqual(wordsOf("wire_find_failures", { days: 7 }, "Work IQ said to contact support with the request ID when my ask call failed on Nov 9. What was the request ID?", {}).valueAsked, ["requestId"]);
     // Every bar the failures chart draws has its share ready to quote, failures listed on a later part and Other too.
@@ -2740,7 +2741,7 @@ test("the completion check never refuses and never appends: a summary stays one 
                 insights: [{ lead: "Later in this chat", text: "WIRE kept no later workiq-ask call." }] }] } },
         calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
     assert.ok(once.parts[0].line.includes(`WIRE's history: ${history}`), once.parts[0].line);
-    assert.match(once.parts[0].line, /Later in this chat: WIRE kept no later workiq-ask call\./);
+    assert.match(once.parts[0].line, /Later in this chat \(same tool and operation\): WIRE kept no later workiq-ask call\./);
     assert.ok(once.parts[0].line.includes(" · The other workiq-ask call in this request completed. · "), "whether the request's other calls worked stays with the failure");
     // The request's share of calls that completed is one of WIRE's lines about it, so it rides in the failure line too, once.
     const done = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
@@ -2865,7 +2866,7 @@ test("WIRE agent results give times in seconds and leave out WIRE's routine coun
     }
 });
 
-test("WIRE agent results stay well under the app's 20 KB read limit, with every failure group's kind first", async () => {
+test("WIRE agent results stay well under the app's 20 KB read limit, with every failure group's kind first", async t => {
     // A live-shaped month: 40 failed calls across 20 requests and 30 days, every one with WIRE's card facts.
     const tools = ["workiq-fetch", "workiq-retrieve", "workiq-ask", "workiq-search_paths", "workiq-fetch_blob"];
     const messages = ["MCP request failed: Transport send error: Client error: HTTP 404 Not Found", "The retrieval request could not be completed. Contact support if the problem persists.",
@@ -2910,15 +2911,27 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         }
         const limited = guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 }));
         // A busy month's groups come in parts, each part within the budget; together they list every group, each one complete.
-        const partsOf = async input => { const all = []; for (let page = 1; page <= 50; page++) {
+        const partsOf = async input => { const all = [], lines = []; for (let page = 1; page <= 50; page++) {
             const value = await evidence.findFailures({ ...input, page }), text = (await toolResult("wire_find_failures", { ...input, page }, async () => value)).textResultForLlm;
             const sent = Buffer.byteLength(text), payload = JSON.parse(text);
             assert.equal(payload.parts.length + (payload.otherParts?.length ?? 0), value.groups.length + (value.otherGroups?.length ?? 0));
             if (value.pages?.next) assert.ok(payload.continueWith.includes(`page ${page + 1}`) && !payload.reply);
             assert.ok(sent <= 14 * 1024, `part ${page}: ${sent} bytes is over the 14 KB budget`);
             all.push(...value.groups, ...(value.otherGroups ?? []));
-            if (!value.pages?.next) return { all, pages: value.pages }; } };
-        const { all: every, pages } = await partsOf({ days: 30, limit: 1 });
+            lines.push(...payload.parts.map(part => part.line), ...(payload.otherParts ?? []));
+            if (!value.pages?.next) return { all, pages: value.pages, lines }; } };
+        const { all: every, pages, lines } = await partsOf({ days: 30, limit: 1 });
+        const overview = await partsOf({ days: 30, overviewAsked: true });
+        assert.equal(overview.lines.length, 40);
+        assert.deepEqual(overview.all.map(group => [group.tool, group.operation]), every.map(group => [group.tool, group.operation]));
+        assert.equal(overview.lines.filter(line => line.includes("author not recorded")).length, 20);
+        for (const [i, line] of overview.lines.entries()) {
+            const group = every[i];
+            assert.ok(line.includes(group.evidenceUrl) && line.includes(group.failedAt) && line.includes(group.message ?? group.recorded ?? group.noMessage));
+        }
+        const length = list => list.join("\n").length;
+        t.diagnostic(`40 groups: ${length(lines)} characters in a list, ${length(overview.lines)} in an overview`);
+        assert.ok(length(overview.lines) < length(lines) * .85, `${length(overview.lines)} vs ${length(lines)} characters for 40 groups`);
         assert.ok(pages?.of > 1 && every.length === pages.groups, "this month needs more than one part, and the parts hold every group once");
         assert.equal(every.reduce((sum, group) => sum + group.count, 0), 40, "a limited result still lists every failure group");
         assert.ok(every.every(group => group.kind && limited.kinds[group.kind]), "and each group's kind, with what it means");
@@ -4951,6 +4964,14 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     const failure = guide("wire_get_interaction", focus, { ...result, copilotNotes: guided.copilotNotes });
     assert.match(closingOf("wire_get_interaction", failure, focus) ?? "", /Copilot recorded a server error during the call/);
     assert.doesNotMatch(failure.present, /write `copilotNotes` as written/);
+    const request = '"Find the report" · written by you · model Sample · "Plans" chat';
+    const problem = { ...result.calls[1], failure: { codes: ["Gone"], requestId: "example-9", returnedStatuses: [404], message: "No file.", messageStatus: "recorded" } };
+    const card = { ...result, request, calls: [problem], evidenceUrl: "http://127.0.0.1:4000/request?record=x" };
+    const context = guide("wire_get_interaction", { pageAsked: true }, card);
+    assert.match(context.failureContext, /Find the report.*written by you.*model Sample.*Plans.*workiq-retrieve.*code Gone.*returned entry with HTTP 404.*No file.*no call HTTP status.*example-9.*Open in WIRE/s);
+    assert.equal(guide("wire_get_interaction", { endingAsked: true }, card).failureContext, undefined);
+    const atFailure = calendarWeek("wire_get_interaction", {}, "What Work IQ version was active when that call failed?");
+    assert.ok(guide("wire_get_interaction", atFailure, card).failureContext);
     assert.match(guided.present, /write `copilotNotes` as written/);
     const scenario = { userPrompt: { text: "Find the plan" }, originalModel: { status: "recorded", value: "claude-opus-5.5" }, chatSetup: { version: 1, copilotVersion: "1.0.124", reasoningEffort: "low" },
         runFactsReading: { requestEffort: { requests: [{ at: "2026-12-03T09:00:00Z", model: "claude-opus-5.5", effort: "xhigh", status: "recorded" }] } } };
@@ -5681,7 +5702,7 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.equal(last.runLines, ["- How it ended: Stopped: you stopped it", "- Who ended it: You", "- Chat history trimmed:",
             "  - Copilot summarized the chat history because the chat was getting full (120,000 → 30,000 tokens), at Dec 3, 10:00:30 AM; Work IQ calls after it: workiq-fetch at Dec 3, 10:01:00 AM",
             "- Model switches:", "  - Model switched from GPT-6.1 Sol to Claude Opus 5.5, by you, at Dec 3, 9:59:00 AM",
-            "- Copilot errors: none recorded", "- Copilot warnings: none recorded", "- Sub-agents that didn't finish: none recorded",
+            "- Copilot chat errors: none recorded", "- Copilot warnings: none recorded", "- Sub-agents that didn't finish: none recorded",
             "- Skills Copilot loaded for this request:", "  - wire-analyze (plugin wire, Copilot chose it), at Dec 3, 9:59:30 AM",
             "- Skills loaded earlier in this chat: None earlier in this chat"].join("\n"), "only the call after the trim is listed after it");
         assert.deepEqual(last.calls.map(call => [call.agent, call.endedBy]), [["Main agent (Copilot recorded no agent selection in this chat)", undefined], ["Sub-agent WIRE", "The Work IQ server"]]);
@@ -5692,7 +5713,7 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines,
             /\n- Skills Copilot loaded for this request: None recorded for this request\n- Skills loaded earlier in this chat: wire-analyze \(plugin wire, Copilot chose it\)$/, "chat-only evidence isn't a load for this request");
         // Copilot's errors, warnings and sub-agents that didn't finish, as the reader's Source details list them; an error's IDs stay on its line.
-        assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines, new RegExp(["- Copilot errors:", "  - Rate limited \\(in a sub-agent\\) \\(Copilot service request ID service-request-fixture\\), at Dec 2, 9:02:00 AM",
+        assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines, new RegExp(["- Copilot chat errors:", "  - Rate limited \\(in a sub-agent\\) \\(Copilot service request ID service-request-fixture\\), at Dec 2, 9:02:00 AM",
             "- Copilot warnings:", "  - Context warning: the chat is nearly full, at Dec 2, 9:03:00 AM", "- Sub-agents that didn't finish:", "  - Sub-agent research-helper failed: timed out, at Dec 2, 9:04:00 AM"].join("\\n")));
         assert.match(guided.present, /whether Copilot hit an error or warning, whether a sub-agent failed or was cancelled/);
         // Not kept is never none: WIRE's own words when it read the request before keeping these, and when it has no reading at all.
@@ -5806,6 +5827,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         assert.deepEqual(asked, [{ scenarioId: "1" }], "read for that one interaction");
         const idsResult = await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read);
         const { guided } = idsResult;
+        assert.ok(guided.opening.includes(session) && guided.opening.includes(workIqId));
         assert.ok(idsResult.textResultForLlm.split("\n\n")[1].startsWith(read.idLines));
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
         assert.equal(guided.closingSentence, `Copilot session ID: ${session} (this chat's own ID in Copilot); workiq-fetch, Dec 3, 10:01:00 AM: Work IQ request ID ${workIqId}.`,

@@ -572,6 +572,10 @@ function copilotAnswer(input, result) {
         // finding that is one item of a list (each Copilot version, each effort setting) is the whole list under its heading, never one item.
         ...((finding => finding && { finding })((() => {
             const plainLine = line => line.replace(/\*\*/g, "").replace(/^[-•]\s*/, "").trim();
+            if (asked.has("file") && sf?.count && sf.meaning) {
+                const cause = sf.meaning.split(/(?<=\.)\s/)[0].replace(/\.$/, "");
+                return `${sf.text} of ${sf.of} calls with Copilot's details had results saved to files: ${cause}`;
+            }
             for (const part of parts.slice(1)) {
                 const lines = part.split("\n"), at = lines.findIndex(line => /\d+(?:\.\d+)?% \(/.test(line));
                 if (at < 0) continue;
@@ -596,6 +600,25 @@ const RUN_FACTS = "When the user asks how this request ended, who stopped or end
     + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";
 // The heading over each source's Work IQ plugin in a collection status answer about it.
 const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks recorded it:**";
+function requestIds(text) {
+    const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
+    const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
+    return [lines[0], ...withId].filter(Boolean).join("; ");
+}
+
+// A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
+function callContext(result, failed) {
+    const lines = failed.map(call => {
+        const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
+        const message = call.failure?.message ?? fact?.message;
+        const item = { ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes, requestId: call.failure?.requestId ?? fact?.requestId,
+            recorded: message ?? call.failure?.summary ?? missingText(call.failure?.messageStatus ?? fact?.messageStatus), kind: fact?.kind };
+        const value = message ? `"${message}"` : item.recorded;
+        return `- ${[call.tool, call.operation, call.started, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
+            + `${codesBefore(item, item.recorded)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(item.recorded) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item)}`;
+    });
+    return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
+}
 function movementAnswer(input, { a, b, groupChange: change }) {
     const dates = sideRange(a.period, b.period);
     const reading = `${dates(a.period)} against ${dates(b.period)}, ${timeZoneName(a.period.timeZone)}. Only groups with calls on both sides can be compared.`;
@@ -987,10 +1010,15 @@ const guides = {
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked].some(Boolean);
+        const context = focused && failed.length && (input.failureMentioned || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked);
+        const opening = input.idsAsked && result.idLines ? requestIds(result.idLines) : input.experimentAsked ? result.experimentLines?.split("\n")[0].replace(/^- /, "")
+            : input.workIqAsked && !input.unkeptAsked ? result.workIq?.line : null;
         return {
             focused,
+            ...(opening && { opening }),
+            ...(context && { failureContext: callContext(result, failed) }),
             ...(focused && input.idsAsked && result.idLines && { answerBlock: [result.idLines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
-            present: [focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
+            present: [context ? "Lead with the requested fact, then use `failureContext` whole for the failed calls. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
                     ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
@@ -1447,9 +1475,6 @@ export function closingOf(tool, out, input = {}) {
         const fetches = paged.filter(call => /fetch/i.test(call.tool ?? ""));
         return (fetches.length ? fetches : paged).slice(0, 3).map(call => `${[call.tool, call.started].filter(Boolean).join(", ")}: ${call.fetchPattern.plain[key]}`).join("; ") || null;
     })();
-    const ids = text => { const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
-        const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
-        return [lines[0], ...withId].filter(Boolean).join("; "); };
     const own = {
         // A question about a setting or the clock: a failure read holds neither, so no closing sentence of WIRE's answers it. A later page
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
@@ -1464,7 +1489,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
-            ?? (input.idsAsked && typeof out.idLines === "string" ? ids(out.idLines) : null)
+            ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
             ?? (input.reasoningAsked && typeof out.reasoningLine === "string" ? out.reasoningLine : null)
             ?? (input.failureAsked ? whyFailed : null) ?? (input.pageAsked ? pageLines : null)
             // An experiment question closes on its first line, an ending question on how the request ended. A general question about the
@@ -2091,6 +2116,11 @@ const KIND_STEPS = {
 export const kindStep = item => /contact support/i.test(item.recorded ?? "") ? "Ask Copilot again; if it fails again, contact support with the card's link, as the message says."
     : KIND_STEPS[item.kind] ?? "Ask Copilot again; if it keeps failing, report it with the card's link.";
 const stepFor = item => kindStep(item) + supportIds(item);
+const briefStep = item => {
+    if (/contact support/i.test(item.recorded ?? "")) return "Contact support if it persists.";
+    return ({ access: "Check your access.", "sign-in": "Sign in again.", invalid: "Report this with the link.",
+        timeout: "Ask a smaller question.", delivery: "Ask Copilot again." })[item.kind] ?? "Ask Copilot again.";
+};
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated. A message that asks for an ID WIRE didn't record: what to give support instead.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several
@@ -2116,7 +2146,7 @@ export function historyOf(facts, ids) {
     const own = facts?.shown?.failures?.find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
     const later = own?.insights?.find(item => item.lead === "Later in this chat");
     return [...(own?.sentences ?? []).filter(sentence => /WIRE kept/.test(sentence)),
-        later?.text && `${later.lead}: ${later.text}`].filter(Boolean).join(" ") || null;
+        later?.text && `${later.lead} (same tool and operation): ${later.text}`].filter(Boolean).join(" ") || null;
 }
 // WIRE's card sentences on the rest of that request, led by its share of the request's calls that completed, so a line about one
 // request carries every WIRE line about it.
@@ -2135,7 +2165,7 @@ export const unrecordedOf = item => {
 
 // A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
-function failureAnswer(result, reading, suggestions) {
+function failureAnswer(result, reading, suggestions, overview = false) {
     // A call with no message text says why when WIRE kept it back, next to WIRE's note.
     const noted = (phrase, limit) => [notKeptNote(phrase), limit].filter(Boolean).join(" ") || null;
     // One request's failures take WIRE's summary of the call and its Work IQ request ID from the call they came from.
@@ -2166,6 +2196,7 @@ function failureAnswer(result, reading, suggestions) {
     // of groups "not shown". A busy period's groups come in pages; a later page is more lines for the same answer.
     const more = rest.length, paged = result.pages ?? null, later = (paged?.page ?? 1) > 1;
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
+    const compact = overview && all > 7;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, failedAt: group.failedAt ?? null, modelSplit: group.modelSplit ?? null,
@@ -2175,7 +2206,7 @@ function failureAnswer(result, reading, suggestions) {
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
     const lineOf = given => { const item = idsOnce(given); return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.copilotFailure ? ` · ${item.copilotFailure}` : ""} · Recorded: ${item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`}`
         + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
-        + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
+        + ` · ${compact ? briefStep(item) + supportIds(item) : `What you can do: ${stepFor(item)}`}${item.link ? ` [Open in WIRE](${item.link})` : ""}`; };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.map(lineOf), "",
         ...(more ? ["**The other failure groups:**", ...rest.map(brief), ""] : [])])
@@ -2225,7 +2256,7 @@ export function guide(tool, input, result) {
     const laterPage = tool === "wire_find_failures" && (result.pages?.page ?? 1) > 1;
     const support = tool === "wire_find_failures" && input?.supportId && !result.pages && !result.lastSevenDays
         ? [...(result.groups ?? []), ...(result.otherGroups ?? [])].filter(asksForId) : [];
-    const extra = responseType !== "value" || laterPage ? {} : support.length ? { noChart: true, reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.` },
+    const extra = responseType !== "value" || laterPage ? {} : support.length ? { noChart: true, reading: { interpretation: `Only failures whose messages mention a request ID${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.` },
         present: "Give only the requested support identifiers with the matching recorded failures and their links." } : guides[tool]?.(input ?? {}, result) ?? {};
     if (support.length) result = { ...result, groups: support, otherGroups: [], failedByTool: [] };
     // An answer of counts per period carries no breakdown or failure list, so neither is sent behind it.
@@ -2276,7 +2307,7 @@ export function guide(tool, input, result) {
         ? [askedLines ?? finding, !askedLines && say?.phrases?.failed && `**${say.phrases.failed}.**`, extra.reading?.interpretation].filter(Boolean).join(" ") : null;
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && !extra.focused && result.failureFacts?.failures?.length))
-        ? failureAnswer({ ...result, ...(groups && { groups }) }, opening, suggestions) : null;
+        ? failureAnswer({ ...result, ...(groups && { groups }) }, opening, suggestions, input?.overviewAsked && !structured && !input.details) : null;
     const shown = chartBlock ? PASTE + (asked !== undefined ? "" : VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock, failedAsked: Boolean(input?.failedAsked) }) ?? "") : chart;
     // A named day or range with no activity is answered as that range, plainly: never replaced by another period.
     const callsIn = result.totals?.calls ?? result.visibleOnly?.totals?.calls ?? (Array.isArray(result.series) ? result.series.reduce((sum, s) => sum + (s.calls ?? (s.points ?? []).reduce((n, point) => n + (point.calls ?? 0), 0)), 0) : null)
@@ -2327,6 +2358,7 @@ export function guide(tool, input, result) {
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(extra.opening && { opening: extra.opening }),
+        ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
             opening: `${result.overall} ${extra.reading.interpretation}` }) };
     if (structured && out.reading) out.reading.rule = "State the finding and date reading before the evidence. For a structured handoff, put any offer before the JSON and end there.";
