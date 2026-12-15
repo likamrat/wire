@@ -148,12 +148,19 @@ function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }
         const large = fetchPatterns?.afterLargeResult?.calls, trim = fetchPatterns?.afterHistoryTrim;
         if (!large?.of || large.of !== trim?.calls?.of || !large.text || !trim.calls.text) return null;
         const gap = trim.trimsPartial?.count ? `, with partial trim records for ${trim.trimsPartial.text}` : trim.trimsKept?.count < large.of ? ", with incomplete trim records" : "";
-        return `Of ${large.of} repeat${large.of === 1 ? "" : "s"} excluding known next pages: ${large.text} after a large result and ${trim.calls.text} after a history trim${gap}.`;
+        const unclear = fetchPatterns.afterLargeResult.unclear;
+        const pages = unclear && large.count ? ` (${pct(unclear, large.count)}% (${unclear} of ${large.count}) unclear whether next pages)` : "";
+        return `Of ${large.of} repeat${large.of === 1 ? "" : "s"} excluding known next pages: ${large.text} after a large result${pages} and ${trim.calls.text} after a history trim${gap}.`;
     }
-    if (dimension === "changes" && runFacts?.trimmed?.of && runFacts.modelSwitched?.of === runFacts.trimmed.of) {
+    if (dimension === "changes" && runFacts?.trimmed && runFacts.modelSwitched?.of) {
         const { trimmed, modelSwitched, readWhole, notKept } = runFacts;
         const partial = readWhole?.of - readWhole?.count;
-        return `Of ${trimmed.of} request${trimmed.of === 1 ? "" : "s"} read whole, ${trimmed.text} had history trimmed and ${modelSwitched.text} switched models`
+        const unresolved = readWhole?.count - trimmed.of;
+        const amount = share => share.of ? `${pct(share.count, share.of)}% (${share.count} of ${share.of})` : "unknown";
+        const finding = trimmed.of === modelSwitched.of
+            ? `Of ${trimmed.of} request${trimmed.of === 1 ? "" : "s"} read whole, ${trimmed.text} had history trimmed and ${modelSwitched.text} switched models`
+            : `History trimmed where the outcome was known: ${amount(trimmed)}; models switched in requests read whole: ${amount(modelSwitched)}`;
+        return finding + (unresolved > 0 ? `; ${unresolved} had an unresolved summary outcome` : "")
             + (partial > 0 ? `, while ${partial} more ${partial === 1 ? "wasn't" : "weren't"} read whole` : "")
             + (notKept?.count ? `; ${notKept.count} had no saved history` : "") + ".";
     }
@@ -548,7 +555,7 @@ function copilotAnswer(input, result) {
     const coverage = ["file", "context", "failure", "limits"].some(topic => asked.has(topic));
     const unknownFiles = asked.has("file") && f.notRecorded?.count > 0;
     const coverageLine = coverage && (unknownFiles
-        ? `Copilot supplied no details for ${f.notRecorded.text} of those ${f.kept.count} calls, so more results may have gone to files.${f.notKept.count ? ` WIRE started saving these details after ${plural(f.notKept.count, "other call")}.` : ""}`
+        ? `Copilot supplied no file details for ${f.notRecorded.text} of those ${f.kept.count} calls, so more results may have gone to files.${f.notKept.count ? ` File details are unavailable for ${plural(f.notKept.count, "other call")}.` : ""}`
         : `WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
@@ -622,7 +629,7 @@ const namedModel = (input, group) => Boolean(input?.modelWords && group?.label &
 // The one thing WIRE can say to a question about the model's reasoning: what it records instead.
 const REASONING_LINE = "WIRE records what Copilot did in this request (the skills it loaded and the Work IQ calls it made, in order), not the model's reasoning or why it chose to call Work IQ.";
 const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, whether Copilot hit an error or warning, whether a sub-agent failed or was cancelled, which skill Copilot loaded, or which agent made a call: "
-    + "give the matching lines of `runLines` as written (a trim's line already lists the Work IQ calls after it, by time; an error's IDs belong to that error, never to a Work IQ call), and each call's `agent` and `endedBy` as written. "
+    + "give the matching lines of `runLines` as written (only a completed main-chat trim lists later calls; keep failed and unresolved attempts and sub-agent changes distinct; an error's IDs belong to that error, never to a Work IQ call), and each call's `agent` and `endedBy` as written. "
     + "A skill counts as loaded only when `runLines` lists it: one loaded for this request is said apart from one loaded earlier in the chat, and never tied to a particular call. "
     + "A skill that's installed but not listed wasn't recorded as loaded, and instructions read another way, such as a WIRE guide fetched when a skill couldn't load, aren't a load. "
     + "For a call's relationship to an earlier fetch, use `fetchPattern.plain.repeat` and `sequence`. Without a repeat reading, say WIRE can't tell. Its own `nextPage` describes what could follow, never what it followed. "
@@ -648,6 +655,12 @@ function callContext(result, failed) {
             + `${codesBefore(item, item.recorded)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(item.recorded) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item)}`;
     });
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
+}
+function experimentFinding(result) {
+    if (!result.experimentLines) return null;
+    if (!result.experimentLines.includes("\n")) return result.experimentLines.replace(/^- /, "").replace(/\. /g, "; ");
+    const positive = result.calls?.some(call => call.copilotFacts?.experimentSignal === "on");
+    return `Copilot's experiment signals vary across calls${positive ? " and at least one was positive" : ""}; the record doesn't identify a specific experiment.`;
 }
 function movementAnswer(input, { a, b, groupChange: change }) {
     const dates = comparisonDates(a, b);
@@ -1059,9 +1072,9 @@ const guides = {
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
         const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
-        const opening = input.idsAsked && result.idLines ? requestIds(result.idLines) : chatErrors || (input.experimentAsked ? result.experimentLines?.split("\n")[0].replace(/^- /, "")
+        const opening = input.idsAsked && result.idLines ? requestIds(result.idLines) : chatErrors || (input.experimentAsked ? experimentFinding(result)
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
-            : input.reasoningAsked ? [REASONING_LINE, result.callIntentions && !result.calls?.some(call => call.copilotIntention) && result.callIntentions.split(" Call descriptions are kept")[0]].filter(Boolean).join(" ")
+            : input.reasoningAsked ? [REASONING_LINE, result.callIntentions && !result.calls?.some(call => call.copilotIntention) && "WIRE has no call description available for this request."].filter(Boolean).join(" ")
             : input.workIqAsked && !input.unkeptAsked ? result.workIq?.line : null);
         return {
             focused,
@@ -1553,10 +1566,10 @@ export function closingOf(tool, out, input = {}) {
             ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
             ?? (input.reasoningAsked && typeof out.reasoningLine === "string" ? out.reasoningLine : null)
             ?? (input.failureAsked ? whyFailed : null) ?? (input.pageAsked ? pageLines : null)
-            // An experiment question closes on its first line, an ending question on how the request ended. A general question about the
+            // An experiment question closes on the shared or mixed finding, an ending question on how the request ended. A general question about the
             // request closes on its share of calls that completed; a specific question (timing, effort, IDs, experiment, ending, the Work IQ
             // plugin, why it failed, paging, the model's reasoning) never does, and with no fitting line it has no closing sentence.
-            ?? (typeof out.experimentLines === "string" ? out.experimentLines.split("\n")[0].replace(/^- /, "").split(/(?<=\.)\s+/)[0] : null)
+            ?? experimentFinding(out)
             ?? (input.endingAsked && typeof out.runEnding === "string" ? out.runEnding : null)
             ?? ([input.timingAsked, input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
                 : p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
@@ -1994,6 +2007,13 @@ function askedDimension(tool, input, result) {
     if (input.dimension === "endedBy") return listed(s.endedBy, kept, "Ended by", "requests", `Who ended requests that called Work IQ, as Copilot recorded it${notKept}`);
     if (input.dimension === "agents") return listed(s.agents?.byAgent, s.agents?.kept?.count ?? 0, "Agent", "Work IQ tool calls", "Which agent made each Work IQ tool call, of those with an agent kept");
     const whole = s.trimmed?.of ?? 0;
+    if (input.dimension === "changes" && s.trimmed && s.modelSwitched?.of && s.modelSwitched.of !== whole) {
+        const rows = [["Chat history trimmed", s.trimmed], ["Model switched mid-chat", s.modelSwitched]]
+            .filter(([, share]) => share.of).map(([k, share]) => ({ k, n: input.countAsked ? share.count : pct(share.count, share.of) }));
+        return block({ rows, category: "Change in the chat", measure: input.countAsked ? "Requests" : "Share of requests (%)",
+            type: input.countAsked ? "Count" : "Percentage", order: rows.map(row => row.k), horizontal: true, stacked: false,
+            title: dimensionFinding(input, result), subtitle: `Requests with a known outcome for each change, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
+    }
     if (input.dimension !== "changes" || !whole) return null;
     const rows = [{ k: "Chat history trimmed", count: s.trimmed.count }, { k: "Model switched mid-chat", count: s.modelSwitched?.count ?? 0 }];
     return bars({ rows, of: whole, category: "Change in the chat", unit: "requests",

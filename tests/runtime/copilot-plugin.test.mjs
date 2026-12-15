@@ -1949,6 +1949,26 @@ test("daily problem counts keep days with interactions but no problems, so halve
     }
 });
 
+test("a chat's origin and the messages linked to a request come from that request's snapshot", async () => {
+    const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const record = { sourceHost: "copilot-app", chatOrigin: null, promptAssociation: "No confirmed request link.",
+        followUpPrompts: ["same-request", "next-message", "conflicting", undefined].map((requestRelation, i) => ({ text: `message ${i}`, requestRelation })) };
+    const wire = await fakeWire({ extra: { "s-1": record, "s-2": { ...record, chatOrigin: "cli-wsl" } } });
+    try {
+        const text = await wire.evidence.promptText({ interactionId: "s-1" });
+        assert.deepEqual(text.followUps.map(item => item.text), ["message 0"]);
+        assert.deepEqual(text.contextMessages.map(item => [item.text, item.requestRelation]), [["message 1", "next-message"], ["message 2", "conflicting"], ["message 3", "unknown"]]);
+        assert.equal(text.association, record.promptAssociation);
+        const unsupported = await wire.evidence.getInteraction({ interactionId: "s-1", workIqAsked: true });
+        assert.doesNotMatch(unsupported.request, /Copilot app/);
+        assert.equal(unsupported.workIq.state, "unknown-source");
+        assert.match((await wire.evidence.getInteraction({ interactionId: "s-2" })).request, /Copilot CLI in WSL/);
+        assert.match(requestOf({ sourceHost: "copilot-app" }), /Copilot app/);
+        assert.doesNotMatch(requestOf({ sourceHost: "copilot-app", sourceOrigin: "unknown" }), /Copilot app/);
+        assert.doesNotMatch(requestOf({ sourceHost: "other" }, { sourceOrigin: "app" }), /Copilot app/);
+    } finally { await wire.close(); }
+});
+
 test("the WIRE agent reads Copilot's kept intention for the right call, and only while WIRE keeps it", async () => {
     const kept = { schemaVersion: 1, consent: { state: "enabled", revision: 1, active: true, inactiveReason: null },
         source: { available: true, sourceConfigRef: null }, calls: { "s-2": { "c-2": { text: "Read the invented shared file", completeness: "full-record" } } } };
@@ -1957,7 +1977,9 @@ test("the WIRE agent reads Copilot's kept intention for the right call, and only
         const result = await on.evidence.getInteraction({ interactionId: "s-2" });
         assert.equal(result.calls[0].copilotIntention, "Read the invented shared file");
         assert.match(result.callIntentions, /in Copilot's words/);
-        assert.equal((await on.evidence.getInteraction({ interactionId: "s-1" })).calls[0].copilotIntention, undefined, "never moved to another call");
+        const absent = await on.evidence.getInteraction({ interactionId: "s-1" });
+        assert.equal(absent.calls[0].copilotIntention, undefined, "never moved to another call");
+        assert.doesNotMatch(absent.callIntentions, /had none recorded|before saving started/);
         assert.doesNotMatch(JSON.stringify(await on.evidence.findFailures({ days: 7, details: true })), /invented shared file/, "only the interaction read carries it");
     } finally { await on.close(); }
     const off = await fakeWire({ response: { toolIntentions: { ...kept, consent: { state: "revoked", revision: 2, on: false, active: false, inactiveReason: null }, calls: {} } } });
@@ -3605,7 +3627,7 @@ async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), 
     const scenarios = [
         { scenarioId: "s-1", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK, cardVisibilityRef: cardRef("s-1"),
             userPrompt: { text: PROMPT, provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:00:00Z" },
-            followUpPrompts: [{ text: "try again", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:01:00Z" }],
+            followUpPrompts: [{ text: "try again", requestRelation: "same-request", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:01:00Z" }],
             toolCalls: [{ toolCallId: "c-1", ...failed(TIMEOUT) }, { toolCallId: "c-2", ...failed(TIMEOUT) }],
             failureFacts: { failures: [fact("c-1", "workiq-ask"), fact("c-2", "workiq-retrieve")] } },
         { scenarioId: "s-2", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, "1"), cardVisibilityRef: cardRef("s-2"),
@@ -4992,7 +5014,7 @@ test("answers say each fact once: requests asked again name their own words and 
     const scenario = (id, chat, text) => ({ scenarioId: id, sourceSessionId: chat, sourceSessionName: chat, sourceHost: "copilot-app", interactionBookmark: `interaction-bookmark-v2-${id === "s1" ? "1" : "2"}${"0".repeat(31)}`,
         originalModel: { status: "recorded", value: "GPT-6.2 Astra" }, capturedAt: "2026-12-01T15:00:00Z",
         userPrompt: { text, sourceTimestamp: "2026-12-01T15:00:00Z", provenance: "human-authored", authorship: { actor: "user" } },
-        followUpPrompts: [{ provenance: "human-authored", sourceTimestamp: "2026-12-01T15:10:00Z" }], toolCalls: [{ toolCallId: "c1" }],
+        followUpPrompts: [{ requestRelation: "same-request", provenance: "human-authored", sourceTimestamp: "2026-12-01T15:10:00Z" }], toolCalls: [{ toolCallId: "c1" }],
         failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "workiq-fetch", kind: "delivery", message: "HTTP 404" }] } });
     const scenarios = [scenario("s1", "Plan review", "Find the plan Josh shared"), scenario("s2", "Budget", "Summarize the budget thread")];
     const calls = scenarios.map((item, index) => ({ interactionId: item.scenarioId, toolCallId: "c1", tool: "workiq-fetch", outcome: "failure", startedAt: `2026-12-01T15:0${index + 1}:00Z`, started: `Dec 1, 3:0${index + 1} PM` }));
@@ -5125,7 +5147,8 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     assert.match(context.failureContext, /Find the report.*written by you.*model Sample.*Plans.*workiq-retrieve.*code Gone.*returned entry with HTTP 404.*No file.*no call HTTP status.*example-9.*Open in WIRE/s);
     assert.equal(guide("wire_get_interaction", { endingAsked: true }, card).failureContext, undefined);
     const why = guide("wire_get_interaction", { reasoningAsked: true }, { ...card, callIntentions: "A call without one had none recorded, or ran before saving started." });
-    assert.match(why.opening, /before saving started/);
+    assert.match(why.opening, /no call description available/i);
+    assert.doesNotMatch(why.opening, /before saving started|had none recorded/);
     const atFailure = calendarWeek("wire_get_interaction", {}, "What Work IQ version was active when that call failed?");
     assert.ok(guide("wire_get_interaction", atFailure, card).failureContext);
     assert.match(guided.present, /write `copilotNotes` as written/);
@@ -5239,8 +5262,9 @@ test("an answer leads with what was asked: a named model first, each retry outco
     const summary = evalSummary(evalAnalysis({ snapshot: { scenarios, analytics: { calls: [] } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" }), { retry: true });
     const quality = calendarWeek("wire_eval_patterns", {}, "Can we assess answer quality from these responses?");
     assert.ok(quality.qualityAsked);
-    const observed = evalAnalysis({ snapshot: { scenarios: [scenarios[0], { ...scenarios[1],
-        followUpPrompts: [{ provenance: "human-authored", sourceTimestamp: "2026-12-02T15:03:00Z" }] }], analytics: { calls: [] } },
+    const observed = evalAnalysis({ snapshot: { scenarios: [{ ...scenarios[0],
+        followUpPrompts: [{ requestRelation: "next-message", provenance: "human-authored", sourceTimestamp: "2026-12-01T15:03:00Z" }] }, { ...scenarios[1],
+        followUpPrompts: [{ requestRelation: "same-request", provenance: "human-authored", sourceTimestamp: "2026-12-02T15:03:00Z" }] }], analytics: { calls: [] } },
         calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
     const eligible = evalSummary(observed, quality);
     assert.equal(eligible.calls, 2);
@@ -5521,6 +5545,16 @@ test("a closing sentence answers the question's own subject: a period's failures
     const changed = guide("wire_query", query, { period: week, totals: one.totals, runFacts: changes, runFactLines: runFactLinesOf(changes) });
     assert.match(changed.answerBlock, /^Of 2 requests read whole, 0% \(0\) had history trimmed and 0% \(0\) switched models[^.\n]*wasn't read whole\. Work IQ activity/);
     assert.equal(closingOf("wire_query", changed, query), "Of 2 requests read whole, 0% (0) had history trimmed and 0% (0) switched models, while 1 more wasn't read whole.");
+    const pending = { ...changes, trimmed: share(1, 1), modelSwitched: share(1, 2) };
+    const independent = guide("wire_query", query, { period: week, totals: one.totals, runFacts: pending, runFactLines: runFactLinesOf(pending) });
+    assert.match(independent.answerBlock, /100% \(1 of 1\).*50% \(1 of 2\).*1 .*unresolved.*1 more wasn't read whole/);
+    assert.match(closingOf("wire_query", independent, query), /100% \(1 of 1\).*50% \(1 of 2\)/);
+    assert.deepEqual(JSON.parse(independent.chartBlock.split("\n")[1]).data.values.map(row => row.n), [100, 50]);
+    pending.trimmed = { count: 0, of: 0, text: null };
+    const switches = guide("wire_query", query, { period: week, totals: one.totals, runFacts: pending, runFactLines: runFactLinesOf(pending) });
+    assert.match(switches.answerBlock, /unknown.*50% \(1 of 2\)/);
+    assert.doesNotMatch(switches.answerBlock, /0 of 0|NaN/);
+    assert.deepEqual(JSON.parse(switches.chartBlock.split("\n")[1]).data.values, [{ k: "Model switched mid-chat", n: 50 }]);
     const topic = { endingAsked: true };
     const interaction = { runEnding: "Stopped by the user.", calls: [{ outcome: "failure", tool: "tool-y" }],
         failureFacts: { failures: [{ tool: "tool-y", count: 1, message: "Invented." }] }, copilotNotes: "Another call returned a file." };
@@ -5989,6 +6023,15 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.equal(none.runLines, "- How it ran: Not kept: WIRE has no record of how this request ran");
         assert.match(none.calls[0].agent, /^Agent not kept/);
         assert.equal((await toolResult("wire_get_interaction", { interactionId: "2" }, () => evidence.getInteraction({ interactionId: "2" }))).guided.closingSentence, "Interrupted: Copilot restarted the chat before this run recorded an end.");
+        reading.run.trims = [
+            { kind: "compaction", success: false, scope: "main", text: "Summary failed", at: "2026-12-03T09:59:01Z" },
+            { kind: "compaction", success: null, scope: "main", text: "Summary unfinished", at: "2026-12-03T09:59:02Z" },
+            { kind: "truncation", scope: "sub-agent", text: "Older messages cut in a sub-agent", at: "2026-12-03T09:59:03Z" },
+        ];
+        reading.run.errors = [{ text: "Another request", linkedToPrompt: false, serviceRequestId: "other-request-id" }];
+        const attempts = await evidence.getInteraction({ interactionId: "1" });
+        assert.match(attempts.runLines, /Summary failed.*Summary unfinished.*in a sub-agent/s);
+        assert.doesNotMatch(attempts.runLines + attempts.idLines, /Chat history trimmed:|calls after it|Another request|other-request-id/);
     } finally { await server.close(); }
 });
 
@@ -5997,7 +6040,7 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
     const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
     const fetchPatterns = { version: 1, calls: 10, nextPage: { kept: share(8, 10), notKept: share(2, 10), present: share(2, 8), absent: share(4, 8), unavailable: share(2, 8), savedToFile: share(1, 8) },
         repeats: { calls: share(4, 10), interactions: 2, nextPage: share(1, 4), fetchedAgain: share(2, 4), unclear: share(1, 4), unclearMarkerUnavailable: share(1, 4) },
-        afterLargeResult: { calls: share(2, 3), interactions: 1 }, afterHistoryTrim: { calls: share(1, 3), interactions: 1, trimsKept: share(3, 3), trimsPartial: share(0, 3) },
+        afterLargeResult: { calls: share(2, 3), interactions: 1, fetchedAgain: 1, unclear: 1 }, afterHistoryTrim: { calls: share(1, 3), interactions: 1, trimsKept: share(3, 3), trimsPartial: share(0, 3) },
         meaning: "A repeat is a later call in the same request to an operation an earlier call already fetched. WIRE shows the order these happened in, not the reason." };
     const runFacts = { version: 1, interactions: 5, kept: share(4, 5), notKept: share(1, 5), endings: [{ label: "finished", ...share(3, 4) }, { label: "interrupted", ...share(1, 4) }],
         endedBy: [{ label: "Copilot (it finished)", ...share(3, 4) }, { label: "Not recorded: Copilot's record doesn't say who", ...share(1, 4) }], trimmed: share(1, 4), modelSwitched: share(0, 4),
@@ -6029,6 +6072,8 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         const after = guide("wire_query", { days: 7, dimension: "fetch", afterAsked: true }, result);
         const afterChart = JSON.parse(after.chartBlock.split("\n")[1]);
         assert.doesNotMatch(after.answerBlock, /weren't the next page/);
+        assert.match(after.answerBlock, /50% \(1 of 2\).*unclear/i);
+        assert.match(afterChart.chart_spec.title, /50% \(1 of 2\).*unclear/i);
         const agents = guide("wire_query", { dimension: "agents" }, { ...result, runFacts: { ...runFacts,
             agents: { ...runFacts.agents, byAgent: [{ label: "Main agent", ...share(10, 10) }] } } });
         assert.deepEqual(JSON.parse(agents.chartBlock.split("\n")[1]).data.values, [{ k: "Main agent", n: 100 }]);
@@ -6135,7 +6180,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
 
 test("Copilot's experiment signal reaches answers with its exact base: never which experiment, never absence, and calls WIRE didn't keep are named apart", async () => {
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.deepEqual(calendarWeek("wire_query", { days: 7 }, "Were my Work IQ calls part of an experiment?", {}).copilotAsked, ["experiment"]);
     const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
     const copilotFacts = { version: 2, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(3, 8),
@@ -6144,6 +6189,10 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
     const answer = guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts }).answerBlock;
     assert.match(answer, /\*\*Copilot's experiment signal\*\*, of the 8 Work IQ tool calls whose Copilot details WIRE kept \(WIRE read 2 more calls before it kept these, so they aren't counted\):\n- Marked by Copilot's service as part of an experiment: 25% \(2\)\n- Not marked, or not reported: 62\.5% \(5\)\n- No signal recorded: 12\.5% \(1\)\n.*never which experiment\. "Not marked" doesn't rule one out\./);
     assert.doesNotMatch(answer, /recorded none of them/, "calls with only the signal aren't said to have no Copilot details");
+    const mixed = guide("wire_query", { days: 7, copilotAsked: ["file", "experiment"] }, { period,
+        copilotFacts: { ...copilotFacts, savedToFile: share(0, 8) } });
+    assert.match(mixed.answerBlock, /no file details.*37\.5% \(3\)/i);
+    assert.doesNotMatch(mixed.answerBlock, /supplied no details|started saving these details/);
     assert.match(guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts: { ...copilotFacts, experimentSignal: undefined } }).answerBlock, /This WIRE doesn't keep Copilot's experiment signal/);
     // One request: each call in WIRE's words, including a call whose only Copilot fact is the signal, and one WIRE read before it kept these.
     const signalOnly = { kept: true, recorded: false, experimentSignal: "on", plain: { experimentSignal: "Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one." } };
@@ -6159,6 +6208,10 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
         assert.equal(read.experimentLines, ["- workiq-fetch, Dec 3, 10:00:00 AM: Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one.",
             "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE read this call before it kept Copilot's details."].join("\n"));
         assert.match(guide("wire_get_interaction", {}, read).present, /give `experimentLines` as written.*never which experiment or variant.*"not reported" never means it wasn't in one/);
+        const experiment = { experimentAsked: true };
+        const different = guide("wire_get_interaction", experiment, read);
+        assert.match(different.opening, /vary.*doesn't identify/i);
+        assert.equal(closingOf("wire_get_interaction", different, experiment), different.opening);
         data.analytics.calls[1].copilotFacts = signalOnly;
         const shared = await evidence.getInteraction({ interactionId: "1", experimentAsked: true });
         assert.equal(shared.experimentLines.split("doesn't record which one").length, 2);
@@ -6228,12 +6281,22 @@ test("asked which model and effort a prompt used, a request read answers about t
         assert.equal(gap.effortLines, ["- That prompt used Claude Opus 5.5, effort not recorded on its model request", "- It changed later in that prompt:", "  - Dec 3, 10:00:30 AM: Claude Opus 5.5 at High effort"].join("\n"));
         assert.match(gap.request, / · model [^·]+ · effort not recorded/, "the prompt's own gap beside the model, never the chat's start");
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).effortLines, undefined);
+        const receipts = reading.requestEffort.requests;
+        reading.requestEffort = { first: null, partial: true, requests: [receipts[1]] };
+        const incomplete = await evidence.getInteraction({ interactionId: "1", effortAsked: true });
+        assert.doesNotMatch(incomplete.request, /High effort/);
+        assert.match(incomplete.effortLines, /first model request.*unknown.*partial/i);
+        assert.match(incomplete.calls[0].effortUsed, /^High effort/);
+        reading.requestEffort = { first: receipts[0], partial: false, requests: receipts };
+        const ordered = await evidence.getInteraction({ interactionId: "1", effortAsked: true });
+        assert.match(ordered.effortLines, /^- That prompt used Claude Opus 5\.5 at Medium effort.*High effort/s);
+        assert.match(ordered.request, /Medium effort/);
     } finally { await server.close(); }
 });
 test("\"and the one before that?\" reads the request before the one just read, across chats unless limited to its own chat by WIRE's chat identity, and leaves hidden requests out without a trace", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const ran = (at, model, effort) => ({ version: 1, run: { kept: false, text: "Not kept" }, calls: {}, requestEffort: { requests: [{ at, model, effort, status: "recorded" }], distinct: [effort] } });
-    const scenario = (id, at, chat, extra) => ({ scenarioId: id, ...(chat && { sourceSessionId: chat }), interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, cardVisibilityRef: cardRef(id),
+    const scenario = (id, at, chat, extra) => ({ scenarioId: id, sourceHost: "copilot-app", ...(chat && { sourceSessionId: chat }), interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, cardVisibilityRef: cardRef(id),
         toolCalls: [{ toolCallId: `c${id}` }], userPrompt: { text: "Find", sourceTimestamp: at }, ...extra });
     const row = (id, at, chat) => ({ scenarioId: id, sourceSessionId: chat ?? null, toolCallId: `c${id}`, startedAt: at, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app" });
     // Newest first: 1 (app chat A, Opus at Medium; the chat started on Low), 4 (app chat A, hidden), 7 (chat not recorded), 6 (WSL CLI chat whose

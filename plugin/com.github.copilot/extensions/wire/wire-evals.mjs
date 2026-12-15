@@ -136,7 +136,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             const scenario = byId.get(id);
             const first = Math.min(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
             const last = Math.max(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
-            if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => human(prompt) && ms(prompt.sourceTimestamp) > first)) { followUp++; askedAgain.push(own[0]); }
+            if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => prompt.requestRelation === "same-request" && human(prompt) && ms(prompt.sourceTimestamp) > first)) { followUp++; askedAgain.push(own[0]); }
             const list = chats.get(scenario.sourceSessionId) ?? [];
             const next = list[list.indexOf(scenario) + 1];
             if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;

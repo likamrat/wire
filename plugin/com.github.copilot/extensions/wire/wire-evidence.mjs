@@ -329,7 +329,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}) {
         queryFields: row.endpoint?.queryShape ?? [],
         service: serviceOf(row),
         ...(serviceReadingOf(row.serviceReading) && { serviceReading: serviceReadingOf(row.serviceReading) }),
-        source: row.sourceOrigin ?? row.sourceId ?? null,
+        source: scenario && Object.hasOwn(scenario, "chatOrigin") ? chatOrigin(scenario) : row.sourceOrigin ?? row.sourceId ?? null,
         outcome: row.outcome ?? null,
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
@@ -387,6 +387,14 @@ function cardTime(snapshot, scenario, own) {
 // What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
 // who wrote it, the model that answered, the chat and app it came from, and when. A field WIRE didn't record says so; none is guessed.
 const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
+// The history location isn't a claim about which client made an individual call.
+function chatOrigin(scenario) {
+    if (Object.hasOwn(scenario, "chatOrigin")) return Object.hasOwn(SURFACES, scenario.chatOrigin) ? scenario.chatOrigin : null;
+    if (!["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)) return null;
+    const qualified = /^(cli-windows|cli-wsl)\./.exec(scenario.sourceSessionId ?? "")?.[1];
+    if (scenario.sourceOrigin === undefined) return qualified ?? "app";
+    return Object.hasOwn(SURFACES, scenario.sourceOrigin) && (!qualified || qualified === scenario.sourceOrigin) ? scenario.sourceOrigin : null;
+}
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
 // With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once.
@@ -406,9 +414,10 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const named = recordedModel(scenario, names, row);
     // The effort this prompt itself ran at, or the gap in this reading.
     // Never the chat's starting setting: every prompt has its own.
-    const ran = promptModelRequests(scenario.runFactsReading?.requestEffort, names)[0];
-    const effort = !ran ? "effort unavailable for this request" : ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
-    const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
+    const receipt = scenario.runFactsReading?.requestEffort;
+    const ran = receipt && Object.hasOwn(receipt, "first") ? receipt.first : promptModelRequests(receipt, names)[0];
+    const effort = !ran ? "effort unavailable for this request" : ran.status === "recorded" && ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
+    const surface = SURFACES[chatOrigin(scenario)] ?? null;
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
     if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
     // The request's time is when it was asked, said so, never read as when a call failed (that is each failure's own time).
@@ -426,26 +435,34 @@ export function copilotNotesOf(calls) {
 // A chat's reasoning effort in WIRE's words ("High effort", "Extra high effort"); none when not recorded.
 export const effortWords = value => typeof value === "string" && value.trim()
     ? `${value.trim().toLowerCase() === "xhigh" ? "Extra high" : value.trim()[0].toUpperCase() + value.trim().slice(1).toLowerCase()} effort` : null;
-// One prompt's model requests in time order, each with the model and effort Copilot recorded on that request (WIRE's run reading
-// `requestEffort`), in words. The first is what the prompt ran at; a later one differs only if the model or effort changed mid-prompt.
+// Current snapshots supply request order and a separate first receipt. Arrival time is only a legacy fallback.
 const EFFORT_GAP = { "not-recorded": "effort not recorded on its model request", "not-kept": "effort not kept (WIRE saved its model request before it kept effort)",
     unreadable: "an effort WIRE can't read", conflicting: "effort not shown (WIRE has conflicting records of its model request)" };
 export function promptModelRequests(requestEffort, names = null) {
     const name = model => typeof model === "string" && model ? typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model : "a model not recorded";
-    return [...(requestEffort?.requests ?? [])].sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? ""))).map(request => ({ at: request.at ?? null,
+    const requests = [...(requestEffort?.requests ?? [])];
+    if (!Object.hasOwn(requestEffort ?? {}, "first")) requests.sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
+    return requests.map(request => ({ at: request.at ?? null,
         status: request.status, effort: request.status === "recorded" ? request.effort : null,
         text: request.status === "recorded" ? `${name(request.model)} at ${effortWords(request.effort)}` : `${name(request.model)}, ${EFFORT_GAP[request.status] ?? EFFORT_GAP["not-recorded"]}` }));
 }
 // Asked which model and effort a prompt used: that prompt's own first, then any change later in it. Never the chat's starting setting,
 // a later call's effort or a guess; a gap is said as one.
 export function promptEffortLines(reading, names, local = iso => iso, responseModel = null) {
-    const runs = promptModelRequests(reading?.requestEffort, names);
-    if (!runs.length) {
+    const receipt = reading?.requestEffort, runs = promptModelRequests(receipt, names);
+    if (receipt?.first === null) {
+        const known = [...new Set(runs.map(run => run.text))];
+        return [`- The first model request's model and effort are unknown${receipt.partial ? " (partial record)" : ""}.`,
+            ...(known.length ? [`- Recorded model calls, without assuming which came first: ${known.join("; ")}`] : [])].join("\n");
+    }
+    const first = receipt?.first ? promptModelRequests({ requests: [receipt.first] }, names)[0] : runs[0];
+    if (!first) {
         const gap = reading?.requestEffort === null ? "not recorded" : "not kept (WIRE has no record of its model requests)";
         return responseModel ? `- Recorded response model: ${responseModel}; effort ${gap}` : `- That prompt's model and effort: ${gap}`;
     }
     const changes = runs.filter((run, index) => index && run.text !== runs[index - 1].text);
-    return [`- That prompt used ${runs[0].text}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${local(run.at) ?? "At a time not recorded"}: ${run.text}`)] : [])].join("\n");
+    const time = run => Object.hasOwn(receipt, "first") ? "" : `${local(run.at) ?? "At a time not recorded"}: `;
+    return [`- That prompt used ${first.text}${receipt.partial ? " (partial record)" : ""}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${time(run)}${run.text}`)] : [])].join("\n");
 }
 // The chat's setup as WIRE's drawer reads it: its effort and Copilot version, each "not recorded" (null) or "not kept" (no setup).
 const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null, reasoningEffort: setup.reasoningEffort ?? null,
@@ -462,7 +479,9 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
     const derived = run.ending?.basis === "derived" ? " (WIRE's reading of the order of events Copilot recorded, not a recorded cause)" : "";
     const timed = [...calls].filter(call => call.startedAt).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
     const after = at => timed.filter(call => Date.parse(call.startedAt) > Date.parse(at));
+    const completedTrim = trim => trim.scope === "main" && (trim.kind === "truncation" || trim.kind === "compaction" && trim.success === true);
     const trims = (run.trims ?? []).map(trim => {
+        if (!completedTrim(trim)) return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}`;
         const later = after(trim.at), shown = later.slice(0, 5).map(call => `${call.tool} at ${call.started ?? local(call.startedAt)}`);
         return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}; ${later.length ? `Work IQ calls after it: ${shown.join(", ")}${later.length > 5 ? `, and ${later.length - 5} more` : ""}` : "no Work IQ call after it"}`;
     });
@@ -472,7 +491,7 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
     const none = run.complete === false ? "none seen; part of this run wasn't read" : "none recorded";
     const listed = (label, items, line) => items.length ? [`- ${label}:`, ...items.map(item => `  - ${line(item)}, at ${local(item.at) ?? "a time not recorded"}`)] : [`- ${label}: ${none}`];
     const errorIds = error => [error.serviceRequestId && `Copilot service request ID ${error.serviceRequestId}`, error.providerCallId && `provider call ID ${error.providerCallId}`].filter(Boolean).join(", ");
-    const problems = [...listed("Copilot chat errors", run.errors ?? [], error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
+    const problems = [...listed("Copilot chat errors", requestErrors(run), error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
         ...listed("Copilot warnings", run.warnings ?? [], warning => warning.text), ...listed("Sub-agents that didn't finish", run.subAgents ?? [], agent => agent.text)];
     // The skills Copilot recorded loading: for this request, then earlier in the chat. A load is never tied to one call.
     const skills = reading?.skills;
@@ -481,7 +500,7 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
         : `- Skills Copilot loaded for this request: ${skills.plain?.loaded ?? "not recorded"}`, ...loads,
         ...(skills.kept ? [`- Skills loaded earlier in this chat: ${skills.plain?.earlier ?? "not recorded"}`] : [])];
     return [`- How it ended: ${plain.ending ?? run.ending?.text ?? "not recorded"}${derived}`, `- Who ended it: ${plain.endedBy ?? run.endedBy?.text ?? "not recorded"}`,
-        trims.length ? "- Chat history trimmed:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
+        trims.length ? run.trims.every(completedTrim) ? "- Chat history trimmed:" : "- History changes and summary attempts:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
         switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches, ...problems, ...skillLines].join("\n");
 }
 
@@ -496,7 +515,8 @@ export function fetchLinesOf(summary) {
         page.kept?.of && `- Next-page marker: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
         repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
             + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
-        large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
+        large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`
+            + (large.unclear ? `; ${large.unclear} may have been next pages` : ""),
         trim.calls?.of && `- After Copilot trimmed the chat history: ${of(trim.calls, "repeats excluding known next pages")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
             // A trim record WIRE read only in part can hide a trim, so none recorded there doesn't rule one out.
             + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : ""),
@@ -513,13 +533,15 @@ export function runFactLinesOf(summary) {
     // Trims and switches are counted only over the requests WIRE read whole: one it didn't read whole could hold either, so those are
     // said as unknown, never counted as none.
     const whole = summary.readWhole, notWhole = whole && Number.isFinite(whole.of) && Number.isFinite(whole.count) ? whole.of - whole.count : 0;
+    const unresolved = whole?.count - summary.trimmed?.of;
     const wholeOf = n => whole ? `the ${n.toLocaleString("en-US")} request${n === 1 ? "" : "s"} WIRE read whole` : `${n.toLocaleString("en-US")} requests`;
     const unread = what => notWhole > 0 ? `; ${notWhole.toLocaleString("en-US")} more ${notWhole === 1 ? "wasn't" : "weren't"} read whole, so whether ${notWhole === 1 ? "it was" : "they were"} ${what} isn't known` : "";
     return [
         `- Requests with how they ran kept: ${summary.kept?.text ?? "0% (0)"} of ${summary.interactions.toLocaleString("en-US")}${summary.notKept?.count ? `; not kept for ${summary.notKept.text}` : ""}`,
         kept && `- How they ended, of those ${kept}: ${list(summary.endings)}`,
         kept && `- Who ended them, as Copilot recorded it: ${(summary.endedBy ?? []).map(item => `${item.label} ${item.text}`).join(", ")}`,
-        summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${wholeOf(summary.trimmed.of)}${unread("trimmed")}`,
+        unresolved > 0 ? `- History trimmed: ${summary.trimmed.of ? `${summary.trimmed.text} of ${summary.trimmed.of} requests with a known outcome` : "unknown"}; ${unresolved} read whole with an unresolved summary outcome${unread("trimmed")}`
+            : summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${wholeOf(summary.trimmed.of)}${unread("trimmed")}`,
         summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${wholeOf(summary.modelSwitched.of)}${unread("switched")}`,
         // Calls with no agent kept are counted apart: none of them is shown to be the main agent's or a sub-agent's.
         summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`
@@ -535,10 +557,11 @@ const MODEL_REQUEST = {
     "fingerprint-only": "model request ID not kept (WIRE keeps only a fingerprint of it)",
     "not-confirmed": "no confirmed model request ID (the ID on its usage record isn't on a recorded model response, so it may be another kind of ID)",
     "not-linked": "no model request linked to this call",
-    conflicting: "no model request ID (Copilot's records name more than one model request for this call)",
+    conflicting: "no confirmed model request ID (Copilot's records disagree about the link to this call)",
     unavailable: "model request ID not available from this WIRE",
     unread: "model request ID not read (WIRE couldn't read it just now, so ask again in a moment)",
 };
+const requestErrors = run => (run.errors ?? []).filter(error => error.linkedToPrompt !== false);
 export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso) {
     const sessionId = ids?.sessionId ?? fallbackSession ?? null;
     const byCall = new Map((ids?.calls ?? []).map(entry => [entry.toolCallId, entry.modelRequest]));
@@ -546,8 +569,8 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
     // Copilot's chat errors in this request, each with the two IDs Copilot recorded on that error: its service request ID and the
     // provider's call ID. They belong to the error, never to a Work IQ call.
     const errors = run?.kept === false || !run ? [`- Copilot chat errors: not kept (WIRE read this request before it kept them)`]
-        : !(run.errors ?? []).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
-        : run.errors.map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
+        : !requestErrors(run).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
+        : requestErrors(run).map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
             + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
     return [`- Copilot session ID: ${sessionId ? `${sessionId} (this chat's own ID in Copilot)` : "not recorded"}`,
         ...timed.map(call => {
@@ -1333,7 +1356,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     async function workIqForRequest(scenario, iso, { sdkAsked = false } = {}) {
         // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
         const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
-        const origin = ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app", source = SURFACES[origin];
+        const origin = chatOrigin(scenario), source = SURFACES[origin];
+        if (!origin) {
+            const finding = "WIRE can't identify this chat's history source, so it can't match a Work IQ plugin check to this request.";
+            return { source: null, state: "unknown-source", finding, line: withSdk(finding) };
+        }
         try {
             return await withSession(async session => {
                 const { timeZone, locale } = session.context, zone = timeZoneName(timeZone);
@@ -1630,9 +1657,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const before = () => {
                 const anchor = scenarioOf(snapshot, previousOf);
                 refuseHidden(snapshot.data, anchor.scenarioId);
-                const chatOf = item => { const origin = ["cli-windows", "cli-wsl"].includes(item.sourceOrigin) ? item.sourceOrigin : "app";
+                const chatOf = item => { const origin = chatOrigin(item);
                     const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
-                    return raw ? `${origin}\n${raw}` : null; };
+                    return origin && raw ? `${origin}\n${raw}` : null; };
                 const chat = chatOf(anchor);
                 if (inChat && !chat) throw new WireToolError("chat_not_recorded", "WIRE didn't record which chat that request was in, so it can't find the one before it in the same chat.");
                 const byInteraction = Map.groupBy(all, call => call.interactionId), hidden = hiddenIds(snapshot.data);
@@ -1664,9 +1691,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Copilot's own one-line description of what each call was for (Settings > Privacy & saved data > Save what each Work IQ call
             // was for; on by default). Off only when the user turned it off; on but inactive while no Copilot source is connected. An older
             // WIRE without `on` was opt-in.
-            const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {}, consent = intentions?.consent;
-            const signal = experimentAsked && own[0]?.copilotFacts?.plain?.experimentSignal;
-            const sharedSignal = signal && own.length > 1 && own.every(call => call.copilotFacts?.plain?.experimentSignal === signal);
+            const intentions = snapshot.data.toolIntentions, consent = intentions?.consent;
+            const kept = consent?.active ? intentions?.calls?.[id] ?? {} : {};
+            const signalFor = call => call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details.";
+            const sharedSignal = experimentAsked && own.length > 1 && own.every(call => signalFor(call) === signalFor(own[0]));
             return {
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
@@ -1674,6 +1702,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 timeZone: snapshot.context.timeZone,
                 capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
+                chatOrigin: chatOrigin(scenario),
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
                 promptAvailable: Boolean(scenario.userPrompt?.text),
@@ -1685,7 +1714,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 calls: ran.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
                     + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),
                 callIntentions: (consent?.active
-                    ? "Each call's copilotIntention is its call description: the one line Copilot recorded about what the call was for, in Copilot's words. A call without one had none recorded, or ran before saving started."
+                    ? "Each call's copilotIntention is its call description in Copilot's words. If it is missing, WIRE has no description to show for that call."
                     : consent?.on === true ? "WIRE isn't connected to a Copilot source right now, so it isn't saving call descriptions."
                     : consent?.on === false || consent?.state === "revoked" ? "The user turned off \"Save what each Work IQ call was for\" (WIRE Settings > Privacy & saved data), so WIRE has no call descriptions. Turning it back on applies to calls from then on."
                     : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.")
@@ -1697,8 +1726,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
-                ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signal}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
-                    .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
+                ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signalFor(own[0])}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
+                    .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${signalFor(call)}`).join("\n") }),
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
                 ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local, recordedModel(scenario, snapshot.data.modelNames)) }),
@@ -1822,11 +1851,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const scenario = scenarioOf(snapshot, interactionId);
             refuseHidden(snapshot.data, scenario.scenarioId);
             const prompt = value => value?.text ? { text: value.text, provenance: value.provenance ?? null, recordedAt: value.sourceTimestamp ?? null } : null;
+            const messages = (scenario.followUpPrompts ?? []).filter(item => item?.text).map(item => ({
+                ...prompt(item), requestRelation: item.requestRelation ?? "unknown",
+            }));
             return {
                 interactionId,
                 prompt: prompt(scenario.userPrompt),
-                followUps: (scenario.followUpPrompts ?? []).map(prompt).filter(Boolean),
-                association: scenario.promptAssociation ?? null,
+                followUps: messages.filter(item => item.requestRelation === "same-request"),
+                contextMessages: messages.filter(item => item.requestRelation !== "same-request"),
+                association: Object.hasOwn(scenario, "chatOrigin") ? scenario.promptAssociation ?? null : null,
             };
         },
 
