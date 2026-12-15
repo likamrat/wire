@@ -22,7 +22,7 @@ browser. The answer becomes part of your Copilot chat.
 
 The WIRE agent picks a skill for your question, and WIRE tools read your WIRE
 instance on this computer over local HTTP. In the Copilot app, the panel
-shows WIRE's pages beside your chat. See [What it asks first](#what-it-asks-first)
+shows WIRE's pages beside your chat. See [What it asks first](copilot-plugin.md#what-it-asks-first)
 for the difference between allowing a tool and asking WIRE to save a file.
 
 <a href="images/wire-plugin-dark.svg#gh-dark-mode-only">
