@@ -1082,6 +1082,7 @@ const guides = {
             ...(context && { failureContext: callContext(result, failed) }),
             ...(focused && input.idsAsked && result.idLines && { answerBlock: [result.idLines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
+                result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
                 context ? "Use `failureContext` whole once, including the request and its evidence. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
@@ -1317,7 +1318,7 @@ const EVAL_OTHER_OMITTED = {
 };
 // Last, for any tool: the data's largest list is halved, again until the result fits, never the guidance or the ready answer.
 const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock", "parts", "otherParts",
-    "nextBlock", "mustContain", "overall", "saveOffer", "ranking", "updateNote", "wireLink", "unreadChats", "evalAnswer", "rule"]);
+    "nextBlock", "mustContain", "overall", "saveOffer", "ranking", "updateNote", "wireLink", "unreadChats", "evalAnswer", "rule", "tokenLines"]);
 const LEFT_OUT = "Lists ending in a leftOut count are only their first part, so this result fits in one read; ask about a shorter period, one tool or one kind of problem for the rest.";
 function halveLargest(copy) {
     let best = null;
@@ -1560,7 +1561,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
-        wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
+        wire_get_interaction: () => input.tokensAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
             ? `${out.workIq.finding.replace(/\.$/, "")}; ${sdk}` : sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
@@ -2383,6 +2384,13 @@ function nextBlock(reading, suggestions) {
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
+    if (tool === "wire_get_interaction" && result.tokenLines && responseType === "value"
+        && !Object.keys(input ?? {}).some(key => key !== "tokensAsked" && key.endsWith("Asked") && input[key])) {
+        const { interactionId, previousOf, recorded, timeZone, tokenLines, evidenceUrl } = result;
+        return { responseType, interactionId, previousOf, recorded, timeZone, tokenLines, evidenceUrl,
+            reply: "Post tokenLines as written in your ordinary reply, with this card's recorded time and evidence link. Keep grouped tool results together. Never substitute period usage, file sizes or a count per call. Only then close with closingSentence."
+                + (previousOf ? " Identify it as the preceding visible request in the indicated scope. Use only its figures." : "") };
+    }
     // A later part of a busy period's failure groups only adds lines to an answer already being written: no reading, chart or prompts of its own.
     const laterPage = tool === "wire_find_failures" && (result.pages?.page ?? 1) > 1;
     const support = tool === "wire_find_failures" && input?.supportId && !result.pages && !result.lastSevenDays

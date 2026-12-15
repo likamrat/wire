@@ -113,7 +113,7 @@ export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTE
 // A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the
 // same, so the follow-up is read for effort, IDs, the Work IQ plugin or an experiment without repeating those words. It becomes
 // the flags WIRE's evidence and its answer both read; nothing is kept between reads.
-const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked" };
+const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked" };
 export function askedAbout(toolName, input) {
     if (toolName !== "wire_get_interaction" || !input || !("about" in input)) return input;
     const { about, ...rest } = input;
@@ -280,7 +280,7 @@ export function createCompletionGuard() {
                 else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
-                    pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
+                    pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || sent?.tokenLines || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
                     // A saved deck opens beside the chat first, where the app has canvases.
                     if (toolName === "wire_save_findings_deck" && sent?.saved && sent.canvasInput?.deck) {
                         unopened.add(sent.canvasInput.deck);

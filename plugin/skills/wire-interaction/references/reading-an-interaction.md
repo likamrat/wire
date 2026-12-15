@@ -8,6 +8,7 @@ What `wire_get_interaction` returns, and how it maps to WIRE's reader.
 | `recorded`, `recordedAt`, `timeZone` | The time the card shows, in WIRE's time zone, and the exact instant. |
 | `sourceHost`, `evidenceLayer`, `limit` | Where the activity was recorded and, in `limit`, what WIRE couldn't observe, in plain words. |
 | `promptAvailable` | Whether WIRE kept the prompt text. The full text is never included here. |
+| `tokenLines` | With `tokens` in `about`, the card's added input, its sources when known, context re-read or re-sent, and output. The prompt includes attached context, and setup at chat start. Result groups measure growth in the main conversation, not returned text size or separate charges per call. Output includes working steps and sub-agent writing. Keep known output even when input or final-answer attribution is unavailable. |
 | `request` | One line naming the request: a short prompt excerpt (or why WIRE has none), who wrote it, the model, the chat and app, and when. A field WIRE didn't record says so. |
 | `failureFacts` | `null` when no call failed. Otherwise, use `wire-diagnostic`. |
 | `calls[]` | One row per Work IQ tool call: `tool`, `service`, `operation`, `method`, `outcome`, `httpStatus`, `started`, `startedAt`, `durationMs`, `evidenceUrl`, `copilotFacts`, `fetchPattern`. |

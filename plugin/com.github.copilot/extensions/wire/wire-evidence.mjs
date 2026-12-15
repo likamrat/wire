@@ -173,6 +173,8 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
     // Effort asked about: a request read adds the effort Copilot recorded on each model request, beside the chat's starting effort.
     if (name === "wire_get_interaction" && COPILOT_WORDS.effort.test(words ?? "")) input = { ...input, effortAsked: true };
+    if (name === "wire_get_interaction" && /\btokens\b|\btoken (?:use|usage|counts?|split|breakdown)\b|\b(?:input added|added input|how much did copilot write)\b/i.test(words ?? "")
+        && !/\b(?:access|authentication|refresh|bearer) tokens?\b/i.test(words)) input = { ...input, tokensAsked: true };
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
@@ -464,6 +466,49 @@ export function promptEffortLines(reading, names, local = iso => iso, responseMo
     const time = run => Object.hasOwn(receipt, "first") ? "" : `${local(run.at) ?? "At a time not recorded"}: `;
     return [`- That prompt used ${first.text}${receipt.partial ? " (partial record)" : ""}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${time(run)}${run.text}`)] : [])].join("\n");
 }
+// Use only the drawer's verified figures. A change in input is neither the size of the result text nor a charge per tool call.
+function tokenLinesOf(scenario) {
+    const { usage, usageSources, usageGap, usageProgress, usageUnfinished } = scenario;
+    if (!usage) {
+        const reason = ["writing", "seen"].includes(usageProgress?.state) ? "WIRE hasn't verified the end of this response."
+            : usageGap === "partial-receipts" ? "Some model calls have no token counts."
+            : usageGap === "shared-model-charge" ? "Different prompts claim the same model charge."
+            : ["conflicting-link", "conflicting-receipt", "receipt-source-conflict"].includes(usageGap) ? "The records disagree about this request."
+            : null;
+        return ["WIRE has no verified token count for this prompt.", reason].filter(Boolean).join("\n");
+    }
+    const p = usage.prompt, output = usage.tokens.output, final = usage.answer?.output;
+    const n = value => value.toLocaleString("en-US");
+    const tokens = value => `${n(value)} token${value === 1 ? "" : "s"}`;
+    const lines = [`Input added: ${p?.input == null ? "unavailable" : tokens(p.input)}; Copilot output: ${tokens(output)}.`];
+    if (p?.input == null) {
+        lines.push(!p && usage.steps?.length && usage.steps.every(step => step.subagent) ? "Only sub-agent model calls were recorded. WIRE can't measure the input added to the main chat."
+            : !p ? "WIRE has no separate count for the input this prompt added."
+            : p.reason === "call-before-unmetered" ? "The preceding model request had no token count. WIRE can't separate this prompt's input from earlier context."
+            : "WIRE has no count for the preceding model request, so it can't separate this prompt's input from earlier context.");
+        if (p?.work) lines.push(`Later model calls added ${tokens(p.work)}; that isn't the full input for this prompt.`);
+    } else if (!usageSources) {
+        lines.push("This WIRE version doesn't provide the split between the message, tool results and other context.");
+    } else {
+        if (p.basis !== "condensed") lines.push(`- ${p.basis === "chat-start" ? "Copilot setup, prompt and attached context" : "Prompt and attached context"}: ${tokens(usageSources.message)}.`);
+        if (usageSources.tools.length > 1) lines.push(`Linked tool results together: ${tokens(usageSources.tools.reduce((sum, group) => sum + group.tokens, 0))}.`);
+        for (const group of usageSources.tools) lines.push(`- ${group.tool} results: ${tokens(group.tokens)}.`);
+        if (usageSources.other) lines.push(`- Other tools and context: ${tokens(usageSources.other)}.`);
+        if (!usageSources.tools.length) lines.push("No input growth was attributed separately to Work IQ results. That doesn't mean the tools returned nothing.");
+        if (p.basis === "cache") lines.push("The first model call's added input is the part it didn't re-read from cache.");
+    }
+    if (p?.condensed?.length) lines.push("A smaller model request added nothing. The record doesn't distinguish condensed context from a separate request."
+        + (p.afterSmaller ? " Some later growth may repeat earlier context." : ""));
+    if (p?.reread != null) lines.push(`Re-read from cache: ${tokens(p.reread)}, not added input.`);
+    else if (p) lines.push("Re-read context: no separate count available.");
+    if (p?.input != null && p.resent) lines.push(`Re-sent context: ${tokens(p.resent)}, not added input.`);
+    if (p?.own) lines.push(`Earlier Copilot replies read again (${tokens(p.own)}) count only once, in output.`);
+    if (usage.steps?.some(step => step.subagent)) lines.push("Output includes sub-agent writing; a sub-agent's own input isn't added to the main chat.");
+    if (final != null) lines.push(`Final answer: ${tokens(final)}; working steps: ${tokens(output - final)}.`);
+    else lines.push(usageUnfinished ? "This exchange stopped before a final answer." : "WIRE can't separate final-answer tokens from working steps.");
+    return lines.join("\n");
+}
+
 // The chat's setup as WIRE's drawer reads it: its effort and Copilot version, each "not recorded" (null) or "not kept" (no setup).
 const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null, reasoningEffort: setup.reasoningEffort ?? null,
     effort: effortWords(setup.reasoningEffort) ?? "Effort not recorded", version: setup.copilotVersion ?? "Not recorded" }
@@ -1638,7 +1683,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, sdkAsked = false, experimentAsked = false, effortAsked = false }) {
+        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, sdkAsked = false, experimentAsked = false, effortAsked = false, tokensAsked = false }) {
             const snapshot = await read();
             const all = calls(snapshot);
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1731,6 +1776,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
                 ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local, recordedModel(scenario, snapshot.data.modelNames)) }),
+                ...(tokensAsked && { tokenLines: tokenLinesOf(scenario) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },

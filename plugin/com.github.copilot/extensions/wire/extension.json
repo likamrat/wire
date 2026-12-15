@@ -317,7 +317,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Also gives how the request ended and who ended it, history trims, model switches and the skills Copilot loaded for the request and earlier in the chat (`runLines`), and which agent ran each call, as Copilot recorded them. Asked for request or session IDs, it gives the chat's Copilot session ID and each Work IQ call's model request ID and Work IQ request ID, labelled; never a tool call ID as a request ID. Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Asked which Work IQ plugin version or address a request used, it adds what WIRE's collection checks recorded for its source at its time. Read-only.",
+            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read one interaction by interactionId or record (the interaction-bookmark-… in /request?record=). For its tokens, include tokens in about: added input, grouped tool results, re-read context and Copilot output. Gives each Work IQ call's outcome, operation, HTTP status, error, agent and evidence link. runLines covers how the request ended and who ended it, history trims, model switches and skills loaded for this request or earlier in the chat. Request and session IDs are labelled: Copilot session ID, model request ID and Work IQ request ID, never a tool call ID as a request ID. A Work IQ plugin version or address comes from checks for this source at the request's time. The request line includes a short prompt excerpt, author, model, chat and time; full text only through wire_get_prompt_text. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -347,9 +347,9 @@
                     },
                     "about": {
                         "type": "array",
-                        "items": { "type": "string", "enum": ["effort", "ids", "workIqPlugin", "experiment"] },
-                        "maxItems": 4,
-                        "description": "What the question asks about this request: model and effort (effort), request or session IDs (ids), the Work IQ plugin version or address (workIqPlugin), an experiment (experiment). With previousOf, the same as the read it follows asked, even when the follow-up doesn't repeat those words (\"And the prompt before that?\" after an effort question is effort)."
+                        "items": { "type": "string", "enum": ["effort", "ids", "workIqPlugin", "experiment", "tokens"] },
+                        "maxItems": 5,
+                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them."
                     }
                 }
             },

@@ -21,9 +21,10 @@ Switch to `wire-diagnostic` for a diagnosis or a general review of a request wit
 
 ## 2. Answer from that one read
 
-`wire_get_interaction` already returns everything the reader shows: `recorded`, every call with its tool, service, operation, outcome, `started` time and duration, and whether prompt text exists. See the `reading-an-interaction` reference (`wire_reference`).
+`wire_get_interaction` reads one card. See the `reading-an-interaction` reference (`wire_reference`).
 
 - For an overview, say which tools and services ran, in what order, how many calls completed and how long they took.
+- For a prompt's token breakdown, include `tokens` in `about`, even on a card with failures. Give `tokenLines` and the card link. Keep tool results grouped as shown. When asked about the preceding request, pass `previousOf` and the same `about`, using only the new card's figures. Don't read prompt text or use Trends to fill a gap.
 - Use WIRE's labels for times (`recorded`, `started`) in WIRE's time zone.
 - Name the request with its `request` line, as given (a short prompt excerpt, who wrote it, the model, the chat and when). Don't read the full prompt text to describe a request; the calls show what it did. Read it with `wire_get_prompt_text` only when the user asks what they wrote, and say why first.
 
