@@ -688,12 +688,15 @@ The **?** explains why. WIRE can still show the recorded output. See
 
 The sender tells you who asked, not who carried out each call. When a
 coordinator or another agent passes on your words, it's an Agent prompt.
-In **Details**, **What was recorded** explains how WIRE identified the
-sender and linked calls to the prompt. **Message in this request** means
+**Details > What was recorded** explains how calls link to the prompt.
+**Message in this request** means
 the record links that message to the request. **Next saved message** came
 later in the chat. It isn't necessarily a follow-up or a retry.
 
-If the sender is unknown, the row says why. The prompt stays in
+If the sender is unknown, open the interaction in **Analyze** and choose
+**Prompt**. The warning beside the original message gives the saved reason
+when available. For a linked message, read the warning beside that message.
+The prompt stays in
 **All prompts** and totals, but not under Human or Agent. **Refresh** doesn't
 recheck old messages to identify a missing sender. **Analyze > Guide >
 Recorded prompt authors** lists the reasons. See
