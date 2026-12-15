@@ -143,12 +143,12 @@ Reports keep the sender information available when you prepared them.
 Preparing a new report doesn't make WIRE reread old chats to identify
 missing senders.
 
-The sender warning "This is a problem in WIRE, not your data." means the
-sender is unknown. It doesn't prove WIRE lost that information. Copilot
-may not have identified the writer, or WIRE may have been unable to read
-the sender details. In **Analyze**, open the [interaction](user-guide.md#prompt-sender)
-and choose **Prompt** to read the warning beside the original message.
-For a linked message, look beside that message for the saved reason, if available.
+Look for the reason after "WIRE couldn't identify who sent this prompt."
+For example, Copilot may have recorded that it
+delivered the message without saying who wrote it. In other cases, WIRE
+couldn't read the sender details. To check the original message, open the
+[interaction in Analyze](user-guide.md#prompt-sender) and choose **Prompt**.
+For a linked message, look for the warning beside that message.
 
 ## Read the findings
 
@@ -157,6 +157,8 @@ together in the preview, Brief and the saved document.
 
 - Compare the labeled pattern rows by **interactions**, not calls. An
   interaction can match several rows, so the bars don't add up to a total.
+  If WIRE couldn't identify the sender, the pattern shows how many
+  interactions that affects instead of assigning them to Human or Agent.
 - Choose a pattern for its members, or open the example call directly.
 - Use the named section disclosures in Full report without leaving your place.
 
@@ -236,8 +238,8 @@ supply the frozen reference count, not more disclosed text.
 with how many prompts were measured. Each interaction also shows its
 **Original prompt size**. Sizes describe the original prompt when the report
 was prepared, not the masked or edited copy. Partial or missing prompts and
-continuations without a new message stay out of the median. A prompt whose
-sender WIRE couldn't read isn't in the table; a line below it gives the count.
+continuations without a new message stay out of the median. The line below
+the table counts prompts excluded because WIRE couldn't identify the sender.
 
 ![A report's Prompt size section: Human prompts have a 61-byte median and a 747-byte 95th percentile, 3 of 3 measured. Agent prompts have a 60-byte median, 1 of 1 measured.](images/report-prompt-size.png)
 
@@ -471,7 +473,10 @@ collection, browsing filters or screen-theme changes don't rewrite them.
 - **Report** selects a readable WIRE logo for the report's background.
   Original file views and downloads keep their saved artwork, even if an older
   logo has poor contrast.
-- Reopening an older report doesn't add newer interpretations.
+- When WIRE displays a report from saved JSON, it can explain an unidentified
+  sender in newer wording using the same saved facts. If you saved HTML,
+  WIRE opens that copy first. Markdown-only and PDF-only reports also keep
+  their original wording. Opening a report never rewrites the saved files.
 - New reports need a compatible WIRE reader; an older version may refuse to
   open them. With JSON and no HTML, WIRE says so when you choose formats.
   Add HTML to keep a copy any browser can open.
