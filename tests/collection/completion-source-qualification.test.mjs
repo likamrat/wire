@@ -24,7 +24,7 @@ import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { usageMembers } from "../../lib/interaction-usage.mjs";
 import { usageCharges } from "../../lib/usage-receipts.mjs";
 import { loadHistoryChecks, saveHistoryChecks } from "../../lib/history-checks.mjs";
-import { describeRecollection, RECOLLECTION_STEP_LIMITS } from "../../web/recollection-flow.mjs";
+import { createRecollectionController } from "../../lib/recollection.mjs";
 
 const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
@@ -105,7 +105,7 @@ async function finish(app) {
     return { state, call: calls[0], reads };
 }
 
-test("enforced opt-in correction verifies historical completion and diagnostic metadata without changing the source checkpoint", async t => {
+test("Check chats refuses historical results and diagnostic fills without changing checkpoints or frozen reports", async t => {
     const source = sourceEvents({ padding: 4 });
     const at = source.completion.timestamp;
     source.events.push({ id: "ordinary", type: "tool.execution_start", timestamp: at,
@@ -139,8 +139,7 @@ test("enforced opt-in correction verifies historical completion and diagnostic m
     await reports.review("fixture", report.previewId, true);
     const frozen = (await reports.confirm("fixture", report.previewId, true)).bundle;
     const files = Object.values(frozen.files), frozenBytes = await Promise.all(files.map(file => fs.readFile(file)));
-    const oldConflict = old.evidence.flatMap(r => r.toolCalls).find(c => c.toolCallId === "conflict");
-    const expected = original.map(c => c.toolCallId === "conflict" ? oldConflict : c);
+    const expected = old.evidence.flatMap(r => r.toolCalls);
     let runtime, access, panel, browser;
     async function launch() {
         runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
@@ -167,28 +166,21 @@ test("enforced opt-in correction verifies historical completion and diagnostic m
         await page.locator("#recollectActivity").click();
         await page.locator(`#recollectSources input[value="${sourceId}"]`).check();
         await page.locator("#recollectFrom").fill(scope.from); await page.locator("#recollectTo").fill(scope.to);
-        await expect(page.locator("#recollectCorrections")).not.toBeChecked();
-        await page.locator("#recollectCorrections").check();
-        let response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/preview");
+        await expect(page.locator("#recollectCorrections")).toBeHidden();
         await page.locator("#recollectPreview").click();
-        const p = await (await response).json();
-        assert.deepEqual([p.counts.newRecords, p.counts.verifiedCompletions, p.counts.verifiedMetadata], [0, 1, 1]);
-        assert.equal(p.counts.checkpointConflicts, 1);
-        await expect(page.locator("#recollectCorrectionList li")).toHaveCount(2);
-        await expect(page.locator("#recollectCorrectionList")).toContainText("outcome unchanged");
-        response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/confirm");
-        await page.locator("#recollectConfirm").click();
-        const completed = await (await response).json();
-        assert.equal(completed.phase, "complete");
+        await expect(page.locator("#recollectConfirmation")).toBeVisible();
+        await expect(page.locator("#recollectConfirm")).toBeDisabled();
         assert.deepEqual(await fs.readFile(checkpoint), before);
         await browser.close(); browser = null;
         await runtime.close(); await access.close(); await launch();
-        const receipt = await post("/api/recollection/status", { operationId: p.operationId, receiptToken: p.receiptToken });
-        assert.deepEqual(receipt, completed);
         assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls), expected);
-        const again = await post("/api/recollection/preview", { ...scope, correctExisting: true });
-        assert.equal(again.counts.records, 0);
-        assert.equal(again.counts.checkpointConflicts, 1);
+        assert.equal((await post("/api/recollection/sources", {})).correctionsAvailable, false);
+        const origin = new URL(runtime.url).origin;
+        const denied = await fetch(origin + "/api/recollection/preview", { method: "POST", headers: { Origin: origin,
+            "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", "X-Board-Capability": panel },
+            body: JSON.stringify({ ...scope, correctExisting: true }) });
+        assert.equal(denied.status, 409);
+        assert.match((await denied.json()).error, /no longer fills/);
         await fs.appendFile(app.file, encoded([
             { id: "new-prompt", timestamp: at, type: "user.message", data: { content: "Another invented request" } },
             { id: "new", timestamp: at, type: "tool.execution_start", data: { toolCallId: "later", toolName: "workiq-fetch", arguments: { entityUrls: ["/me"] } } },
@@ -208,67 +200,52 @@ test("enforced opt-in correction verifies historical completion and diagnostic m
         await runtime.close(); await access.close(); await launch();
         await post("/api/collection/now", {});
         assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls), appended);
-        assert.deepEqual(await post("/api/recollection/status", { operationId: p.operationId, receiptToken: p.receiptToken }), completed);
+        assert.deepEqual(await Promise.all(files.map(file => fs.readFile(file))), frozenBytes);
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
 });
-
-// Saves the call without its result, as an older WIRE would have, then runs Check chats for missing calls on its day
-// through the normal API. Reading steps continue until the preview is ready; Confirm is never sent.
-async function previewSavedCalls(app, collected, { confirm = false } = {}) {
+// An old record without its result is not an unseen call.
+async function checkSavedGap(app, collected) {
     await app.collector.setEnabled(true);
     await app.collector.close();
     const initial = await loadBoardState(app.context);
     await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
         ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
     importCoverage: initial.importCoverage }));
-    let access, runtime;
-    try {
-        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        const origin = new URL(runtime.url).origin;
-        const post = async (url, input, auth) => {
-            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
-                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
-            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
-        };
-        const panel = (await post("/api/session", {})).capability, day = collected.startedAt.slice(0, 10), steps = [];
-        let preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: day, to: day,
-            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
-        while (preview.phase === "reading") {
-            steps.push(preview.progress);
-            preview = await post("/api/recollection/preview", { operationId: preview.operationId, continuation: preview.continuation }, panel);
-        }
-        if (!confirm) {
-            await post("/api/recollection/cancel", { operationId: preview.operationId }, panel);
-            return { preview, steps };
-        }
-        let result = await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel);
-        while (result.phase === "verifying") {
-            steps.push(result.progress);
-            result = await post("/api/recollection/confirm", { operationId: result.operationId, continuation: result.continuation }, panel);
-        }
-        return { preview, steps, result };
-    } finally { await runtime?.close(); await access?.close(); }
+    const before = await loadBoardState(app.context);
+    await app.restart();
+    const day = collected.startedAt.slice(0, 10);
+    const controller = createRecollectionController(app.context);
+    await assert.rejects(controller.preview("panel", { sourceSessionIds: [sourceId], from: day, to: day,
+        timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }),
+    { code: "RECOLLECTION_SAVED_CALLS_RETIRED" });
+    assert.deepEqual((await loadBoardState(app.context)).evidence, before.evidence);
 }
 
-test("Check chats for missing calls names the matching rule a large result broke and why entries couldn't be read", async t => {
+async function firstReadRejection(app) {
+    const tail = await readTail(app.file, sourceId, undefined, TAIL_LIMITS.chunkBytes, { completionMetadata: true });
+    const { evidence } = await loadBoardState(app.context);
+    const [problem] = recoverSameReadCompletions({ ...tail.recovery, sourceSessionId: sourceId,
+        since: "1970-01-01T00:00:00.000Z", until: new Date().toISOString(), records: evidence, managedStartIds: new Set(["start"]) }).dispositions;
+    return { reason: problem.reason, ...problem.detail };
+}
+
+test("a large result's first-read rejection names the broken rule without its private value", async t => {
     // A field Copilot might add to a small hook entry: the result is read but can't be tied to its call.
     let source = sourceEvents({ server: "cc-invented" });
     source.hooks[0].data.input.transcriptPath = "PRIVATE_PATH";
     let app = await installation(t, source, { managed: true });
     let collected = (await finish(app)).call;
     assert.equal(collected.reportedOutcome, "unknown");
-    let { preview } = await previewSavedCalls(app, collected);
-    assert.deepEqual(preview.stillMissing.map(({ outcome, rejection }) => [outcome, rejection]), [["unmatched",
-        { reason: "unresolved-parent-chain", rule: "hook-input-fields", hookType: "preToolUse", fields: ["data.input.transcriptPath"] }]]);
-    assert.doesNotMatch(JSON.stringify(preview), /PRIVATE_PATH/);
+    const rejection = await firstReadRejection(app);
+    assert.deepEqual(rejection, { reason: "unresolved-parent-chain", rule: "hook-input-fields", hookType: "preToolUse", fields: ["data.input.transcriptPath"] });
+    assert.doesNotMatch(JSON.stringify(rejection), /PRIVATE_PATH/);
     // A completion WIRE can't project names the refusal instead of a bare count.
     source = sourceEvents({ server: "cc-invented" });
     source.completion.data.interactionId = "invalid/scope";
     app = await installation(t, source, { managed: true });
     collected = (await finish(app)).call;
-    ({ preview } = await previewSavedCalls(app, collected));
-    assert.deepEqual(preview.stillMissing.map(({ outcome, unreadable, reasons }) => [outcome, unreadable, reasons]), [["unreadable", 1, ["invalid-identity"]]]);
+    assert.equal(collected.reportedOutcome, "unknown");
+    assert.equal(projectOversizedCompletion(Buffer.from(encoded([source.completion])), budgets).reason, "invalid-identity");
 });
 
 // The shape newer Copilot writes: readOnly on the start, the MCP request's _meta in preMcpToolCall and the call's id in
@@ -279,12 +256,11 @@ const newerCopilot = source => {
     source.hooks[4].data.input.toolCallId = "call";
     return source;
 };
-test("a large Work IQ result in the newer Copilot shape keeps its outcome, and Check chats restores it", async t => {
+test("the newer Copilot shape keeps a large result on first read and a saved gap stays absent", async t => {
     let app = await installation(t, newerCopilot(sourceEvents({ server: "cc-invented" })), { managed: true });
     const collected = (await finish(app)).call;
     assert.equal(collected.reportedOutcome, "succeeded");
-    const { preview } = await previewSavedCalls(app, collected);
-    assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
+    await checkSavedGap(app, collected);
     // Still only a flag, an object and this call: anything else is refused and named.
     for (const [change, rejection] of [
         [s => { s.start.data.readOnly = "invented-scope"; }, { reason: "target-not-incomplete", rule: "start-fields", fields: ["data.readOnly"] }],
@@ -296,7 +272,7 @@ test("a large Work IQ result in the newer Copilot shape keeps its outcome, and C
         app = await installation(t, source, { managed: true });
         const refused = (await finish(app)).call;
         assert.equal(refused.reportedOutcome, "unknown");
-        assert.deepEqual((await previewSavedCalls(app, refused)).preview.stillMissing.map(m => [m.outcome, m.rejection]), [["unmatched", rejection]]);
+        assert.deepEqual(await firstReadRejection(app), rejection);
     }
 });
 
@@ -496,7 +472,7 @@ test("only new withheld Work IQ errors keep entry statuses and codes", async t =
     assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
 });
 
-test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
+test("a new result beyond 32 MiB is reached by continuation but a saved result gap is not revisited", { timeout: 120000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.
     source.events.splice(1, 0, ...Array.from({ length: 37 }, (_, i) => ({ id: `padding-${i}`, type: "session.info",
@@ -505,18 +481,12 @@ test("Check chats for missing calls reads an app chat's saved calls past 32 MiB 
     for (let n = 0; n < 20 && (await app.collector.collectNow()).metrics.backlogBytes; n++);
     const collected = (await finish(app)).call;
     assert.equal(collected.reportedOutcome, "succeeded");
-    const { preview, steps, result } = await previewSavedCalls(app, collected, { confirm: true });
-    assert.equal(steps.length, 2, "One more step reads the rest of the chat, in Preview and again on Confirm");
-    assert.ok(steps[0].remainingBytes > 0);
-    assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
-    assert.deepEqual(preview.stillMissing, []);
-    assert.equal(result.phase, "complete", JSON.stringify(result));
-    assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+    await checkSavedGap(app, collected);
 });
 
 // The postToolUse hook and the completion each hold the result twice, as Copilot writes a large blob result:
 // about 26, 40 and 60 MiB per entry. Build found the 40 MiB case rereading 84 MiB every cycle without progress.
-for (const mib of [13, 20, 30]) test(`a Work IQ connector result of ${2 * mib} MiB keeps its outcome in collection in bounded cycles, and Check chats for missing calls restores an older gap or says why it can't`, { timeout: 180000 }, async t => {
+for (const mib of [13, 20, 30]) test(`a Work IQ connector result of ${2 * mib} MiB keeps its outcome in collection in bounded cycles, without reopening a saved gap`, { timeout: 180000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     const payload = "EXCLUDED_BODY_" + "x".repeat(mib * 1024 ** 2);
     source.hooks[4].data.input.toolResult = { content: payload, detailedContent: payload };
@@ -540,20 +510,7 @@ for (const mib of [13, 20, 30]) test(`a Work IQ connector result of ${2 * mib} M
     const state = await loadBoardState(app.context), [collected] = state.evidence.flatMap(record => record.toolCalls);
     assert.deepEqual([collected.reportedOutcome, collected.completionEventId, collected.durationMs], ["succeeded", "completion", 2021]);
     assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_/);
-    const fitsCheck = (await fs.stat(app.file)).size <= TAIL_LIMITS.initialFileBytes;
-    const { preview, steps, result: confirmed } = await previewSavedCalls(app, collected, { confirm: fitsCheck });
-    // Each reading step stays within what the Check chats page accepts.
-    assert.ok(LARGE_LINE_LIMITS.cycleBytes <= RECOLLECTION_STEP_LIMITS.stepBytes);
-    for (const step of steps) assert.ok(step.bytesRead <= RECOLLECTION_STEP_LIMITS.stepBytes
-        && step.totalBytesRead <= RECOLLECTION_STEP_LIMITS.totalBytes, JSON.stringify(steps));
-    if (!fitsCheck) {
-        // A chat over the 64 MiB history window can't be checked to its start; the check says so instead of failing.
-        assert.deepEqual(preview.stillMissing.map(({ outcome, reasons }) => [outcome, reasons]), [["incomplete", ["read-budget"]]]);
-        return;
-    }
-    assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
-    assert.equal(confirmed.phase, "complete", JSON.stringify(confirmed));
-    assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+    await checkSavedGap(app, collected);
 });
 
 // Build's repro: the 40 MiB result arrives while the person keeps working in another chat. Chats read to their end come
@@ -594,36 +551,13 @@ const largeFailure = source => {
         message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };
     return source;
 };
-for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ connector result is qualified through its mapped hook chain, and Check chats for missing calls restores an older gap`, async t => {
+for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ connector result is qualified through its mapped hook chain, without reopening a saved gap`, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     const app = await installation(t, outcome === "failed" ? largeFailure(source) : source, { managed: true });
     const collected = (await finish(app)).call;
     assert.equal(collected.reportedOutcome, outcome);
     assert.equal(collected.tool, "workiq-fetch_blob");
-    await app.collector.setEnabled(true);
-    await app.collector.close();
-    // An older writer left the same call without its completion.
-    const initial = await loadBoardState(app.context);
-    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
-        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
-    importCoverage: initial.importCoverage }));
-    let access, runtime;
-    try {
-        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        const origin = new URL(runtime.url).origin;
-        const post = async (url, input, auth) => {
-            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
-                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
-            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
-        };
-        const panel = (await post("/api/session", {})).capability;
-        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: collected.startedAt.slice(0, 10),
-            to: collected.completedAt.slice(0, 10), timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
-        assert.equal(preview.counts.verifiedCompletions, 1);
-        assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel)).phase, "complete");
-        assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
-    } finally { await runtime?.close(); await access?.close(); }
+    await checkSavedGap(app, collected);
 });
 
 // Invented copy of the real shape: Copilot writes a blob result twice (content and detailedContent), in the
@@ -637,7 +571,7 @@ const overFourMiB = (source, outcome) => {
     source.completion.ephemeral = false;
     return source;
 };
-for (const outcome of ["succeeded", "failed"]) test(`a ${outcome} Work IQ connector result over 4 MiB keeps its outcome in collection, and Check chats for missing calls restores an older gap`, async t => {
+for (const outcome of ["succeeded", "failed"]) test(`a ${outcome} Work IQ connector result over 4 MiB keeps its outcome in collection, without reopening a saved gap`, async t => {
     const source = overFourMiB(sourceEvents({ server: "cc-invented" }), outcome);
     assert.ok(JSON.stringify(source.completion).length > TAIL_LIMITS.chunkBytes && JSON.stringify(source.hooks[4]).length > TAIL_LIMITS.chunkBytes);
     // The call starts in one collection; its hook and completion arrive in the next.
@@ -649,32 +583,10 @@ for (const outcome of ["succeeded", "failed"]) test(`a ${outcome} Work IQ connec
     assert.deepEqual([collected.reportedOutcome, collected.completionEventId, collected.durationMs], [outcome, "completion", 2021]);
     if (outcome === "failed") assert.equal(collected.failureEvidence.messageStatus, "size-excluded");
     assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_|toolTelemetry/);
-    await app.collector.setEnabled(true);
-    await app.collector.close();
-    const initial = await loadBoardState(app.context);
-    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
-        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
-    importCoverage: initial.importCoverage }));
-    let access, runtime;
-    try {
-        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        const origin = new URL(runtime.url).origin;
-        const post = async (url, input, auth) => {
-            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
-                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
-            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
-        };
-        const panel = (await post("/api/session", {})).capability;
-        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: collected.startedAt.slice(0, 10),
-            to: collected.completedAt.slice(0, 10), timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
-        assert.equal(preview.counts.verifiedCompletions, 1);
-        assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel)).phase, "complete");
-        assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
-    } finally { await runtime?.close(); await access?.close(); }
+    await checkSavedGap(app, collected);
 });
 
-test("Check chats for missing calls restores a saved call from before the collection window and adds nothing from those dates", async t => {
+test("Check chats refuses to restore an older result outside the window and adds nothing from those dates", async t => {
     const source = overFourMiB(sourceEvents({ server: "cc-invented", ago: 10 * 86400000 }), "succeeded");
     const app = await installation(t, source, { managed: true });
     const collected = (await finish(app)).call;
@@ -704,16 +616,14 @@ test("Check chats for missing calls restores a saved call from before the collec
         // Adding activity from those dates stays outside the approved window.
         assert.equal((await post("/api/recollection/preview", scope, panel)).status, 422);
         const preview = await post("/api/recollection/preview", { ...scope, correctExisting: true }, panel);
-        assert.equal(preview.status, 200, JSON.stringify(preview.body));
-        assert.deepEqual([preview.body.counts.verifiedCompletions, preview.body.counts.newRecords], [1, 0]);
-        assert.equal(preview.body.scope.correctSince, `${day}T00:00:00.000Z`);
-        const confirmed = await post("/api/recollection/confirm", { operationId: preview.body.operationId, confirmed: true }, panel);
-        assert.equal(confirmed.body.phase, "complete", JSON.stringify(confirmed.body));
-        assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+        assert.equal(preview.status, 409);
+        assert.match(preview.body.error, /no longer fills/);
+        assert.equal(preview.body.operationId, undefined);
+        assert.equal((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0].completionEventId, null);
     } finally { await runtime?.close(); await access?.close(); }
 });
 
-test("what a check for missing results found is recorded only on Confirm, pruned each cycle and removed with deleted activity", async t => {
+test("earlier missing-result check receipts are pruned each cycle and removed with deleted activity", async t => {
     const base = Date.now() - 60000, at = ms => new Date(base + ms).toISOString();
     const app = await installation(t, { events: [
         { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
@@ -724,28 +634,9 @@ test("what a check for missing results found is recorded only on Confirm, pruned
     assert.equal((await finish(app)).call.reportedOutcome, "unknown");
     await app.collector.setEnabled(true);
     await app.collector.close();
-    let access, runtime;
-    try {
-        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        const origin = new URL(runtime.url).origin;
-        const post = async (url, input, auth) => {
-            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
-                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
-            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
-        };
-        const panel = (await post("/api/session", {})).capability, day = at(0).slice(0, 10);
-        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: day, to: day,
-            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
-        assert.deepEqual(preview.stillMissing.map(row => [row.toolCallId, row.outcome]), [["ask-call", "not-found"]]);
-        assert.equal((await loadHistoryChecks(app.context.dataDir)).size, 0, "Preview only reads");
-        const recorded = await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel);
-        assert.deepEqual([recorded.phase, recorded.counts.records, recorded.findingsRecorded], ["complete", 0, 1]);
-        // With nothing to restore, the dialog's action records what the check found; Cancel leaves the cards as they were.
-        const offered = describeRecollection("preview", { preview });
-        assert.deepEqual([offered.canConfirm, offered.confirmLabel], [true, "Record what WIRE found"]);
-        assert.match(describeRecollection("complete", { result: recorded }).resultMessage, /^Recorded what this check found for 1 saved call\. Its card says it now/);
-    } finally { await runtime?.close(); await access?.close(); }
+    // Existing check receipts predate retirement of saved-call corrections.
+    await saveHistoryChecks(app.context.dataDir, [{ sourceSessionId: sourceId, toolCallId: "ask-call", checkedAt: at(0),
+        outcome: "not-found", tooLarge: 0, unreadable: 0 }]);
     const dataDir = app.context.dataDir, checked = [...(await loadHistoryChecks(dataDir)).keys()];
     assert.equal(checked.length, 1);
     // A finding for a call WIRE no longer has goes on the next collection cycle.
@@ -762,7 +653,7 @@ test("what a check for missing results found is recorded only on Confirm, pruned
         "Deleting activity removes what checks found about it");
 });
 
-test("Check chats for missing calls marks an older call stopped from Copilot's recorded stop, only on confirm", async t => {
+test("a new stop is recorded but Check chats cannot supply a stop missing from a saved call", async t => {
     // Invented copy of the shape: an ask call, the person stops the request 22 s later, then a new prompt.
     const base = Date.now() - 300000, at = ms => new Date(base + ms).toISOString();
     const prompt = "Ask about the invented roadmap.";
@@ -814,22 +705,16 @@ test("Check chats for missing calls marks an older call stopped from Copilot's r
         await page.locator("#recollectActivity").click();
         await page.locator(`#recollectSources input[value="${sourceId}"]`).check();
         await page.locator("#recollectFrom").fill(at(0).slice(0, 10)); await page.locator("#recollectTo").fill(at(126000).slice(0, 10));
-        await page.locator("#recollectCorrections").check();
+        await expect(page.locator("#recollectCorrections")).toBeHidden();
         await page.locator("#recollectPreview").click();
-        await expect(page.locator("#recollectCorrectionList")).toContainText("workiq-ask");
-        await expect(page.locator("#recollectCorrectionList")).toContainText("mark as stopped by you in the chat");
-        assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls[0].stoppedEvidence, undefined, "Preview changes nothing.");
-        const confirmed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/confirm");
-        await page.locator("#recollectConfirm").click();
-        assert.equal((await (await confirmed).json()).phase, "complete");
+        await expect(page.locator("#recollectConfirmation")).toBeVisible();
+        await expect(page.locator("#recollectConfirm")).toBeDisabled();
         await page.locator("#recollectClose").click();
-        assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], collected);
+        assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls[0].stoppedEvidence, undefined);
         await navigateMain(page, "analyze");
         await expect(card.locator(".card-glance-outcome")).toHaveText("No result recorded");
         await read();
-        await expect(call).toContainText("The request was stopped before this call finished.");
-        await expect(call).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
-        await expect(call).not.toContainText("Copilot didn’t record a result for this call.");
+        await expect(call).not.toContainText("stopped from the chat (user_initiated)");
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
 });
 
@@ -844,7 +729,7 @@ test("a Work IQ connector failure too large to read keeps its failed outcome, no
 
 // Invented copy of a counted prompt whose Work IQ blob result was too large to save, read before WIRE recorded
 // which model request wrote the answer. Reviewing saved calls restores the result and names the answer, nothing else.
-test("reviewing saved calls restores a large blob result and identifies a counted prompt's answer without changing its total", async t => {
+test("a new blob response identifies its answer, but an older count never gains the missing result or answer flag", async t => {
     const source = sourceEvents(), at = Date.parse(source.start.timestamp);
     const time = ms => new Date(at + ms).toISOString(), link = { originatingMessageId: "message", interactionId: "run", model: "recorded-model" };
     const prompt = source.events.find(e => e.id === "prompt");
@@ -873,30 +758,14 @@ test("reviewing saved calls restores a large blob result and identifies a counte
     const saved = (await loadBoardState(app.context)).evidence.find(r => r.scenarioId === counted.scenarioId);
     const [before] = usageMembers([saved]);
     assert.equal(before.usage.answer, null, "Nothing in the saved record identifies the answer");
-    let runtime, access, panel;
-    const post = async (url, input, auth = panel) => {
-        const origin = new URL(runtime.url).origin, res = await fetch(origin + url, { method: "POST",
-            headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) },
-            body: JSON.stringify(input) });
-        const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
-    };
-    try {
-        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        panel = (await post("/api/session", {}, null)).capability;
-        const day = source.start.timestamp.slice(0, 10), scope = { sourceSessionIds: [sourceId], from: day, to: day,
-            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true };
-        const preview = await post("/api/recollection/preview", scope);
-        assert.equal(preview.counts.verifiedCompletions, 1);
-        assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true })).phase, "complete");
-    } finally { await runtime?.close(); await access?.close(); }
+    await app.restart();
+    await app.collector.collectNow();
     const after = (await loadBoardState(app.context)).evidence.find(r => r.scenarioId === counted.scenarioId);
-    assert.equal(after.toolCalls[0].completionEventId, "completion", "The blob result is restored");
-    assert.deepEqual(usageCharges(after.usageCalls), charges, "Ownership, receipts and amounts are unchanged");
-    assert.deepEqual(after.usageCalls.filter(c => c.answer).map(c => c.apiCallId), ["answer-api"]);
+    assert.deepEqual(after, saved);
+    assert.deepEqual(usageCharges(after.usageCalls), charges);
     const [member] = usageMembers([after]);
     assert.equal(member.usage.total, before.usage.total);
-    assert.deepEqual(member.usage.answer, { step: 1, output: 311 });
+    assert.equal(member.usage.answer, null);
 });
 
 test("ordinary collection qualifies the complete source hook chain without retaining omitted payloads", async t => {
