@@ -857,6 +857,7 @@ test("an installation first set up before v0.2.16 starts through its updated rel
     const installer = path.join(slot, "scripts", "windows-host", "install.mjs");
     const host = await fakeHost(4000, { background: false, binding: { installed: false, root: installation, git: "C:\\Git\\git.exe" } });
     const upgraded = path.join(path.dirname(host.home), "def");
+    const entries = { start: host.home, stop: host.home };
     const start = ({ refuse = false } = {}) => {
         let up = false;
         const launches = [], upgrades = [], relinks = [];
@@ -868,7 +869,11 @@ test("an installation first set up before v0.2.16 starts through its updated rel
                 await writeFile(path.join(upgraded, "WIRE.exe"), "");
                 await writeFile(path.join(upgraded, "binding.json"), JSON.stringify({ ...binding, installed: true, quietStart: true }));
             },
-            relink: async chosen => { relinks.push(chosen.home); },
+            relink: async (chosen, stopFor) => {
+                if (stopFor) entries.stop = stopFor.home;
+                else { relinks.push(chosen.home); entries.start = entries.stop = chosen.home; }
+                return ["Stop WIRE.lnk"];
+            },
             launch: async command => {
                 launches.push(command);
                 if (refuse && command.includes("\\def\\")) {
@@ -897,7 +902,11 @@ test("an installation first set up before v0.2.16 starts through its updated rel
         const refused = start({ refuse: true });
         assert.equal((await refused.launcher.ensure()).stage, "ready");
         assert.deepEqual(refused.launches, ["\"C:\\Local\\WIRE\\WindowsHost\\def\\WIRE.exe\" start-quiet", "\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\""]);
-        assert.deepEqual(refused.relinks, [], "a start the original host took over moves no entry");
+        assert.deepEqual(refused.relinks, [], "a start the original host took over never moves Start");
+        assert.deepEqual(entries, { start: upgraded, stop: host.home }, "only Stop follows the running fallback");
+        await rm(path.join(upgraded, "last-error.txt"));
+        assert.equal((await start().launcher.ensure()).stage, "ready");
+        assert.deepEqual(entries, { start: upgraded, stop: upgraded }, "Stop returns when the installed launcher runs again");
         // A launcher that already reopens after a restart needs nothing.
         await writeFile(path.join(installation, "lib", "update-launch-state.mjs"), "export function interruptedChild(directory) {}");
         assert.equal(await releaseInstaller({ root: installation, installed: false }), null);

@@ -10,7 +10,7 @@ import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { isWsl } from "./wire-transport.mjs";
-import { probeWire } from "./wire-runtime.mjs";
+import { probeWire, wireOrigin } from "./wire-runtime.mjs";
 
 const run = promisify(execFile);
 const POWERSHELL = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
@@ -27,6 +27,11 @@ export async function localAppData({ wsl = isWsl(), env = process.env, exec = ru
     } catch {
         return null;
     }
+}
+
+function sameInstallation(a, b) {
+    const same = (x, y) => typeof x === "string" && typeof y === "string" && path.win32.isAbsolute(x) && x.toLowerCase() === y.toLowerCase();
+    return !a.developmentMain && !b.developmentMain && a.port === b.port && same(a.root, b.root) && same(a.store, b.store);
 }
 
 // The Windows host bound to this port that ran most recently. A host is WIRE.exe, or a Node.js launcher
@@ -69,10 +74,12 @@ export async function findWindowsHost({ port, appData, wsl = isWsl() }) {
         } catch {}
     }
     // A host that starts through the installed release's launcher comes first; the plugin only makes one when that
-    // launcher is newer than the installation's own (releaseInstaller below). The latest other host stays as its fallback.
+    // launcher is newer than the installation's own (releaseInstaller below). A port alone never identifies its fallback.
     hosts.sort((a, b) => b.installed - a.installed || b.used - a.used);
     const [chosen] = hosts;
-    return chosen ? { ...chosen, fallback: chosen.installed ? hosts.find(other => !other.installed) ?? null : null } : null;
+    if (!chosen) return null;
+    const originals = chosen.installed ? hosts.filter(other => other.binding.installed === false && sameInstallation(chosen.binding, other.binding)) : [];
+    return { ...chosen, fallback: originals.length === 1 ? originals[0] : null };
 }
 
 // WIRE reopens on its own after a restart or crash since v0.2.16, but only through a launcher that has that check. A host
@@ -110,14 +117,12 @@ const RELEASE_LAUNCHER_REFUSED = /No settled installed release|does not support 
 // port, starting the original download's launcher. A development host or another installation's host is never one of them.
 async function replacedHosts(host, appData) {
     const base = path.join(appData.local, "WIRE", "WindowsHost"), own = path.basename(host.home);
-    const same = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
     const replaced = [];
     for (const name of await readdir(base).catch(() => [])) {
         if (name === own || name.startsWith("install-")) continue;
         try {
             const binding = JSON.parse(await readFile(path.join(base, name, "binding.json"), "utf8"));
-            if (binding.installed || binding.developmentMain || binding.port !== host.binding.port
-                || !same(binding.root, host.binding.root) || !same(binding.store, host.binding.store)) continue;
+            if (binding.installed || !sameInstallation(binding, host.binding)) continue;
             replaced.push(`${appData.windows}\\WIRE\\WindowsHost\\${name}\\WIRE.exe`);
         } catch {}
     }
@@ -129,6 +134,23 @@ async function replacedHosts(host, appData) {
 // setup's WIRE folder and the Startup folder, and the desktop, where WIRE's own instructions suggest making them by hand.
 const RELINK = `$ErrorActionPreference = 'Stop'
 $job = $env:WIRE_RELINK | ConvertFrom-Json
+function Assert-FallbackReady {
+    $owner = Join-Path (Split-Path $job.to) 'owner'
+    # The GUI holds its generation file open for writing with FileShare.Read.
+    try {
+        [IO.File]::Open($owner, 'Open', 'Read', 'Read').Dispose()
+        throw 'WIRE no longer owns this launcher.'
+    } catch [IO.IOException] {
+        if (($_.Exception.GetBaseException().HResult -band 65535) -ne 32) { throw }
+    }
+    $file = [IO.File]::Open($owner, 'Open', 'Read', 'ReadWrite')
+    $reader = [IO.StreamReader]::new($file)
+    try { $id = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    if ($id -cnotmatch '^[0-9a-f]{32}$') { throw 'Unknown WIRE owner.' }
+    $ready = [Threading.EventWaitHandle]::OpenExisting("Local\\WIRE-$id-ready", [Security.AccessControl.EventWaitHandleRights]::Synchronize)
+    try { if (!$ready.WaitOne(2000)) { throw 'WIRE owner not ready.' } } finally { $ready.Dispose() }
+}
+if ($job.stopOnly) { Assert-FallbackReady }
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in $job.folders) {
     $place = if ($folder.desktop) { [Environment]::GetFolderPath('Desktop') } else { $folder.path }
@@ -138,6 +160,10 @@ foreach ($folder in $job.folders) {
             $s = $shell.CreateShortcut($file.FullName)
             $old = @($job.from) | Where-Object { $_ -ieq $s.TargetPath } | Select-Object -First 1
             if (-not $old) { continue }
+            if ($job.stopOnly) {
+                if (([string]$s.Arguments).Trim() -cne 'stop') { continue }
+                Assert-FallbackReady
+            }
             $s.TargetPath = $job.to
             if ($s.WorkingDirectory -ieq (Split-Path $old)) { $s.WorkingDirectory = Split-Path $job.to }
             if ($s.IconLocation.StartsWith("$old,", [StringComparison]::OrdinalIgnoreCase)) { $s.IconLocation = $job.to + $s.IconLocation.Substring($old.Length) }
@@ -151,10 +177,12 @@ foreach ($folder in $job.folders) {
 // restart each of them starts the installed release through the launcher that reopens it. Returns the entries changed ([]
 // when there's nothing to change), or null when another chat is changing them now: one writer at a time. A repair that was
 // tried and failed, wholly or for some entries, throws ENTRIES_NOT_MOVED with the entries it did change.
+// stopFor reverses only Stop entries after this installed launcher refused and the original took over.
 export const ENTRIES_NOT_MOVED = "WIRE_ENTRIES_NOT_MOVED";
-export async function relinkToInstalled(host, { appData, folders = null, exec = run, lockMs = 120000 } = {}) {
-    if (!host?.installed || !host.exe || host.binding?.developmentMain || isWsl() || !appData) return [];
-    const from = await replacedHosts(host, appData);
+export async function relinkToInstalled(host, { appData, folders = null, exec = run, lockMs = 120000, stopFor = null } = {}) {
+    if (!host?.installed || !host.exe || host.binding?.developmentMain || isWsl() || !appData) return stopFor ? null : [];
+    const exe = target => `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(target.home)}\\WIRE.exe`;
+    const from = stopFor ? [exe(host)] : await replacedHosts(host, appData);
     if (!from.length) return [];
     const failed = (cause, changed = []) => Object.assign(new Error("Some of WIRE's Start menu or desktop entries weren't moved.", { cause }),
         { code: ENTRIES_NOT_MOVED, changed });
@@ -169,10 +197,17 @@ export async function relinkToInstalled(host, { appData, folders = null, exec = 
         try { held = await open(lock, "wx"); } catch (again) { if (again.code === "EEXIST") return null; throw failed(again); }
     }
     try {
+        // A ready HTTP response could belong to another host. Recheck the pair under the lock;
+        // the shortcut writer also requires the fallback executable's own ready generation.
+        if (stopFor) {
+            const current = await findWindowsHost({ port: host.binding.port, appData });
+            if (current?.home !== host.home || !current.exe || current.fallback?.home !== stopFor.home
+                || !sameInstallation(current.binding, host.binding) || !(current.fallback.quiet || current.fallback.legacy)) return null;
+        }
         // The Start menu where setup makes its entries (wire-setup.mjs), with the Startup folder; the desktop wherever Windows keeps it.
         const places = folders ?? [{ path: process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs") : null, depth: 2 },
             { desktop: true, depth: 0 }];
-        const job = { from, to: `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(host.home)}\\WIRE.exe`, folders: places };
+        const job = { from, to: exe(stopFor ?? host), folders: places, stopOnly: Boolean(stopFor) };
         let stdout;
         try { ({ stdout } = await exec("powershell.exe", [...POWERSHELL, RELINK],
             { windowsHide: true, timeout: 60000, env: { ...process.env, WIRE_RELINK: JSON.stringify(job) } })); }
@@ -384,20 +419,20 @@ export async function followRunningHost({ port, appData = () => localAppData(), 
 }
 
 export function createLauncher({ port: usualPort, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
-    startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = null,
+    startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = null, warn = console.warn,
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
     identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null, following = null;
     let status = { stage: "idle" };
     const set = next => { status = { ...next, at: now() }; return status; };
-    const relinkHost = relink ?? (async host => relinkToInstalled(host, { appData: await appData() }));
+    const relinkHost = relink ?? (async (host, stopFor) => relinkToInstalled(host, { appData: await appData(), stopFor }));
     // Never holds up the start it follows; entries that can't be changed now are tried again next time.
     const follow = host => { void (async () => relinkHost(host))().catch(() => {}); };
 
     async function attempt() {
         const began = now();
         // The port the user's WIRE was set up on (wire-locate.mjs), WIRE's usual port when nothing is recorded.
-        const { port, source } = await locate();
+        const { port, source, home } = await locate();
         // A WIRE already on the port, however it was started, is waited for and never started again.
         const running = await listening(port);
         if (running) {
@@ -428,7 +463,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         const inWsl = !running && !host && await wsl();
         if (!running && !host && !inWsl) return set({ stage: "missing" });
         const started = now();
-        let notice = host?.notice ?? null, byExe = Boolean(host?.exe);
+        let notice = host?.notice ?? null, byExe = Boolean(host?.exe), refusedHost;
         if (running || host?.exe && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
             set({ stage: "starting", ...(notice && { message: notice }) });
@@ -460,13 +495,28 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
         while (now() - started < timeoutMs) {
             const wire = await findWire();
             if (wire) {
-                // The Start menu and desktop entries follow the installed-launcher host that started it, never a host it fell back to.
+                // Leave Start on the recovery-capable host. Only Stop follows a verified fallback.
                 if (host?.installed && byExe) follow(host);
+                if (refusedHost?.exe) {
+                    let moved;
+                    try { if (wire.origin === wireOrigin(port)) moved = await relinkHost(refusedHost, host); }
+                    catch (error) { if (error.code !== ENTRIES_NOT_MOVED) throw error; }
+                    if (!moved) {
+                        const message = "WIRE opened, but it couldn't verify that Stop WIRE reaches the running copy. Check that WIRE has stopped before removing it.";
+                        warn(message);
+                        return set({ stage: "ready", url: `${wire.origin}/`, message });
+                    }
+                }
                 return set({ stage: "ready", url: `${wire.origin}/` });
             }
             const error = host ? await lastError(host.home, started) : null;
             // The installed release's launcher refused before starting anything: start the host it was made from instead.
-            if (error && host.installed && host.fallback && RELEASE_LAUNCHER_REFUSED.test(error)) {
+            if (error && host.installed && RELEASE_LAUNCHER_REFUSED.test(error)) {
+                if (!host.fallback || home && home !== host.home && home !== host.fallback.home) {
+                    const reason = plainStartFailure(error);
+                    return set({ stage: "failed", ...reason, message: `${reason.message} WIRE couldn't identify a single matching original Windows launcher to try.` });
+                }
+                refusedHost = host;
                 host = host.fallback;
                 try { await launch(host.quiet ?? host.background ?? host.legacy, { hidden: true }); }
                 catch (second) { return set({ stage: "failed", message: second.message }); }

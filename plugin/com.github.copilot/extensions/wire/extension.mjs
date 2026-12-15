@@ -44,6 +44,7 @@ async function where({ fresh = false } = {}) {
 // before anything calls it missing or starts another (wire-launcher.mjs).
 const findWire = createFindWire({ where, fetchImpl });
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire, locate: () => where({ fresh: true }),
+    warn: message => void session.log(message).catch(() => console.warn(message)),
     identify: port => probePort(wireOrigin(port), { fetchImpl, timeoutMs: 3000 }) });
 let session;
 // Why this panel can't set up WIRE on this system (macOS), or null where setup is offered.
