@@ -4,6 +4,21 @@ Use this reference when you own, brief or change how a WIRE plugin eval round
 runs: test chats, grading, the round report, voids and resets. It neither
 starts a round nor grants an operation; the user approves each round.
 
+## Agree on one round
+
+Development reviews every case against the candidate, in parallel with
+installation where safe. Reuse valid review work; recheck changes and their
+dependencies. Nominate only after installation is proved and review is complete.
+The independent round owner accounts for each reviewed case once: selected,
+explicitly deferred or not selected. List deferred cases by name as unverified.
+Only selected cases enter the plan. Resolve missing or duplicate cases before
+launch.
+
+Nomination is not approval. The user approves one numbered round with the
+independent round owner. Freeze its candidate, selected cases and settings.
+Only an explicit user decision through development changes the settings for a
+future round. Neither a template nor a verdict adds work or starts another round.
+
 ## Before the first case
 
 1. **Prove the exact installed candidate.** The build owner already ran the
@@ -14,16 +29,18 @@ starts a round nor grants an operation; the user approves each round.
    WIRE agent selected answers from that version with every shipped skill and
    agent available by name. A missing entry stops the round before any case and
    becomes the verdict's reason. Prove it again after any special state.
-2. **Open a new report.** Create the round's own file from the approved results
-   template and, before the first case, open it in a new tab of the round
+2. **Open a new report.** Use the approved template for layout. Before the
+   first case, open the round's own file in a new tab of the round
    owner's own canvas, the one the user reads, not only in a worker's session.
    Name the tab for the version and round and show "not started" rather than
    zero scores. Never reuse an earlier round's file or tab.
+   Match report and ledger by case identity, not just totals: one planned slot
+   per selected case per approved setting. On resume, reconcile saved evidence
+   and grades with those slots and resume only missing work.
 3. **Keep identities apart.** The report names only the candidate under test.
    Earlier builds appear only on the comparison chart, which includes only rounds
-   with the same template, round type, prompt list and model settings; a changed
-   prompt list is not like-for-like. With none, it says there is nothing to
-   compare yet.
+   with the same template, selected cases, setups, settings, graders and rubric.
+   With none, it says there is nothing to compare yet.
 4. **Save one grader brief** (rubric, grading instructions, how to update the
    report and grade ledger) before the first grader starts.
 
@@ -40,20 +57,21 @@ starts a round nor grants an operation; the user approves each round.
 - One case per new standalone chat without a checkout, with the listed agent
   choice and the run's model set and confirmed. The first message is the prompt
   alone; confirm that in the transcript before trusting the result.
-- Four chats answer from the first batch onward: start four together, never a
-  solo probe, never more than four. A slot frees only when its case is finished,
-  including every required or triggered follow-up. Then save the transcript,
-  confirm the file exists and start the next case while cases remain. Refilling
-  never skips a later turn another case still needs. A chat that never starts
-  is replaced, not graded.
+- Start four eligible ordinary chats together and keep four answering, never
+  more. Run fewer only for the tail, genuine dependencies or serial cases.
+  For cases that require concurrency, verify actual overlap. Helpers earn no
+  additional grades.
+- Finish every required or triggered follow-up in the same chat. Save and
+  confirm the transcript before starting the next eligible case in its place.
+  Replace a chat that never starts rather than grading it. Retries never add
+  planned slots.
 - Send a scripted follow-up exactly as written, after the reply finishes. Send
   a conditional one only when its condition holds; if the condition never held,
-  nothing is missing. A case is not tested only when a required or triggered
-  follow-up wasn't sent: mark it not run, never pass or fail.
+  nothing is missing. If a required or triggered follow-up wasn't sent, mark
+  the case not run, never pass or fail.
 - During a round: no test suites, load, stress or repeat loops, and no Computer
   Use or Browser Use; the answering chats are the only load on the host.
-  Record anything stuck past two minutes and move on. Fresh-machine (Windows
-  Sandbox) checks run last, after every approved run is graded.
+  Record anything stuck past two minutes and move on.
 
 ## Questions, permissions and approvals
 
@@ -77,6 +95,11 @@ never relay a worker's question to the user.
 - A run is never graded by the model family that answered it.
 - Grade saved transcripts only, as the user would read the reply. In doubt, the
   stricter grade wins. Update the report after every grading batch.
+- Report pass rate (passes / graded slots) and coverage (graded / planned
+  slots). If an approved case cannot run on a setting, keep that slot in the
+  plan as excluded with its reason, not as a deferral. Show outstanding work
+  separately. At normal closure every planned slot is graded or excluded
+  exactly once. Stop after the approved round, regardless of verdict.
 - Paste the saved grader brief word for word into every grader's kickoff, adding
   only the round folder and the next transcript.
 - After a grader has graded 12 chats, replace it with a fresh grader on the same
@@ -109,7 +132,7 @@ On every wake, list your round sessions and archive each finished one:
   diagnostics folder.
 
 Idle alone is not finished. Only answering test chats, current graders and
-continuing setup or fresh-machine workers stay open, along with anything whose
+continuing setup workers stay open, along with anything whose
 evidence isn't saved yet or that the user protected. Never archive a session
 you didn't create, delete evidence or ask for routine approval to archive.
 Before reporting a round or reset done, confirm none of your finished sessions
