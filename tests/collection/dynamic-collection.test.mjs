@@ -330,9 +330,13 @@ test("history compatibility: a second steering message and a fresh completion su
     assert.equal(after.toolCalls[0].completionEventId, finish.id);
     assert.equal(after.toolCalls[0].reportedOutcome, "succeeded");
     assert.deepEqual(after.followUpPrompts.map(p => p.sourceEventId), [one.id, two.id]);
-    await appendFile(file, JSON.stringify(two) + "\n");
+    await appendFile(file, [two, finish].map(e => JSON.stringify(e) + "\n").join(""));
     await collector.collectNow();
-    assert.deepEqual((await read()).followUpPrompts, after.followUpPrompts);
+    const repeated = (await loadBoardState(app.context)).evidence;
+    assert.equal(repeated.length, 1);
+    assert.equal(repeated[0].toolCalls.length, 1);
+    assert.deepEqual(repeated[0].toolCalls, after.toolCalls);
+    assert.deepEqual(repeated[0].followUpPrompts, after.followUpPrompts);
 });
 
 test("history compatibility: a retained steering-anchored request keeps its identity and later calls in its exchange", async t => {
