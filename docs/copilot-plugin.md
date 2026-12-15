@@ -293,6 +293,22 @@ Ask "And the preceding one?" for the previous visible request with Work IQ
 calls across chats. Say "in this chat" to stay in the same chat. The agent
 uses only that request's counts. See [How to read token numbers](user-guide.md#how-to-read-token-numbers).
 
+With the interaction open, you can also ask:
+
+- "How much time elapsed from my prompt to the final reply?" **Prompt to
+  final response** is the measured interval in milliseconds. Adding call
+  durations can't tell you how long the reply took.
+- "How many bytes did each call put in the chat?" **Returned text** counts
+  bytes, not tokens. If Copilot saved the full result to a file, its
+  original size appears separately when recorded. Neither count reveals the contents.
+- "What did each returned entry report?" Each entry stays with its call
+  and has its own service, operation, HTTP status and duration when recorded.
+  A completed call can include an error. If an entry has no path, WIRE can
+  use the call's only target, but it can't match batch items by position.
+
+Zero is a measurement. An unavailable value isn't zero. If WIRE recorded
+no entries, it can't tell you from that alone whether the result was empty.
+
 For a period, answers open with the finding and its date range together,
 give WIRE's numbers percentage first, and include a chart when they count
 across many interactions. The chart measures what you asked about, such as failures,
