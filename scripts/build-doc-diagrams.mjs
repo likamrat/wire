@@ -376,13 +376,13 @@ const PLUGIN = {
         ["list-checks", "Skills", ["One for each kind of question"]],
         ["wrench", "WIRE tools", ["Read your WIRE instance"]],
     ],
-    panel: ["wire-mark", "WIRE panel", ["Your WIRE instance beside the chat"]],
+    panel: ["wire-mark", "WIRE panel", ["Beside your chat in the Copilot app"]],
     pages: ["panels-top-left", "WIRE pages", ["Analyze, Trends, Compare, Reports"]],
     activity: ["database", "Work IQ activity", ["Kept on your computer"]],
-    lead: "Copilot asks first",
-    rest: "before the agent reads prompt text, shows Search matches, edits a draft or saves a file.",
+    lead: "Copilot may ask permission",
+    rest: "to read full prompts, show Search matches, edit drafts or save files.",
 };
-const pluginDesc = "In GitHub Copilot, you ask in a chat in the Copilot app or CLI. The WIRE agent answers with WIRE's numbers, using one skill for each kind of question and WIRE tools that read your WIRE instance over local HTTP. The WIRE panel shows your WIRE instance beside the chat. Copilot asks your permission before the agent reads prompt text, shows Search matches, edits a report draft or saves eval cases or a deck to a file.";
+const pluginDesc = "In the Copilot app or CLI, the WIRE agent uses skills and tools to read your WIRE instance over local HTTP. The app also shows WIRE beside the chat. Copilot may ask permission to read full prompts, show Search matches, edit drafts or save files.";
 
 function plugin(theme, narrow) {
     const id = `wire-plugin${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
@@ -410,7 +410,7 @@ function plugin(theme, narrow) {
     const H = band.y + band.h + (narrow ? 16 : 24);
     const bcy = band.y + band.h / 2;
     const plugSpan = k.span(PLUGIN.chat, ...PLUGIN.parts, PLUGIN.panel), instSpan = k.span(PLUGIN.pages, PLUGIN.activity);
-    const leadW = measure(PLUGIN.lead + ",", "name"), restW = measure(PLUGIN.rest, "statement");
+    const leadW = measure(PLUGIN.lead, "name"), restW = measure(PLUGIN.rest, "statement");
     const body = [
         k.background(W, H),
         k.panel(cp.x, cp.y, cp.w, cp.h, "copilot"),
@@ -438,14 +438,14 @@ function plugin(theme, narrow) {
         k.panel(band.x, band.y, band.w, band.h, "band", 12),
         ...(narrow ? [
             k.icon("shield", band.x + 20, band.y + 16),
-            k.text(band.x + 20 + k.I + k.G, band.y + 34, PLUGIN.lead + ".", "name"),
-            k.text(band.x + 20 + k.I + k.G, band.y + 56, "Before prompt text, Search matches, draft edits", "body", { color: c.muted }),
-            k.text(band.x + 20 + k.I + k.G, band.y + 78, "or saved files.", "body", { color: c.muted }),
+            k.text(band.x + 20 + k.I + k.G, band.y + 34, PLUGIN.lead, "name"),
+            k.text(band.x + 20 + k.I + k.G, band.y + 56, "to read full prompts, show Search matches,", "body", { color: c.muted }),
+            k.text(band.x + 20 + k.I + k.G, band.y + 78, "edit drafts or save files.", "body", { color: c.muted }),
         ] : (() => {
             const bx = band.x + (band.w - (k.I + k.G + leadW + 6 + restW)) / 2;
             return [
                 k.icon("shield", bx, bcy - k.I / 2),
-                k.text(bx + k.I + k.G, bcy + 6, PLUGIN.lead + ",", "name"),
+                k.text(bx + k.I + k.G, bcy + 6, PLUGIN.lead, "name"),
                 k.text(bx + k.I + k.G + leadW + 6, bcy + 6, PLUGIN.rest, "statement", { color: c.muted }),
             ];
         })()),
