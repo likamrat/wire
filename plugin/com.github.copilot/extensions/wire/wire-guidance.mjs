@@ -531,7 +531,7 @@ function copilotAnswer(input, result) {
             stacked: false, order: sf.byTool.map(item => item.tool), title: `${sf.text} of the ${sf.of} calls with Copilot's details had results saved to a file`,
             subtitle: `Saved results by tool${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}` });
     }
-    const yes = input.copilotYesNo ? (sf.count ? "Yes: " : "No: ") : "";
+    const yes = input.copilotYesNo && asked.has("file") ? (sf.count ? "Yes: " : "No: ") : "";
     // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
     const lim = f.limits;
     if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
@@ -580,7 +580,7 @@ function copilotAnswer(input, result) {
                 const lines = part.split("\n"), at = lines.findIndex(line => /\d+(?:\.\d+)?% \(/.test(line));
                 if (at < 0) continue;
                 const items = lines.filter(line => /^- /.test(line));
-                return /^- /.test(lines[at]) && items.length > 1 && at > 0 && /:\s*$/.test(lines[0]) ? `${plainLine(lines[0]).replace(/:\s*$/, "")}: ${items.map(line => plainLine(line).replace(/:\s/, " ")).join(", ")}` : plainLine(lines[at]);
+                return /^- /.test(lines[at]) && (items.length > 1 || asked.has("version")) && at > 0 && /:\s*$/.test(lines[0]) ? `${plainLine(lines[0]).replace(/:\s*$/, "")}: ${items.map(line => plainLine(line).replace(/:\s/, " ")).join(", ")}` : plainLine(lines[at]);
             }
             return null;
         })())) };
@@ -707,7 +707,16 @@ const guides = {
             return { countsOnly: true, noChart: !lines, reading: { interpretation: reading }, finding, answerBlock: [reading, finding, detail, !lines && missing].filter(Boolean).join("\n\n"),
                 answer: "Give the requested measure and its limits as written. Missing or partial history never rules an event out." };
         }
-        if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
+        if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) {
+            const answer = copilotAnswer(input, result);
+            if (!input.copilotAsked.includes("version") || result.filters?.outcomes?.length !== 1 || result.filters.outcomes[0] !== "failure") return answer;
+            const total = result.totals?.calls;
+            const model = result.groupBy === "model" && total && result.groups?.length && result.groups.reduce((sum, group) => sum + group.calls, 0) === total
+                ? result.groups.map(group => `${group.label}: ${pct(group.calls, total)}% (${group.calls} of ${total}) of failed calls`).join("; ") : null;
+            const why = failureLines(result.failures);
+            const block = [model ? `${model}. ${answer.answerBlock}` : answer.answerBlock, why].filter(Boolean).join("\n\n");
+            return { ...answer, answerBlock: block, ...(model && { finding: [model, answer.finding].filter(Boolean).join("; ") }) };
+        }
         const period = result.period;
         // A model the question names comes first, so the answer leads with the one asked about.
         const named = group => namedModel(input, group);
@@ -1493,7 +1502,8 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
-        wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
+        wire_get_interaction: () => input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
+            ? `${out.workIq.finding.replace(/\.$/, "")}; ${sdk}` : sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
             ?? (input.reasoningAsked && typeof out.reasoningLine === "string" ? out.reasoningLine : null)

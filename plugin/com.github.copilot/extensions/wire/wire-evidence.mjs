@@ -151,6 +151,7 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
+    if (input.sdkAsked && /\bplugins?\b/i.test(words ?? "")) input = { ...input, pluginAndSdk: true };
     if (name === "wire_collection_status" && input.workIqAsked && /\bversions?\b/i.test(words) && !/\b(servers?|mcp|addresses|address|urls?|endpoints?|settings?|configuration|sdks?)\b/i.test(words))
         input = { ...input, versionOnly: true };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
@@ -1226,7 +1227,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     const NO_MODELS = () => new WireToolError("compare_unsupported_dimension", "This WIRE doesn't count Work IQ results per model yet.");
     // How each response model's Work IQ tool calls went, counted by WIRE (responseModels). A WIRE that doesn't count results
     // per model answers with the model rejection, so the agent falls back to usage by model.
-    async function byModel({ days, from, to, filters = {} }) {
+    async function byModel({ days, from, to, filters = {}, copilotAsked }) {
         const { from: _from, to: _to, ...rest } = filters;
         const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
         const merged = { ...rest, ...period };
@@ -1257,6 +1258,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(hiding ? { visibleOnly: { basis: "visible activity only", totals: visibleTotals(rows) } } : { totals: totals(analytics.totals) }),
                 groups: groups.sort((a, b) => (["Several models", "Model not recorded"].includes(a.label)) - (["Several models", "Model not recorded"].includes(b.label)) || b.calls - a.calls),
                 attribution: counted.attribution ?? null,
+                ...(!hiding && copilotAsked?.length === 1 && copilotAsked[0] === "version" && analytics.copilotFacts?.chats
+                    && merged.outcomes?.length === 1 && merged.outcomes[0] === "failure"
+                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged) }),
                 ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding }),
                 ...withheld(hiding),
                 wireView: views.analyze(merged), wireUrl: `${session.origin}${views.analyze(merged)}`,
@@ -1793,7 +1797,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about, copilotAsked } = {}) {
             // A question about one service, with no breakdown asked for, splits by tool (WIRE's default, by service, would be one row).
             const groupBy = asked ?? ([].concat(filters.workloads ?? []).length === 1 && !filters.tools?.length ? "tool" : undefined);
-            if (groupBy === "model") return byModel({ days, from, to, filters });
+            if (groupBy === "model") return byModel({ days, from, to, filters, copilotAsked });
             const { from: _from, to: _to, ...rest } = filters;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
             const merged = { ...rest, ...period };

@@ -5276,6 +5276,12 @@ test("a closing sentence answers the question's own subject: a period's failures
     const versions = guide("wire_query", { days: 1, copilotAsked: ["version"] }, { period: week, totals: { calls: 4 },
         copilotFacts: { version: 2, calls: 4, kept: share(4, 4), notKept: share(0, 4), notRecorded: share(0, 4), chats: { count: 2, kept: share(2, 2), notKept: share(0, 2), copilotVersions: [{ label: "1.0.0", text: "50% (1)" }, { label: "0.0.0", text: "50% (1)" }], effort: [] } } });
     assert.equal(closingOf("wire_query", versions, { copilotAsked: ["version"] }), "Dec 7 to Dec 13: Copilot version at chat start, of the 2 chats whose setup WIRE kept: 1.0.0 50% (1), 0.0.0 50% (1).");
+    const combined = { copilotAsked: ["version"], groupBy: "model", filters: { outcomes: ["failure"] } };
+    const both = guide("wire_query", combined, { period: week, copilotFacts: versions.copilotFacts, groupBy: "model", filters: combined.filters,
+        totals: { calls: 1, failed: 1 }, groups: [{ label: "Model not recorded", calls: 1 }], failures: { groups: one.groups } });
+    assert.match(both.answerBlock, /^Model not recorded.*Dec 7 to Dec 13/);
+    assert.ok(both.answerBlock.includes(message));
+    assert.match(closingOf("wire_query", both, combined), /Model not recorded.*Copilot version at chat start.*1\.0\.0.*0\.0\.0/);
     // Calls tried again: each pattern's line keeps what WIRE recorded word for word and its Work IQ request ID.
     const failure = { message: "Invented access refusal.", messageStatus: "recorded", requestId: "00000000-0000-4000-8000-0000000000cc", codes: ["accessDenied"], returnedStatuses: [403] };
     const summary = evalSummary(evalAnalysis({ snapshot: { scenarios: [{ scenarioId: "s1", sourceSessionId: "chat-1", capturedAt: "2026-12-01T15:00:00Z", toolCalls: [{ toolCallId: "c1" }],
@@ -5377,6 +5383,14 @@ test("a failure list names each request's author, model and chat once, keeps sep
         const sent = resultData(result.textResultForLlm);
         assert.deepEqual(sent.groups.map(group => group.request === "(in parts)" ? "in parts" : group.request.startsWith("\"Summarize the budget thread\" · written by you") ? "full" : group.request), ["in parts", "in parts", "full", "full"]);
         assert.ok(sent.groups.every(group => !("requestAgain" in group)));
+        data.analytics.responseModels = { models: [{ id: "m-1", count: 4, success: 0, failure: 4 }] };
+        data.analytics.copilotFacts = { chats: { count: 1, kept: { count: 1 }, notKept: { count: 0 }, copilotVersions: [{ label: "2.3.4", text: "100% (1)" }] } };
+        const joint = { days: 7, groupBy: "model", filters: { outcomes: ["failure"] }, copilotAsked: ["version"] };
+        const joined = await toolResult("wire_query", joint, () => evidence.queryPeriod(joint));
+        assert.match(joined.textResultForLlm.split("\n\n")[1], /^Claude Opus 5\.5: 100% \(4 of 4\) of failed calls/);
+        assert.match(joined.guided.closingSentence, /Claude Opus 5\.5.*Copilot version at chat start.*2\.3\.4/);
+        for (const line of ["No permission to access it.", "Internal error.", "Not found.", "Too many requests."])
+            assert.ok(joined.guided.answerBlock.includes(line));
     } finally { await server.close(); }
 });
 
@@ -5677,6 +5691,9 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         for (const text of [interaction.present, status.guided.answer]) assert.match(text, /reading them doesn't contact or test the configured server\. Never say from them that it is or was reachable/);
         assert.equal(closingOf("wire_get_interaction", interaction), asked1.finding, "the closing sentence is the finding alone: one sentence");
         assert.equal(closingOf("wire_get_interaction", guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: sdk1 }), { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
+        const pair = calendarWeek("wire_get_interaction", {}, "What Work IQ plugin and SDK versions applied to this request?");
+        const old = await evidence.getInteraction({ ...pair, interactionId: "3" });
+        assert.match(closingOf("wire_get_interaction", guide("wire_get_interaction", pair, old), pair), /plugin.*after this request.*SDK version isn't reported/);
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
     } finally { await server.close(); }
 });
