@@ -1570,6 +1570,30 @@ test("history compatibility: historical counting never opens an index, including
     app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
     await blocked();
 });
+for (const closure of ["matching end", "unrelated end", "later round"]) test(`index totals across a gap require the exact already-open round (${closure})`, async t => {
+    const f = await readChatsWithoutTotals(t);
+    const when = ms => new Date(Date.parse(f.unmatched.at(-1).timestamp) + ms).toISOString();
+    const later = (type, data, ms) => JSON.stringify({ ...event(type, data), timestamp: when(ms) }) + "\n";
+    await appendFile(f.file, later("assistant.turn_start", { turnId: "continued" }, 100)
+        + later("assistant.message", { turnId: "continued", content: "More invented work." }, 200));
+    f.usage.run(f.id, 100, 10, 0, 0, when(205));
+    await f.collector().collectNow();
+    assert.equal((await f.read()).usage, null);
+    const before = (await loadBoardState(f.app.context)).evidence.find(r => r.sourceSessionId === f.id);
+    await appendFile(f.file, later("assistant.message", { turnId: "continued", content: "x".repeat(TAIL_LIMITS.maxLineBytes + 10) }, 300)
+        + (closure === "later round" ? later("assistant.turn_start", { turnId: "unrelated" }, 350) : "")
+        + later("assistant.turn_end", { turnId: closure === "matching end" ? "continued" : "unrelated" }, 400));
+    await f.collector().collectNow();
+    const row = await f.read();
+    assert.equal(row.usage?.total ?? null, closure === "matching end" ? 11510 : null);
+    if (closure === "matching end") assert.equal(row.usageBasis, "copilot-usage-index");
+    const after = (await loadBoardState(f.app.context)).evidence.find(r => r.sourceSessionId === f.id);
+    for (const field of ["usageBaseline", "requestEfforts", "responseTiming", "originalModelEvidence", "userPrompt", "toolCalls"]) {
+        assert.deepEqual(after[field], before[field], field);
+    }
+    assert.equal(row.runFactsReading.requestEffort?.requests?.length ?? 0, 0);
+});
+
 test("history compatibility: after approval only the new interaction in a large chat is counted", async t => {
     const app = await installation(t, { profile: true }), small = app.session(), large = app.session();
     const index = new DatabaseSync(path.join(app.root, "session-store.db"));
@@ -2494,7 +2518,7 @@ test("backfill resumes its own context after restart and deletion never restores
         event("tool.execution_complete", { toolCallId: "prefix-resume", success: true,
             toolUsage: { requestId: "prefix-operation", model: "example", inputTokens: 6, outputTokens: 2,
                 accounting: { usageId: "prefix-charge", sourceSessionId: id, sequence: 1 } },
-            result: { content: [{ type: "text", text: "rÃƒÂ©sumÃƒÂ©" }], structuredContent: { results: [{ statusCode: 403 }] } } }),
+            result: { content: [{ type: "text", text: "résumé" }], structuredContent: { results: [{ statusCode: 403 }] } } }),
     ]);
     const padding = await open(file, "a");
     try {
@@ -3278,7 +3302,7 @@ test("approved schema156 collection continues after compatible schema166 upgrade
 
 test("deleted activity stays absent through late completion, rotation, window change, eligibility and restart; new same-chat call survives", async t => {
     const app = await installation(t), id = app.session();
-    const prompt = event("user.message", { content: "DELETE_ME_Ã§Â§ËœÃ¥Â¯â€ " });
+    const prompt = event("user.message", { content: "DELETE_ME_秘密" });
     const start = call("deleted-call");
     const file = await logFor(app, id, [prompt, start]);
     let collector = await createCollector(app.context, { timers: false });
