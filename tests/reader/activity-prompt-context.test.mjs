@@ -5,6 +5,8 @@ import { extractScenarios, HOST_DELIVERED_FOLLOW_UP } from "../../lib/history.mj
 import { createExportController } from "../../lib/export.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
+import { buildTrends } from "../../lib/trends.mjs";
+import { createReportScope } from "../../web/report-scope.mjs";
 import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { createRequestContext } from "../../web/request-context.mjs";
 import { createTextAccess } from "../../web/text-access.mjs";
@@ -68,6 +70,37 @@ test("older prompt copies do not turn missing or contradictory evidence into a r
     assert.ok(promptAuthorship.requestLink(byId.get("legacy")).next, "an empty request ID is not a link");
     assert.match(byId.get("disputed").promptAssociation, /disagree/);
     assert.doesNotMatch(byId.get("disputed").promptAssociation, /linked this tool call directly/);
+});
+
+test("unsupported chat history stays visible but never joins an app or CLI selection", async t => {
+    const records = ["legacy", "unsupported", "cli-windows", "cli-wsl"].map((id, index) => {
+        const record = fixture(id);
+        record.sourceSessionId = `${id.startsWith("cli-") ? `${id}.` : ""}00000000-0000-4000-8000-00000000000${index}`;
+        if (index) record.sourceOrigin = id;
+        record.toolCalls[0].startedAt = `2026-03-0${index + 1}T10:00:00Z`;
+        record.userPrompt = { ...record.userPrompt, text: `Invented ${id} chat`, sourceEventId: `prompt-${id}` };
+        return record;
+    });
+    const { context } = await privateFixture(t, records);
+    const state = await loadBoardState(context), controller = createExportController(context);
+    for (const [origin, ids] of [[null, ["legacy", "unsupported", "cli-windows", "cli-wsl"]],
+        ["app", ["legacy"]], ["cli-windows", ["cli-windows"]], ["cli-wsl", ["cli-wsl"]]]) {
+        const filters = origin ? { origins: [origin] } : {};
+        const snapshot = await currentStatePayload(context, state, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...filters } });
+        assert.deepEqual(snapshot.analytics.rows.map(row => row.scenarioId).sort(), ids.toSorted());
+        if (!origin) assert.equal(snapshot.analytics.rows.find(row => row.scenarioId === "unsupported").sourceOrigin, null);
+        const trends = buildTrends(state, { expectedRevision: state.revision, from: "2026-03-01", to: "2026-03-04",
+            filters, timeContext: { timeZone: "UTC", locale: "en-US" } });
+        assert.deepEqual(trends.days.map(day => day.calls), records.map(record => Number(ids.includes(record.scenarioId))));
+        const scope = createReportScope().resolve(snapshot.exportCatalog, "all", [], [], undefined, filters.origins);
+        assert.deepEqual(scope.requests.map(request => request.scenarioId).sort(), ids.toSorted());
+        const preview = await controller.preview("scope", undefined, { formats: ["json", "html", "markdown"] }, scope.selection(state.revision));
+        assert.equal(preview.records.length, ids.length);
+        for (const file of ["product-report.json", "product-report.html", "product-report.md"]) {
+            for (const record of records) assert.equal(preview.files[file].includes(record.userPrompt.text), ids.includes(record.scenarioId), file);
+        }
+    }
+    assert.deepEqual(await loadBoardState(context), state);
 });
 
 function events(content = "") {

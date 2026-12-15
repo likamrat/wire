@@ -17,7 +17,7 @@ export function createReportScope(authorship) {
             const baseRequests = (catalog?.requests || []).filter(r => !requested || r.aliases.some(id => requested.has(id)));
             const origins = Array.isArray(originSelection) && originSelection.length ? originSelection : null;
             const requests = baseRequests.filter(request => (!authorFilter || authorFilter.includes(request.promptAuthor ?? "unknown"))
-                && (!origins || origins.includes(request.sourceOrigin ?? "app")));
+                && (!origins || origins.includes(request.sourceOrigin === undefined ? "app" : request.sourceOrigin)));
             const sourceSessionIds = requests.map(request => request.sourceSessionId);
             const sourceSessionCount = Array.isArray(catalog?.requests) && sourceSessionIds.every(id => typeof id === "string" && id.length > 0)
                 ? new Set(sourceSessionIds).size : null;
