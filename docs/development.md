@@ -128,6 +128,80 @@ Neither interface converts an existing release journal or upgrades its
 launcher. In particular, installing a new shortcut does not add this action
 to a v0.1.8 launcher or authorize moving an existing release store.
 
+#### Test a build on an existing Windows installation
+
+Use this only when you intend to run a reviewed test build on the **same
+data folder and port** as your installed WIRE. For an isolated test, use
+[a separate checkout](#run-a-feature-checkout-beside-main). Changing the
+[Copilot plugin channel](#open-wire-in-the-github-copilot-app) alone doesn't
+switch the running WIRE.
+
+**Identify the two commits.** The tip of `plugin-test-vX.Y.Z` is the test
+stamp. It sets `X.Y.Z-test.N` (with `N` starting at 1) in `plugin/plugin.json` and
+`.github/plugin/marketplace.json` and points `source.ref` at that branch.
+Nothing else changes in the stamp. Pass its full lowercase commit ID to
+`--test-commit`. WIRE runs the stamp's single parent, which must build on
+both the active version and official `main` without changing the store,
+launcher or adapter protocols. Keep the stamp out of `main`.
+
+1. Start from a clean, standalone official `main` installation with an
+   active managed release and no unfinished update. Choose a target `X.Y.Z`
+   newer than that release. Both **Start WIRE** and **Stop WIRE** must be
+   readable and point to this installation, data folder and port.
+2. Finish open work. Use that installation's **Stop WIRE** and confirm a
+   clean close. The port must be free and both the main and Microsoft
+   session data folders must be free of writer and recovery locks. If WIRE
+   can't confirm shutdown, stop here. Don't remove locks.
+3. From the **reviewed test source**, run the Windows installer with native
+   Node.js and Git for Windows. Its launcher must match the selected parent.
+   Replace the placeholders with the original absolute paths, explicit port
+   number and reviewed test identifiers. Keep `--copilot` for a host set
+   up by Copilot and `--git "<absolute path to git.exe>"` if you specified
+   it before. Don't use `--development-main` or `--port auto`.
+
+   ```powershell
+   node .\scripts\windows-host\install.mjs `
+     --installation "<original main folder>" --data-dir "<original data folder>" `
+     --port "<port>" --start-installed `
+     --test-version "X.Y.Z-test.N" --test-commit "<full stamp commit ID>"
+   ```
+
+   Setup stops before switching if it can't check both shortcuts or Windows
+   can't build and run `WIRE.exe`. It doesn't create missing shortcuts.
+4. Keep the printed `WIRE.exe` path. Start that executable without arguments,
+   or open the matching updated Copilot panel. Old launchers refuse to start
+   the test build. Wait for WIRE to be ready, then check that both shortcuts
+   were verified for **this start**:
+
+   ```powershell
+   (Start-Process -FilePath '<printed WIRE.exe path>' -ArgumentList 'verify-shortcuts' -Wait -PassThru).ExitCode
+   ```
+
+   | Exit code | What to do |
+   | --- | --- |
+   | `0` | Both shortcuts were verified for the running host. Setup is complete. |
+   | `1` | WIRE isn't ready, has stopped or couldn't verify the shortcuts. Check which host is running and its status. Leave setup incomplete until you can verify it. |
+   | `2` | **Start WIRE** is missing. |
+   | `3` | **Stop WIRE** is missing. |
+   | `4` | Both shortcuts are missing. |
+
+   If either shortcut is missing, stop setup and have it restored. Don't
+   repeat the installation. A printed path, a response on the port or a successful Stop command
+   alone doesn't verify setup. A Node.js fallback can't verify executable
+   shortcuts. If you need to stop the test build directly, run the printed
+   `WIRE.exe` with `stop` and confirm that copy closed cleanly.
+
+**Try another build.** After a verified clean stop, repeat the procedure
+with a higher `N` for the same `X.Y.Z` and the new stamp's ID. The new
+parent must descend from the previous unstamped build and official `main`.
+You don't need to switch to a release in between.
+
+**Return to a release.** In **Settings > General**, choose **Check for
+updates**, then **Update and restart** when offered. The official Latest
+release must be compatible, descend from the unstamped build and be
+`X.Y.Z` or higher. If you also changed the plugin channel, run
+`node scripts/install-plugin.mjs` separately to return to the released plugin.
+
 ### Updating WIRE
 
 On Windows or WSL, in-app updates need a clean standalone clone of the official
@@ -922,12 +996,12 @@ separate approval and a fresh verification.
   Each result also names the one chart the answer must draw (`chart`), chosen
   from the result's shape in `wire-guidance.mjs`, and trend buckets carry their
   own labels with partial weeks marked.
-  Prompt text and Search excerpts have tools that ask for permission. The only
-  change the agent can make in WIRE is to a named report draft
-  (`wire_edit_report_draft`, also permission-gated). Preparing and saving stay in
-  WIRE's Reports page. Outside WIRE, `wire_save_eval_cases` writes suggested eval
-  cases to a Markdown file in `Documents\WIRE eval cases`, only after the user
-  agrees.
+  Copilot's tool permissions apply to full prompts, Search excerpts, changes
+  to named report drafts (`wire_edit_report_draft`) and file writes. Only the
+  user can save a report in WIRE. Outside WIRE, `wire_save_eval_cases` writes
+  Markdown in `Documents\WIRE eval cases` and `wire_save_findings_deck` writes
+  HTML in `Documents\WIRE decks`. Both also check the user's
+  [request to save](copilot-plugin.md#what-it-asks-first).
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
   for the rules every answer follows.
 - One skill per area under `skills/`, each with its own `references/`. A new skill
@@ -951,14 +1025,17 @@ test build): that local copy has no marketplace, so the Copilot app's
 installed, `node scripts/install-plugin.mjs` backs it up, removes it and
 installs `wire@wire` from the marketplace; `--check` only reports.
 
-To test a plugin candidate in the Copilot app, push a branch (never `main`)
-whose `plugin/plugin.json` and `.github/plugin/marketplace.json` give a test
-version such as `0.2.16-test.1` and pin `source.ref` to that branch, then run
-`node scripts/install-plugin.mjs --channel <branch>`. The plugin stays
-`wire@wire` with its data; after each push, run the same command again.
-Never merge that commit (the release-pin test fails on it). Run
-`node scripts/install-plugin.mjs` afterwards: until then, **Update** installs
-the branch instead of the release.
+To test the plugin in the Copilot app, use a marketplace branch, never
+`main`. Set the same `X.Y.Z-test.N` version in `plugin/plugin.json` and
+`.github/plugin/marketplace.json` and pin `source.ref` to the branch.
+For a matching Windows host, follow the
+[test build procedure](#test-a-build-on-an-existing-windows-installation)
+for the branch name, stamp and host selection. Keep the stamp out of `main`.
+
+Run `node scripts/install-plugin.mjs --channel <branch>` after each push.
+The plugin stays `wire@wire` with its data. Until you run
+`node scripts/install-plugin.mjs` without `--channel`, Copilot's **Update**
+installs the branch instead of the release.
 
 In the CLI, use
 `copilot --agent wire:wire`. With Copilot CLI 1.0.124, the plugin's tools load
