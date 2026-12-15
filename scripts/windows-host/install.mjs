@@ -4,7 +4,7 @@ import { access, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { choosePort, recordedPorts } from "../../lib/choose-port.mjs";
+import { choosePort, portBusy, recordedPorts } from "../../lib/choose-port.mjs";
 
 // Returns the lines the command prints. Tests may name a compiler that is missing, as on a computer without csc.exe.
 // --port auto chooses a free port (lib/choose-port.mjs) and prints "WIRE-PORT: <n>"; --copilot marks a host set up by the Copilot plugin.
@@ -13,13 +13,17 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
     if (process.platform !== "win32") throw Error("The WIRE Windows host must be installed on native Windows.");
     const { values } = parseArgs({ args, options: { installation: { type: "string" }, "data-dir": { type: "string" },
         git: { type: "string" }, port: { type: "string", default: "4000" }, "start-installed": { type: "boolean" },
-        "development-main": { type: "boolean" }, copilot: { type: "boolean" } } });
+        "development-main": { type: "boolean" }, copilot: { type: "boolean" },
+        "test-version": { type: "string" }, "test-commit": { type: "string" } } });
     if (values["development-main"] && values["start-installed"]) throw Error("A development binding cannot select an installed release launcher.");
     if (values["development-main"] && values.copilot) throw Error("A development binding isn't the Copilot plugin's WIRE.");
     for (const name of ["installation", "data-dir"]) {
         if (!values[name] || !path.isAbsolute(values[name])) throw Error(`Supply an existing absolute --${name} directory.`);
     }
     const auto = values.port === "auto";
+    const test = values["test-version"] !== undefined || values["test-commit"] !== undefined;
+    if (test && (!values["start-installed"] || auto || !args.includes("--port")))
+        throw Error("Test mode requires --start-installed and the original explicit --port.");
     if (!auto && (!/^[1-9]\d{0,4}$/.test(values.port) || Number(values.port) > 65535)) throw Error("Supply a port between 1 and 65535, or auto.");
     const root = await realpath(values.installation), store = await realpath(values["data-dir"]);
     if (!(await stat(store)).isDirectory() || !(await stat(path.join(root, ".git"))).isDirectory()) throw Error("Choose the original standalone clone and store.");
@@ -33,7 +37,6 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
         ...(values["development-main"] && { developmentMain: true }), ...(values.copilot && { copilot: true }),
         // This WIRE.exe accepts start-quiet and stop-quiet, which never show a dialog; the plugin starts it that way.
         quietStart: true };
-    const bridge = new URL("managed.mjs", import.meta.url), source = new URL("WireHost.cs", import.meta.url);
     const appData = await realpath(process.env.LOCALAPPDATA), base = path.join(appData, "WIRE", "WindowsHost");
     for (const protectedRoot of [root, store]) {
         const relative = path.relative(protectedRoot, base);
@@ -47,6 +50,29 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
         if (!info.isDirectory() || info.isSymbolicLink() || await realpath(dir) !== dir) throw Error("The WIRE host directory is not a local unredirected directory.");
     }
     if (auto) binding.port = await choose(await recordedPorts(base, store));
+    const options = { base, auto, run, chosenCompiler, move, pause };
+    if (!test) return registerHost(binding, options);
+    const { installTestBuild } = await import("../../lib/update-launch.mjs");
+    if (path.basename(binding.node).toLowerCase() !== "node.exe" || path.basename(binding.git).toLowerCase() !== "git.exe")
+        throw Error("Test mode requires native node.exe and git.exe.");
+    const { verifyTestShortcuts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const checkShortcuts = async () => {
+        const result = await verifyTestShortcuts(binding, { appData: { windows: appData, local: appData } });
+        if (!result?.verified || !result.start || !result.stop)
+            throw Error(result?.message ?? "WIRE could not verify both Start WIRE and Stop WIRE. Test setup stopped.");
+    };
+    await checkShortcuts();
+    return installTestBuild(binding, { version: values["test-version"], stamp: values["test-commit"] },
+        (selected, verify) => registerHost(selected, { ...options, beforePublish: async () => {
+            await checkShortcuts();
+            if (await portBusy(binding.port)) throw Error("The original WIRE port is still in use. Test setup stopped.");
+            await verify();
+        } }));
+}
+
+async function registerHost(binding, { base, auto, run, chosenCompiler, move, pause, beforePublish }) {
+    const { root } = binding;
+    const bridge = new URL("managed.mjs", import.meta.url), source = new URL("WireHost.cs", import.meta.url);
     const stage = await mkdtemp(path.join(base, "install-"));
     let destination, moved = null;
     try {
@@ -69,14 +95,28 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
         }
         if (blocked) {
             if (binding.developmentMain) throw Error(`${blocked}. A development host needs WIRE.exe, so nothing was installed.`);
+            if (binding.testBuild) throw Error(`${blocked}. Test mode needs a working Start and Stop. The selected build was not changed.`);
             await access(path.join(root, "scripts", "windows-host", "background.mjs"));
             await rm(exe, { force: true });
             Object.assign(binding, { launcher: "node", fallback: `${blocked}. WIRE starts hidden through Node.js instead and works the same.` });
         }
-        const id = createHash("sha256").update(JSON.stringify(binding)).update(await readFile(source)).update(await readFile(bridge)).digest("hex").slice(0, 20);
+        const hash = createHash("sha256").update(JSON.stringify(binding)).update(await readFile(source)).update(await readFile(bridge));
+        if (binding.testBuild) {
+            // The original installation's bootstrap cannot select a test slot.
+            // Both Windows entry points need the reviewed selector before loading any slot.
+            await mkdir(path.join(stage, "lib"));
+            for (const name of ["background.mjs", "lib/update-launch.mjs", "lib/update-launch-state.mjs", "lib/update-launch-child.mjs",
+                "lib/update-launch-artifact.mjs", "lib/update-source.mjs", "lib/wire-release.mjs", "lib/paths.mjs", "lib/runtime-endpoint.mjs"]) {
+                const bytes = await readFile(new URL(name.startsWith("lib/") ? `../../${name}` : name, import.meta.url));
+                hash.update(bytes);
+                await writeFile(path.join(stage, name), bytes);
+            }
+        }
+        const id = hash.digest("hex").slice(0, 20);
         destination = path.join(base, id);
         if (!blocked) await copyFile(bridge, path.join(stage, "managed.mjs"));
         await writeFile(path.join(stage, "binding.json"), JSON.stringify(binding, null, 2));
+        await beforePublish?.();
         // The folder's name is a hash of its contents, so one already there with the same binding is this launcher, put
         // there by an earlier or concurrent setup. Windows can refuse the move for a moment while antivirus checks the
         // new WIRE.exe, so a refused move is tried again before setup gives up.
@@ -112,6 +152,7 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
         }
     } finally { await rm(stage, { recursive: true, force: true }); }
     return [...(binding.fallback ? [`WIRE-HOST-NOTICE: ${binding.fallback}`] : []), ...(moved ? [`WIRE-HOST-MOVE: ${moved}`] : []), ...(auto ? [`WIRE-PORT: ${binding.port}`] : []),
+        ...(binding.testBuild ? ["Start the printed host, then run it with verify-shortcuts. Setup is incomplete until both Start WIRE and Stop WIRE are verified."] : []),
         path.join(destination, binding.fallback ? "binding.json" : "WIRE.exe")];
 }
 const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";

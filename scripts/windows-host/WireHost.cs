@@ -22,6 +22,7 @@ internal static class WireHost {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string GenerationFile = Path.Combine(Home, "owner");
     static readonly string ErrorFile = Path.Combine(Home, "last-error.txt");
+    static readonly string ShortcutFile = Path.Combine(Home, "shortcut-status.txt");
     static string EventName(string generation, string verb) { return @"Local\WIRE-" + generation + "-" + verb; }
 
     static EventWaitHandle CreateEvent(string generation, string verb) {
@@ -76,6 +77,25 @@ internal static class WireHost {
         }
     }
 
+    // This is a receipt for the current running generation, not a claim that
+    // a shortcut verified during a previous start still exists.
+    static int VerifyShortcuts() {
+        try {
+            var id = ReadGeneration();
+            using (var ready = EventWaitHandle.OpenExisting(EventName(id, "ready"), EventWaitHandleRights.Synchronize)) {
+                var result = File.ReadAllLines(ShortcutFile);
+                if (result.Length == 2 && result[0] == id && ready.WaitOne(0) && ReadGeneration() == id) {
+                    if (result[1] == "verified") return 0;
+                    if (result[1] == "start") return 2;
+                    if (result[1] == "stop") return 3;
+                    if (result[1] == "start+stop") return 4;
+                }
+            }
+        } catch (IOException) { }
+          catch (WaitHandleCannotBeOpenedException) { }
+        return 1;
+    }
+
     static int Start(Binding b, string selectedMain) {
         if (selectedMain != null && !b.developmentMain) throw new IOException("Selecting main requires an explicitly enrolled development host.");
         FileStream claim;
@@ -113,7 +133,17 @@ internal static class WireHost {
             env.Remove("NODE_OPTIONS"); env.Remove("NODE_PATH");
             string error = null;
             bool ready = false;
-            child.OutputDataReceived += (sender, e) => { if (e.Data == "WIRE-HOST-READY") { ready = true; serving.Set(); } };
+            child.OutputDataReceived += (sender, e) => {
+                if (e.Data == "WIRE-HOST-READY") { ready = true; serving.Set(); }
+                const string prefix = "WIRE-HOST-SHORTCUTS: ";
+                if (e.Data == null || !e.Data.StartsWith(prefix, StringComparison.Ordinal)) return;
+                string status = e.Data.Substring(prefix.Length);
+                if (status == "verified " + Path.GetFileName(Home.TrimEnd('\\'))) status = "verified";
+                else if (status != "start" && status != "stop" && status != "start+stop") status = "unverified";
+                try { File.WriteAllLines(ShortcutFile, new[] { generation, status }); }
+                catch (IOException) { Report("WIRE couldn't save the shortcut check. Setup is incomplete.", true); }
+                catch (UnauthorizedAccessException) { Report("WIRE couldn't save the shortcut check. Setup is incomplete.", true); }
+            };
             child.ErrorDataReceived += (sender, e) => {
                 const string prefix = "WIRE-HOST-ERROR: ";
                 if (e.Data != null && e.Data.StartsWith(prefix, StringComparison.Ordinal))
@@ -142,10 +172,11 @@ internal static class WireHost {
     [STAThread]
     static int Main(string[] args) {
         // start-quiet and stop-quiet (used by the Copilot plugin) never show a dialog: a refusal goes only to last-error.txt.
-        bool quiet = args.Length == 1 && (args[0] == "start-quiet" || args[0] == "stop-quiet");
+        bool quiet = args.Length == 1 && (args[0] == "start-quiet" || args[0] == "stop-quiet" || args[0] == "verify-shortcuts");
         try {
             // Setup runs this once to learn whether Windows lets WIRE.exe run; it shows nothing.
             if (args.Length == 1 && args[0] == "probe") return 0;
+            if (args.Length == 1 && args[0] == "verify-shortcuts") return VerifyShortcuts();
             if (args.Length == 1 && (args[0] == "stop" || args[0] == "stop-quiet")) return Stop();
             string selected = null;
             if (args.Length == 2 && args[0] == "start-main" && Regex.IsMatch(args[1], @"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z")) selected = args[1];
