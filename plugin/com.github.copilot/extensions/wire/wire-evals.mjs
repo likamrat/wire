@@ -243,8 +243,9 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     });
     const authorOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.promptAuthor ?? "unknown";
     // A file meant for others gets the request line without the prompt excerpt.
-    const shared = id => {
-        const call = items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
+    const shared = (id, toolCallId) => {
+        const call = toolCallId ? visible.find(each => each.interactionId === id && each.toolCallId === toolCallId)
+            : items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
         return call ? request(call, { excerpt: false }) : null;
     };
     // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
@@ -368,6 +369,11 @@ export const CASE_SHAPE = {
     evidence: { patternIds: ["<P ids from wire_eval_patterns for the same period>"] },
 };
 
+const patternInScope = (pattern, { tool, service, kind, qualityAsked }) =>
+    (!qualityAsked || pattern.followedUp === pattern.interactions)
+    && (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
+    && (!kind || pattern.kind === kind || pattern.problemClass === kind);
+
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
 export function evalSummary(analysis, { tool, service, kind, details, authors, retry, qualityAsked, origin, rows = MAX_ROWS } = {}) {
     const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && (!kind || item.kind === kind || item.problemClass === kind);
@@ -375,15 +381,13 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
     // A case cites its entire pattern, not just the first linked example.
     // Keep period totals intact but never label mixed evidence as all followed up.
-    const patterns = analysis.patterns.filter(pattern => (!qualityAsked || pattern.followedUp === pattern.interactions)
-        && (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
-        && (!kind || pattern.kind === kind || pattern.problemClass === kind));
+    const patterns = analysis.patterns.filter(pattern => patternInScope(pattern, { tool, service, kind, qualityAsked }));
     const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
     // Rank and identity are separate: filtering or grouping a shortlist must not renumber it.
     const byStrength = (a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true });
     if (details?.length) {
         const wanted = new Set(details.slice(0, MAX_DETAILS));
-        const found = (qualityAsked ? patterns : analysis.patterns).filter(pattern => wanted.has(pattern.id)).sort(byStrength);
+        const found = patterns.filter(pattern => wanted.has(pattern.id)).sort(byStrength);
         // A shared interaction is not a shared pattern. Point back to the request without merging case evidence.
         const named = new Map();
         const once = (entry, id) => {
@@ -593,7 +597,7 @@ export function checkEvalCases(document) {
  * Copies WIRE's facts into each case's evidence from its pattern ids: counts with the one denominator, dates,
  * recorded errors word for word and links. Returns the document and the interactions it rests on, or problems.
  */
-export function fillEvidence(document, analysis, { scenarios, hidden }) {
+export function fillEvidence(document, analysis, { scenarios, hidden, scope }) {
     const problems = [], used = new Set();
     const byPattern = new Map(analysis.patterns.map(pattern => [pattern.id, pattern]));
     // A record names its interaction by today's link or any earlier form WIRE still recognizes (a link made before a sign-in).
@@ -611,19 +615,21 @@ export function fillEvidence(document, analysis, { scenarios, hidden }) {
             return { interactionId: id, ...(entry.started && { started: entry.started }), wireView: views.request(scenario?.interactionBookmark) };
         });
         const found = patterns.filter(Boolean);
+        if (scope && found.some(pattern => !patternInScope(pattern, scope))) {
+            problems.push({ case: item.id, field: "evidence.patternIds", expected: "patterns still in the selected scope. Read the patterns again before saving." });
+        }
         for (const pattern of found) pattern.interactionIds.forEach(id => used.add(id));
         for (const entry of linked) if (entry.interactionId) used.add(entry.interactionId);
-        const interactions = [...linked, ...found.flatMap(pattern => pattern.evidence.map(({ interactionId, started, wireView }) => ({ interactionId, started, wireView })))]
+        const interactions = [...found.flatMap(pattern => pattern.evidence), ...linked]
             .filter((entry, index, all) => entry.interactionId && all.findIndex(other => other.interactionId === entry.interactionId) === index).slice(0, 20)
-            .map(entry => ({ ...entry, ...(analysis.shared?.(entry.interactionId) && { request: analysis.shared(entry.interactionId) }) }));
-        // Recorded errors come only from WIRE, word for word: the patterns' own and those of the linked interactions'
-        // problem calls. What the agent wrote is a derived summary; any "recorded" text of its own that WIRE doesn't
-        // hold word for word is kept apart as derived too, never as a recorded field.
+            .map(({ interactionId, toolCallId, started, wireView }) => {
+                const request = analysis.shared?.(interactionId, toolCallId);
+                return { interactionId, started, wireView, ...(request && { request }) };
+            });
+        // A link can point to several failures. Only interaction-only cases use every failure at the link.
         const linkedIds = new Set(linked.map(entry => entry.interactionId).filter(Boolean));
-        const fromWire = [...new Set([
-            ...found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded)),
-            ...analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call)),
-        ])];
+        const fromWire = [...new Set(found.length ? found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded))
+            : analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call)))];
         const supplied = item.observedFailure.recorded ?? [];
         const reworded = supplied.filter(text => !fromWire.includes(text));
         const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;

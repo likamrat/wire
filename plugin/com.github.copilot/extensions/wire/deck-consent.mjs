@@ -39,7 +39,8 @@ const params = ({ period, days, from, to, nextSteps } = {}) => Object.fromEntrie
 
 // One per chat. `save({ input, said, turn, write })`: `said` reads the user's current message, `turn` is its number, `write` saves.
 export function createDeckConsent() {
-    let last = null; // The deck saved in this chat most recently: { turn, params, theme }.
+    let last = null, attemptedTurn = null;
+    const attempted = new Set();
     return {
         async save({ input = {}, said, turn, write }) {
             let words = "", at = null;
@@ -55,10 +56,18 @@ export function createDeckConsent() {
                 && !(CREATE.test(asked) && /\b(?:new|another|different)\b/i.test(asked));
             const create = !QUESTION.test(asked) && CREATE.test(asked) && !DECLINED.test(asked);
             if (!copy && !create) return refuse(COPY.test(asked) && COPY_ONLY.test(asked) ? COPY_ASK : ASK);
-            const theme = copy ? (/\bdark\b/i.test(asked) ? "dark" : "light") : input.theme;
-            const scope = copy ? last.params : params(input);
+            const themes = ["light", "dark"].filter(name => new RegExp(`\\b${name}\\b`, "i").test(asked));
+            if (themes.length && COPY_DECLINED.test(asked)) return refuse(ASK);
+            const theme = themes.length === 1 ? themes[0] : themes.length === 2 ? input.theme ?? "light" : undefined;
+            // Reserve before the write: a lost receipt must not create another file in this turn.
+            if (attemptedTurn !== at) { attempted.clear(); attemptedTurn = at; }
+            if (attempted.has(theme ?? "light")) return refuse("No new deck saved: this theme was already requested in this turn. Check the first save before trying again.");
+            attempted.add(theme ?? "light");
+            const scope = copy || last?.turn === at ? last.params : params(input);
             const result = await write({ ...scope, ...(theme && { theme }) });
-            last = result?.saved === true ? { turn: at, params: scope, theme: theme ?? "light" } : null;
+            // A relative period can move between turns. Bind copies to the dates on the saved file.
+            const { from, to } = result?.period ?? {};
+            last = result?.saved === true ? { turn: at, params: from && to ? params({ from, to, nextSteps: scope.nextSteps }) : scope } : null;
             return result;
         },
     };

@@ -59,12 +59,13 @@ export function createEvalSave() {
             const scopes = backing.reduce((all, read) => all.some(scope => sameFilters(scope, read.filters)) ? all : [...all, read.filters], []);
             const named = cases?.source?.filters ? filtersOf(cases.source.filters) : null;
             if (!scopes.length) return { refusal: refusal("source.period", "the period and pattern ids of a wire_eval_patterns read in this chat", "Nothing was saved: no eval-pattern read in this chat returned these pattern ids for this period. Read them with wire_eval_patterns first, then save the same cases.") };
-            if (named) {
-                const match = scopes.find(scope => sameFilters(scope, named));
-                return match ? { scope: match } : { refusal: refusal("source.filters", `one of the filters these cases were read with: ${scopes.map(scope => JSON.stringify(scope)).join(" or ")}`, "Nothing was saved: the filters named don't match a read these cases came from. Name the read's own filters, or none for the unfiltered read.") };
+            if (!named && scopes.length > 1) return { refusal: refusal("source.filters", `which read these cases came from: ${scopes.map(scope => JSON.stringify(scope)).join(" or ")}`, "Nothing was saved: these cases match more than one read in this chat (with different filters). Pass source.filters with the read they came from ({} for the unfiltered one) and save again.") };
+            const scope = named ? scopes.find(entry => sameFilters(entry, named)) : scopes[0];
+            if (!scope) return { refusal: refusal("source.filters", `one of the filters these cases were read with: ${scopes.map(scope => JSON.stringify(scope)).join(" or ")}`, "Nothing was saved: the filters named don't match a read these cases came from. Name the read's own filters, or none for the unfiltered read.") };
+            if (Object.keys(scope).length && cases.cases.some(item => !item?.evidence?.patternIds?.length)) {
+                return { refusal: refusal("evidence.patternIds", "a pattern from the filtered read for each case", "Nothing was saved: a request can contain calls outside the selected filters. Cite the matching patterns for each case.") };
             }
-            if (scopes.length > 1) return { refusal: refusal("source.filters", `which read these cases came from: ${scopes.map(scope => JSON.stringify(scope)).join(" or ")}`, "Nothing was saved: these cases match more than one read in this chat (with different filters). Pass source.filters with the read they came from ({} for the unfiltered one) and save again.") };
-            return { scope: scopes[0] };
+            return { scope };
         },
     };
 }
