@@ -733,7 +733,10 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         privacyButton.classList.toggle("chat-details-kept", value.options.promptMode === "original");
         outcome.value = value.options.reportFocus?.outcome ?? "all"; service.value = value.options.reportFocus?.services[0] ?? "";
         outcome.disabled = service.disabled = value.locked || !value.options.reportFocus;
-        scopeCaption.textContent = [!value.paired && labelDates(value.dates), value.scopeLabel, privacyButton.textContent, formatSummary].filter(Boolean).join(" · ");
+        const facts = [!value.paired && labelDates(value.dates), value.scopeLabel, privacyButton.textContent, formatSummary].filter(Boolean);
+        scopeCaption.replaceChildren(...facts.flatMap((fact, index) => [
+            ...(index ? [el("span", "report-scope-separator", " · ")] : []), el("span", "", fact),
+        ]));
         scopeCaption.dataset.promptMode = mode;
         scope.hidden = Boolean(value.namedReport);
         scopeCaption.hidden = !scopeCaption.textContent;
