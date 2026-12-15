@@ -1,3 +1,5 @@
+import { createToastTimer } from "./toast.mjs";
+
 // "Add the WIRE agent to GitHub Copilot": one offer shown in four places that share a single Add.
 // - A notice at the lower right, in the same stack as the update notice.
 // - A line at the top of Analyze.
@@ -55,6 +57,7 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
     const COMMANDS = "copilot plugin marketplace add likamrat/wire\ncopilot plugin install wire@wire\ncopilot plugin enable wire@wire";
     // phase: idle, or the Add started from this page: adding, added or failed.
     let status = null, phase = "idle", failure = null, dismissed = false, notice = null, polling = false, retired = false;
+    let successTimer;
 
     const offered = () => status?.available === true && status.added === false;
     const missing = () => (status?.places ?? []).filter(place => !place.added);
@@ -222,6 +225,13 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
     function render() {
         if (retired) return;
         renderNotice(); renderHint(); renderWelcome(); renderSettings();
+        // status.added covers this computer only. Keep the notice if another place still needs attention.
+        if (notice && phase === "added" && status?.added && !status.result?.failed?.length && buttonState({ everywhere: true }) === "added") {
+            successTimer ??= createToastTimer(notice, { ms: 8000, onExpire: dismiss });
+        } else {
+            successTimer?.stop();
+            successTimer = null;
+        }
     }
 
     async function read() {
@@ -280,6 +290,6 @@ export function mountCopilotAgent({ api, ux, wait = ms => new Promise(resolve =>
         watch.observe(node, { attributes: true, attributeFilter: ["open", "data-first-connection"] });
     return {
         snapshot: () => ({ status, phase, failure, dismissed }),
-        withdrawAccess() { retired = true; watch.disconnect(); notice?.remove(); notice = null; },
+        withdrawAccess() { retired = true; watch.disconnect(); successTimer?.stop(); notice?.remove(); notice = null; },
     };
 }
