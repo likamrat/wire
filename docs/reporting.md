@@ -139,8 +139,9 @@ Changing report dates does not remove those picks. If you start from
 restriction. Other applicable filters and authorized Search membership stay
 in place; Analyze itself does not change.
 
-If WIRE later corrects who sent a prompt, reports already prepared or saved
-stay unchanged. Prepare a new report to use the corrected author.
+Reports keep the sender information available when you prepared them.
+Preparing a new report doesn't make WIRE reread old chats to identify
+missing senders.
 
 ## Read the findings
 

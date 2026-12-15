@@ -447,8 +447,9 @@ folds every part and **Expand all** opens them again; **Add to report** and
   this prompt. **Chat settings and history** names the chat, where Copilot
   recorded it and its **Session ID**. For a CLI chat, use that ID with
   `copilot --resume`. Open **Record identifiers** for the other IDs.
-- **Work IQ settings at the time** shows the **Plugin** and **MCP server**
-  settings WIRE recorded for that app or CLI. **Server setting** and
+- **Work IQ settings at the time** matches each call's recorded start
+  time to the app or CLI's **Plugin** and **MCP server** settings.
+  Two calls from the same prompt can have different settings. **Server setting** and
   **Address** don't prove that Copilot reached the server or tell you
   which server handled a call. If no check covered that time, WIRE says
   why instead of substituting today's settings. **Not on this device**
@@ -689,10 +690,11 @@ sender and linked calls to the prompt. **Message in this request** means
 the record links that message to the request. **Next saved message** came
 later in the chat. It isn't necessarily a follow-up or a retry.
 
-If WIRE couldn't read the sender, the row says so, with the reason. The prompt
-stays in **All prompts** and totals, but not under Human or Agent.
-**Analyze > Guide > Recorded prompt authors** lists the
-reasons. See [Prompt authorship](collection.md#prompt-authorship).
+If WIRE couldn't read the sender, the row says why. The prompt stays in
+**All prompts** and totals, but not under Human or Agent. **Refresh** doesn't
+recheck old messages to identify a missing sender. **Analyze > Guide >
+Recorded prompt authors** lists the reasons. See
+[Prompt authorship](collection.md#prompt-authorship).
 
 A request from **Optional network diagnostic** in Settings is a Human prompt
 that you confirmed; no Copilot prompt started it.

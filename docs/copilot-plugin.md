@@ -323,10 +323,14 @@ to narrow them.
   and any changes that followed. For a particular tool call, ask about that
   call. WIRE needs a link to the model request that made it. The chat's
   starting effort can be different.
-- **Work IQ server.** Ask which Work IQ plugin version and address WIRE saw
-  for a request. WIRE checks the settings for the Copilot app or CLI that
-  recorded the chat. They can't tell you whether Copilot reached that address
-  or which server handled the call. See [Calls and results](user-guide.md#calls-and-results).
+- **Work IQ server.** Ask which plugin version and address WIRE recorded
+  for a request. The agent matches each Work IQ call's start time to
+  settings checks for the app or CLI that recorded the chat. If settings
+  changed between calls, the answer groups calls with the same settings.
+  A missing start time or a gap between checks leaves that call unmatched.
+  The prompt time can't fill the gap. A configured address doesn't prove
+  Copilot reached it or identify which server handled the call.
+  See [Calls and results](user-guide.md#calls-and-results).
 - **Search.** Answers open with WIRE's total number of matches, and quotes end
   on whole words, with "…" where WIRE shortened the text. The closing line
   gives the number of matches, never just a link.
