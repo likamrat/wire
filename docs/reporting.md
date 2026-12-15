@@ -204,8 +204,9 @@ text and report-author notes, and it doesn't recommend next steps.
 
 ## Read and adjust
 
-The report shows its period, scope and recorded patterns. An error report can
-say, for example, that 4 of 12 interactions contained a recorded error. Only
+Check the line below the report name for the dates, included activity,
+text choice and formats. On a narrow screen, these can wrap onto separate
+lines. In this example, 4 of 12 interactions contained a recorded error. Only
 those 4 cases contribute prompt or diagnostic copies. The other interactions
 supply the frozen reference count, not more disclosed text.
 
@@ -291,12 +292,17 @@ outcomes or metrics.
 
 ![An interaction's optional note and editable prompt copy, with separate update controls.](images/report-example.png)
 
-In **Settings**, **Change what's included** holds author, service and outcome choices and
-optional linked context. **Authors in report** keeps your choices as a draft
-until **Apply**; **Cancel** leaves the accepted authors unchanged. When two or
-more GitHub Copilot sources have activity, **Sources in report** chooses which
-of App, CLI (Windows) and CLI (WSL) the report includes. **All sources** is
-the default, and saving keeps the choice with the report.
+In **Settings > Change what's included**, you can change services, outcomes
+and linked context. Use **Authors in report** to choose Human or Agent
+prompts. **Apply** uses your choices; **Cancel** keeps
+the previous ones. When more than one Copilot history has activity, use
+**Chat history** to choose the app or a CLI. The default is **All chat histories**.
+
+If a selected interaction is left out, the picker tells you why. For
+example, **Excluded by prompt author** means the prompt doesn't match your
+author filter. WIRE checks the author first, so an interaction excluded by
+both filters counts only once. Your picks stay selected if you broaden the
+filters again.
 
 **Viewing > Report text** opens optional text inspection:
 
@@ -509,12 +515,13 @@ Baseline covers the seven days before that. A fresh comparison uses all
 eligible retained activity. Change its starting period in **Settings >
 Compare**.
 
-![Compare shows 0 of 4 calls failed in Baseline and 4 of 16 in Selected.](images/compare-periods.png)
+![Compare shows 0 of 4 calls failed in Baseline and 4 of 16 in Selected. Under What changed, the measure names open both periods. The affected share rose by 33.3 percentage points, with 4 more affected interactions.](images/compare-periods.png)
 
 In this example, no baseline calls failed and 4 of 16 selected calls did: 0%
 versus 25%, a rise of 25 percentage points. Read each share against its own
 period's calls. **What changed** counts interactions instead: 4 of 12 selected
-interactions had an error or failure.
+interactions had an error or failure, up from 0 of 4. The share rose by
+33.3 percentage points. The count rose by 4 interactions.
 
 ### Choose the periods
 
@@ -538,8 +545,8 @@ calls, Human prompts and Agent prompts.
   focus, and the menu names the combined choice. All activity clears those
   menu choices.
 - **Filters** narrows the comparison by tool, service, author, outcome,
-  project, chat or other available evidence. **Source** appears when two or
-  more sources have activity; the chosen sources apply to both periods.
+  project, chat or other available evidence. With more than one Copilot
+  history, **Chat history** applies your choice to both periods.
 - **Use Analyze view** imports Analyze's non-date filters and authorized Search
   selection. It replaces only the dates.
 
@@ -550,8 +557,9 @@ These views keep the same accepted pair.
 
 - Hover or focus a mark for its exact values. Select it to inspect supporting
   records.
-- In **What changed**, choose **Each period** under a measure for both exact
-  readings, or a period's value for the calls on that side.
+- In **What changed**, select a measure's name, such as **Failed tool calls**,
+  to see both periods' dates and exact values. In the **Calls** column,
+  choose the period you want to inspect.
 - The call-count action opens Selected first, or Baseline when only it has
   calls.
 - **View numbers** shows the values for the current chart.

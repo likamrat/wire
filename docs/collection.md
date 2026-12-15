@@ -304,12 +304,11 @@ other CLI's.
   [Checking for missing calls](#explicit-recollection) can add a call WIRE
   missed. It can't add a result to a call WIRE already has or recalculate
   the interaction's token total.
-- **Analyze, Trends, Compare and reports.** The Source filter, **By source**
-  view and report source choice appear when two or more GitHub Copilot
-  sources have activity. Trends takes the source choice from Analyze or its
-  own filters and carries it into Compare, where it applies to both periods
-  and their drill-downs. A report without a source choice keeps every source,
-  as before; a chosen set is frozen in its scope.
+- **Analyze, Trends, Compare and reports.** **Chat history** filters by
+  where Copilot recorded the chat. **By chat history** compares the app and
+  CLI histories with activity. Trends carries the history filter into Compare,
+  where it applies to both periods and their calls. A report keeps the
+  histories you selected. Choosing a filter doesn't approve a new source.
 - **Privacy actions.** **Review deletion** and **Missing calls** show
   the same source choice. The server checks it at preview and confirmation:
   deletion removes only the chosen sources' identities, receipts and

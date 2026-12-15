@@ -58,8 +58,8 @@ Sources**.
 1. Under **GitHub Copilot app**, check that **Metadata database** (`data.db`)
    and **Chat history folder** (`session-state`) point to the right Copilot
    app. To change one, choose **Browse** or type its full path.
-2. Leave **Token records** on to include token counts. WIRE reads
-   the counts Copilot already recorded, which uses no tokens and costs nothing.
+2. Leave **Token records** on to include counts for new activity. Reading
+   Copilot's counts uses no tokens and costs nothing.
 3. If WIRE found a Copilot CLI, it's listed below the app with **Connects when
    you approve** on, so one approval connects both. Turn it off to leave that
    CLI out; you can connect it later.
@@ -70,7 +70,7 @@ Sources**.
    is included).
 6. Choose **View activity**. The first read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Connects when you approve, switched on. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. All five sources share one list. Below it, Schedule sets History to include and Check frequency on one row, then What approving allows lists the app, its token records and the Windows CLI's folder." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection. The Copilot app and Windows CLI are selected. Token records is on for new activity only. Archived and deleted chats are off. What approving allows lists the paths and the schedule: the last 30 days, checked every 5 seconds." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun
 prompts, make Work IQ requests or connect to Microsoft 365 Chat or Cowork.
@@ -154,8 +154,8 @@ progress.
   **Show all matching activity** returns to the interactions.
 - Select a model, an author or a segment of a dated bar to see its matching
   interactions.
-- With two or more sources, **By source** beside **Over time** counts each
-  source's calls.
+- **By chat history** beside **Over time** compares calls recorded in the
+  Copilot app and each Copilot CLI when more than one has activity.
 
 When you read the numbers:
 
@@ -286,8 +286,9 @@ Other filters:
 
 - **Prompt author** and **Outcome** apply when you choose **Apply**. **Reset
   filters** clears browsing restrictions only.
-- With two or more sources, **Source** chooses **App**, **CLI (Windows)**,
-  **CLI (WSL)** or a combination.
+- **Chat history** lets you choose the GitHub Copilot app, the GitHub
+  Copilot CLI on Windows or in WSL, or a combination. **Chat history unknown**
+  stays in the unfiltered results but doesn't count toward a named history.
 - To read one conversation, choose **More filters > Chat** and pick it; type to
   narrow a long list. Choosing a chat doesn't switch accounts or read new
   history, and it isn't kept on reload.
@@ -334,6 +335,10 @@ the first day with calls.
 - **Guide > Activity over time > See exact numbers** lists the daily values.
 
 ### Token usage
+
+In the **Tokens** figure, **0** is a measured total. **No verified token
+totals** means there are matching interactions but WIRE couldn't verify a
+count for any of them. **No matching interactions** means the selection is empty.
 
 **Token usage** labels each day in the range. A column is a token count, a dot
 on the baseline is a measured zero, and the reading on an empty day says
@@ -776,9 +781,10 @@ line under the chart names the empty dates and the dates shown instead.
 - Long periods page through 90 days at a time with **Earlier days** and
   **Later days**, opening on the latest page, or on the page with the latest
   activity if the latest page has none; totals cover the whole period.
-- **Filters** chooses authors, tools, services, a response model and, with
-  several sources, **Source**. A source or model chosen in Analyze carries
-  over. A model counts Work IQ tool calls the same way as in Analyze.
+- Use **Filters** to choose authors, tools, services, a response model or
+  **Chat history** when several histories are available. A history or model
+  chosen in Analyze carries over. A model counts Work IQ tool calls the same
+  way as in Analyze.
 - Series checkboxes show or hide series without changing percentages.
 - A reload keeps the measure and dates, but not private chat or tool filters.
 - If new activity arrives while Trends loads your dates, it loads them again.
@@ -818,7 +824,7 @@ Measures with different units or denominators get aligned charts instead.
 describes the paired daily values, not causation.
 
 **Compare periods** is different: it opens [Compare](#compare) with this period
-and the one before it, keeping the source. **Back to Trends** returns.
+and the one before it, keeping the chat history filter. **Back to Trends** returns.
 
 #### What each chart measures
 
@@ -875,6 +881,10 @@ prompt, a quality judgment or evidence of causation.
 Choose **Compare** in the sidebar to compare two periods. To compare two
 measures over *one* period, stay in Trends. See [Compare two periods](reporting.md#compare)
 for baseline and selected dates, missing values, token usage, prompt size and the calls behind a change.
+
+In **What changed**, select a measure's name to see both periods' values
+and the calls behind them. A change in percentage points describes the
+share. The line below it shows how many more or fewer interactions were affected.
 
 **Response models** in Compare puts the models side by side for each period:
 the share of their Work IQ tool calls that succeeded, such as **84.6% (11 of 13
@@ -953,7 +963,7 @@ Type in **Search settings** to find a setting by its name, description or
 keywords: `record` finds reply saving, token records and deletion; `city`
 finds Time zone.
 
-<img src="images/settings-search.png" alt="Settings results for record include saved replies, deletion, missing calls, token records and the network diagnostic." width="248">
+<img src="images/settings-search.png" alt="Search settings for record. Missing calls explains that collection is paused or history isn't ready. Token records appears under Sources." width="248">
 
 Selecting a result reveals the setting without changing anything. Escape
 clears the search. It's separate from the main Search and doesn't read your
@@ -1028,18 +1038,21 @@ comparisons start in this browser:
 | Category | What you can change |
 | --- | --- |
 | Analyze | Open on All dates or the last 7, 14 or 30 days. Start the list with **Most recent**, **Most tokens** or **Largest prompt**, choose Guide's opening topic, or [reorder the homepage](#homepage-layout). |
-| Trends | The chart a fresh visit shows. |
+| Trends | **Default trend chart** sets the chart for a fresh visit. A direct link opens the chart it names. |
 | Reports | Preselected formats (at least one) and the last 7, 14 or 30 days. |
 | Compare | The last 7, 14 or 30 complete days, ending yesterday, versus the period before. |
 
 Defaults apply to fresh views and drafts, not ones already open or saved.
 
+<img src="images/trends-default.png" alt="Settings > Trends with Errors & failures selected as the default trend chart. Direct links open their own chart." width="744">
+
 <a id="keep-collection-and-saved-data-separate"></a>
 
 ## Collection, privacy and account
 
-**Settings > Sources** shows each source, its Work IQ plugin, its token records
-and the schedule.
+Open **Settings > Sources** to choose which Copilot app and CLI histories
+WIRE reads and how often it checks them. **Chat history** in a filter only
+changes which saved activity you see.
 Edit anything and **What changes** lists the effect before you save; **Cancel**
 puts everything back. Claude Code and Codex are **Coming soon**.
 
@@ -1086,17 +1099,24 @@ them off until you approve again.
 
 ### Collection status
 
+Open **Settings > Sources > Collection status**. **Collection paused** means
+automatic checks are off. **History not checked** means WIRE doesn't have a
+check to report yet. You can still see previously collected activity.
+
+![Collection paused with Resume in Settings and About Refresh open. Chat history says History not checked.](images/collection-status.png)
+
 WIRE can add a result to an open call when Copilot records it later. It
 can also pick up a token count that arrives late or a follow-up message
 linked to the same request. Updating WIRE or choosing **Refresh** doesn't
 make it go back through old chats to fill in missing details.
 
-- **Refresh** checks approved local history now. Paused collection stays
-  paused. **Read stored activity** only rereads what WIRE already saved.
-- **Collection status** opens with **Collecting on schedule**, or **Collecting
-  only when you choose Refresh** while collection is paused, and when WIRE last
-  found new activity. One line counts the saved chats it couldn't read in full;
-  **See which chats and why** explains each gap, such as a missing history file.
+- **Refresh** checks approved local history once without resuming automatic
+  checks. **About Refresh** explains what it reads. To restart automatic
+  checks, choose **Resume in Settings**. **Read stored activity** only rereads
+  what WIRE already saved.
+- **Collecting on schedule** tells you automatic checks are on. Look under
+  **Chat history** for gaps, such as a missing file or a chat WIRE could
+  read only in part. Finding no new activity doesn't prove the history is complete.
 - **Collection cannot check history** means a check failed; open **Collection
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.
