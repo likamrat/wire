@@ -246,8 +246,8 @@ overview, in the preview and the saved output.
 
 - The leading finding uses up to three of the largest recorded counts and
   names the measured-token denominator. The author breakdown uses the same
-  interactions; prompts whose sender WIRE couldn't read are counted on their
-  own, as **WIRE couldn't read the sender**.
+  interactions. **WIRE couldn't read the sender** counts prompts separately
+  when Copilot didn't record a sender or WIRE couldn't read the sender details.
 - **View ranked interactions** opens the exact included records, including
   ones without a verified count. A recorded zero isn't missing usage, and
   nothing estimates unrecorded tokens or billed spend.

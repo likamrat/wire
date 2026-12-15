@@ -201,8 +201,10 @@ came from a person. **Agent prompts** came from an agent or from Copilot
 itself: a schedule, automation, autopilot continuation, skill or system
 message. Calls and follow-ups don't add prompts.
 
-If WIRE couldn't read a sender, that's a WIRE problem, not a third kind of
-prompt. The widget counts those prompts below the rows; see
+Sometimes Copilot recorded only that it delivered a message, without saying
+who wrote it. In other cases WIRE couldn't read the sender details. WIRE
+tracks these gaps as problems, not a third kind of sender. The widget
+counts those prompts below the rows; see
 [Prompt sender](#prompt-sender).
 
 ### Failed calls and returned entries
@@ -241,7 +243,8 @@ For a request with failed calls, the reader shows:
     /chats/{id}/messages WIRE kept since Sep 8 asked for attachments in
     $select; these did."
   - **Timing**, for a timeout: how many calls of the same tool ran longer and
-    still completed. WIRE doesn't record the deadline itself.
+    still completed. Only calls with a recorded duration can be compared.
+    WIRE doesn't record the deadline itself.
 - Times in these explanations read to a tenth below 10 seconds, such as
   **0.4 seconds**, and the quickest calls read **under 0.1 seconds**.
 
@@ -393,7 +396,7 @@ failed calls opens on them. In this example the Mail call timed out and the
 Files call completed. **Result** names the failed call with its recorded
 reason. Choose **Calls** to compare them.
 
-![Analyze with an interaction open beside the list. One of its two workiq-fetch calls failed because the Mail request timed out.](images/interaction.png)
+![Analyze beside two workiq-fetch calls. Mail timed out after 30 seconds. WIRE has durations for 17 of the 18 other workiq-fetch calls. Files completed in 240 milliseconds and returned one entry.](images/interaction.png)
 
 To check whether WIRE could read your chats, choose **Details > View
 collection status**. This opens [Collection status](#collection-status)
@@ -690,7 +693,7 @@ sender and linked calls to the prompt. **Message in this request** means
 the record links that message to the request. **Next saved message** came
 later in the chat. It isn't necessarily a follow-up or a retry.
 
-If WIRE couldn't read the sender, the row says why. The prompt stays in
+If the sender is unknown, the row says why. The prompt stays in
 **All prompts** and totals, but not under Human or Agent. **Refresh** doesn't
 recheck old messages to identify a missing sender. **Analyze > Guide >
 Recorded prompt authors** lists the reasons. See

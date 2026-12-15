@@ -349,6 +349,7 @@ test("capture documentation through the normal renderer with isolated light-them
                 return rowTop();
             }).toBe(64);
         }
+        await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: /^Calls/ }).click();
         await capture("interaction", { region: "workspace", pad: 0 });
         // The reader's Tokens section holds the token breakdown.
         await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: "Tokens", exact: true }).click();
