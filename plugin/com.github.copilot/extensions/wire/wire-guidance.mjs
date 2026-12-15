@@ -138,6 +138,21 @@ const READING = "Required: the opening line gives the requested finding and this
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
 // Keep gaps with the requested measure, not the default service ranking or a different measure's coverage.
 const DIMENSION_LINE = { endings: /How they ended/, endedBy: /Who ended/, changes: /trimmed|switched/, agents: /^- Agents/ };
+function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }) {
+    if (dimension === "fetch" && afterAsked) {
+        const large = fetchPatterns?.afterLargeResult?.calls, trim = fetchPatterns?.afterHistoryTrim;
+        if (!large?.of || large.of !== trim?.calls?.of || !large.text || !trim.calls.text) return null;
+        const gap = trim.trimsPartial?.count ? `, with partial trim records for ${trim.trimsPartial.text}` : trim.trimsKept?.count < large.of ? ", with incomplete trim records" : "";
+        return `Of ${large.of} repeat${large.of === 1 ? "" : "s"} excluding known next pages: ${large.text} after a large result and ${trim.calls.text} after a history trim${gap}.`;
+    }
+    if (dimension === "changes" && runFacts?.trimmed?.of && runFacts.modelSwitched?.of === runFacts.trimmed.of) {
+        const { trimmed, modelSwitched, readWhole } = runFacts;
+        const partial = readWhole?.of - readWhole?.count;
+        return `Of ${trimmed.of} request${trimmed.of === 1 ? "" : "s"} read whole, ${trimmed.text} had history trimmed and ${modelSwitched.text} switched models`
+            + (partial > 0 ? `, while ${partial} more ${partial === 1 ? "wasn't" : "weren't"} read whole.` : ".");
+    }
+    return null;
+}
 function dimensionLines({ dimension, afterAsked }, result) {
     if (dimension === "fetch") return result.fetchLines?.split("\n").filter(line => !afterAsked || !line.startsWith("- Next-page marker")).join("\n");
     const lines = String(result.runFactLines ?? "").split("\n").filter(Boolean), want = DIMENSION_LINE[dimension];
@@ -155,7 +170,7 @@ export function findingFirst(block, reading) {
     if (typeof block !== "string" || !reading || !block.startsWith(`${reading}\n\n`)) return block;
     const rest = block.slice(reading.length + 2);
     if (!rest.trim() || rest.startsWith("```")) return block;
-    return rest.replace(/^[^\n]+/, first => first.endsWith(":") || first.startsWith("- ") ? `${reading} ${first.replace(/^- /, "")}` : `${first} ${reading}`);
+    return rest.replace(/^[^\n]+/, first => first.endsWith(":") ? `${reading} ${first}` : `${first.replace(/^- /, "")} ${reading}`);
 }
 const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
     + "The period asked had almost no calls, so the answer is the last 7 days WIRE gives here, in this same reply: never stop at the near-empty period, and never look up collection status for it. "
@@ -592,11 +607,12 @@ function movementAnswer(input, { a, b, groupChange: change }) {
     const rank = change?.status === "complete" ? match ?? (change.compared === 1 ? other : null) : null;
     const groups = rank?.groups ?? [];
     const tie = rank?.tied > 1 ? `${rank.tied} groups tied${rank.moreTied ? `; ${rank.moreTied} more not shown` : ""}.` : null;
-    const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ") : none;
+    const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ")
+        : groups.length ? `Only one group was comparable, and its success rate ${down ? "rose" : "fell"} instead: ${groups[0].line}.` : none;
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
     const chart = groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side.period), n: (i ? g.b : g.a).successPercent }))),
         "Percentage", "Success rate (%)", "Period", match ? `${rank.tied > 1 ? `${rank.tied} groups tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none, reading) : null;
-    return { finding, answerBlock: [`${finding} ${reading}`, !match && groups[0]?.line, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
+    return { finding, answerBlock: [`${finding} ${reading}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
@@ -663,7 +679,9 @@ const guides = {
             const reading = `Work IQ activity${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.`;
             const missing = result.fetchPatternsWithheld || result.runFactsWithheld
                 ? "WIRE can't show these details while activity is hidden." : "WIRE has no recorded details for this measure.";
-            return { countsOnly: true, noChart: !lines, reading: { interpretation: reading }, answerBlock: [reading, lines || missing].join("\n\n"),
+            const finding = lines && dimensionFinding(input, result);
+            const detail = finding && input.dimension === "changes" ? lines.split("\n").filter(line => !DIMENSION_LINE.changes.test(line)).join("\n") : lines;
+            return { countsOnly: true, noChart: !lines, reading: { interpretation: reading }, finding, answerBlock: [reading, finding, detail, !lines && missing].filter(Boolean).join("\n\n"),
                 answer: "Give the requested measure and its limits as written. Missing or partial history never rules an event out." };
         }
         if (input.copilotAsked?.length && (result.copilotFacts || result.copilotFactsWithheld)) return copilotAnswer(input, result);
@@ -707,14 +725,14 @@ const guides = {
         const points = result.timeSeries?.points ?? [], yearly = yearLong(period?.from, period?.to);
         // Failed calls only: each period's failures against all its calls, when WIRE gave them (allCalls).
         const rated = !failuresOnly || points.every(point => !point.calls || Number.isSafeInteger(point.allCalls));
-        const callsOf = point => failuresOnly ? point.allCalls ?? point.calls : point.calls, badOf = point => failuresOnly ? point.calls : point.failed ?? 0;
+        const bucketCalls = point => failuresOnly ? point.allCalls ?? point.calls : point.calls, badOf = point => failuresOnly ? point.calls : point.failed ?? 0;
         const runs = [];
         for (const point of points) {
             const last = runs.at(-1);
-            if (!callsOf(point) && last && !callsOf(last) && DAY.test(last.from ?? "") && DAY.test(point.to ?? "")) { last.to = point.to; last.merged = true; } else runs.push({ ...point });
+            if (!bucketCalls(point) && last && !bucketCalls(last) && DAY.test(last.from ?? "") && DAY.test(point.to ?? "")) { last.to = point.to; last.merged = true; } else runs.push({ ...point });
         }
-        const bucketLines = !timing && rated && allFailed && points.length > 1 ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + runs.map(run => callsOf(run)
-            ? `- ${run.label ?? run.from}: ${pct(badOf(run), callsOf(run))}% (${badOf(run)} of ${callsOf(run)} Work IQ tool call${callsOf(run) === 1 ? "" : "s"}) failed`
+        const bucketLines = !timing && rated && allFailed && points.length > 1 ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + runs.map(run => bucketCalls(run)
+            ? `- ${run.label ?? run.from}: ${pct(badOf(run), bucketCalls(run))}% (${badOf(run)} of ${bucketCalls(run)} Work IQ tool call${bucketCalls(run) === 1 ? "" : "s"}) failed`
             : `- ${run.merged ? periodLabel(run.from, run.to, yearly) : run.label ?? run.from}: no Work IQ tool calls`).join("\n") : null;
         const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: the reading line already says which model a call counts under and that this shows where failures fell, not why: say it once there." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
             groupLines && !timing && !input.dimension && failuresOnly && "Failed calls only: give each group's share, never a success rate.",
@@ -742,7 +760,9 @@ const guides = {
         };
         const asked = result.groupBy === "model" && groups.find(named);
         const leader = !timing && !failuresOnly && !input.bucket && !input.failedAsked && result.groupBy === "tool" && mostCalls(input, result);
-        const askedLine = asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : leader ? `${leader}.` : null;
+        const slowest = timing && timed.length > 1 && timed[0].medianMs > timed[1].medianMs && !other?.calls
+            ? `${timed[0].label} had the longest typical time at ${timed[0].typical}.` : null;
+        const askedLine = slowest || (asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : leader ? `${leader}.` : null);
         return {
             ...(askedLine && { askedLine }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
@@ -753,6 +773,7 @@ const guides = {
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: take([
+                top && result.groupBy === "model" && `Which models answered my ${callsOf(input, result)} ${when(period.from, period.to)}?`,
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label}${toServices(input, result) ? ` calls${toServices(input, result)}` : ""} ${when(period.from, period.to)}?`,
                 top && result.groupBy !== "model" && period.from !== period.to && (scoped(input, result) ? `How did my ${callsOf(input, result)} change day by day ${when(period.from, period.to)}?`
                     : `How did my Work IQ activity change day by day ${when(period.from, period.to)}?`),
@@ -843,6 +864,7 @@ const guides = {
                     alternatives: !result.series?.length ? [] : [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
                         ...(period.from === period.to ? [] : splitBuckets(period).filter(other => other !== result.bucket)).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` }))].filter(Boolean) },
                 suggestions: take([
+                    result.splitBy === "outcome" && allBad > 0 && `What failed in ${callsOf(input, result)} ${when(period.from, period.to)}?`,
                     failed > 0 && result.splitBy === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
                     busiest && result.series.length > 1 && result.splitBy === "tool" && `Compare ${busiest.label} with ${result.series.find(series => series !== busiest && series.label !== "Other")?.label} ${when(period.from, period.to)}.`,
                     result.splitBy !== "outcome" && `Show my Work IQ calls by outcome per ${result.bucket} ${when(period.from, period.to)}.`,
@@ -929,7 +951,7 @@ const guides = {
         const asked = result.asked ? ` This week so far (${range(result.asked.period)}) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, too few to compare.` : "";
         return {
             present: `${thin ? "Keep the sample warning. A measured difference between periods is not a reliability verdict or a cause." : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
-            groupLines: [sideLine(side(baseline), baseline), sideLine(side(later), later)].join("\n"),
+            groupLines: [baseline, later].map(item => `${sideLine(side(item), item)}${item.wireUrl && viewDates(item.wireUrl) ? ` · [Open ${side(item)} in WIRE](${item.wireUrl})` : ""}`).join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
             reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
@@ -1024,8 +1046,14 @@ const guides = {
         // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
         if (workIqFirst) {
             const lines = result.workIqLines.split("\n").filter(line => input.sdkAsked || !line.startsWith("- Work IQ SDK:")).join("\n");
-            return { answerBlock: `${WORKIQ_HEAD}\n${lines}`,
-                answer: `Give only the requested settings from \`workIqLines\` for each source, not collection status or chat coverage. Include the SDK line only when asked about the SDK. ${WORKIQ_SETTINGS}` };
+            const versions = lines.split("\n").map(line => line.replace(/^- /, "").split(". Seen at WIRE's checks")[0]);
+            const servers = versions.map(line => /^([^:]+): [^;]*?, MCP server \S+ at (\S+)(?: over \w+)?, (on|turned off) in Copilot's MCP settings\.?$/.exec(line));
+            const shared = servers.length > 1 && servers.every(item => item && item[2] === servers[0][2]);
+            const enabled = shared && servers.filter(item => item[3] === "on").map(item => item[1]);
+            const opening = input.versionOnly ? versions.join("; ") : shared
+                ? `${servers.length === 2 ? "Both" : "All"} sources list ${servers[0][2]}, ${!enabled.length ? "disabled in all" : enabled.length === servers.length ? "enabled in all" : `enabled only in ${enabled.join(" and ")}`}.` : null;
+            return { answerBlock: `${WORKIQ_HEAD}\n${lines}`, ...(opening && { opening }),
+                answer: `${opening ? "Start with `opening`. " : ""}Give only the requested settings from \`workIqLines\` for each source, not collection status or chat coverage. Include the SDK line only when asked about the SDK. ${WORKIQ_SETTINGS}` };
         }
         if (input.supporting) return {
             present: "This is a supporting check for the question you're already answering, not its answer. Don't say whether WIRE is up to date, don't open with it, and don't quote its times "
@@ -1351,12 +1379,12 @@ export function closingOf(tool, out, input = {}) {
     // own line, never the period's overall success rate.
     const asked = (() => {
         if (tool !== "wire_query" || !input.dimension) return null;
+        if (out.finding) return out.finding;
         const lines = String((input.dimension === "fetch" ? out.fetchLines : out.runFactLines) ?? "").split("\n").filter(line => HAS_FIGURE.test(line));
         // Fetching again after a large result or a trim: both of those lines, which answer it together.
-        const after = input.dimension === "fetch" && input.afterAsked ? lines.filter(line => /\bcame after\b/.test(line)) : [];
-        if (after.length) return after.map(clean).join("; ");
+        if (input.dimension === "fetch" && input.afterAsked) return null;
         const want = { fetch: /repeating an operation/i, endings: /\bend/i, endedBy: /\bwho\b|ended by/i, changes: /trim|switch/i, agents: /agent/i }[input.dimension];
-        if (input.dimension === "changes") return dimensionLines(input, out)?.split("\n").map(clean).join("; ") || null;
+        if (input.dimension === "changes") return null;
         return lines.find(line => want?.test(line)) ?? null;
     })();
     // Calls per period: the total and the busiest period, as the answer's own "Busiest" line gives it.
@@ -1398,7 +1426,7 @@ export function closingOf(tool, out, input = {}) {
     // and the cut is marked.
     const quoted = text => { if (text.length <= 140) return text; const head = text.slice(0, 141), stop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
         return stop >= 40 ? `${text.slice(0, stop + 1).replace(/;$/, "")} …` : `${text.slice(0, 140).replace(/\s+\S*$/, "").replace(/[\s:;,]+$/, "")}…`; };
-    const oneFailure = onlyPart && input.failureScope !== "period" && `${onlyPart.head}: ${onlyPart.kindTitle ? `${onlyPart.kindTitle}, ` : ""}${onlyPart.recorded && !NO_TEXT.has(onlyPart.recorded) ? `recorded "${quoted(onlyPart.recorded)}"` : onlyPart.recorded ?? "no message recorded"}`;
+    const oneFailure = onlyPart && (input.failureScope !== "period" || input.errorsAsked && !input.reportAsked) && `${onlyPart.head}: ${onlyPart.kindTitle ? `${onlyPart.kindTitle}, ` : ""}${onlyPart.recorded && !NO_TEXT.has(onlyPart.recorded) ? `recorded "${quoted(onlyPart.recorded)}"` : onlyPart.recorded ?? "no message recorded"}`;
     // A request read asked why it failed closes on what WIRE recorded for its failed calls, each kind once; asked about paging, on each
     // call's own page and repeat sentences; asked for IDs, on the session ID and every Work IQ request ID it has.
     const requestCalls = Array.isArray(out.calls) ? out.calls.filter(call => call && typeof call === "object") : [];
@@ -1459,7 +1487,7 @@ export function closingOf(tool, out, input = {}) {
         wire_search: () => typeof out.found === "string" ? out.found.replace(/; the first \d+ are listed below.*$/, ".")
             : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}"${out.unsearched ? " in the items it could search" : ""}.` : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
-            ? sdk ?? (sources.length ? sources.join("; ") : null)
+            ? sdk ?? out.opening ?? (sources.length ? sources.join("; ") : null)
             : out.answerBlock && typeof out.reading?.interpretation === "string"
             ? out.reading.interpretation.replace(/^(Yes|No)\.\s+/, "").split(/(?<=\.)\s+(?=[A-Z])/).map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part).replace(/\.$/, "")).join("; ") : null,
     }[tool]?.() ?? null;
@@ -1836,6 +1864,13 @@ function askedDimension(tool, input, result) {
     if (input.dimension === "fetch") {
         if (!Object.hasOwn(result, "fetchPatterns") && !result.fetchPatternsWithheld) return undefined;
         const s = result.fetchPatterns, repeats = s?.repeats, whole = repeats?.calls?.count ?? 0;
+        if (input.afterAsked) {
+            const title = dimensionFinding(input, result);
+            if (!title) return null;
+            return bars({ rows: [{ k: "After a large result", count: s.afterLargeResult.calls.count }, { k: "After a history trim", count: s.afterHistoryTrim.calls.count }],
+                of: s.afterLargeResult.calls.of, category: "Earlier event", unit: "repeats excluding known next pages", title,
+                subtitle: "Events can overlap; WIRE shows the order, not the reason" });
+        }
         if (!s?.nextPage?.kept?.count || !whole) return null;
         const rows = [["The next page", repeats.nextPage], ["Fetched again", repeats.fetchedAgain], ["Can't tell", repeats.unclear]].map(([k, share]) => ({ k, count: share?.count ?? 0 }));
         return bars({ rows, of: whole, category: "What WIRE could tell", unit: "repeated Work IQ tool calls",

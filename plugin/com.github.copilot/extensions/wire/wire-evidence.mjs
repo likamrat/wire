@@ -200,7 +200,7 @@ export function calendarWeek(name, input, words, evidence) {
         else if (period || one) input = { ...input, failureScope: period ? "period" : "one" };
     }
     // The overview ranks reasons across all failures. The evidence still spans every page.
-    if (name === "wire_find_failures" && /\bmain (reasons?|causes?|types?|kinds?)\b|\bwhere (do |did )?(most|the most)\b|\bmost (common|frequent)\b|\btop (reasons?|causes?|errors?)\b|\bfailure (types?|kinds?|reasons?)\b|\b(types?|kinds?) of (failures?|errors?)\b|\bwhy (do |did |are |were |have )?(my )?(work ?iq )?(tool )?(calls? )?(been |keep |repeatedly |often )?fail/i.test(words ?? "")
+    if (name === "wire_find_failures" && /\bmain (reasons?|causes?|types?|kinds?)\b|\bwhere\b[^.?!]*\bmost\b|\bmost (common|frequent)\b|\btop (reasons?|causes?|errors?)\b|\bfailure (types?|kinds?|reasons?)\b|\b(types?|kinds?) of (failures?|errors?)\b|\bwhy (do |did |are |were |have )?(my )?(work ?iq )?(tool )?(calls? )?(been |keep |repeatedly |often )?fail/i.test(words ?? "")
         && !/\b(every|each)\b|\ball (of )?(the |my )?(failures?|errors?|groups?|calls?|them)\b|\b(full|whole|complete) (list|detail)\b|\bin full\b|\blist (them|all)\b/i.test(words ?? "")) input = { ...input, overviewAsked: true };
     // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.
     if (name === "wire_query" && /\bfail(s|ed|ing|ures?)?\b/i.test(words ?? "") && /\b(share|percent(age)?|rate|proportion|fraction|how (many|much|often))\b/i.test(words ?? "")) input = { ...input, failedAsked: true };
@@ -1974,6 +1974,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 }, "WIRE couldn't compare these periods.");
                 const side = (range, period) => ({
                     ...range,
+                    wireUrl: `${session.origin}${views.analyze({ ...scope, ...range }, { layer })}`,
                     totals: totals(period?.analytics?.totals),
                     topGroups: (period?.analytics?.visibleGroups ?? period?.analytics?.groups ?? []).slice(0, 10).map(groupSummary),
                     changeSummary: strip(period?.changeSummary ?? null),
@@ -2147,9 +2148,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     // past the match, then on to a whole word) reached rather than the text's own end.
                     const lines = String(excerpt ?? "").split("\n"), line = lines.findIndex(text => text.toLowerCase().includes(String(query).toLowerCase()));
                     let quote = line < 0 ? null : lines[line].trim();
-                    if (quote && line === 0 && start > 0 && !quote.startsWith("…")) quote = `…${quote}`;
-                    if (quote && line === lines.length - 1 && words === null && !quote.endsWith("…") && Number.isInteger(hit.textMatch?.end)
-                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT) quote = `${quote}…`;
+                    if (quote && (line > 0 || start > 0) && !quote.startsWith("…")) quote = `…${quote}`;
+                    const clipped = line < lines.length - 1 || (Number.isInteger(hit.textMatch?.end)
+                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT);
+                    if (quote && clipped && !quote.endsWith("…")) quote = `${quote}…`;
                     merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: cut ? cut.text.replace(/\s+/gu, " ") : hit.title, excerpt, ...(quote && { quote }), field: hit.textMatch?.field ?? null,
                         ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
                         ...(card?.evidenceUrl ? { evidenceUrl: card.evidenceUrl } : view && { wireView: view, wireUrl: `${session.origin}${view}` }) } });

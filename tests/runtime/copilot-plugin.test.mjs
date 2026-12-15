@@ -2222,7 +2222,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual(spec(timingOnly).data.values.map(row => [row.series, row.n]), [["Typical", 18.6], ["Slowest 5%", 90], ["Typical", 1.3], ["Slowest 5%", 8.6]]);
     assert.equal(timingOnly.shareBlock, undefined);
     assert.doesNotMatch(timingOnly.answerBlock, /Why calls failed|succeeded/);
-    assert.match(timingOnly.answerBlock, /^Work IQ tool calls, Dec 1 to Dec 6[^\n]*workiq-ask: typical 18\.6 s, slowest 5% 1 min 30 s \(13 calls\)/);
+    assert.match(timingOnly.answerBlock, /^workiq-ask had the longest typical time at 18\.6 s\. Work IQ tool calls, Dec 1 to Dec 6[^\n]*\n\n- workiq-ask: typical 18\.6 s, slowest 5% 1 min 30 s \(13 calls\)/);
     const { calendarWeek: weekOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     assert.equal(weekOf("wire_query", { groupBy: "tool" }, "How long do my Work IQ calls take, tool by tool?", {}).about, "timing");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
@@ -3366,11 +3366,13 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
             if (query === "gone") return streamResponse.end();
             if (query === "atlas") {
                 // WIRE titles a retained reply by its first 120 characters, here stopping inside "meetings".
-                streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 2, hits: [{ type: "reply", category: "Retained replies", title: longTitle,
+                streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 3, hits: [{ type: "reply", category: "Retained replies", title: longTitle,
                     excerpt: longTitle, textMatch: { field: "title", start: 9, end: 14, excerptStart: 0 }, target: { kind: "route", href: "#request?request=history-a-b" } },
                     // A body excerpt WIRE cut on both sides: it starts inside the text and runs its full context past the match.
                     { type: "interaction", category: "Interactions", title: "Invented prompt", excerpt: `the atlas ${"review ".repeat(14)}notes`,
-                        textMatch: { field: "content", start: 504, end: 509, excerptStart: 500 }, target: { kind: "route", href: "#request?request=history-c-d" } }] } }) + "\n");
+                        textMatch: { field: "content", start: 504, end: 509, excerptStart: 500 }, target: { kind: "route", href: "#request?request=history-c-d" } },
+                    { type: "reply", category: "Retained replies", title: "Notes", excerpt: "Intro\nThe atlas includes\nseveral islands",
+                        textMatch: { field: "content", start: 10, end: 15, excerptStart: 0 }, target: { kind: "route", href: "#request?request=history-e-f" } }] } }) + "\n");
                 return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "complete" }) + "\n");
             }
             streamResponse.write(JSON.stringify({ event: "results", requestId: 1, matches: { total: 3, hits: [
@@ -3418,9 +3420,10 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         assert.deepEqual([titled.title, titled.excerpt, titled.quote], [`${whole}…`, `${whole}…`, `${whole}…`],
             "a reply title cut inside a word ends on its last whole word, marked where WIRE's text was cut");
         assert.equal(atlas.matches[1].quote, `…the atlas ${"review ".repeat(14)}notes…`, "a body excerpt WIRE cut is quoted whole and marked on both sides");
+        assert.equal(atlas.matches[2].quote, "…The atlas includes…");
         const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const sent = JSON.parse((await toolResult("wire_search", { query: "atlas" }, () => evidence.search({ query: "atlas" }))).textResultForLlm);
-        assert.equal(sent.found, "WIRE Search found 2 matches for \"atlas\".", "the found line the answer opens with reaches the agent");
+        assert.equal(sent.found, "WIRE Search found 3 matches for \"atlas\".", "the found line the answer opens with reaches the agent");
         await assert.rejects(evidence.search({ query: " " }), { code: "invalid_query" });
     } finally {
         streamResponse?.end();
@@ -5203,10 +5206,9 @@ test("a closing sentence answers the question's own subject: a period's failures
     const refetch = calendarWeek("wire_query", { days: 30 }, "In the past 30 days, once a big result was put in a file or the chat history got trimmed, did Copilot then fetch that same Work IQ data again?", evidence);
     const refetched = guide("wire_query", refetch, { period: week, totals: { calls: 10, succeeded: 10, failed: 0 }, fetchPatterns: fetches, fetchLines: fetchLinesOf(fetches),
         copilotFacts: { version: 2, calls: 10, kept: share(10, 10), notKept: share(0, 10), notRecorded: share(0, 10), savedToFile: share(1, 10) } });
-    assert.match(refetched.answerBlock, /^Work IQ activity[^\n]+Calls repeating an operation/);
+    assert.match(refetched.answerBlock, /^Of 4 repeats[^:\n]*: 0% \(0\) after a large result and 0% \(0\) after a history trim[^.\n]*partial[^.\n]*\. Work IQ activity/);
     assert.doesNotMatch(refetched.answerBlock, /saved to a file instead|kept Copilot's details/i);
-    assert.equal(closingOf("wire_query", refetched, refetch), "Repeats that weren't the next page and came after a large result: 0% (0) of 4 such repeats, in 0 interactions; "
-        + "Repeats that weren't the next page and came after Copilot trimmed the chat history: 0% (0) of 4 such repeats, in 0 interactions; the trim record was only partly read for 75% (3) of 4 such repeats, so a trim before those can't be ruled out.");
+    assert.equal(closingOf("wire_query", refetched, refetch), "Of 4 repeats excluding known next pages: 0% (0) after a large result and 0% (0) after a history trim, with partial trim records for 75% (3).");
     assert.match(runFactLinesOf({ interactions: 3, kept: share(3, 3), agents: { calls: 7, kept: share(6, 7), byAgent: [{ label: "Main agent", text: "100% (6)" }] } }),
         /- Agents behind the Work IQ calls, of the 6 with an agent kept: Main agent 100% \(6\); no agent kept for 14\.3% \(1\) of the 7 calls, so which agent made it isn't known$/);
     // Failures split by tool across weeks: the whole period's failed share and the week that failed most, never one tool's rate.
@@ -5241,6 +5243,7 @@ test("a closing sentence answers the question's own subject: a period's failures
     assert.match(guide("wire_trends", { failedAsked: true }, { period: { from: "2025-12-01", to: "2026-03-31", timeZone: "UTC" }, splitBy: "outcome", bucket: "month", buckets: months,
         series: [{ label: "Tool completed", points: [mp(months[0], 5, 0), mp(months[3], 20, 0)] }, { label: "Tool failed", points: [mp(months[0], 1, 1), mp(months[3], 2, 2)] }] }).seriesLines,
         /\n\nNo Work IQ tool calls: Jan 1 to Feb 28, 2026\.$/);
+    assert.match(guide("wire_query", { groupBy: "model", days: 7 }, { period: week, groupBy: "model", totals: one.totals, groups }).nextBlock, /model.*Dec 7 to Dec 13/);
     const patterns = { period: { from: "2026-09-15", to: "2026-12-13", timeZone: "UTC" }, calls: 31, overall: "x", patterns: [], byKind: [] };
     assert.deepEqual(guide("wire_eval_patterns", { days: 90, kind: "timeout" }, patterns).reading.alternatives, []);
     assert.match(guide("wire_eval_patterns", { days: 90, tool: "tool-a" }, patterns).reading.alternatives[0].prompt, /^What failed in my tool-a calls /);
@@ -5255,13 +5258,13 @@ test("a closing sentence answers the question's own subject: a period's failures
         groups: [{ label: "Files", calls: 8, succeeded: 6, failed: 2 }, { label: "Mail", calls: 5, succeeded: 3, failed: 2 }], runFacts: ran, runFactLines: runFactLinesOf(ran),
         failures: { groups: [{ tool: "tool-a", kind: "service", count: 4, message: "Invented service error." }] } });
     assert.match(ended.answerBlock, /How they ended, of those 3: Finished 33\.3% \(1\)/);
-    assert.match(ended.answerBlock, /^Work IQ activity[^\n]+How they ended/);
+    assert.match(ended.answerBlock, /^How they ended[^\n]+Work IQ activity/);
     assert.doesNotMatch(ended.answerBlock, /Why calls failed|Files|went worst|Overall|requests with how/i);
     const changes = { ...ran, readWhole: share(2, 3), trimmed: share(0, 2), modelSwitched: share(0, 2) };
     const query = { dimension: "changes" };
     const changed = guide("wire_query", query, { period: week, totals: one.totals, runFacts: changes, runFactLines: runFactLinesOf(changes) });
-    assert.match(changed.answerBlock, /trimmed.*wasn't read whole[^]*switched/);
-    assert.match(closingOf("wire_query", changed, query), /trimmed.*switched.*wasn't read whole/);
+    assert.match(changed.answerBlock, /^Of 2 requests read whole, 0% \(0\) had history trimmed and 0% \(0\) switched models[^.\n]*wasn't read whole\. Work IQ activity/);
+    assert.equal(closingOf("wire_query", changed, query), "Of 2 requests read whole, 0% (0) had history trimmed and 0% (0) switched models, while 1 more wasn't read whole.");
     const topic = { endingAsked: true };
     const interaction = { runEnding: "Stopped by the user.", calls: [{ outcome: "failure", tool: "tool-y" }],
         failureFacts: { failures: [{ tool: "tool-y", count: 1, message: "Invented." }] }, copilotNotes: "Another call returned a file." };
@@ -5285,6 +5288,8 @@ test("a comparison never counts the same days on both sides: an overlapping earl
             { baseline: { from: "2026-11-28", to: "2026-12-04" }, later: { from: "2026-12-05", to: "2026-12-11" } }, "WIRE is asked for the 7 days before, never days counted twice");
         assert.deepEqual(result.overlap, { asked: { from: "2026-11-30", to: "2026-12-06" } });
         const read = guide("wire_compare_periods", {}, { ...result, timeZone: "UTC", baseline: { ...result.baseline, totals: { calls: 24, succeeded: 18 } }, later: { ...result.later, totals: { calls: 20, succeeded: 18 } } });
+        assert.match(read.answerBlock, /\[Open Nov 28 to Dec 4 in WIRE\]\([^)]*from=2026-11-28[^)]*to=2026-12-04\)/);
+        assert.match(read.answerBlock, /\[Open Dec 5 to Dec 11 in WIRE\]\([^)]*from=2026-12-05[^)]*to=2026-12-11\)/);
         assert.match(read.reading.interpretation, /^Nov 28 to Dec 4 against Dec 5 to Dec 11.* Nov 30 to Dec 6 shares days with Dec 5 to Dec 11, so the earlier period is the 7 days just before it\./);
         // Periods that only touch are compared as asked.
         wire.seen.length = 0;
@@ -5438,6 +5443,8 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         const noDrop = (await toolResult("wire_compare", focus, () => ({ ...result, groupChange: { ...result.groupChange, largestDecline: null } }))).guided;
         assert.match(noDrop.answerBlock, /^No .*declined/);
         assert.doesNotMatch(noDrop.closingSentence, /Too little|Overall/);
+        const single = (await toolResult("wire_compare", focus, () => ({ ...result, groupChange: { status: "complete", compared: 1, largestRise: { ...largestRise, tied: 1, groups: largestRise.groups.slice(0, 1) } } }))).guided;
+        assert.match(single.closingSentence, /^Only one group was comparable.*up 16\.7 percentage points/);
         complete = false;
         assert.equal((await evidence.compareScopes({ a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" } })).groupChange.status, "unavailable", "no claim from the listed ten alone");
     } finally { await server.close(); }
@@ -5449,6 +5456,7 @@ test("a failure overview leads with the main reason and requests the next page b
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     assert.equal(calendarWeek("wire_find_failures", { days: 30 }, "What are the main reasons my Work IQ calls failed this year?", {}).overviewAsked, true);
     assert.equal(calendarWeek("wire_find_failures", { days: 30 }, "Where do most of my Work IQ failures come from?", {}).overviewAsked, true);
+    assert.equal(calendarWeek("wire_find_failures", {}, "Where are we seeing the most problems across services?", {}).overviewAsked, true);
     assert.equal(calendarWeek("wire_find_failures", {}, "Why are calls repeatedly failing?", {}).overviewAsked, true);
     assert.equal(calendarWeek("wire_find_failures", { days: 30 }, "List every Work IQ failure this year with its error.", {}).overviewAsked, undefined);
     const group = (tool, count, message, n) => ({ tool, operation: `/op${n}`, kind: "service", count, when: "Dec 2", message, codes: [], evidenceUrl: `http://127.0.0.1:4000/request?record=g${n}` });
@@ -5517,6 +5525,10 @@ test("an answer made of links closes on what was found: Search on its count of m
         const guard = createCompletionGuard(); guard.userMessage({ content: "Where have I seen atlas?" });
         guard.toolResult(JSON.stringify(result.guided), tool); guard.assistantMessage("The answer, with its links.");
         assert.deepEqual(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "[Open in WIRE](http://127.0.0.1:4000/request?record=a)" } }), { modifiedArgs: { summary: closings[tool] } }, tool);
+        if (tool === "wire_search") {
+            guard.assistantMessage(result.guided.listBlock, { agentId: "nested" });
+            assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All 25 matches were in two interactions." } })?.modifiedArgs.summary, closings[tool]);
+        }
     }
     assert.equal(closings.wire_search, "WIRE Search found 25 matches for \"atlas\".", "WIRE's total, never the listed part");
     assert.equal(closings.wire_collection_status, "Its last recorded failure: a check stopped with an error, which WIRE's Collection status page shows in full; it last checked on Dec 7, 1:58 PM Los Angeles time and last found new Work IQ activity on Dec 7, 1:53 PM Los Angeles time.");
@@ -5569,10 +5581,14 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(calendarWeek("wire_collection_status", {}, "What Work IQ plugin version is WIRE seeing for my sources?", evidence).sdkAsked, undefined);
         const pluginVersion = calendarWeek("wire_collection_status", {}, "Show the Work IQ plugin versions.", evidence);
         const versionOnly = await toolResult("wire_collection_status", pluginVersion, () => evidence.collectionStatus(pluginVersion));
+        assert.match(JSON.parse(versionOnly.textResultForLlm).opening, /Copilot CLI in WSL: plugin 3\.1\.0/);
         assert.match(versionOnly.guided.closingSentence, /Copilot CLI in WSL: plugin 3\.1\.0/);
         assert.doesNotMatch(versionOnly.guided.closingSentence, /MCP server|https:/);
         // Collection status: each source's current reading as a ready line; a home with no plugin never reads as no Work IQ.
         const status = await toolResult("wire_collection_status", { workIqAsked: true }, () => evidence.collectionStatus());
+        const sources = ["App", "Terminal"].map((label, i) => `- ${label}: Work IQ plugin demo version 1 (plugin on), MCP server demo at https://example.test/mcp over http, ${i ? "on" : "turned off"} in Copilot's MCP settings.`).join("\n");
+        const shared = await toolResult("wire_collection_status", { workIqAsked: true }, () => ({ workIqLines: sources }));
+        assert.equal(shared.guided.closingSentence, "Both sources list https://example.test/mcp, enabled only in Terminal.");
         const lines = status.guided.workIqLines.split("\n");
         assert.match(lines[0], /^- Copilot app: no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration/);
         assert.equal(lines[1], "- Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings. Seen at WIRE's checks from Dec 4, 8:00 AM UTC to Dec 4, 9:00 AM UTC.");
@@ -5708,7 +5724,10 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
             [{ k: "The next page", n: 25 }, { k: "Fetched again", n: 50 }, { k: "Can't tell", n: 25 }], undefined]);
         assert.equal(pagingChart.chart_spec.title, "The next page: 25% (1 of 4) of repeated calls; fetched again 50% (2 of 4); can't tell 25% (1 of 4)");
         const after = guide("wire_query", { days: 7, dimension: "fetch", afterAsked: true }, result);
-        assert.deepEqual(JSON.parse(after.chartBlock.split("\n")[1]).data.values, pagingChart.data.values);
+        const afterChart = JSON.parse(after.chartBlock.split("\n")[1]);
+        assert.deepEqual(afterChart.data.values, [{ k: "After a large result", n: 66.7 }, { k: "After a history trim", n: 33.3 }]);
+        assert.match(afterChart.field_display_names.n, /3 repeat/);
+        assert.match(afterChart.chart_spec.subtitle, /overlap.*order/i);
         data.analytics.fetchPatterns = { ...fetchPatterns, repeats: { calls: share(0, 10), interactions: 0 } };
         const unknown = guide("wire_query", { days: 7, dimension: "fetch" }, await evidence.queryPeriod({ days: 7 }));
         assert.match(unknown.answerBlock.split("\n")[0], /can't tell.*next page/);

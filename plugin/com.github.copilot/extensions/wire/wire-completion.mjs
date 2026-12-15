@@ -143,7 +143,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
-    let closing = null, breakdown = null;
+    let closing = null, proof = null;
     const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
@@ -201,7 +201,7 @@ export function createCompletionGuard() {
             turn++;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = false; pending = closing = breakdown = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = false; pending = closing = proof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -237,20 +237,24 @@ export function createCompletionGuard() {
             used = wireTurn = true;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
-                breakdown = null;
+                if (toolName !== "wire_find_failures") proof = null;
             }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
             const closed = CLOSING.exec(String(text ?? ""));
             if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
+                if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) proof = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
                     // share cannot be reassigned to a day, another cause or a different tool in the closing.
                     const rate = result.say?.phrases?.failed;
-                    if (toolName === "wire_find_failures" && rate && result.whereLine && !result.askedLines && closing.includes(rate))
-                        breakdown = { rate, lines: result.whereLine, closing };
+                    proof = toolName === "wire_find_failures" && rate && result.whereLine && !result.askedLines && closing.includes(rate)
+                        ? [rate, result.whereLine]
+                        : toolName === "wire_search" && result.found ? [result.found]
+                        : result.finding && closing === result.finding ? [result.finding]
+                        : result.opening && closing === result.opening ? [result.opening] : null;
                 }
             } catch {}
         },
@@ -308,10 +312,10 @@ export function createCompletionGuard() {
             return note || lead ? { additionalContext: `${lead}${note ?? ""}`.trim() } : undefined;
         },
         // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
-        // nothing, use the result's closingSentence. Otherwise preserve it unless the reply reproduced WIRE's full breakdown.
+        // nothing, use the result's closingSentence. Otherwise use only a finding already posted for this question.
         preToolUse({ toolName, toolArgs }) {
             if (toolName !== "task_complete" || !wireTurn || !closing) return undefined;
-            const complete = breakdown?.closing === closing && replies.includes(breakdown.rate) && replies.includes(breakdown.lines);
+            const complete = proof?.every(line => replies.includes(line));
             return complete || hollow(toolArgs?.summary) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };
