@@ -38,23 +38,31 @@ function sameInstallation(a, b) {
 // Only the managed launcher can authorize the slot or its promoted release against the journal.
 export async function windowsBindings(appData) {
     if (!appData) return [];
-    const base = path.join(appData.local, "WIRE", "WindowsHost"), records = [];
+    const base = path.join(appData.local, "WIRE", "WindowsHost"), records = [], broken = [];
     for (const name of await readdir(base).catch(() => [])) {
         if (name.startsWith("install-")) continue;
         const home = path.join(base, name), file = path.join(home, "binding.json");
-        let test = existsSync(path.join(home, "lib", "update-launch.mjs")) || existsSync(path.join(home, "background.mjs"));
+        let binding, test = existsSync(path.join(home, "lib", "update-launch.mjs")) || existsSync(path.join(home, "background.mjs"));
         try {
-            const binding = JSON.parse(await readFile(file, "utf8"));
+            binding = JSON.parse(await readFile(file, "utf8"));
             test ||= Boolean(binding && Object.hasOwn(binding, "testBuild"));
             if (!Number.isInteger(binding?.port) || binding.port < 1 || binding.port > 65535) {
-                if (test) records.push({ problem: invalidTest });
+                if (test) broken.push(binding);
                 continue;
             }
             const registered = (await stat(file)).mtimeMs;
             const used = (await stat(path.join(home, "owner")).catch(() => null))?.mtimeMs ?? registered;
             records.push({ name, home, binding, registered, used, test });
         } catch {
-            if (test) records.push({ problem: invalidTest });
+            if (test) broken.push(binding);
+        }
+    }
+    // An orphan with no identity can belong to any Windows store. Keep the normal
+    // location ranking, but never start a candidate it might have superseded.
+    if (broken.length) {
+        if (!records.some(row => !row.binding.developmentMain)) return [{ problem: invalidTest }];
+        for (const row of records) {
+            if (broken.some(other => !independentInstallation(row.binding, other))) row.problem = invalidTest;
         }
     }
     return records;
@@ -64,7 +72,13 @@ const invalidTest = "WIRE couldn't verify the test installation's Windows launch
 const validHash = value => typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const windowsPath = value => typeof value === "string" && /^[a-z]:\\[^"<>|?*:\x00-\x1f]+$/i.test(value) && path.win32.normalize(value) === value;
 
+function independentInstallation(a, b) {
+    return ["root", "store"].every(key => windowsPath(a[key]) && windowsPath(b?.[key])
+        && path.win32.relative(a[key], b[key]) !== "");
+}
+
 export function testRegistration(records, selected) {
+    if (selected.problem) return { problem: selected.problem };
     const candidates = records.filter(row => row.test && row.binding.port === selected.binding.port);
     if (candidates.some(row => !windowsPath(row.binding.root) || !windowsPath(row.binding.store))) return { problem: invalidTest };
     const tests = candidates.filter(row => row === selected || sameInstallation(row.binding, selected.binding))
@@ -85,9 +99,14 @@ export function testRegistration(records, selected) {
 // substitute the original download's background.mjs for a missing test host file.
 export async function findWindowsHost({ port, appData, wsl = isWsl(), home: located, testSlot, installation }) {
     const all = await windowsBindings(appData);
-    if (all.some(row => row.problem)) return { problem: invalidTest };
-    const records = all.filter(row => row.binding.port === port && (!installation ||
+    let records = all.filter(row => row.binding?.port === port && (!installation ||
         typeof row.binding.root === "string" && row.binding.root.toLowerCase() === installation.toLowerCase()));
+    if (!records.length && all.some(row => row.problem)) return { problem: invalidTest };
+    if (records.some(row => row.problem)) {
+        const selected = records.find(row => row.home === located);
+        if (!selected || selected.problem) return { problem: invalidTest };
+        records = records.filter(row => !row.problem && sameInstallation(row.binding, selected.binding));
+    }
     const hasTest = records.some(row => row.test);
     if (hasTest || testSlot) {
         const selected = located ? records.find(row => row.home === located) : records.find(row => row.test);

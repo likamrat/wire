@@ -92,6 +92,33 @@ test("missing test files and withdrawn bindings never start an older launcher", 
     assert.deepEqual(launches, []);
 });
 
+test("an independent WSL setup still wins when an orphan makes Windows startup ambiguous", async t => {
+    const { add, locate, data, start, launches } = await installation(t);
+    const home = await add("orphan", { testBuild }, 200);
+    await rm(path.join(home, "binding.json"));
+    const marker = path.join(data.local, "WIRE", "wsl-setup.json");
+    await writeFile(marker, JSON.stringify({ port: 4322, copilot: true }));
+    const later = new Date(Date.now() + 10000);
+    await utimes(marker, later, later);
+    assert.deepEqual(await locate(), { source: "wsl", port: 4322, origin: "http://127.0.0.1:4322" });
+    await utimes(marker, 1, 1);
+    assert.equal((await start()).stage, "failed", "no silent switch to an older WSL record or Windows host");
+    assert.deepEqual(launches, []);
+});
+
+test("a broken port on another installation and store does not suppress a healthy Windows choice", async t => {
+    const { add, locate, data, start, launches } = await installation(t);
+    const home = await add("selected", { testBuild }, 250);
+    await add("foreign", { testBuild, port: null, root: "C:\\Other\\root", store: "C:\\Other\\data" }, 300);
+    assert.equal((await locate()).home, home);
+    assert.equal((await findWindowsHost({ port: 4321, appData: data })).home, home);
+    assert.equal((await start()).stage, "ready");
+    await add("shared", { testBuild, port: null, root: "C:\\Other\\root", store: "C:\\LOCAL\\STORE" }, 350);
+    assert.equal((await start()).stage, "failed", "a different root cannot prove the store is unrelated");
+    assert.ok((await findWindowsHost({ port: 4321, appData: data, home })).problem);
+    assert.equal(launches.length, 1);
+});
+
 test("invalid and equally recent test registrations cannot be skipped for another host", async t => {
     const { add, start, launches } = await installation(t);
     await add("earlier", { testBuild }, 200);

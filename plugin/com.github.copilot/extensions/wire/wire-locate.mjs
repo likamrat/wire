@@ -24,10 +24,9 @@ async function readJson(file) {
 async function windowsRecords(appData) {
     const bindings = await windowsBindings(appData);
     const records = [];
-    const unreadable = bindings.find(row => row.problem);
-    if (unreadable) return [unreadable];
     for (const row of bindings) {
         const { binding, used, home } = row;
+        if (!binding) return [{ problem: row.problem }];
         if (binding.developmentMain) continue;
         const test = testRegistration(bindings, row);
         records.push({ source: "windows", port: binding.port, copilot: binding.copilot === true, used, home: test?.home ?? home,
@@ -60,7 +59,6 @@ async function wslInsideRecord({ wsl, exec }) {
 export async function wireRecords({ appData = () => localAppData(), wsl = isWsl(), exec = run } = {}) {
     const data = await appData().catch(() => null);
     const records = await windowsRecords(data);
-    if (records[0]?.problem && !records[0].port) return records;
     const marker = data ? await readJson(path.join(data.local, "WIRE", WSL_MARKER)) : null;
     if (marker && validPort(marker.port)) {
         const used = await stat(path.join(data.local, "WIRE", WSL_MARKER)).catch(() => null);
