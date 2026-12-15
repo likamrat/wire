@@ -735,12 +735,14 @@ an operation that an earlier call already fetched is one of these:
 - **Fetched again**: the same request or page again, or the same operation
   started over without a page.
 - **Can't tell**: the later call asked for a page, but the earlier page
-  information wasn't available, or the earlier result had no next page.
+  information or completion time was missing, the earlier result had no
+  next page, or the calls overlapped.
 
-Request arguments are compared in memory only. WIRE also notes when a result
-saved to a file, or a main-chat history trim recorded between the two calls,
-came before a repeat. It states the order, never a cause. Trims WIRE didn't
-keep are never read as none.
+WIRE compares request arguments in memory. For the same request or page,
+**Follows** links to the most recent match. Otherwise it links to the last
+call to the same operation. A history trim must fall between that call's
+completion and the new call's start. A file can belong to a different
+earlier call to the operation. Neither establishes why the call repeated.
 
 ### Event reading and committed progress
 

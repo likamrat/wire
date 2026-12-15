@@ -466,9 +466,8 @@ them beside WIRE's reading, never in its place.
 
 - **Result too large for the chat:** the call's row adds a **Result** line,
   such as **Large (32 KB) · the AI got it as a file instead of reading it in
-  the chat**. **Why the AI got a file** in **Call details** explains that
-  Copilot puts large results in a file, and that the AI sometimes fetches the
-  same data again.
+  the chat**. **Why the AI got a file** in **Call details** explains
+  Copilot's size limit.
 - **How full the chat was:** for example **19.1% (38,211 of 200,000 tokens)
   when this call finished**.
 - **Copilot's failure record:** for a failed call, Copilot's own failure type
@@ -572,15 +571,17 @@ When a later call in a request goes to an operation an earlier call already
 fetched, its row adds **Follows**: a link to the earlier call, then one of:
 
 - **Next page**: the earlier result pointed to another page, and this call
-  asked for it.
+  asked for one after the earlier call finished. WIRE doesn't keep the link,
+  so it can't tell if Copilot followed that exact link.
 - **Fetched again**: the same request or page again, or the same operation
-  with different details. It isn't a next page.
-- **Can't tell**: this call asked for another page, but the earlier call's
-  page information wasn't available, or its result had no next page.
+  with different details. For a repeated request or page, **Follows** links
+  to the most recent match.
+- **Can't tell**: the earlier call's page information or finish time was
+  missing, the result didn't point to another page, or the calls overlapped.
 
-A second line can say what came between, such as the earlier result going to a
-file or Copilot trimming the chat history. WIRE shows the order these happened
-in, not the reason.
+A second line can say that an earlier result went to a file or that Copilot
+trimmed the chat history between the linked call's end and this call's start.
+Neither tells you why Copilot asked again.
 
 **Next page** in **Call details** says whether that call's own result pointed
 to another page. **Next page unknown** means WIRE couldn't read it, for example

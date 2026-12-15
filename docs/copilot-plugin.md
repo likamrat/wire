@@ -82,8 +82,10 @@ WIRE offers to add its agent to GitHub Copilot until it's added:
 - **Add** adds it on Windows and in any running Windows Subsystem for Linux
   (WSL) distribution that has its own Copilot CLI. WIRE doesn't start WSL to
   check.
-- The button reads **Adding**, then **Added**. **Settings > General** shows
-  where the agent was added.
+- The button reads **Adding**, then **Added**. Once setup succeeds everywhere,
+  the notice and the line in Analyze disappear. Hover over the notice or move
+  keyboard focus to it for more reading time. **Settings > General** keeps
+  the list of installations and the next step.
 - If Add fails, WIRE shows the command that failed, Copilot's reason and the
   commands to run yourself.
 - If Add works on Windows but not in a WSL distribution, the notice says so in
