@@ -485,6 +485,8 @@ them beside WIRE's reading, never in its place.
   (Claude Opus 5.5)**. When there's none, it says why: **Not recorded**, **Not
   kept**, **Not linked** (WIRE can't tie the call to one model request) or
   **Conflicting**. WIRE never fills it in from the starting effort.
+  A call can show its effort before WIRE has a token total for the whole
+  interaction.
 - **Model request ID:** **Call details** shows the ID of the model request
   that made the call. When it can't, it says why, such as **Not shown:
   Copilot's records don't tie this call to one model request**.
@@ -1051,9 +1053,9 @@ version its Copilot settings name, each **MCP server** it declares, and
 **Recorded since** the check that first saw them. A server shows its name,
 connection type, address and whether Copilot's MCP settings turn it on or off,
 which is separate from the plugin's own on or off. That's a setting, not proof
-the server was reached. An address that could hold private parts keeps only the
-server's location and says **private parts not kept**. WIRE notes all of this
-again at every check, so the reader can show what a source had when a call ran.
+the server was reached. WIRE leaves out private parts of an address and
+may omit the whole address. If a check fails or skips that app or CLI,
+WIRE leaves a gap, even if the next check finds the same settings.
 **Last check** appears when WIRE couldn't read the settings.
 
 <a id="token-records-for-a-connected-source"></a>
@@ -1074,6 +1076,11 @@ Signing in with a different account, or changing the source's paths, turns
 them off until you approve again.
 
 ### Collection status
+
+WIRE can add a result to an open call when Copilot records it later. It
+can also pick up a token count that arrives late or a follow-up message
+linked to the same request. Updating WIRE or choosing **Refresh** doesn't
+make it go back through old chats to fill in missing details.
 
 - **Refresh** checks approved local history now. Paused collection stays
   paused. **Read stored activity** only rereads what WIRE already saved.

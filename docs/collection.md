@@ -124,6 +124,13 @@ Copilot calls Work IQ twice and answers.
 
 ## Operations and permissions
 
+Scheduled checks and **Refresh** collect new activity from approved history.
+For example, if Copilot records a call in one check and its result arrives
+before the next, WIRE can show the result on that call. It can also pick up
+a late token record or a new message linked to a request still in progress.
+An update doesn't make WIRE go back over events it already read to fill in
+missing details. Saved reports keep the facts they had when you saved them.
+
 | Operation | Effect |
 | --- | --- |
 | Review and approve a source | Validates the local metadata/history mapping and deliberately starts or switches the approved collector. |
@@ -355,13 +362,17 @@ record. A WSL home is read only while its distribution is already running.
   plugin's MCP settings were read, not found or unreadable, so missing or
   unreadable settings never read as "no server". None of this says a server was
   reachable or which server handled a past call. User info, query, fragment and a path segment that
-  could carry a key are dropped (`partsRemoved`). Credentials, client IDs,
+  could carry a key are dropped (`partsRemoved`). If the host itself looks
+  like a credential, WIRE omits the whole address. It also screens plugin
+  versions, marketplace names and server names. Credentials, client IDs,
   headers and local commands aren't kept.
 - **When.** A check's reading is saved only when that check commits; a
   stopped, withdrawn or refused check saves nothing. Each saved span runs from
   the check that first saw the values (`observedAt`) to the last check that
-  saw them again within 5 minutes (`confirmedAt`). A change or a longer gap
-  starts a new span. Nothing is dated earlier than the check that saw it, and
+  saw them again within 5 minutes (`confirmedAt`). A change, a longer gap
+  or a failed or skipped check of that source ends the span. Even after a
+  restart, the next successful check starts a new span instead of filling
+  the gap. Nothing is dated earlier than the check that saw it, and
   activity from before `recordedSince` stays *not recorded yet*. The file is
   `collector/workiq-connection.json`; the latest 200 spans per source are
   kept.
@@ -485,8 +496,8 @@ An archived local chat qualifies only with **Include archived chats** on (see
 [Archived and deleted chats](#archived-and-deleted-chats)).
 Live tails take priority over bounded earlier-prefix continuation. Chats
 already read to their end are checked first; chats still being read for the
-first time share at most half of each cycle's budget, so new activity, sender
-rechecks and token counts aren't held up while a backlog catches up.
+first time share at most half of each cycle's budget, so new activity isn't
+held up while a backlog catches up.
 A chat WIRE has never read and holds nothing from isn't read at all while its
 log hasn't changed since the start of the current history window; WIRE reads it
 normally once the log changes or a wider window covers it.
@@ -506,7 +517,7 @@ on again.
   archived, and activity it already has from them is hidden in Analyze,
   Trends, Compare, Search and report preparation, in every count and filter.
   That includes copies an early WIRE version saved from those chats.
-- **Include archived chats** on: WIRE reads, rechecks and fills in an archived
+- **Include archived chats** on: WIRE reads an archived
   chat exactly like an active one, under the same history window and read
   limits. Its activity shows **Archived chat** on its Analyze row, in the reader,
   after the chat's name in the **Chat** filter, in **Filtered to chat** and on
@@ -516,8 +527,7 @@ on again.
   deleted chat isn't a collection problem. WIRE can't read it again.
 - **Include deleted chats** off: activity WIRE collected before the chat was
   deleted stays saved but hidden everywhere. On: it's shown with the
-  **Deleted chat** label, and a sender WIRE couldn't read there can't be
-  rechecked.
+  **Deleted chat** label.
 - An active chat has no label.
 - The Copilot CLI has no archive. Its `/session delete`, `/session prune` and
   `/session delete-all` commands, and **x** in the `/resume` picker, remove the
@@ -626,39 +636,10 @@ metadata.
   the bytes the read already admitted.
 - Excessively complex results stay unavailable. Neither omitted bodies nor a
   parser limit establishes a failure, timeout or returned API outcome.
-- When an update lets WIRE read or match results it used to refuse
-  (`COMPLETION_QUALIFICATION_VERSION`), ordinary collection reads each whole
-  collected chat that still has a saved Work IQ call without a result again
-  from its start, once, within its usual read budget. The call's age doesn't
-  matter: version 2 extends this to calls saved before the collection window,
-  which version 1 skipped. Only a call WIRE already saved can take a result, so
-  nothing else from before the window is added. Results it can now use are
-  recorded without **Check chats for missing calls**; nothing else changes. A
-  chat over the 64 MiB history window isn't reread this way.
-- A failed Work IQ call an older decoder saved as code `failure` with an
-  unreadable reason (`unsupported-format`, no returned entries) gets its reason
-  from its own completion when the decoder learns the shape
-  (`FAILURE_REASON_READ_VERSION`). Version 1 covers session-tagged batch and
-  retrieval envelopes with added fields, and Copilot's MCP transport HTTP
-  errors (`MCP request failed: Transport send error: Client error: HTTP 4xx`),
-  where only Copilot's sentence and the status are kept and the endpoint's body
-  is checked for shape but never kept. Collection reads each collected chat
-  with such a call from its start in bounded pages across cycles, with no size
-  limit, and stops once those calls are filled. Between cycles it keeps only
-  its position and the identifying fields of starts it already matched (event
-  ID, time, tool, server and turn), never arguments or error text. The
-  completion must
-  match the saved call's start, completion, time, tool and request exactly;
-  only the call's error fields change, and only to a readable reason. A chat
-  whose history is gone keeps what was saved. No Check or Confirm is needed.
-  Version 2 also adds Work IQ's request ID to a failed call saved before WIRE
-  kept it. Only the ID is added, and only to a saved error that reads back from
-  its completion exactly as saved; nothing else about the call changes. The
-  chat's checkpoint records which calls were restored and which completions
-  had no request ID to give. An error WIRE excluded as sensitive stays
-  excluded, and its request ID isn't read either.
-- Installing this reader doesn't rewrite already-consumed historical
-  completions.
+- A new completion can finish an open call across checks or a restart
+  (see [Split completions](#split-completions)). A change in how WIRE reads
+  completions doesn't make collection retry an old match or add a missing
+  failure reason or request ID to a failure it already saved.
 
 #### Copilot's call facts
 
@@ -684,6 +665,9 @@ keeps only sizes, limits, codes and versions, never result text.
   reads **Not recorded**. A receipt saved before WIRE kept effort reads
   **Not kept**. **Not linked** means WIRE can't tie the call to one
   main-chat model request, even if Copilot recorded the effort.
+  A linked request can supply effort while the interaction is still open
+  or only some of its model calls have token counts. It can't establish a
+  total for the interaction on its own.
 - Other telemetry, such as file IDs and tool sources, isn't read.
 
 A missing fact is never zero:
@@ -863,12 +847,9 @@ else agrees; that isn't a conflict. Different request IDs still are.
 A prompt's input is measured from the last main-chat model call before it.
 WIRE keeps that call's input total and time with each count. A chat's first
 prompt, read from the chat's start, has none, so its first call counts whole.
-A count saved before WIRE kept the call, by an earlier version, takes it on a
-later collection: from the app's token records for a count made from them,
-otherwise from the chat's log, read from its start in bounded pages across
-cycles. Only the read position and the last main-chat call's input and time
-are kept between cycles, and the count itself never changes. Missing history
-before the prompt leaves it without one.
+If WIRE saved a count without the preceding call, collection doesn't go
+back for it. WIRE may have the count but still show **Input unavailable**
+because it can't separate this prompt's input from the earlier conversation.
 
 #### What doesn't establish a total
 
@@ -971,12 +952,8 @@ read-only for the same approved chat.
   tables don't match, or whose chat exceeds 5,000 turns, 50,000 calls or 16 MiB
   of prompt text is a failed read: the reader says so and an existing total
   stays. A chat is never read in part.
-- Approval applies when collection next reads a chat. Chats WIRE already read
-  in full aren't recounted until they change, unless you
-  [count them explicitly](#count-tokens-in-chats-already-read).
-  An interaction in such a chat that has no total and no recorded reason says
-  WIRE hasn't counted it since reading the chat. Reading the chat again
-  replaces that reason.
+- Approval lets WIRE use token records for new activity. Approving the file
+  doesn't start a recount of saved interactions.
 - Turning it off stops every read of the file. Totals already counted stay
   until the journal extends that exchange.
 - A stored indexed total is retired when the app changes that turn's calls,
@@ -1160,42 +1137,10 @@ WIRE still shows no total until it verifies the complete exchange.
 
 #### Chats read before counting improved
 
-Ordinary collection doesn't reread a chat that hasn't changed. When a WIRE
-release can count interactions it previously left without a total, it rereads
-each unchanged chat that still has one in the approved window from byte 0,
-once, under the same source approval and read limits. Only a chat log that WIRE
-last read completely from its start, with nothing dropped and no invalid
-entries, qualifies, whatever its size; a log read only from its end keeps its
-missing totals rather than being credited from part of its history. (Version 1
-of this reread also skipped logs over 64 MiB, so interactions in such chats
-showed **WIRE hasn't counted tokens** indefinitely.) The reread continues in 4 MiB parts, also after a restart. During it, an
-interaction that had no total gets none: its count is decided only from the
-part that reaches the end of the unchanged log, using the token records kept in
-the chat's collector checkpoint, which deletion redacts like any other read
-entry. The pending marker in the collector index names no interaction, receipt
-or request, so deleting the interaction mid-reread removes everything read for
-it when the deletion commits. A contradicting charge withholds the count as
-conflicting. Until the end, Analyze, reports and exports show no total. It uses
-only the chat log's own token records, not the Token records file. While the log
-is unchanged, it never changes a total an interaction already has unless a
-recorded charge contradicts it. If new entries arrive, the reread is abandoned
-and the ordinary rules apply; the chat can be reread once it is idle again. A
-chat
-read once under the current rules says **WIRE hasn't counted tokens for this
-interaction since it read this chat** until it changes or counting improves
-again. Developers bump `USAGE_QUALIFICATION_VERSION` in
-`lib/usage-receipts.mjs` with such a change.
-
-A saved interaction WIRE never counted and gave no reason for, prompted before
-the approved window, is counted by the same reread, once per chat
-(`SAVED_USAGE_QUALIFICATION_VERSION`). Only an interaction WIRE already saved
-can take a total, so nothing else from those dates is added, and while that
-reread runs the chat's checkpoint keeps the token records from before the
-window so a reread in several parts can't undercount. When the chat is reread
-only for such interactions, nothing else about it changes: an interaction it
-can count gets its total and Input, and one it can't gets the reason the read
-found, such as a history gap. Its model, timing, calls and senders keep what
-was saved.
+An update doesn't restart a count from the beginning of a chat, even if
+an earlier version left a count unfinished. WIRE resumes collection at the
+last position it read. A new token receipt that belongs to the exchange can
+still complete its count. An unrelated message in the same chat can't.
 
 #### Model display names
 
@@ -1509,20 +1454,9 @@ WIRE defect (`creator-kickoff-v1`).
 
 - Host-added image references must match the event's attachment metadata. They
   don't supply an author themselves.
-- While collection is on, WIRE rechecks every saved prompt whose sender an
-  older rule couldn't read against its original Copilot record, whatever its
-  age, within the usual bounded reads per chat, and saves what the current rule
-  reads. This includes a follow-up copy whose message never started an
-  interaction of its own, including one saved before WIRE kept follow-up
-  senders. Only copies with the same event, time and text as the checked
-  original take the result. A sender already read as Human or Agent isn't
-  reopened. A prompt whose original is no longer available stays a defect.
-  With **Include archived chats** on, archived chats are rechecked like
-  active ones. A deleted chat can't be read again, so its row and reader say
-  its sender can't be rechecked. A chat WIRE no longer collects (Copilot no
-  longer links it to a workspace, or it no longer runs on this computer)
-  isn't read either; the row and reader say so and why, instead of promising
-  a recheck.
+- New sender rules apply to messages as WIRE collects them. Collection
+  doesn't revisit saved prompts or follow-ups to identify a missing sender,
+  even if Copilot still has the original.
 - An HTTP request from WIRE's own network check in Settings runs only after a
   person confirms it, and no Copilot prompt started it. Its interaction is a
   **Human prompt** (`wire-settings-action`), including a copy saved before WIRE
@@ -1546,7 +1480,7 @@ image, the app saves its original as only the context it appended after the
 empty text: a blank line, then whole `canvas-context`, `system_notification` or
 `system_reminder` frames, and nothing else. Each `canvas-context` line names a
 canvas (`- name="…"`). WIRE keeps that original unchanged in the store, so
-identity, sender and recheck checks are unaffected, and reads the typed text as
+the message keeps its identity and sender. WIRE shows the typed text as
 empty everywhere it presents the person's words: the Analyze row, the reader, Copy,
 Prompt size (**No typed text**), Search and newly prepared reports. The row
 and reader say **Sent without typed text** and name what the app added; the
@@ -1590,24 +1524,9 @@ initiating request.
   links show. With no recorded spawn the call keeps its earlier handling;
   disagreeing or competing records leave the original unresolved. Order,
   timing and shared runs aren't used.
-  Calls saved before this was supported move automatically: while collection
-  is on, WIRE reads that chat's original history from its start in bounded
-  pages across cycles, with no collection window and no limit on the chat's
-  size. Between cycles it keeps only the link IDs and its place in the file,
-  never prompt, reply or argument text. Deleting activity, an ineligible
-  source or a chat with nothing left to move removes that paused read. A prompt
-  that has no saved interaction yet gets its text by rereading only its own
-  page when the move is applied. It then moves each such call, with its saved
-  facts unchanged,
-  to the interaction its own recorded link names. That link is the sub-agent
-  chain or the single requesting reply in the call's turn. The same applies to a
-  call an older WIRE saved under skill instructions it treated as the prompt.
-  A group left empty is removed, saved reports keep their bytes, and a call
-  with no recorded link stays where it is. Saved groups that already name the
-  same prompt, which an older collection could leave as separate rows for one
-  interaction, fold into one row when every folded call carries a recorded
-  link to that prompt. **Missing calls and results** still adds
-  only missing calls.
+  Collection doesn't move old calls between prompts or merge saved groups
+  when the rules change. Groups linked to the same prompt can still count
+  as one interaction without changing which calls each group holds.
 - Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
   sub-agent `agentId` on its start (`recorded`), recorded none
   (`source-field-absent`) or recorded a value WIRE can't read (`invalid`). The
@@ -1696,12 +1615,9 @@ override the current owner.
 
 #### Classifier versions
 
-Each version covers newly consumed originals. From version 24, the automatic
-recheck also reads the original of every saved prompt an older version couldn't
-read. A sender already read as Human or Agent isn't reopened or relabeled;
-correcting one needs a separately approved, source-qualified repair. Rows
-before version 24 keep the label of their time: **Sender unclear** is now a
-WIRE problem message, not a sender.
+Each version describes how WIRE read a message at the time. An update
+doesn't apply a new rule to messages WIRE already read. **Sender unclear**
+in an older record indicates a WIRE problem, not a third kind of sender.
 
 | Version | Adds |
 | --- | --- |
@@ -1721,8 +1637,8 @@ WIRE problem message, not a sender.
 | 21 | A large open canvas no longer hides a supported sender. Version 18 reads known frames after the original whole and keeps their contents opaque, but the 65,536-character bound still counted them, so a Copilot app message with the validated direct-message reference and a large canvas stayed **Sender unclear** (`host-context-bound-v1`). Now only the host context before the original is bounded on that path: the reference still makes it a **Human prompt** and a verified cross-chat sender frame still makes it an **Agent prompt**. Without that evidence, a large canvas keeps `host-context-bound-v1`, and system delivery, unrecognized frames and conflicting sender claims are unchanged. |
 | 22 | A system-delivered message whose model text WIRE couldn't check now keeps that reason as `delivery-layout-v1` rather than reading as if Copilot recorded no sender. Earlier versions saved only `system-source`, so the card said **Copilot delivered this without saying whether a person or an agent wrote it.** The author stays unclear and the delivery still joins an open request under the version 20 grouping rule. Saved reports keep the established `system-source` without the code. |
 | 23 | A canvas's size no longer decides the sender. When the canvas immediately follows the original and WIRE reads it whole with opaque contents, it doesn't count toward the 65,536-character bound, with or without the direct-message reference. Before, the same timestamped message was a **Human prompt** with a small canvas and **Sender unclear** (`host-context-bound-v1`) with a large one. Host context before the original stays bounded, and canvas layouts WIRE doesn't recognize keep `canvas-layout-v1`. |
-| 24 | Every prompt is Human or Agent. When the layout checks stop, Copilot's own markers decide (see [Prompt authorship](#prompt-authorship)): a `system` source is Copilot sending the message itself (**Agent prompt**), a `skill-<name>` source is skill instructions Copilot added (**Agent prompt**), and a message with no agent, automation, system or continuation marker is a **Human prompt**. Earlier versions left these unread when a canvas, notification or steering layout didn't match exactly. The automatic recheck now covers every older unread basis (`missing-source`, `invalid-source`, `unsupported-source`, `system-source`, `conflicting-source`) with no collection-window limit, and saves the original's reading directly. An unvalidated sender frame, a command source and the other cases in [Prompt authorship](#prompt-authorship) stay WIRE defects. Reports prepared from this version (presentation `senderVersion: 1`) name an unread sender as a WIRE problem instead of an author; saved reports keep their wording. |
-| 25 | The recheck finds an agent-created chat's first message beyond the first 64 KB. It reads the chat's start in 64 KB steps up to 1 MiB, so a large startup no longer hides the first message. Before, every rechecked message in such a chat was handled as a possible first message, so an automatic continuation Copilot delivered (`system` source) read as **conflicting** and, saved under version 24, was never rechecked. Copies saved by older versions without a sender are rechecked once under this version. If the first message is still beyond 1 MiB, the earlier conservative handling stays. |
+| 24 | Every prompt is Human or Agent. When the layout checks stop, Copilot's own markers decide (see [Prompt authorship](#prompt-authorship)): a `system` source is Copilot sending the message itself (**Agent prompt**), a `skill-<name>` source is skill instructions Copilot added (**Agent prompt**), and a message with no agent, automation, system or continuation marker is a **Human prompt**. Earlier versions left these unread when a canvas, notification or steering layout didn't match exactly. An unvalidated sender frame, a command source and the other cases in [Prompt authorship](#prompt-authorship) stay WIRE defects. Reports prepared from this version (presentation `senderVersion: 1`) name an unread sender as a WIRE problem instead of an author; saved reports keep their wording. |
+| 25 | When checking an agent-created chat, this version looked for the first message in 64 KB steps up to 1 MiB. A long startup could previously make a later automatic continuation look like a possible first message and leave its sender **conflicting**. If the first message was beyond 1 MiB, the earlier conservative handling applied. |
 
 Both version 13 fields are defined in the
 [Copilot session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7281).
@@ -1741,16 +1657,12 @@ canvas layout or more than 65,536 characters of host context stopped the check,
 so the screen says so for those records. An uncoded `invalid-source` saved by an
 older rule means the recorded message didn't fit a supported form and the
 failing detail wasn't kept. Before version 16, a `system-source` prompt wasn't
-checked for another chat's sender frame. The row and reader name each limit as
-a WIRE problem and say whether WIRE will recheck the prompt automatically (an
-older rule's reading whose original is still available) or counts it as a
-defect to fix.
+checked for another chat's sender frame. The row and reader describe the
+limit as a WIRE problem.
 
 Direct call links identify the request, not its author: a prompt an older
-version couldn't read isn't made Human by its calls' links. From version 24 the
-automatic recheck reads its original instead. To correct a sender already read
-as Human or Agent, review that original through the procedure below rather than
-refreshing the chat.
+version couldn't read isn't made Human by its calls' links. The offline
+review below is separate from collection.
 
 ### Prompt origin reader compatibility
 
@@ -2016,8 +1928,8 @@ collection.
 Source mappings and pinned originals are checked again before first effects and
 before board publication. Drift leaves the same journal and any pending fence in
 place; completing an already committed postimage doesn't replay old source
-reads. None of this changes the automatic legacy qualification threshold,
-collection window, source eligibility or saved reports.
+reads. None of this changes the collection window, source eligibility or
+saved reports.
 
 ## Optional replies
 
@@ -2064,7 +1976,7 @@ file.
 - Only descriptions Copilot recorded after that start (or after it was turned
   back on), for Work IQ
   calls WIRE keeps, are saved. There is no backfill: a reread of an earlier log
-  (a rewritten file, a one-time requalification, a chat read for the first
+  (a rewritten file or a chat read for the first
   time) never adds an earlier one, nor one without a usable time. A call that
   starts in a later read than its message is matched for up to 15 minutes, in
   memory only.
