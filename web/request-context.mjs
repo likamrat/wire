@@ -2,15 +2,51 @@
 export function createRequestContext() {
     const eventId = prompt => typeof prompt?.sourceEventId === "string" && prompt.sourceEventId ? prompt.sourceEventId : null;
     const instant = value => typeof value === "string" && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+    const disputed = prompt => prompt?.capture?.conflict || prompt?.capture?.reason === "ambiguous-link"
+        || prompt?.requestRelation === "conflicting";
+    function sameMessage(copy, origin) {
+        return eventId(copy) !== null && eventId(copy) === eventId(origin)
+            && instant(copy.sourceTimestamp) !== null && copy.sourceTimestamp === origin.sourceTimestamp
+            && copy.status === "full" && origin.status === "full" && typeof copy.text === "string" && copy.text === origin.text
+            && !disputed(copy) && !disputed(origin);
+    }
     function compare(left, right) {
         const a = instant(left.at), b = instant(right.at);
         return a !== null && b !== null ? a - b : a !== null ? -1 : b !== null ? 1 : 0;
     }
-    function select(records, anchorId) {
+    function select(records, anchorId, reader) {
         const anchor = records.find(record => record.scenarioId === anchorId);
         if (!anchor) return { anchorId, groups: [], messages: [], gaps: ["The selected interaction is no longer retained."] };
         const gaps = [], neighbors = records.filter(record => record !== anchor && record.scenarioId !== anchorId
             && anchor.sourceSessionId && record.sourceSessionId === anchor.sourceSessionId);
+        // A reader may show another visible copy's recorded sender. Never change the
+        // saved prompt or use that copy to decide whether this was a follow-up.
+        const copies = new Map(), hiddenEvents = new Set();
+        const laterIds = new Set();
+        if (reader) for (const prompt of anchor.followUpPrompts ?? []) {
+            const id = eventId(prompt);
+            if (!id) continue;
+            if (laterIds.has(id)) copies.set(id, null);
+            laterIds.add(id);
+        }
+        const sameSource = record => record.sourceHost === anchor.sourceHost && record.chatOrigin === anchor.chatOrigin
+            && record.chatOrigin !== null && (record.sourceOrigin ?? "app") === (anchor.sourceOrigin ?? "app");
+        if (laterIds.size) for (const record of neighbors) {
+            if (!sameSource(record)) continue;
+            const hidden = reader.hidden.has(record.scenarioId);
+            for (const prompt of [record.userPrompt, ...record.followUpPrompts ?? []]) {
+                const id = eventId(prompt);
+                if (!laterIds.has(id)) continue;
+                if (hidden) hiddenEvents.add(id);
+                else copies.set(id, copies.has(id) ? null : prompt);
+            }
+        }
+        function withSender(prompt, other) {
+            if (!reader || !other || prompt.authorship !== undefined || prompt.provenance !== "recorded-user-message-origin-unverified"
+                || !sameMessage(prompt, other) || !other.authorship) return prompt;
+            const author = reader.authorship.read(other);
+            return author.actor === "unknown" ? prompt : { ...prompt, authorship: author };
+        }
         if (!anchor.sourceSessionId) gaps.push("Chat identity was not retained; surrounding groups cannot be linked.");
         else if (!eventId(anchor.userPrompt)) gaps.push("The selected message identity was not retained; preceding groups cannot be linked.");
         const follows = (before, after) => {
@@ -31,11 +67,31 @@ export function createRequestContext() {
             }
             const record = candidates[0];
             if (!record) return null;
+            if (reader && (!sameSource(record) || reader.hidden.has(record.scenarioId))) return null;
             if (!(direction === "before" ? chronologicallyLinked(record, anchor) : chronologicallyLinked(anchor, record))) {
                 gaps.push("A stored message link has missing or conflicting chronology; that neighboring group was not added.");
                 return null;
             }
-            return record;
+            if (!reader) return record;
+            const [before, after] = direction === "before" ? [record, anchor] : [anchor, record];
+            const origin = after.userPrompt, matches = before.followUpPrompts.filter(p => eventId(p) === eventId(origin));
+            const [copy] = matches;
+            if (matches.length !== 1 || !sameMessage(copy, origin)) {
+                gaps.push("The saved message copies disagree. The neighboring interaction isn't shown.");
+                return null;
+            }
+            if (direction === "before") return record;
+            if (hiddenEvents.has(eventId(origin))) return null;
+            if (copies.get(eventId(origin)) !== origin) {
+                gaps.push("More than one saved copy could match this message. The neighboring interaction isn't shown.");
+                return null;
+            }
+            const supplied = reader.authorship.read(copy), recorded = reader.authorship.read(origin);
+            if (supplied.actor !== "unknown" && recorded.actor !== "unknown" && supplied.actor !== recorded.actor) {
+                gaps.push("The saved sender details disagree. The later message shows the sender recorded with this interaction.");
+                return null;
+            }
+            return { ...record, userPrompt: withSender(copy, origin) };
         };
         const previous = adjacent("before"), next = adjacent("after");
         const groups = [
@@ -51,9 +107,9 @@ export function createRequestContext() {
             if (relation !== "selected") continue;
             for (const [index, prompt] of (scenario.followUpPrompts ?? []).entries()) {
                 // The same retained event is shown once, as its own group's prompt.
-                if (eventId(prompt) && originIds.has(eventId(prompt))) continue;
+                if (eventId(prompt) && (originIds.has(eventId(prompt)) || hiddenEvents.has(eventId(prompt)))) continue;
                 messages.push({ key: `followup:${scenario.scenarioId}:${eventId(prompt) ?? index}`, scenarioId: scenario.scenarioId,
-                    kind: "follow-up", at: prompt.sourceTimestamp, source: prompt, relation: "inferred-follow-up" });
+                    kind: "follow-up", at: prompt.sourceTimestamp, source: withSender(prompt, copies.get(eventId(prompt))), relation: "inferred-follow-up" });
             }
         }
         return {
@@ -79,5 +135,5 @@ export function createRequestContext() {
         add(scenario.httpRecords, record => record.recordId);
         return new Map(items.sort(compare).flatMap(({ members }, index) => members.map(source => [source, index + 1])));
     }
-    return { select, compare, actionOrdinals };
+    return { select, compare, actionOrdinals, sameMessage };
 }

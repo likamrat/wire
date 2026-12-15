@@ -19,6 +19,7 @@ import { scanRecordedGraphHistory, mergeGraphScenarios } from "../../lib/graph-h
 import { mergedRecords } from "../../lib/collector.mjs";
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { createPercentageCharts } from "../../lib/percentage-charts.mjs";
+import { createRequestContext } from "../../web/request-context.mjs";
 import { buildTrends } from "../../lib/trends.mjs";
 import { collectFidelity, fidelityEvents, imageReminder, imageReferences } from "./evidence-fidelity-fixture.mjs";
 import { reportPromptOriginReason } from "../../lib/report-presentation.mjs";
@@ -252,6 +253,43 @@ test("source-reference origins survive collection, restart and append while an o
     assert.equal(later.userPrompt.authorshipVersion, promptAuthorship.version);
     assert.deepEqual(await Promise.all(savedFiles.map(file => readFile(file))), savedBytes);
     assert.doesNotMatch(JSON.stringify(state.evidence), /app_user_message_source_json/);
+});
+
+test("new steering and nearest-next messages keep their supplied senders through collection, restart and reader selection", async t => {
+    const app = await promptInstallation(t), run = randomUUID();
+    let tick = Date.now() - 10000;
+    const event = (type, data) => ({ id: randomUUID(), timestamp: new Date(++tick).toISOString(), type, data });
+    const message = (source, delivery, content) => event("user.message", {
+        source, content, delivery, messageId: randomUUID(), interactionId: delivery === "steering" ? run : randomUUID(),
+    });
+    const call = id => [event("tool.execution_start", { toolCallId: id, toolName: "workiq-fetch", arguments: {} }),
+        event("tool.execution_complete", { toolCallId: id, success: true })];
+    const root = message("user", "idle", "Invented request.");
+    root.data.interactionId = run;
+    const append = async rows => {
+        await appendFile(app.sourceFiles[0], rows.map(e => JSON.stringify(e) + "\n").join(""));
+        await app.runtime().collector.collectNow();
+    };
+    await append([root, ...call("first")]);
+    const human = message("user", "steering", "A narrower scope.");
+    const agent = message("agent-example", "steering", "Added instructions.");
+    const next = message("agent-example", "idle", "Different task.");
+    await append([human, agent, next]);
+    await app.restart();
+    const last = message("user", "idle", "One more note.");
+    await append([...call("second"), last]);
+    await app.restart();
+    const state = await loadBoardState(app.context);
+    const rows = state.evidence.filter(r => r.sourceSessionId === app.parent);
+    assert.deepEqual(rows.flatMap(r => r.followUpPrompts.map(p => [p.sourceEventId, p.authorship.actor])),
+        [[human.id, "user"], [agent.id, "agent"], [next.id, "agent"], [last.id, "user"]]);
+    const { scenarios } = await currentStatePayload(app.context, state);
+    const shown = row => createRequestContext().select(scenarios, row.scenarioId, { authorship: promptAuthorship, hidden: new Set() })
+        .messages.filter(m => m.relation === "following" || m.kind === "follow-up")
+        .map(({ source }) => [source.sourceEventId, source.authorship.actor, source.requestRelation]);
+    assert.deepEqual(shown(rows[0]), [[human.id, "user", "same-request"], [agent.id, "agent", "same-request"], [next.id, "agent", "next-message"]]);
+    assert.deepEqual(shown(rows[1]), [[last.id, "user", "next-message"]]);
+    assert.deepEqual((await loadBoardState(app.context)).evidence, state.evidence);
 });
 
 test("a saved follow-up copy that never started a group of its own is not read again", async t => {

@@ -527,6 +527,47 @@ for (const frontend of [undefined, "react"]) test(`message timing alone does not
     await readerShot(page, `message-link-${frontend ?? "standalone"}`);
 });
 
+for (const frontend of [undefined, "react"]) test(`later sender evidence stays visible only with the exact authorized event (${frontend ?? "standalone"})`, async t => {
+    const anchor = readerRecord(), next = readerRecord();
+    const later = { text: "Invented separate request.", sourceEventId: "next", sourceTimestamp: "2026-09-30T12:00:06.000Z",
+        status: "full", provenance: "recorded-user-message-origin-unverified" };
+    const identity = { actor: "agent", basis: "source-agent" };
+    anchor.followUpPrompts = [{ ...later, authorship: identity,
+        association: "Nearest following user message only; follow-up relationship inferred, not confirmed." }];
+    next.scenarioId = "reader-later";
+    next.userPrompt = later;
+    next.toolCalls[0] = { ...next.toolCalls[0], toolCallId: "second", startEventId: "second-start", completionEventId: "second-end",
+        startedAt: "2026-09-30T12:00:07.000Z", completedAt: "2026-09-30T12:00:08.000Z" };
+    const { page, context } = await setup(t, [anchor, next], { frontend });
+    const before = await loadBoardState(context);
+    const openAnchor = async () => {
+        await page.locator(`#activityList [data-view-key="request:${anchor.scenarioId}"] .card-glance-open`).press("Enter");
+        await sourceToggle(page).click();
+    };
+    await page.locator("#closeContextSidebar").click();
+    await openAnchor();
+    const linked = page.locator(".reader-linked-context");
+    await linked.locator("summary").click();
+    const row = linked.locator(".request-context-prompt").filter({ hasText: later.text });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator("[data-prompt-actor=agent]")).toContainText("Agent prompt");
+    await expect(row).toContainText("Next saved message");
+    await expect(row).toContainText("Not a confirmed follow-up.");
+    await page.locator("#closeContextSidebar").click();
+    const neighbor = page.locator(`#activityList [data-view-key="request:${next.scenarioId}"]`);
+    await neighbor.getByRole("button", { name: "Hide this interaction", exact: true }).click();
+    await expect(neighbor).toHaveCount(0);
+    const undo = page.locator("#hideUndoToast").getByRole("button", { name: "Undo", exact: true });
+    await expect(undo).toBeVisible();
+    await openAnchor();
+    await expect(linked).toHaveCount(0);
+    await expect(page.locator("#requestContent")).not.toContainText(later.text);
+    await page.locator("#closeContextSidebar").click();
+    await undo.click();
+    await expect(neighbor).toHaveCount(1);
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+});
+
 test("Source identifiers can be selected without copying or folding the prompt", async t => {
     const { page, records } = await setup(t);
     await sourceToggle(page).press("Enter");

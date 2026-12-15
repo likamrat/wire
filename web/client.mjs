@@ -552,6 +552,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         (prompt, scenario) => senderProblemNote("reader-sender-problem", prompt, scenario));
 
     const requestContext = createRequestContext();
+    const readerContext = scenarios => requestContext.select(scenarios, workspaceState.route.request, { authorship, hidden: hiddenCards });
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
     let connectionState = "", collection, collectionSettings, firstConnection, recorderUI, accountUI, accountProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
@@ -2411,8 +2412,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const sameReader = reason === "data" && acceptingSnapshot && contextOwner?.interaction
                 && workspaceState.evidence?.collection?.configVersion === acceptingSnapshot.collection?.configVersion
                 && workspaceState.evidence?.deletionVersion === acceptingSnapshot.deletionVersion
-                && JSON.stringify(requestContext.select(workspaceState.evidence.scenarios, workspaceState.route.request))
-                    === JSON.stringify(requestContext.select(acceptingSnapshot.scenarios, workspaceState.route.request));
+                && JSON.stringify(readerContext(workspaceState.evidence.scenarios))
+                    === JSON.stringify(readerContext(acceptingSnapshot.scenarios));
             // Only presentation choices survive; text owners and pending callbacks still retire below.
             const retainedKeys = new Set(sameReader
                 ? [...contextBody.querySelectorAll("[data-disclosure-key],.full-text[data-view-key]")].map(node => node.dataset.disclosureKey || node.dataset.viewKey) : []);
@@ -7293,7 +7294,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             body.append(notice);
             return;
         }
-        const context = requestContext.select(workspaceState.evidence.scenarios, workspaceState.route.request);
+        const context = readerContext(workspaceState.evidence.scenarios);
         if (!context.groups.length) {
             body.append(empty("This interaction is not available", "It may no longer be in the current local collection. Return to Analyze to choose another interaction."));
             return;
@@ -7486,6 +7487,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             conflicting: "Message with conflicting links", unknown: "Other saved message" };
         const singleMessage = context.groups.length === 1 && context.messages.length === 2;
         const messageTitle = message => messageTitles[message?.requestRelation] ?? messageTitles.unknown;
+        function explainMessage(text, source) {
+            const systemMessage = authorship.read(source).basis === "host-system";
+            const relation = { "same-request": systemMessage ? "Copilot sent this system message as part of the request."
+                : "Copilot linked this message to the request.", "next-message": "Not a confirmed follow-up.",
+                conflicting: "The saved records disagree about whether this message belongs to the request." }[source.requestRelation]
+                ?? "WIRE can’t verify whether this message belongs to the request.";
+            text.querySelector(".full-text-header").after(el("p", "context-help-note", relation));
+        }
         const linkedSummary = el("summary", "", singleMessage ? messageTitle(context.messages.find(m => m.kind === "follow-up")?.source) : "Other messages in this chat");
         const linkedList = el("ol", "journey reader-context-list");
         linkedList.setAttribute("aria-label", linkedSummary.textContent);
@@ -7872,10 +7881,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             previewActions: isSelected ? promptSection.actions : undefined,
             originKind, visibility: isSelected ? promptSection.visibility : linkedVisibility,
             actionsHost: isSelected ? promptSection.actions : undefined,
-            contextTitle: isSelected ? undefined : group.relation === "preceding" ? "Earlier message" : "Following message",
+            contextTitle: isSelected ? undefined : group.relation === "preceding" ? "Earlier message" : messageTitle(scenario.userPrompt),
             copyLabel: isSelected ? undefined : group.relation === "preceding" ? "Copy earlier message" : "Copy following message",
             notice: "Copy includes the complete retained prompt body only, without export masking. It does not include chat details, warnings, the response or the rest of this page. Other apps and clipboard history may access your system clipboard.",
         }));
+        if (group.relation === "following") explainMessage(requestText, scenario.userPrompt);
         if (isSelected) {
             // The chat's state sits beside the author line, in the same tag as the card.
             const stateTag = chatStateTag(scenario.chatState);
@@ -8074,12 +8084,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const followup = el("section", "request-context-prompt");
             const text = readerText(message.source, { key: message.key, mode: "complete", initialOpen: false, contentFirst: true, scenario,
                 originKind, visibility: linkedVisibility, contextTitle: singleMessage ? null : messageTitle(message.source), copyLabel: "Copy following message" });
-            const systemMessage = authorship.read(message.source).basis === "host-system";
-            const relation = { "same-request": systemMessage ? "Copilot sent this system message as part of the request."
-                : "Copilot linked this message to the request.", "next-message": "Not a confirmed follow-up.",
-                conflicting: "The saved records disagree about whether this message belongs to the request." }[message.source.requestRelation]
-                ?? "WIRE can’t verify whether this message belongs to the request.";
-            text.querySelector(".full-text-header").after(el("p", "context-help-note", relation));
+            explainMessage(text, message.source);
             followup.append(text);
             entries.push({ ...message, relation: group.relation, render: () => followup });
         }
