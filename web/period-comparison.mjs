@@ -726,21 +726,19 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
                 const magnitude = Math.abs(delta);
                 const count = affected[1] - affected[0];
+                const changeInCount = count ? `${number(Math.abs(count))} ${count > 0 ? "more" : "fewer"} affected interaction${Math.abs(count) === 1 ? "" : "s"}` : "No change in count";
                 if (delta === null) {
-                    change.append(numeric(count ? `${number(Math.abs(count))} ${count > 0 ? "more" : "fewer"} affected interaction${Math.abs(count) === 1 ? "" : "s"}` : "No change in count"),
+                    change.append(numeric(changeInCount),
                         el("span", values.every(v => v === null) ? "Neither period has a percentage to compare" : `No ${values[0] === null ? "baseline" : "selected-period"} percentage to compare`, "compare-value-detail"));
-                } else change.append(numeric(`${sign}${magnitude > 0 && magnitude < 0.1 ? "<0.1" : percentage.format(magnitude)} pp`),
-                    el("span", `${signed(count)} affected interaction${Math.abs(count) === 1 ? "" : "s"}`, "compare-value-detail"));
+                } else change.append(numeric(percentagePoints(sign + (magnitude > 0 && magnitude < 0.1 ? "<0.1" : percentage.format(magnitude)))),
+                    el("span", changeInCount, "compare-value-detail"));
             } else change.append(numeric(signed(delta)));
-            // The measure names the row; the control says what it opens.
-            const detail = button("Each period", () => openInspection("measure", detail, { index }));
+            const detail = button("", () => openInspection("measure", detail, { index }));
             detail.id = `compareChangeMeasure${index}`;
             detail.classList.add("icon-action", "compare-measure-open");
             detail.setAttribute("aria-label", `${measure.label}: each period's value and calls`);
-            detail.append(ux.icon("forward"));
-            const name = el("div", undefined, "compare-measure-name");
-            name.append(el("span", measure.label), detail);
-            return [name, ...cells, change];
+            detail.append(el("span", measure.label), ux.icon("forward"));
+            return [detail, ...cells, change];
         });
         node.append(periodReadings("Change from baseline to selected period", ["Measure", "Baseline", "Selected", "Change"], rows));
         return node;
@@ -796,7 +794,9 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 return [key === "baseline" ? "Baseline" : "Selected", time.formatCivilRange(side.range.from, side.range.to, value.timeContext), amount, action];
             });
             inspectTitle.textContent = title;
-            inspectBody.replaceChildren(table(title, ["Period", "Dates", "Value", "Calls"], rows));
+            const readings = table(title, ["Period", "Dates", "Value", "Calls"], rows);
+            readings.classList.add("compare-measure-detail");
+            inspectBody.replaceChildren(readings);
         } else if (kind === "numbers") inspectBody.replaceChildren(numbersPanel(value, sides, names));
         else {
             const readingSides = narrowing ? sides.map(([key, side, name]) => {
@@ -826,12 +826,15 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         inspect.hidden = false;
         if (focus) { inspectTitle.focus({ preventScroll: true }); inspect.scrollIntoView({ block: "start" }); }
     }
+    function percentagePoints(text) {
+        return `${text} percentage ${/^[+−-]?1$/.test(text) ? "point" : "points"}`;
+    }
     function deltaNode(value, unit, lowerIsBetter = false) {
         const smallShare = value !== null && value !== 0 && Math.abs(value) < 0.01 && unit === "pp";
         const text = value === null ? "Not comparable" : smallShare
             ? `${value > 0 ? "+" : ""}${assessmentFactories.createReportComparison().formatValue(value, "percentage-points")}` : unit.startsWith("ms")
             ? `${durationChange(value)}${unit.slice(2)}` : `${signed(value)} ${unit}`;
-        const node = el("span", text, "compare-delta");
+        const node = el("span", unit === "pp" && value !== null ? percentagePoints(text.replace(/ pp$/, "")) : text, "compare-delta");
         if (lowerIsBetter && value !== null && value !== 0) node.classList.add(value > 0 ? "compare-worse" : "compare-better");
         return node;
     }
@@ -1282,7 +1285,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 }));
                 if (question === "model") findings.append(el("h3","Input read from cache"), table("Share of input read from cache", sides =>
                     [...sides.map(s => s?.cacheReadShare == null ? "Not recorded" : `${number(100*s.cacheReadShare)}%`),
-                        sides.every(s=>s?.cacheReadShare != null) ? `${signed((sides[1].cacheReadShare-sides[0].cacheReadShare)*100)} pp` : "—"]));
+                        sides.every(s=>s?.cacheReadShare != null) ? percentagePoints(signed((sides[1].cacheReadShare-sides[0].cacheReadShare)*100)) : "—"]));
                 if (question === "tool") findings.append(el("h3","Returned Work IQ context"),table("Estimated tokens in returned Work IQ text", sides =>
                     [...sides.map(s => s?.context.tokens == null ? "Not recorded" : `~${number(s.context.tokens)} (${s.context.sized} / ${s.context.calls} calls)`),
                         sides.every(s=>s?.context.tokens != null && s.context.sized === s.context.calls) ? `~${signed(sides[1].context.tokens-sides[0].context.tokens)}` : "—"]));
@@ -1669,8 +1672,9 @@ export const periodComparisonStyles = `
 .compare-period-readings thead{color:var(--muted)}
 .compare-period-readings th button{--pill-inset:0px;text-align:start}
 .compare-changes tbody :is(th,td){vertical-align:top}
-.compare-measure-name{display:grid;justify-items:start;gap:var(--space-xs)}
-.compare-measure-name>.compare-measure-open{--pill-inset:0px;min-height:var(--pill-height);color:var(--accent)}
+.compare-changes th>.compare-measure-open{display:inline-flex;align-items:center;gap:var(--space-sm);max-width:100%;min-height:var(--pill-height);padding-inline:0;white-space:normal;color:var(--accent)}
+.compare-measure-open>span{min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+.compare-measure-open>.wire-icon{flex:none}
 .compare-change-value{display:grid;justify-items:center;align-items:center;grid-template-rows:minmax(var(--pill-height),auto);gap:2px}
 .compare-change-value .compare-value-detail{color:var(--muted);font-size:var(--type-small)}
 .compare-findings{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0}
@@ -1717,6 +1721,11 @@ export const periodComparisonStyles = `
 .period-comparison-table tr>:nth-child(3){width:14%}
 .period-comparison-table tr>:last-child{padding-right:0}
 .period-comparison-table tr>*+*{border-left:1px solid var(--surface-divider)}
+.compare-measure-detail tr>:first-child{width:16%}
+.compare-measure-detail tr>:nth-child(2){width:24%}
+.compare-measure-detail tr>:nth-child(3){width:26%}
+.compare-measure-detail tbody :is(th,td){vertical-align:middle}
+.compare-measure-detail .icon-action{max-width:100%;text-align:start;white-space:normal;padding-inline:0}
 .compare-record-identity{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .compare-record-identity>a{flex-shrink:0;max-width:100%}
 .compare-record-context{font-size:.8125rem;color:var(--muted);font-weight:var(--weight-regular);min-width:0;max-width:100%}
@@ -1869,6 +1878,7 @@ export const periodComparisonStyles = `
  .compare-changes tr>td:last-child{grid-column:1/-1;display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
  .compare-changes tr>td:last-child::before{content:attr(data-label);color:var(--muted)}
  .compare-changes td:last-child .compare-change-value{display:contents}
+ .compare-changes td:last-child .compare-value-detail{flex-basis:100%}
 }
 @container comparison-results (max-width:18rem){
  .comparison-chart-controls>.select-control{flex:1 0 100%}
@@ -1905,12 +1915,13 @@ export const periodComparisonStyles = `
 .comparison-chart{margin-top:var(--space-md)}
 .compare-outcome-readings{display:grid;gap:var(--space-md);align-items:start}
 .compare-outcome-readings>.compare-changes{margin:0}
-.compare-usage.compare-panel{padding-inline:0;margin-top:var(--space-md);background:none}
+:is(.compare-usage,.compare-models,.compare-prompt-size).compare-panel{padding-inline:0;margin-top:var(--space-md);background:none}
+.compare-models table+h4,.compare-models p+h4{margin-top:var(--space-md)}
 .compare-usage table+h3{margin-top:var(--space-lg)}
 @container comparison-panel (max-width:26rem){
- .compare-usage colgroup{display:none}
- .compare-usage tr>td:last-child{grid-column:1/-1;color:var(--muted)}
- .compare-usage tr>td:last-child::before{content:attr(data-label) ": "}
+ :is(.compare-usage,.compare-prompt-size,.compare-models) colgroup{display:none}
+ :is(.compare-usage,.compare-prompt-size,.compare-models) tr>td:last-child{grid-column:1/-1;color:var(--muted)}
+ :is(.compare-usage,.compare-prompt-size,.compare-models) tr>td:last-child::before{content:attr(data-label) ": "}
 }
 .compare-changes tbody tr:last-child,.compare-changes tbody tr:last-child>*{border-bottom:0}
 .compare-result-pair{align-items:baseline}
@@ -1920,7 +1931,9 @@ export const periodComparisonStyles = `
 .compare-outcome-row .compare-outcome-paint{height:12px}
 .compare-period-readings tr>:first-child{width:34%}
 .compare-period-readings tr>*+*{border-inline-start:0}
-.compare-outcome-readings .compare-period-readings thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.compare-outcome-readings .comparison-outcome-values thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.compare-changes thead{position:sticky;top:var(--app-header-height);z-index:1;background:var(--paper)}
+.compare-changes tbody button{scroll-margin-block-start:3rem}
 .compare-outcome-readings .compare-period-readings tbody :is(th,td){padding-block:2px}
 .compare-outcome-readings .comparison-outcome-values{margin-top:.5rem}
 .compare-no-rate{color:var(--muted)}
@@ -1940,6 +1953,9 @@ export const periodComparisonStyles = `
  .comparison-outcome-values tr>td:last-child:has(.compare-no-rate){display:none}
 }
 @container comparison-results (max-width:38rem){
+ .period-comparison-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+ .period-comparison-heading>.chart-download{grid-area:1/2}
+ .period-comparison-heading>.comparison-chart-views{grid-column:1/-1}
  .comparison-chart-views{max-width:100%;flex-wrap:wrap}
  .comparison-chart-views button{padding-inline:.45rem}
  .comparison-actions #createPeriodReport{margin-inline-start:0}
