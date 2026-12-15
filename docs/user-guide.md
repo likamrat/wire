@@ -353,6 +353,10 @@ Open the interaction and choose **Tokens**. **Token usage** tells you when
 WIRE last saw Copilot writing the response or why it couldn’t verify a count.
 If only **Input** is unavailable, use the **?** next to it to see what’s missing.
 
+If a count you saved is still unconfirmed, choose **Check saved count** under
+**Tokens** in that interaction, or **Check result** in **Settings > Sources**
+if you started there. Both check the original save without counting again.
+
 ### Analyze Guide
 
 **Guide** beside **Results** explains recorded outcomes. Pick a topic, or

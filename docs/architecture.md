@@ -78,8 +78,8 @@ or a persistent bridge; see [source reading](collection.md#source-mapping-and-bo
 - **Opening a view** (Analyze, Trends, Compare, Search, a report or the WIRE
   agent's answers) reads what WIRE kept, including saved reports. It doesn't
   read Copilot history or call Work IQ, so a view shows what the last read
-  found. A check you choose on a page, such as **Check this chat log**, reads
-  only that chat.
+  found. If you choose to [check for missing calls](collection.md#explicit-recollection),
+  WIRE reads the approved chats you select.
 
 ## Evidence boundaries
 
