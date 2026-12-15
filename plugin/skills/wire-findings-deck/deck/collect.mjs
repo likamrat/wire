@@ -30,7 +30,17 @@ function recordedOf(group) {
 // What a group's calls kept beyond its recorded line: the error text itself when WIRE says which it is (`message`, null for none;
 // WIRE groups calls by their text, so one group is one text), and statuses only a returned entry recorded, never the call's own.
 function retained(group) {
-    return { ...("message" in group && { message: group.message ?? null }), returnedStatuses: group.returnedStatuses ?? [] };
+    return { ...(group.messageRecorded ? { message: group.recorded } : "message" in group && { message: group.message ?? null }), returnedStatuses: group.returnedStatuses ?? [] };
+}
+
+// A same-day count isn't an identity. Never substitute the first of several possible errors.
+function fullGroup(read, group) {
+    const recorded = recordedOf(group);
+    const candidates = [...(read?.groups ?? []), ...(read?.otherGroups ?? [])].filter(item =>
+        item.tool === group.tool && (item.operation ?? null) === (group.operation ?? null) && item.kind === group.kind
+        && item.when === group.when && item.count === group.count && (!recorded || recordedOf(item) === recorded)
+        && (group.httpStatus == null || item.httpStatus === group.httpStatus));
+    return candidates.length === 1 ? candidates[0] : null;
 }
 
 // The days a group's "when" names ("Oct 27", "Nov 10 to Dec 1", "Nov 9–Nov 23, 2026", "Dec 9, 2025 to Dec 9, 2026"), as dates
@@ -173,13 +183,11 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     // where they fit in full.
     const groups = [...(failures.groups ?? []), ...(failures.otherGroups ?? [])];
     // A group WIRE listed only in brief has no codes or status: its own tool's read has them.
-    const missing = [...new Set(groups.filter(group => !recordedOf(group) || !Array.isArray(group.codes)).map(group => group.tool).filter(Boolean))];
+    const missing = [...new Set(groups.filter(group => !recordedOf(group) || (!group.messageRecorded && !Array.isArray(group.codes))).map(group => group.tool).filter(Boolean))];
     const perTool = new Map();
     for (const tool of missing) perTool.set(tool, await allFailures({ ...range, tool }).catch(() => null));
     const failureGroups = groups.map(group => {
-        const full = Array.isArray(group.codes) && recordedOf(group) ? group
-            : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
-                .find(item => (item.operation ?? null) === (group.operation ?? null) && item.kind === group.kind && item.when === group.when && item.count === group.count) ?? group;
+        const full = group.messageRecorded || Array.isArray(group.codes) && recordedOf(group) ? group : fullGroup(perTool.get(group.tool), group) ?? group;
         return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", kindTitle: full.kindTitle ?? group.kindTitle ?? null, count: group.count, when: group.when ?? null,
             httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group), noMessage: full.message ? null : full.noMessage ?? null, ...retained(full) };
     });
@@ -193,9 +201,8 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         const key = `${group.tool}|${span.from}|${span.to}`;
         if (!ownDays.has(key)) ownDays.set(key, await allFailures({ ...span, tool: group.tool }).catch(() => null));
         const read = ownDays.get(key);
-        const full = [...(read?.groups ?? []), ...(read?.otherGroups ?? [])]
-            .find(item => (item.operation ?? null) === group.operation && item.kind === group.kind && item.count === group.count && Array.isArray(item.codes) && recordedOf(item));
-        if (full) Object.assign(group, { kindTitle: group.kindTitle ?? full.kindTitle ?? null, httpStatus: full.httpStatus ?? null, codes: full.codes,
+        const full = fullGroup(read, group);
+        if (full && Array.isArray(full.codes) && recordedOf(full)) Object.assign(group, { kindTitle: group.kindTitle ?? full.kindTitle ?? null, httpStatus: full.httpStatus ?? null, codes: full.codes,
             recorded: recordedOf(full), noMessage: full.message ? null : full.noMessage ?? null, ...retained(full) });
     }
     // Every problem pattern WIRE found, in WIRE's ranking order, with its severity and strength.
@@ -208,7 +215,8 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const rowOf = new Map(ranked.map(row => [row.id, row]));
     const allPatterns = details.map(item => ({
         id: item.id, kind: item.kind, tool: item.tool, operation: item.operation ?? null, service: item.service ?? null,
-        recordedAs: item.recordedAs ?? null, recorded: item.recorded?.[0]?.recorded ?? null, calls: item.calls, phrase: item.share?.phrase ?? null, when: item.when ?? null,
+        recordedAs: item.recordedAs ?? null, recorded: item.recorded?.length === 1 ? item.recorded[0].recorded : null,
+        ...(item.recorded?.length > 1 && { mixedErrors: true }), calls: item.calls, phrase: item.share?.phrase ?? null, when: item.when ?? null,
         severity: item.severity ?? rowOf.get(item.id)?.severity ?? null, severityWhy: item.severityWhy ?? rowOf.get(item.id)?.severityWhy ?? null,
         strength: item.strength ?? rowOf.get(item.id)?.strength ?? null, afterward: item.afterward ?? null,
     })).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
@@ -216,8 +224,10 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     // A group WIRE recorded by its codes alone ("Recorded …", no message) takes the reason its text is missing from
     // WIRE's pattern for the same calls, so the same failure reads the same on every slide.
     for (const group of failureGroups) {
-        if (group.noMessage || !/^Recorded /.test(group.recorded ?? "")) continue;
-        const same = allPatterns.find(item => item.tool === group.tool && item.operation === group.operation && item.kind === group.kind && item.when === group.when && item.calls === group.count);
+        if (group.message || group.noMessage || !/^Recorded /.test(group.recorded ?? "")) continue;
+        const matches = allPatterns.filter(item => item.tool === group.tool && item.operation === group.operation && item.kind === group.kind && item.when === group.when && item.calls === group.count);
+        if (matches.length !== 1 || matches[0].mixedErrors) continue;
+        const same = matches[0];
         const said = /the error text (wasn['’]t saved|was excluded for privacy)/i.exec(`${same?.recorded ?? ""} ${same?.recordedAs ?? ""}`);
         if (said) group.noMessage = said[0];
     }
@@ -243,6 +253,8 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const otherDays = { "last week": 7, "last month": 30 }[input.period?.toLowerCase()];
     return {
         period: { from: period.from, to: period.to, timeZone: period.timeZone },
+        periodWords: range.days ? `Last ${length} day${length === 1 ? "" : "s"}` : input.period && namedRange(input.period.toLowerCase(), now)
+            ? input.period[0].toUpperCase() + input.period.slice(1).toLowerCase() : input.to && !input.from ? `${length} days` : null,
         ...(otherDays && { alternative: { days: otherDays, from: shiftDay(todayThere, 1 - otherDays), to: todayThere } }),
         ...(period.from <= todayThere && todayThere <= period.to && { openDay: todayThere }),
         visibleOnly,

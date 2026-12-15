@@ -4,6 +4,44 @@ import { chromium, expect } from "@playwright/test";
 import { searchFixture } from "../search/live-search-fixture.mjs";
 import { AGENT_COMMANDS } from "../../lib/copilot-agent.mjs";
 
+test("crowded failure cards keep one text size and fit their edges in both deck themes", async t => {
+    const { renderDeck, loadAssets } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    const assets = await loadAssets();
+    const browser = await chromium.launch({ headless: true }); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, offline: true });
+    await page.emulateMedia({ media: "print" });
+    const days = [6, 5, 4, 1].map((failedCalls, i) => ({ date: `2026-03-0${i + 1}`, failedCalls }));
+    const findings = {
+        period: { from: days[0].date, to: days.at(-1).date, timeZone: "America/Los_Angeles" }, periodWords: "Last 4 days",
+        totals: { calls: 80, succeeded: 64, failed: 16, successPercent: 80 }, failedPhrase: "20% (16 of 80 Work IQ tool calls)",
+        interactions: 20, days, after: {}, patterns: [], services: [],
+        kinds: [{ label: "Rejected as invalid", kind: "invalid", calls: 16 }],
+        failureGroups: days.flatMap(({ failedCalls }, i) => Array.from({ length: failedCalls }, (_, j) => ({
+            kind: "invalid", tool: `tool-${j}`, when: `Mar ${i + 1}`, count: 1, codes: [`InvalidExampleParameter${j}`],
+            ...(i === 0 && j < 2 && { message: `The path /${j ? "east" : "west"} is unavailable.` }),
+        }))),
+    };
+    for (const theme of ["light", "dark"]) {
+        await page.setContent(renderDeck(findings, assets, { theme }).html);
+        const cover = page.locator("#slide-1 text.lede");
+        await expect(cover).toBeVisible();
+        await expect(cover).toHaveText("Last 4 days · Mar 1 to Mar 4, 2026 · Los Angeles time");
+        const errors = await page.locator('svg[aria-label^="The bad"] text.tiny').allTextContents();
+        expect(errors).toContain("The path /east is unavailable.");
+        expect(errors).toContain("The path /west is unavailable.");
+        const result = await page.evaluate(async () => {
+            await document.fonts.ready;
+            const cards = [...document.querySelectorAll('svg[aria-label^="When it went wrong"] text.tiny[data-max]')];
+            return { labels: cards.filter(node => node.querySelector("tspan.strong")).length,
+                sizes: [...new Set(cards.map(node => getComputedStyle(node).fontSize))],
+                overflow: cards.filter(node => node.getBBox().x + node.getBBox().width > Number(node.dataset.max) + 1).map(node => node.textContent) };
+        });
+        expect(result.labels).toBeGreaterThan(0);
+        expect(result.sizes).toEqual(["15.5px"]);
+        expect(result.overflow).toEqual([]);
+    }
+});
+
 // A stand-in for WIRE's runtime side: the agent starts not added, and an Add finishes only when the test says so.
 function invitedAgent({ added = false, failure = null } = {}) {
     let state = added, adding = false, result = null, finish;

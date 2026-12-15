@@ -1154,7 +1154,8 @@ const guides = {
     // A findings deck, saved or not: the deck's own ready answer is the reply, posted as a message like every WIRE answer.
     wire_save_findings_deck(input, result) {
         if (typeof result.answerBlock !== "string") return {};
-        return { answerBlock: result.answerBlock, mustContain: result.mustContain ?? [], answer: result.answer };
+        const answerBlock = input.powerPointAsked && result.saved ? result.answerBlock.replace("as an HTML deck for", "as an HTML deck (not a PowerPoint file) for") : result.answerBlock;
+        return { answerBlock, mustContain: result.mustContain ?? [], answer: result.answer };
     },
 };
 

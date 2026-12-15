@@ -8,6 +8,7 @@
 // path or label in the narrowest column stays on one line when it fits, unshrunk and unclipped.
 import { readFile } from "node:fs/promises";
 import { laterOf } from "./collect.mjs";
+import { timeZoneName } from "../../../com.github.copilot/extensions/wire/wire-guidance.mjs";
 
 const ASSETS = new URL("./assets/", import.meta.url);
 const W = 1600, H = 900, L = 88, R = W - 88;
@@ -22,7 +23,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 8;
+export const DECK_LAYOUT = 9;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -118,8 +119,12 @@ export const missingOf = group => {
 // A problem pattern drawn as a finding: WIRE's pattern names the error; when it kept only a note, the failure group of
 // the same calls (same tool, operation, kind, dates and count) gives the code or status it recorded.
 const patternError = (f, item) => {
-    const group = f.failureGroups.find(g => g.tool === item.tool && (g.operation ?? null) === (item.operation ?? null) && g.kind === item.kind && g.when === item.when && g.count === item.calls);
+    if (item.mixedErrors) return { reason: "Multiple recorded errors" };
+    const matches = f.failureGroups.filter(g => g.tool === item.tool && (g.operation ?? null) === (item.operation ?? null) && g.kind === item.kind && g.when === item.when && g.count === item.calls);
+    const group = matches.length === 1 ? matches[0] : null;
     const reason = reasonOf(item) ?? (group ? reasonOf(group) : null);
+    if (reason?.endsWith("(in full on The bad)") && !matches.some(g => messageOf(g) === messageOf(item)))
+        return { reason: reason.replace(" (in full on The bad)", " (excerpt)") };
     return { reason, note: noteOf(item), aside: reason ? missingOf(item) ?? (group ? missingOf(group) : null) : null };
 };
 // Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it, and how
@@ -136,7 +141,7 @@ export function errorsOf(groups, { messages = false } = {}) {
         const detail = status && /\breason:\s*([^.;]{1,70})(?:[.;]|$)/i.exec(message)?.[1];
         const reason = status ? `Message mentions ${status}${detail ? ` · ${detail}` : ""}` : lead ?? reasonOf(group);
         const rest = lead ? message.slice(lead.length).trim() || null : message;
-        const key = `${reason ?? `note:${noteOf(group)}`}\u0000${message ?? ""}`;
+        const key = `${group.kind}\u0000${reason ?? `note:${noteOf(group)}`}\u0000${message ?? ""}`;
         const entry = byText.get(key) ?? { reason, message: rest, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind, missing: new Map() };
         if (!entry.places.includes(opLabel(group))) entry.places.push(opLabel(group));
         if (!entry.tools.includes(group.tool)) entry.tools.push(group.tool);
@@ -202,7 +207,7 @@ export async function loadAssets() {
 // Each bounded text style's size and weight, as STYLE sets them: a line given a right edge (`max`) is drawn whole, a little smaller
 // when its measured width would run past that edge (down to 70% of its size), never clipped by the slide.
 const FIT = { title0: [68, 650], hero: [54, 650], lede: [25, 400], big: [84, 650], point: [24, 400], name: [22, 400], detail: [20, 400], small: [18, 400], tiny: [15.5, 400] };
-const plainText = value => String(value).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+const plainText = value => String(value).replace(/<\/?tspan\b[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
 export function fittedSize(value, cls, x, max, anchor = "start") {
     const [px, base] = FIT[String(cls).split(" ")[0]] ?? [];
     if (!px || max == null || anchor !== "start") return null;
@@ -260,7 +265,8 @@ function cover(f, k) {
     b.push(k.logo((W - lw) / 2, 236, lh, "cover"));
     b.push(k.t(W / 2, 438, "My Work IQ findings", "title0", { anchor: "middle" }));
     b.push(`<rect x="${W / 2 - 28}" y="476" width="56" height="2" rx="1" fill="${BRAND.high}"/>`);
-    b.push(k.t(W / 2, 548, esc(rangeLabel(f.period.from, f.period.to)), "lede", { anchor: "middle", color: c.muted }));
+    const dates = [f.periodWords, rangeLabel(f.period.from, f.period.to), f.period.timeZone && timeZoneName(f.period.timeZone)].filter(Boolean);
+    b.push(k.t(W / 2, 548, esc(dates.join(" · ")), "lede", { anchor: "middle", color: c.muted }));
     if (f.visibleOnly) b.push(k.caps(W / 2, 804, "Visible activity only", { anchor: "middle" }));
     return k.svg("My Work IQ findings", b);
 }
@@ -487,7 +493,7 @@ function when(f, kitFor) {
             row.calls += entry.calls; if (!row.reasons.includes(said)) row.reasons.push(said);
             byKind.set(entry.kind, row);
         }
-        const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls).map(row => ({ ...row, lines: wrap(`${row.label} · ${plural(row.calls, "call")}: ${row.reasons.join(" · ")}`, inner, 15.5) }));
+        const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls).map(row => ({ ...row, lines: wrap(`${row.label} · ${plural(row.calls, "call")}: ${row.reasons.join(" · ")}`, inner, 15.5, 650) }));
         const longLines = ongoing.length ? wrap(ongoing.map(group => reasonOf(group) ? `${reasonOf(group)} (${group.when})` : `${opLabel(group)} (${noteOf(group).toLowerCase()}, ${group.when})`).join(" · "), inner, 15.5) : [];
         const compact = 88 + rows.reduce((sum, row) => sum + row.lines.length * 20 + 8, 0) + (longLines.length ? 32 + longLines.length * 20 : 0) + 18;
         return { bucket, entries, ongoing, rows, longLines, full, compact };

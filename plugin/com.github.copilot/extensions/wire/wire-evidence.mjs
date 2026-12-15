@@ -94,6 +94,7 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
     ["endedBy", /\bwho (ended|stopped|cancell?ed)\b/i],
     ["endings", /\bend\s*\?*\s*$|\bended\b|\bstopped\b(?!\s+working)/i]];
 export function calendarWeek(name, input, words, evidence) {
+    if (name === "wire_save_findings_deck" && /\b(power\s?point|pptx?)\b/i.test(words ?? "")) return { ...input, powerPointAsked: true };
     if (name === "wire_compare" && input.groupBy && /\b(tools?|services?|operations?|groups?|models?)\b/i.test(words ?? "")) {
         const down = /\b(worse|declin\w*|drop\w*|fell|decreas\w*)\b/i.test(words), up = /\b(better|improv\w*|rose|increas\w*)\b/i.test(words);
         if (down !== up && /\b(which|most|largest|biggest|rank\w*)\b/i.test(words)) input = { ...input, movement: down ? "largestDecline" : "largestRise" };
@@ -893,7 +894,7 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
     const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, failedAt, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
         tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(failedAt && { failedAt }), ...(!request && models?.length && { models }),
-        recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(codes?.length && { codes }),
+        recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
         ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));

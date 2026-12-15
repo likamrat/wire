@@ -3846,6 +3846,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.equal(path.dirname(result.file), directory);
         const html = readFileSync(result.file, "utf8");
         assert.match(html, /My Work IQ findings/);
+        assert.ok(html.split('id="slide-2"')[0].includes("Last 30 days · Nov 4 to Dec 3, 2026 · UTC"));
         assert.ok(result.slideTitles.includes("The bad: 50% (4 of 8) of calls failed, all one way"), "4 of 8 calls failed, all timed out; a call with no result or an empty one isn't a failure");
         for (const words of [wire.PROMPT, "try again", "hidden request words", "chat-1"]) assert.ok(!html.includes(words), `no prompt text or chat: ${words}`);
         assert.ok(result.answerBlock.startsWith(`Saved your Work IQ findings as an HTML deck for Nov 4 to Dec 3, 2026 to ${result.file}.`));
@@ -3873,6 +3874,8 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const sent = await toolResult("wire_save_findings_deck", { days: 30 }, async () => result);
+        const ppt = await toolResult("wire_save_findings_deck", { powerPointAsked: true }, () => result);
+        assert.match(ppt.guided.answerBlock.split("\n")[0], /HTML.*not (?:a )?PowerPoint/);
         assert.ok(sent.textResultForLlm.startsWith("WIRE's answer, ready to post now"), "a ready reply, not bare data");
         assert.ok(sent.textResultForLlm.includes(result.answerBlock));
         const guard = createCompletionGuard();
@@ -3927,6 +3930,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         const empty = await saveFindingsDeck({ ...wire.evidence, queryPeriod: async input => ({ period: { from: input.from, to: input.to, timeZone: "UTC" }, totals: null, groups: [] }),
             findFailures: async () => ({ groups: [] }), evalPatterns: async () => ({ byKind: [], patterns: [] }), trendsPeriod: async () => ({ series: [] }) }, { from: "2025-01-01", to: "2025-01-31" }, { directory: () => directory });
         assert.equal(empty.saved, false);
+        assert.match(empty.answerBlock.split("\n")[0], /no deck was saved/i);
         assert.match(empty.answerBlock, /^WIRE recorded no Work IQ tool calls from Jan 1 to Jan 31, 2025[\s\S]*Nothing was saved in WIRE\.\n\n\*\*Try another period\*\*\n- "Make me a slide deck of my Work IQ findings from the last 30 days\."/);
     } finally {
         await wire.close();
@@ -4282,6 +4286,17 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     };
     const paged = await collectFindings(stub, { from: "2026-12-01", to: "2026-12-06" });
     assert.deepEqual(paged.failureGroups.map(item => item.codes[0]), ["BadRequest", "Forbidden", "InefficientFilter"], "every page's groups");
+    const distinct = ["north", "south"].map(region => ({ tool: "tool-a", kind: "invalid", operation: "/example", count: 1, when: "Dec 2",
+        recorded: `Path /${region} unavailable. ${"Check the configured region. ".repeat(7)}` }));
+    const collision = await collectFindings({ ...stub, findFailures: async ({ tool }) => ({ period, groups: tool
+        ? distinct.map(row => ({ ...row, message: row.recorded, codes: [] })) : [], otherGroups: tool ? [] : distinct }) }, period);
+    assert.deepEqual(collision.failureGroups.map(row => row.recorded), distinct.map(row => row.recorded));
+    const drawn = renderDeck(collision, assets).html.split('<svg class="slide"').filter(slide => /^[^>]*aria-label="The bad/.test(slide)).join("");
+    for (const path of ["/north", "/south"]) assert.ok(drawn.includes(path));
+    const mixed = { ...base.patterns[0], mixedErrors: true };
+    const mixedSlide = renderDeck({ ...base, patterns: [mixed] }, assets).html.split('aria-label="The ugly:').at(-1);
+    assert.match(mixedSlide, /Multiple recorded errors/);
+    assert.doesNotMatch(mixedSlide, /in full on The bad/);
     // Nothing is cut with dots: long recorded messages and paths wrap whole, and a record with no saved text is a note.
     const { reasonOf } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
     assert.equal(reasonOf({ codes: [], recorded: "the error text wasn't saved" }), null, "a missing text is a note, not an error");
