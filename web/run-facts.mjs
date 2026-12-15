@@ -309,7 +309,7 @@ export function createRunFacts() {
         const actor = { server_error: call.tool?.startsWith("workiq-") ? "work-iq-server" : null, transport_failure: "network" }[category] ?? null;
         if (!call.copilotFacts) return { actor: null, basis: "not-kept", text: "Not kept: WIRE saved this call before it kept Copilot's failure type" };
         return actor ? { actor, basis: "recorded", text: ACTOR_TEXT[actor] }
-            : { actor: null, basis: "recorded", text: category ? `Not recorded: Copilot recorded “${words(category)}” without saying who` : "Not recorded: Copilot recorded no failure type" };
+            : { actor: null, basis: "recorded", text: category ? `Not recorded: Copilot recorded “${words(category)}” without saying who` : "Copilot didn't record who ended this call" };
     }
 
     // The compact form an Analyze tool row carries (the full reading stays on the interaction).

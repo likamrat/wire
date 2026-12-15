@@ -382,6 +382,27 @@ function effortChat({ firstEffort = "medium", secondEffort = "medium" } = {}) {
     return events;
 }
 
+test("a Work IQ timeout does not name who ended the call, even when Copilot sent a final reply", async t => {
+    const events = effortChat();
+    const timeout = "MCP server 'workiq': MCP error -32001: Request timed out";
+    for (const event of events.filter(e => e.type === "tool.execution_complete")) {
+        event.data = { toolCallId: event.data.toolCallId, turnId: "t1", success: false,
+            error: { code: "failure", message: event.id === "end-a" ? timeout : "Invented server failure." } };
+        if (event.id === "end-b") event.data.toolTelemetry = { properties: { failure_category: "server_error", failure_stage: "invoke" } };
+    }
+    Object.assign(events.at(-1).data, { successfulToolCount: 0, failedToolCount: 2 });
+    const app = await installation(t, events);
+    const { state, calls } = await settle(app);
+    const { scenarios: [shown], analytics } = await currentStatePayload(app.context, state);
+    assert.equal(calls.get("call-a").failureEvidence.messageSignal, "request-timeout");
+    assert.equal(analytics.rows.find(row => row.toolCallId === "call-a").failureReading.message, timeout);
+    assert.deepEqual(shown.runFactsReading.calls["call-a"].endedBy,
+        { actor: null, basis: "recorded", text: "Copilot didn't record who ended this call" });
+    assert.equal(shown.runFactsReading.calls["call-b"].endedBy.actor, "work-iq-server");
+    assert.deepEqual([shown.runFactsReading.run.ending.kind, shown.runFactsReading.run.endedBy.actor], ["finished", "copilot"]);
+    assert.deepEqual((await loadBoardState(app.context)).evidence, state.evidence);
+});
+
 test("each Work IQ call keeps the effort recorded on the model request behind it, apart from the chat's starting effort", async t => {
     const app = await installation(t, effortChat());
     const { state, byPrompt } = await settle(app);
