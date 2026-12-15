@@ -138,8 +138,9 @@ const panels = createPanelServer({
     },
     wireUrl: async view => {
         const wire = await findWire();
-        return wire ? `${wire.origin}${safeView(view) ?? "/"}` : null;
+        return wire ? { url: `${wire.origin}${safeView(view) ?? "/"}`, stopRuntime: launcher.stopCheckFor(wire) } : null;
     },
+    stopNotice: runtimeId => launcher.stopNotice(runtimeId),
     ask: request => handoff.ask(request),
     // Set up there, or, while setting up somewhere else, stop that cleanly and set up there instead.
     install: setupUnavailable ? null : async target => {

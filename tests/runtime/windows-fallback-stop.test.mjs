@@ -6,12 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { createLauncher, findWindowsHost, relinkToInstalled } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
+import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
-async function hosts(t) {
+async function hosts(t, port = 4123) {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-stop-"));
     t.after(() => rm(root, { recursive: true, force: true }));
     const appData = { windows: root, local: root };
-    const port = 4123;
     async function add(name, fields = {}) {
         const home = path.join(root, "WIRE", "WindowsHost", name);
         await mkdir(home, { recursive: true });
@@ -24,10 +24,10 @@ async function hosts(t) {
     }
     const installed = await add("installed", { installed: true, quietStart: true });
     const launches = [], warnings = [];
-    function launcher(relink, home) {
+    function launcher(relink, home, wire = { origin: `http://127.0.0.1:${port}`, runtimeId: "fixture" }) {
         return createLauncher({ port, appData: async () => appData, listening: async () => false, relink, warn: text => warnings.push(text),
             locate: async () => ({ port, source: "windows", home }),
-            findWire: async () => launches.length === 2 ? { origin: `http://127.0.0.1:${port}` } : null,
+            findWire: async () => launches.length === 2 ? { ...wire } : null,
             launch: async command => {
                 launches.push(command);
                 if (launches.length !== 1) return;
@@ -59,24 +59,100 @@ test("an installed refusal never starts another store, development host or ambig
     await start();
 });
 
+test("an empty repair result does not confirm Stop and a warning never follows another runtime", async t => {
+    const { launcher, add, port } = await hosts(t);
+    await add("original");
+    const wire = { origin: `http://127.0.0.1:${port}`, runtimeId: "first" };
+    const start = launcher(async () => [], undefined, wire);
+    const result = await start.ensure();
+    assert.equal(result.stage, "ready");
+    assert.match(result.message, /Stop WIRE/);
+    assert.equal(await start.stopNotice(wire.runtimeId), result.message);
+    wire.runtimeId = "replacement";
+    assert.equal(await start.stopNotice("first"), null);
+    assert.equal(await start.stopNotice("replacement"), null);
+});
+
+test("a replacement that opens during verification cannot inherit the previous warning", async t => {
+    const { launcher, add, port } = await hosts(t);
+    await add("original");
+    const wire = { origin: `http://127.0.0.1:${port}`, runtimeId: "original" };
+    const pending = Promise.withResolvers(), check = Promise.withResolvers();
+    const start = launcher(() => { pending.resolve(); return check.promise; }, undefined, wire);
+    const opening = start.ensure();
+    await pending.promise;
+    const previous = start.stopNotice(start.stopCheckFor(wire));
+    wire.runtimeId = "replacement";
+    const next = start.stopNotice(start.stopCheckFor(wire));
+    check.resolve(null);
+    assert.match((await opening).message, /Stop WIRE/);
+    assert.deepEqual(await Promise.all([previous, next]), [null, null]);
+});
+
+test("the panel opens before Stop verification finishes and only warns for the matching runtime", { timeout: 30000 }, async t => {
+    const { chromium, expect } = await import("@playwright/test");
+    const { searchFixture } = await import("../search/live-search-fixture.mjs");
+    const { runtime } = await searchFixture(t, { reply: false });
+    const url = new URL(runtime.url);
+    const wire = { origin: url.origin, runtimeId: runtime.runtimeId };
+    const { launcher, add } = await hosts(t, Number(url.port));
+    await add("original");
+    const pending = Promise.withResolvers(), check = Promise.withResolvers();
+    t.after(() => check.resolve(null));
+    const start = launcher(() => { pending.resolve(); return check.promise; }, undefined, wire);
+    const opening = start.ensure();
+    await pending.promise;
+    const panels = createPanelServer({
+        status: async () => ({ stage: "ready" }),
+        wireUrl: async () => ({ url: runtime.url, stopRuntime: start.stopCheckFor(wire) }),
+        stopNotice: id => start.stopNotice(id),
+    });
+    t.after(() => panels.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+    await page.goto(await panels.panelUrl(null, { ready: false }));
+    const content = page.frameLocator("#wire").locator("#analyzeFigures");
+    const bar = page.getByRole("status");
+    await expect(content).toBeVisible();
+    await expect(bar).toBeHidden();
+    check.resolve([]);
+    const { message } = await opening;
+    await expect(bar).toHaveText(message);
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    const bounds = await bar.boundingBox();
+    assert.ok((await page.locator("#wire").boundingBox()).y >= bounds.y + bounds.height);
+    await expect(content).toBeVisible();
+    if (process.env.WIRE_AGENT_PROOFS) await page.screenshot({ path: path.join(process.env.WIRE_AGENT_PROOFS, "stop-warning.png") });
+    wire.runtimeId = "later-clean-launch";
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.reload();
+    await expect(content).toBeVisible();
+    await expect(page.locator("#stopNotice")).toHaveCount(0);
+});
+
 test("only a serving fallback takes Stop, and the next installed start gets it back", { skip: process.platform !== "win32" }, async t => {
     const { root, appData, port, add, installed, launcher, launches, warnings } = await hosts(t);
     const original = await add("original"), other = await add("other", { store: path.join(root, "other") });
     const links = [[installed, ""], [installed, "stop"], [installed, "start-quiet"], [other, "stop"]];
     // Exercise the actual shortcut script with a private generation and in-memory links, never the Windows shell.
-    let ready = false, owned = true;
+    let ready = false, owned = true, removed = false, denied = false;
     const exec = async (file, args, options) => {
         const script = `
             $ErrorActionPreference = 'Stop'
             $links = @{}
             function Get-ChildItem { $links.Keys | ForEach-Object { [pscustomobject]@{ FullName = $_ } } }
+            function Test-Path { param($LiteralPath, $PathType) !$PathType -or $env:TEST_REMOVED -ne 'yes' }
             function New-Object {
                 $shell = [pscustomobject]@{}
                 $shell | Add-Member ScriptMethod CreateShortcut { param($name) $links[$name] }
                 $shell
             }
             foreach ($item in ($env:TEST_LINKS | ConvertFrom-Json)) {
-                $item | Add-Member ScriptMethod Save { "SAVED: $($this.Name) $($this.TargetPath)" }
+                $item | Add-Member ScriptMethod Save {
+                    if ($env:TEST_DENIED -eq 'yes') { throw 'Access denied' }
+                    "SAVED: $($this.Name) $($this.TargetPath)"
+                }
                 $links[$item.Name] = $item
             }
             $generation = [guid]::NewGuid().ToString('N')
@@ -94,6 +170,7 @@ test("only a serving fallback takes Stop, and the next installed start gets it b
         const result = await promisify(execFile)(file, ["-NoProfile", "-NonInteractive", "-Command", script], {
             ...options, env: { ...options.env, TEST_OWNER: path.join(path.dirname(original), "owner"),
                 TEST_READY: ready ? "yes" : "no", TEST_OWNED: owned ? "yes" : "no",
+                TEST_REMOVED: removed ? "yes" : "no", TEST_DENIED: denied ? "yes" : "no",
                 TEST_LINKS: JSON.stringify(links.map(([TargetPath, Arguments], i) => ({ Name: `link${i}`, TargetPath, Arguments, WorkingDirectory: "", IconLocation: "" }))) },
         });
         for (const [, index, target] of result.stdout.matchAll(/^SAVED: link(\d+) (.+)$/gm)) links[index][0] = target;
@@ -111,10 +188,28 @@ test("only a serving fallback takes Stop, and the next installed start gets it b
     assert.equal((await launcher(relink).ensure()).message, unconfirmed.message);
     assert.equal(links[1][0], installed, "a ready signal without the owning writer cannot redirect Stop");
     owned = true;
+    removed = true;
+    launches.length = 0;
+    assert.equal((await launcher(relink).ensure()).message, unconfirmed.message);
+    assert.equal(links[1][0], installed, "never recreate a shortcut removed during the scan");
+    removed = false;
+    denied = true;
+    launches.length = 0;
+    assert.equal((await launcher(relink).ensure()).message, unconfirmed.message);
+    assert.equal(links[1][0], installed);
+    denied = false;
     launches.length = 0;
     assert.equal((await launcher(relink).ensure()).stage, "ready");
-    assert.equal(warnings.length, 2);
     assert.deepEqual(links.map(([exe]) => exe), [installed, original, installed, other]);
+    denied = true;
+    launches.length = 0;
+    assert.equal((await launcher(relink).ensure()).message, undefined, "already correct: no write and no warning");
+    assert.equal(warnings.length, 4);
+    denied = false;
     await relink(await findWindowsHost({ port, appData }));
     assert.deepEqual(links.map(([exe]) => exe), [installed, installed, installed, other]);
+    links.splice(1, 1);
+    launches.length = 0;
+    assert.equal((await launcher(relink).ensure()).message, unconfirmed.message, "no matching Stop is not verification");
+    assert.deepEqual(links.map(([exe]) => exe), [installed, installed, other]);
 });

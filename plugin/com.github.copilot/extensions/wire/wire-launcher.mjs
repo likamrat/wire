@@ -158,6 +158,10 @@ foreach ($folder in $job.folders) {
     foreach ($file in Get-ChildItem -LiteralPath $place -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction SilentlyContinue) {
         try {
             $s = $shell.CreateShortcut($file.FullName)
+            if ($job.stopOnly -and ([string]$s.Arguments).Trim() -ceq 'stop' -and $s.TargetPath -ieq $job.to) {
+                if (Test-Path -LiteralPath $file.FullName -PathType Leaf) { "WIRE-STOP-VERIFIED" }
+                continue
+            }
             $old = @($job.from) | Where-Object { $_ -ieq $s.TargetPath } | Select-Object -First 1
             if (-not $old) { continue }
             if ($job.stopOnly) {
@@ -167,7 +171,12 @@ foreach ($folder in $job.folders) {
             $s.TargetPath = $job.to
             if ($s.WorkingDirectory -ieq (Split-Path $old)) { $s.WorkingDirectory = Split-Path $job.to }
             if ($s.IconLocation.StartsWith("$old,", [StringComparison]::OrdinalIgnoreCase)) { $s.IconLocation = $job.to + $s.IconLocation.Substring($old.Length) }
+            if ($job.stopOnly -and !(Test-Path -LiteralPath $file.FullName -PathType Leaf)) { continue }
             $s.Save()
+            if ($job.stopOnly) {
+                $saved = $shell.CreateShortcut($file.FullName)
+                if ($saved.TargetPath -ine $job.to -or ([string]$saved.Arguments).Trim() -cne 'stop') { throw 'Stop was not updated.' }
+            }
             "WIRE-RELINKED: $($file.FullName)"
         } catch { "WIRE-RELINK-FAILED: $($file.FullName): $($_.Exception.Message)" }
     }
@@ -178,6 +187,7 @@ foreach ($folder in $job.folders) {
 // when there's nothing to change), or null when another chat is changing them now: one writer at a time. A repair that was
 // tried and failed, wholly or for some entries, throws ENTRIES_NOT_MOVED with the entries it did change.
 // stopFor reverses only Stop entries after this installed launcher refused and the original took over.
+// A verified existing target returns { alreadyCorrect: true }; an empty list alone confirms nothing.
 export const ENTRIES_NOT_MOVED = "WIRE_ENTRIES_NOT_MOVED";
 export async function relinkToInstalled(host, { appData, folders = null, exec = run, lockMs = 120000, stopFor = null } = {}) {
     if (!host?.installed || !host.exe || host.binding?.developmentMain || isWsl() || !appData) return stopFor ? null : [];
@@ -215,6 +225,7 @@ export async function relinkToInstalled(host, { appData, folders = null, exec = 
         const lines = stdout.split(/\r?\n/);
         const changed = lines.filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
         if (lines.some(line => line.startsWith("WIRE-RELINK-FAILED: "))) throw failed(null, changed);
+        if (stopFor && !changed.length && lines.includes("WIRE-STOP-VERIFIED")) return { alreadyCorrect: true };
         return changed;
     } finally {
         await held.close();
@@ -422,7 +433,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
     startInWsl = () => startWsl(), findInstaller = releaseInstaller, upgrade = upgradeHost, relink = null, warn = console.warn,
     locate = async () => ({ port: usualPort, source: "default" }), listening = port => portListening(port),
     identify = async () => ({ kind: "silent" }), pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-    let current = null, following = null;
+    let current = null, following = null, stopCheck;
     let status = { stage: "idle" };
     const set = next => { status = { ...next, at: now() }; return status; };
     const relinkHost = relink ?? (async (host, stopFor) => relinkToInstalled(host, { appData: await appData(), stopFor }));
@@ -430,6 +441,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
     const follow = host => { void (async () => relinkHost(host))().catch(() => {}); };
 
     async function attempt() {
+        stopCheck = null;
         const began = now();
         // The port the user's WIRE was set up on (wire-locate.mjs), WIRE's usual port when nothing is recorded.
         const { port, source, home } = await locate();
@@ -501,11 +513,13 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
                     let moved;
                     try { if (wire.origin === wireOrigin(port)) moved = await relinkHost(refusedHost, host); }
                     catch (error) { if (error.code !== ENTRIES_NOT_MOVED) throw error; }
-                    if (!moved) {
-                        const message = "WIRE opened, but it couldn't verify that Stop WIRE reaches the running copy. Check that WIRE has stopped before removing it.";
+                    if (!moved?.length && !moved?.alreadyCorrect) {
+                        const message = "WIRE couldn't verify that Stop WIRE reaches this copy. Check that WIRE has stopped before removing it.";
+                        stopCheck.runtimeId = wire.runtimeId;
                         warn(message);
                         return set({ stage: "ready", url: `${wire.origin}/`, message });
                     }
+                    stopCheck = null;
                 }
                 return set({ stage: "ready", url: `${wire.origin}/` });
             }
@@ -517,6 +531,7 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
                     return set({ stage: "failed", ...reason, message: `${reason.message} WIRE couldn't identify a single matching original Windows launcher to try.` });
                 }
                 refusedHost = host;
+                if (host.exe) stopCheck = { origin: wireOrigin(port) };
                 host = host.fallback;
                 try { await launch(host.quiet ?? host.background ?? host.legacy, { hidden: true }); }
                 catch (second) { return set({ stage: "failed", message: second.message }); }
@@ -530,6 +545,19 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
 
     return {
         status: () => status,
+        // The panel can open as soon as WIRE answers, before shortcut verification finishes.
+        stopCheckFor(wire) {
+            return stopCheck?.origin === wire.origin && (!stopCheck.runtimeId || stopCheck.runtimeId === wire.runtimeId)
+                ? wire.runtimeId : null;
+        },
+        async stopNotice(runtimeId) {
+            const check = stopCheck;
+            if (!runtimeId || !check) return null;
+            if (current) await current;
+            if (check !== stopCheck || check.runtimeId !== runtimeId || status.stage !== "ready") return null;
+            const wire = await findWire();
+            return check === stopCheck && wire?.runtimeId === runtimeId && wire.origin === check.origin ? status.message : null;
+        },
         // Starts WIRE if needed and resolves with the final status. Joins a start already under way.
         ensure() {
             if (!current) current = attempt().finally(() => { current = null; });
