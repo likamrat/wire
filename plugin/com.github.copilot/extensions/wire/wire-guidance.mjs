@@ -41,6 +41,10 @@ const sideRange = (...periods) => {
     const years = new Set(periods.flatMap(period => [period?.from, period?.to]).filter(day => DAY.test(day ?? "")).map(day => day.slice(0, 4))).size > 1;
     return period => period?.from && period?.to ? periodLabel(period.from, period.to, years) : "all recorded activity";
 };
+const comparisonDates = (a, b) => {
+    const dates = sideRange(a.period ?? a, b.period ?? b);
+    return side => dates(side.period ?? side) + (side.openDay ? " (so far)" : "");
+};
 // A day inside a period, named with its year when the period is a year or longer.
 const inside = (day, period) => dayLabel(day, yearLong(period?.from, period?.to));
 const dayOf = (iso, timeZone) => iso && timeZone ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)) : null;
@@ -646,9 +650,9 @@ function callContext(result, failed) {
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
 }
 function movementAnswer(input, { a, b, groupChange: change }) {
-    const dates = sideRange(a.period, b.period);
+    const dates = comparisonDates(a, b);
     const scope = `${timeZoneName(a.period.timeZone)}. Only groups with calls on both sides can be compared.`;
-    const reading = `${dates(a.period)} against ${dates(b.period)}, ${scope}`;
+    const reading = `${dates(a)} against ${dates(b)}, ${scope}`;
     const down = input.movement === "largestDecline";
     const match = change?.[input.movement];
     const none = change?.status !== "complete" ? "The full breakdown isn't available, so WIRE can't rank the changes."
@@ -660,9 +664,9 @@ function movementAnswer(input, { a, b, groupChange: change }) {
     const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ")
         : groups.length ? `Only one group was comparable, and its success rate ${down ? "rose" : "fell"} instead: ${groups[0].line}.` : none;
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
-    const chart = groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side.period), n: (i ? g.b : g.a).successPercent }))),
+    const chart = groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side), n: (i ? g.b : g.a).successPercent }))),
         "Percentage", "Success rate (%)", "Period", match ? `${rank.tied > 1 ? `${rank.tied} groups tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none, reading) : null;
-    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${groups.length ? scope : reading}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
+    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${groups.length && !a.openDay && !b.openDay ? scope : reading}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
@@ -992,10 +996,12 @@ const guides = {
         const side = sideRange(baseline, later), at = period => `${period.from === period.to ? "on" : "from"} ${side(period)}`;
         // Two rolling weeks ending today ("this week against last week") can also be read as calendar weeks, and the other way round:
         // whichever WIRE was given, the reading line names it first and the other one beside it.
-        const today = DAY.test(later?.to ?? "") ? dayOf(new Date().toISOString(), result.timeZone ?? "UTC") : null;
+        const today = later.openDay ?? (DAY.test(later?.to ?? "") ? dayOf(new Date().toISOString(), result.timeZone ?? "UTC") : null);
         const reading = !result.asked && today ? periodsReading(baseline, later, today) : null;
         const weeks = reading?.other ?? null;
-        const lead = result.asked ? `The last 7 days (${side(later)}) against the 7 days before (${side(baseline)})` : reading?.lead(side) ?? `${side(baseline)} against ${side(later)}`;
+        const open = baseline.openDay ?? later.openDay;
+        const periods = result.asked ? `The last 7 days (${side(later)}) against the 7 days before (${side(baseline)})` : reading?.lead(side) ?? `${side(baseline)} against ${side(later)}`;
+        const lead = open && !periods.includes("so far") ? `${periods}; ${dayLabel(open)} isn't complete yet` : periods;
         // A sharp change in how many calls each side had (half or less, or twice or more) is said in words, not left to the counts:
         // a rate over 7 calls reads differently from one over 72. Unequal periods compare calls per day.
         const [before, after] = [baseline?.totals?.calls ?? 0, later?.totals?.calls ?? 0];
@@ -1031,11 +1037,12 @@ const guides = {
         const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
         const tool = worse.filters?.tools?.[0];
         const thin = tooFew([[name(a, "side A"), a], [name(b, "side B"), b]]);
+        const dates = comparisonDates(a, b);
         return {
             present: `${thin ? NO_VERDICT : COMPARISON} ${SIDES}`,
             groupLines: [[name(a, "side A"), a], [name(b, "side B"), b]].map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
             ...(thin && { standout: thin }),
-            reading: { interpretation: `${name(a, "side A")} (${sideRange(a.period, b.period)(a.period)}) against ${name(b, "side B")} (${sideRange(a.period, b.period)(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
+            reading: { interpretation: `${name(a, "side A")} (${dates(a)}) against ${name(b, "side B")} (${dates(b)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
                 alternatives: [] },
             suggestions: take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
@@ -1917,6 +1924,19 @@ function afterBlock(input, result) {
 // this period (not kept, hidden, or nothing to compare: no chart), else the ready block. A count asked for is charted as counts, else
 // as the share of the denominator the subtitle names; unknown stays its own bar, never folded into zero.
 function askedDimension(tool, input, result) {
+    if (tool === "wire_trends" && input.failedAsked && !input.countsAsked && !result.splitBy && result.measures?.["prompt-size"] && Object.keys(result.measures).length === 1) {
+        const sizes = result.promptSizes?.bySize;
+        if (!sizes?.smaller?.interactions || !sizes.larger?.interactions || !Number.isFinite(sizes.splitAtCharacters)) return null;
+        const cut = sizes.splitAtCharacters.toLocaleString("en-US");
+        const rows = [sizes.smaller, sizes.larger].map((band, index) => ({
+            k: index ? `Over ${cut} characters` : `${cut} characters or fewer`,
+            n: pct(band.withFailedCall, band.interactions), band,
+        })).sort((a, b) => b.n - a.n);
+        return block({ category: "Prompt size", measure: "Interactions with a failed call (%)", type: "Percentage", stacked: false, horizontal: true,
+            rows: rows.map(({ k, n }) => ({ k, n })), order: rows.map(row => row.k),
+            title: rows.map(({ k, n, band }) => `${k}: ${n}% (${band.withFailedCall} of ${band.interactions})`).join("; "),
+            subtitle: `Share of interactions with a failed Work IQ call by prompt size${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
+    }
     if (tool === "wire_query" && input.about === "timing") {
         const timed = (result.groups ?? []).filter(g => Number.isFinite(g.medianMs) && Number.isFinite(g.p95Ms)).sort((a, b) => b.medianMs - a.medianMs);
         if (timed.length < 2) return null;
@@ -1940,7 +1960,7 @@ function askedDimension(tool, input, result) {
         const whole = Number(again[3]), rows = [{ k: "Same tool and operation called again later", count: Number(again[2]) }, { k: "A later call to it completed", count: Number(done[2]) }];
         return bars({ rows, of: whole, category: "After the problem", unit: "interactions with a problem",
             title: `Called again later in ${of(rows[0].count, whole)} interactions with a problem; a later call completed in ${of(rows[1].count, whole)}`,
-            subtitle: "What followed a Work IQ problem in the same chat; WIRE records the order, not that a later call was a retry" });
+            subtitle: `${input.countAsked ? "Count" : "Percentage"} of interactions with a Work IQ problem followed by another call in the same chat; WIRE records the order, not that a later call was a retry` });
     }
     if (tool !== "wire_query" || !input.dimension) return undefined;
     if (input.dimension === "fetch") {
@@ -2032,24 +2052,29 @@ const chartBlocks = {
     },
     wire_compare_periods(input, result) {
         const { baseline, later, timeZone } = result;
-        if (!baseline?.totals?.calls || !later?.totals?.calls) return null;
-        const [x, y] = [baseline, later].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
-        const points = Math.round((y - x) * 10) / 10, names = [baseline, later].map(sideRange(baseline, later));
+        if (![baseline, later].every(side => Number.isSafeInteger(side?.totals?.calls)) || !(baseline.totals.calls || later.totals.calls)) return null;
+        const names = [baseline, later].map(comparisonDates(baseline, later));
+        const empty = [baseline, later].findIndex(side => !side.totals.calls);
+        const [x, y] = [baseline, later].map(side => side.totals.calls ? side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls) : null);
+        const points = empty < 0 ? Math.round((y - x) * 10) / 10 : null;
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
-            title: `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
+            title: empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
+                `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
     wire_compare(input, { a, b }) {
         if (!a?.totals?.calls || !b?.totals?.calls) return null;
+        const dates = comparisonDates(a, b);
+        const period = dates(a) === dates(b) ? dates(a) : `${dates(a)} against ${dates(b)}`;
         const names = [a.label ?? "A", b.label ?? "B"], [x, y] = [a, b].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
         if (a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length)
             return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Prompt author", measure: "Success rate (%)", order: names,
                 stacked: false, type: "Percentage", title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
-                subtitle: `Work IQ call success rates, ${range(a.period)}${a.period.from === b.period.from && a.period.to === b.period.to ? "" : ` against ${range(b.period)}`}, ${timeZoneName(a.period.timeZone)}` });
+                subtitle: `Work IQ call success rates, ${period}, ${timeZoneName(a.period.timeZone)}` });
         return block({ rows: [...outcomeRows(names[0], a.totals), ...outcomeRows(names[1], b.totals)], category: "Compared", measure: "Work IQ tool calls", order: names,
             horizontal: names.some(name => name.length > 12),
             title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
-            subtitle: `Work IQ tool calls, ${range(a.period)}, ${timeZoneName(a.period.timeZone)}` });
+            subtitle: `Work IQ tool calls, ${period}, ${timeZoneName(a.period.timeZone)}` });
     },
     wire_query(input, result) {
         const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];

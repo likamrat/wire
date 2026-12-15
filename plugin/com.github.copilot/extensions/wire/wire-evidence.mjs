@@ -1711,6 +1711,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
+                ...(period.to === civilDay(now(), snapshot.context.timeZone) && { openDay: period.to }),
                 ...((tool || service || kind) && { filters: { tool: tool ?? null, service: service ?? null, kind: kind ?? null } }),
                 ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, qualityAsked, origin: snapshot.origin, rows })),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
@@ -1937,6 +1938,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 };
                 return {
                     period: { ...period, timeZone: session.context.timeZone },
+                    ...(period.to === civilDay(now(), session.context.timeZone) && { openDay: period.to }),
                     filters,
                     totals: { calls: value.totals?.calls ?? null, interactions: value.totals?.interactions ?? null },
                     measures: Object.fromEntries(chosen.map(measure => {
@@ -2007,8 +2009,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     scenarioIds: (snapshot.scenarios ?? []).map(record => record.scenarioId).filter(id => !hidden.has(id)).sort(),
                     withinServices: [],
                 }, "WIRE couldn't compare these periods.");
+                const today = civilDay(now(), session.context.timeZone);
                 const side = (range, period) => ({
                     ...range,
+                    ...(range.to === today && { openDay: today }),
                     wireUrl: `${session.origin}${views.analyze({ ...scope, ...range }, { layer })}`,
                     totals: totals(period?.analytics?.totals),
                     topGroups: (period?.analytics?.visibleGroups ?? period?.analytics?.groups ?? []).slice(0, 10).map(groupSummary),
@@ -2051,6 +2055,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const modelFilter = [a, b].some(side => side.filters?.models);
             if (!["tool", "workload", "endpoint"].includes(groupBy)) throw new WireToolError("invalid_selection", "Group by tool, workload or endpoint.");
             const context = timeContext();
+            const today = civilDay(now(), context.timeZone);
             const hiding = anyHidden();
             const field = { tool: row => row.tool, workload: serviceOf, endpoint: row => row.endpoint?.path ?? null }[groupBy];
             // Nearest rank over the available samples, as WIRE computes durations.
@@ -2075,6 +2080,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ? snapshot.analytics.groups.map(groupSummary).map(group => namedService(group, snapshot.analytics?.serviceReadings)) : snapshot.analytics.groups.map(groupSummary)) : null;
                     return Object.defineProperty({
                         label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
+                        ...(period.to === today && { openDay: today }),
                         totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
                         interactions: new Set(rows.map(row => row.scenarioId)).size,
                         durationMs,
