@@ -70,8 +70,10 @@ redirects matching **Stop WIRE** shortcuts to it. **Start WIRE** stays
 with the updated launcher. The next time that launcher starts WIRE
 successfully through Copilot, **Stop WIRE** follows it again.
 
-If WIRE can't verify or change the shortcut, it may still point to an
-inactive copy. Neither the message "WIRE isn't running." nor a zero exit
+WIRE doesn't recreate missing shortcuts. If it can't verify that **Stop
+WIRE** reaches the running copy after fallback, the Copilot panel that
+opened that copy shows a warning above WIRE. The shortcut may still point
+to an inactive copy. Neither the message "WIRE isn't running." nor a zero exit
 code from `stop-quiet` proves the active copy stopped. Don't replace or
 remove files until you can confirm that copy closed cleanly.
 
