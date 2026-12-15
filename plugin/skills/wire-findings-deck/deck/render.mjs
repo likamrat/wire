@@ -79,6 +79,7 @@ export function messageOf(group) {
 // Null when WIRE kept neither text nor code: that's a note about the record (noteOf), not an error to show as one.
 // Slides that summarize use this; The bad shows each recorded message whole (errorsOf).
 export function reasonOf(group) {
+    if (group.errorRef) return `${group.errorRef} on The bad · ${group.tool}`;
     const text = cleanRecorded(group.recorded);
     if (group.codes?.length || group.httpStatus || group.returnedStatuses?.length) return labelOf(group, messageOf(group) ?? "");
     const recordedAs = group.recordedAs?.replace(/^signal /, "");
@@ -103,6 +104,23 @@ function leadOf(text) {
 export function shortMessage(text) {
     const lead = leadOf(text);
     return lead ? `${lead.replace(/[;:,]$/, "")} (in full on The bad)` : text;
+}
+// Resolve collisions over the whole deck, before splitting errors by date.
+// A shortened message alone cannot identify which full text to read.
+function referenceErrors(groups) {
+    const byLead = new Map(), refs = new Map();
+    for (const group of groups) {
+        const lead = reasonOf(group);
+        if (!lead?.endsWith("(in full on The bad)")) continue;
+        if (!byLead.has(lead)) byLead.set(lead, new Set());
+        byLead.get(lead).add(messageOf(group));
+    }
+    for (const messages of byLead.values()) if (messages.size > 1)
+        for (const message of messages) refs.set(message, `Error ${refs.size + 1}`);
+    return groups.map(group => {
+        const errorRef = byLead.get(reasonOf(group))?.size > 1 && refs.get(messageOf(group));
+        return errorRef ? { ...group, errorRef } : group;
+    });
 }
 const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no error text( or code)? recorded)\.?$/i;
 export const noteOf = group => {
@@ -139,7 +157,8 @@ export function errorsOf(groups, { messages = false } = {}) {
         const status = !label && message?.length > MESSAGE_ROOM && /\bHTTP \d{3}\b/i.exec(message)?.[0];
         const lead = messages && message && !label && !status ? leadOf(message) ?? message : null;
         const detail = status && /\breason:\s*([^.;]{1,70})(?:[.;]|$)/i.exec(message)?.[1];
-        const reason = status ? `Message mentions ${status}${detail ? ` · ${detail}` : ""}` : lead ?? reasonOf(group);
+        const title = status ? `Message mentions ${status}${detail ? ` · ${detail}` : ""}` : lead ?? reasonOf(group);
+        const reason = messages && group.errorRef ? `${group.errorRef}: ${title}` : title;
         const rest = lead ? message.slice(lead.length).trim() || null : message;
         const key = `${group.kind}\u0000${reason ?? `note:${noteOf(group)}`}\u0000${message ?? ""}`;
         const entry = byText.get(key) ?? { reason, message: rest, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind, missing: new Map() };
@@ -704,6 +723,7 @@ export function renderDeck(findings, assets, { theme: chosen = "light", nextStep
     if (!THEMES[chosen]) throw new Error(`Choose a light or dark deck, not ${chosen}.`);
     c = THEMES[chosen]; theme = chosen;
     if (!findings.totals) throw new Error("WIRE recorded no Work IQ tool calls in this period, so there's nothing for a deck to show.");
+    findings = { ...findings, failureGroups: referenceErrors(findings.failureGroups ?? []) };
     const slides = [cover(findings, kit(assets, "s0")), glance(findings, kit(assets, "s1")), good(findings, kit(assets, "s2")),
         ...bad(findings, page => kit(assets, `s3${page}`)), ...when(findings, page => kit(assets, `s4${page}`)), ugly(findings, kit(assets, "s5")), ...unrecovered(findings, page => kit(assets, `s6${page}`)),
         nextSteps && whatYouCanDo(findings, kit(assets, "s7"))].filter(Boolean);

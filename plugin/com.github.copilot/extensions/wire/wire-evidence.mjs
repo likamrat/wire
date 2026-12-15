@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
+import { scopedDeckRequest } from "./deck-consent.mjs";
 import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
 
 const CAPABILITY = /^[a-f0-9]{64}$/;
@@ -101,11 +102,12 @@ export function calendarWeek(name, input, words, evidence) {
     }
     if (name === "wire_query" && /\b(link|url)\b/i.test(words ?? "") && !/\b(and|also|chart|breakdown|compare|how|why|list|summari[sz]e)\b/i.test(words)) input = { ...input, linkOnly: true };
     if (name === "wire_query" && /\bthis week\b/i.test(words ?? "")) input = { ...input, currentWeek: true };
+    if (name === "wire_query" && words && scopedDeckRequest(words)) input = { ...input, scopedDeck: true };
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
     if (PERIOD_TOOLS.has(name) && NAMED_PERIOD.test(words ?? "")) input = { ...input, periodNamed: true };
     // A period the user's words don't mention at all (a suggestion they picked from an earlier answer) is the one the model was given:
     // there's no wording of the user's to read another way.
-    else if (PERIOD_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && (input.days || input.from || input.to)) input = { ...input, periodNamed: true };
+    else if (PERIOD_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && (input.days || input.from || input.to || name === "wire_eval_patterns")) input = { ...input, periodNamed: true };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
     // to a Monday): dates ending today within a week of N days become that N-day window. A narrower look inside it (one day) stays.
     const lastDays = /\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/i.exec(words ?? ""), n = Number(lastDays?.[1]);
@@ -121,6 +123,8 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
     if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
+    if (name === "wire_eval_patterns" && /\b(?:answers?|responses?|replies)\b/i.test(words ?? "")
+        && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
     if (name === "wire_find_failures" && /\b(report|hand[ -]?off|json)\b/i.test(words ?? "")) input = { ...input, reportAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
@@ -164,6 +168,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
     if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
+    if (name === "wire_get_interaction" && /\bchat (?:itself )?(?:(?:hit|have|record|show) (?:any )?)?(?:copilot )?errors?\b/i.test(words ?? "")) input = { ...input, chatErrorsAsked: true };
     if (name === "wire_get_interaction" && /\b(fail\w*|errors?)\b/i.test(words ?? "")) input = { ...input, failureMentioned: true };
     if (name === "wire_get_interaction" && /\b(settings?|configuration|clock)\b/i.test(words ?? "") && !WORKIQ_SETUP.test(words)) input = { ...input, unkeptAsked: true };
     // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
@@ -482,8 +487,8 @@ export function fetchLinesOf(summary) {
         page.kept?.of && `- Next-page marker: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
         repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
             + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
-        large.calls?.of && `- Repeats that weren't the next page and came after a large result: ${of(large.calls, "such repeats")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
-        trim.calls?.of && `- Repeats that weren't the next page and came after Copilot trimmed the chat history: ${of(trim.calls, "such repeats")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
+        large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
+        trim.calls?.of && `- After Copilot trimmed the chat history: ${of(trim.calls, "repeats excluding known next pages")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
             // A trim record WIRE read only in part can hide a trim, so none recorded there doesn't rule one out.
             + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : ""),
         summary.meaning && `- ${summary.meaning}`,
@@ -1255,6 +1260,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return {
                 measure: "Work IQ tool calls by response model", countUnit: "Work IQ tool calls", layer: "tool", groupBy: "model",
                 period: { ...period, timeZone: session.context.timeZone }, filters: merged,
+                ...(period.to === civilDay(now(), session.context.timeZone) && { openDay: period.to }),
                 ...(hiding ? { visibleOnly: { basis: "visible activity only", totals: visibleTotals(rows) } } : { totals: totals(analytics.totals) }),
                 groups: groups.sort((a, b) => (["Several models", "Model not recorded"].includes(a.label)) - (["Several models", "Model not recorded"].includes(b.label)) || b.calls - a.calls),
                 attribution: counted.attribution ?? null,
@@ -1350,8 +1356,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const own = [...(group.members ?? [])].sort(byTime);
             const requests = [...Map.groupBy(own, call => call.interactionId).values()];
             if (requests.length > 1) {
+                // The per-call model split otherwise repeats the same times and
+                // card URLs already carried by each request. Keep the split for
+                // any request whose calls won't all be shown here.
+                const inlineModels = compact && group.modelSplit && requests.length <= 3 && own.length <= 8;
                 const lineOf = calls => {
-                    const times = [...new Set(calls.map(call => call.started).filter(Boolean))], ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
+                    const times = inlineModels ? calls.map(call => `${call.started ?? "time not recorded"} (${call.model ?? "model not recorded"})`)
+                        : [...new Set(calls.map(call => call.started).filter(Boolean))];
+                    const ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
                     const link = calls.find(call => call.evidenceUrl)?.evidenceUrl;
                     const last = calls.at(-1), request = requestFor(snapshot, last);
                     return `${(compact ? reference(last, request) : request) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
@@ -1359,6 +1371,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 };
                 const lines = requests.slice(0, 3).map(lineOf);
                 const { failedAt: _failedAt, ...whole } = group;
+                if (inlineModels) delete whole.modelSplit;
                 // A group in brief names only its latest request in full and counts the rest, so a busy period's parts stay few.
                 return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${requests.length > 3 ? `; and ${requests.length - 3} more on the cards in WIRE` : ""}`,
                     // The request holding the group's latest failing call, with its own times, IDs and link (never the last one to appear).
@@ -1691,13 +1704,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, qualityAsked } = {}) {
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
                 ...((tool || service || kind) && { filters: { tool: tool ?? null, service: service ?? null, kind: kind ?? null } }),
-                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, origin: snapshot.origin, rows })),
+                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, qualityAsked, origin: snapshot.origin, rows })),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
                 wireView: views.analyze({ ...scope, outcomes: ["failure", "unknown", "partial", "transport"] }),
@@ -1806,10 +1819,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(bucket && { bucket }), ...(limit && { limit }) });
                 const analytics = snapshot.analytics ?? {};
                 const hidden = hiddenIds(snapshot);
+                const today = civilDay(now(), session.context.timeZone);
                 const base = {
                     measure: analytics.label ?? null, countUnit: analytics.unit ?? null, layer: analytics.layer ?? layer ?? "tool",
                     groupBy: analytics.groupBy ?? groupBy ?? null,
                     period: { ...period, timeZone: session.context.timeZone },
+                    ...(period.to === today && { openDay: today }),
                     filters: merged,
                     wireView: views.analyze(merged, { layer, bucket }),
                     wireUrl: `${session.origin}${views.analyze(merged, { layer, bucket })}`,
@@ -1852,7 +1867,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                                 : kind === "week" ? shiftDay(point.from, 6) === point.to && new Date(`${point.from}T00:00:00Z`).getUTCDay() === 1
                                 : kind === "month" ? point.from.endsWith("-01") && shiftDay(point.to, 1).endsWith("-01") : true;
                             const label = DAY.test(point.from ?? "") && DAY.test(point.to ?? "")
-                                ? bucketLabel({ from: point.from, to: point.to, full, today: civilDay(now(), session.context.timeZone), years: yearLong(period.from, period.to) }) : { from: point.from, to: point.to };
+                                ? bucketLabel({ from: point.from, to: point.to, full, today, years: yearLong(period.from, period.to) }) : { from: point.from, to: point.to };
                             return { ...label, ...totals(point) };
                         }),
                     } : null,

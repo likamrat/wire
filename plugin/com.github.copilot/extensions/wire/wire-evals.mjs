@@ -170,8 +170,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             "askedAgain", { value: askedAgain, enumerable: false });
     }
     // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
-    function afterwardText(problemCalls) {
-        const counts = afterward(problemCalls);
+    function afterwardText(counts) {
         // The pattern's own counts, never vague: "in 66.7% (2 of 3) of interactions"; nothing to count with one interaction.
         const how = ({ interactions, of }) => !interactions ? null : of === 1 ? "" : ` in ${ofInteractions(interactions, of)} of interactions`;
         const facts = [
@@ -220,6 +219,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         }, {})).sort((a, b) => b.calls - a.calls);
         // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
         const services = Object.entries(tally(own.map(call => call.serviceReading?.label ?? call.service ?? "Unknown"))).sort((a, b) => b[1] - a[1]);
+        const outcomes = afterward(own);
         return {
             id: `P${index + 1}`, problemClass, kind, kindLabel: kindLabel(kind), ...(group[0].recordedAs && { recordedAs: group[0].recordedAs }), tool, operation: own[0].operation ?? null,
             service: serviceOf(services[0][0]), services: services.map(([name]) => name),
@@ -231,16 +231,16 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             promptAuthors: tally(group.map(item => item.author)),
             mcpErrors: [...new Set(group.map(item => item.mcpError).filter(Boolean))],
             recorded: reasons,
-            afterward: afterwardText(own),
-            recovered: (({ interactions, of }) => ({ interactions, of }))(afterward(own).sameCallCompletedLater),
-            retried: (({ interactions, of }) => ({ interactions, of }))(afterward(own).sameCallLater),
+            afterward: afterwardText(outcomes),
+            followedUp: outcomes.followUpInRequest.interactions,
+            recovered: (({ interactions, of }) => ({ interactions, of }))(outcomes.sameCallCompletedLater),
+            retried: (({ interactions, of }) => ({ interactions, of }))(outcomes.sameCallLater),
             evidence: own.slice(0, 5).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId, started: call.started,
                 ...(request(call) && { request: request(call) }),
                 wireView: views.request(byId.get(call.interactionId)?.interactionBookmark) })),
             interactionIds: [...new Set(own.map(call => call.interactionId))],
         };
     });
-    const judged = scenarios.filter(scenario => scenario.taskCorrectness && scenario.taskCorrectness !== "unknown").length;
     const authorOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.promptAuthor ?? "unknown";
     // A file meant for others gets the request line without the prompt excerpt.
     const shared = id => {
@@ -250,7 +250,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
     const facts = call => request(call, { parts: true }) ?? null;
     const bookmark = id => byId.get(id)?.interactionBookmark;
-    return { items, visible, patterns, afterward, judged, authorOf, shared, facts, bookmark };
+    return { items, visible, patterns, afterward, authorOf, shared, facts, bookmark };
 }
 
 // How strongly a pattern supports an eval case, by WIRE's own counts: across interactions and chats or days, more than
@@ -369,18 +369,21 @@ export const CASE_SHAPE = {
 };
 
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, retry, origin, rows = MAX_ROWS } = {}) {
+export function evalSummary(analysis, { tool, service, kind, details, authors, retry, qualityAsked, origin, rows = MAX_ROWS } = {}) {
     const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && (!kind || item.kind === kind || item.problemClass === kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
-    const patterns = analysis.patterns.filter(pattern => (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
+    // A case cites its entire pattern, not just the first linked example.
+    // Keep period totals intact but never label mixed evidence as all followed up.
+    const patterns = analysis.patterns.filter(pattern => (!qualityAsked || pattern.followedUp === pattern.interactions)
+        && (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
         && (!kind || pattern.kind === kind || pattern.problemClass === kind));
     const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
     // Rank and identity are separate: filtering or grouping a shortlist must not renumber it.
     const byStrength = (a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true });
     if (details?.length) {
         const wanted = new Set(details.slice(0, MAX_DETAILS));
-        const found = analysis.patterns.filter(pattern => wanted.has(pattern.id)).sort(byStrength);
+        const found = (qualityAsked ? patterns : analysis.patterns).filter(pattern => wanted.has(pattern.id)).sort(byStrength);
         // A shared interaction is not a shared pattern. Point back to the request without merging case evidence.
         const named = new Map();
         const once = (entry, id) => {
@@ -393,7 +396,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             const { request, ...rest } = entry;
             return { ...rest, sameRequestAs: first };
         };
-        return { ...base, ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
+        return { ...base, ...(qualityAsked && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
+            ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
             details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
@@ -426,13 +430,22 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
     const ranked = [...patterns].sort(byStrength);
     const firstLink = ranked.map(pattern => pattern.evidence[0]?.wireView).find(Boolean);
+    const requests = new Map();
+    const retryEvidence = pattern => pattern.evidence.map(entry => {
+        if (!origin || !entry.wireView) return "";
+        const key = entry.interactionId;
+        if (requests.has(key)) return ` · same request ${requests.get(key)}${entry.started ? ` at ${entry.started}` : ""}`;
+        requests.set(key, requests.size + 1);
+        return ` · Request ${requests.get(key)}: ${[entry.started, entry.request].filter(Boolean).join(" · ")} [Open in WIRE](${origin}${entry.wireView})`;
+    }).join("");
     return {
         ...base, classes,
         // Only for a question about who wrote the prompts; elsewhere the line reads as part of every answer.
         ...(authors && authorShares(analysis, inScope) && { byAuthor: authorShares(analysis, inScope) }),
         // The strongest patterns with agent-written prompts, so an author question can build a case from each side.
         ...(authors && authorShares(analysis, inScope) && { agentWritten: ranked.filter(pattern => pattern.promptAuthors?.agent).slice(0, 3).map(pattern => pattern.id) }),
-        ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
+        ...(qualityAsked ? { ranking: ranked.length ? "These patterns include only requests where you wrote again after the problem." : "No whole pattern matches that follow-up condition." }
+            : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, problemLine: `${problemLine}.`, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
@@ -441,11 +454,12 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
             const said = pattern.recorded?.[0]?.recorded, recorded = said && said !== pattern.recordedAs && !NO_REASON.has(said) ? said : null;
-            const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id)), view = pattern.evidence?.[0]?.wireView;
+            const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id));
             return `- ${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
                 + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
-                + (recorded ? `. Recorded: "${recorded}"` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + (origin && view ? ` [Open in WIRE](${origin}${view})` : "");
-        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : []).join("\n") }),
+                + (recorded ? `. Recorded: "${recorded}"` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + retryEvidence(pattern);
+        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : [],
+            ["These counts don't distinguish another call in the same request from one in a later request in that chat. To try again, ask Copilot again in that chat."]).join("\n") }),
         // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
         // them, the model and the chat said once above the list when every request shares them.
         // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.
@@ -463,8 +477,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             details: `details: up to ${MAX_DETAILS} pattern ids for times, errors, authors, afterwards and links.`,
         },
         ...(items.length && { limits: [
-            analysis.judged ? `WIRE holds a correctness judgment for only ${unit(analysis.judged, "interaction")}; a completed call isn't a correct answer.`
-                : "WIRE holds no correctness judgment, so a wrong answer can only be inferred (for example the user writing again soon after).",
+            ...(qualityAsked ? ["A follow-up doesn't show whether the answer was right. Use only the listed patterns, not unrelated failures."] : []),
             "WIRE keeps result bodies out of its evidence; empty results cover only read calls Work IQ answered empty, null or with 0 items. Writes and actions are left out: they often answer with no body by design.",
             "Telling a reworded request apart needs the prompt text: wire_get_prompt_text, which asks the user first.",
         ] }),

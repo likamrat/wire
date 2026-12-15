@@ -31,6 +31,8 @@ const PERIOD = /\b(?:(?:last|this|past|previous|next)\s+\w+|\d+\s+days?|since|un
 const ASK = "No deck saved: WIRE saves a findings deck only when you ask for one directly in your own message in this chat, for example \"Make me a findings deck for last week.\"";
 const RELAYED = "No deck saved: this request came from another session, not from you in this chat. Ask for the findings deck in your own message to save one.";
 const NARROWED = "No deck saved: a findings deck always covers every Work IQ service, so it can't be limited to what you named.";
+// A filtered analysis can support a deck request, but cannot fulfil it.
+export const scopedDeckRequest = words => CREATE.test(words) && SERVICE.test(words) && !QUESTION.test(words) && !DECLINED.test(words);
 const COPY_ASK = "No deck saved: a light or dark copy is saved only when you ask for it in your next message after a deck is saved in this chat, for example \"Can I get a dark version too?\"";
 
 const params = ({ period, days, from, to, nextSteps } = {}) => Object.fromEntries(Object.entries({ period, days, from, to, nextSteps }).filter(([, value]) => value !== undefined));

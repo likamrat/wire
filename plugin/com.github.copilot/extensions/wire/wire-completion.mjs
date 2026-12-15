@@ -250,8 +250,12 @@ export function createCompletionGuard() {
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
                     // share cannot be reassigned to a day, another cause or a different tool in the closing.
                     const rate = result.say?.phrases?.failed;
+                    const deckPrefix = `Your findings deck for ${result.period?.label}: `;
+                    const deckFinding = toolName === "wire_save_findings_deck" && result.saved && result.period?.label && closing.startsWith(deckPrefix)
+                        && closing.slice(deckPrefix.length).replace(/\.$/, "");
                     proof = toolName === "wire_find_failures" && rate && result.whereLine && !result.askedLines && closing.includes(rate)
                         ? [rate, result.whereLine]
+                        : deckFinding && result.answerBlock?.includes(deckFinding) ? [result.period.label, deckFinding]
                         : toolName === "wire_search" && result.found ? [result.found]
                         : toolName === "wire_suggest_prompts" && result.promptsBlock ? [result.promptsBlock]
                         : toolName === "wire_update" && result.updated === false && result.to && result.answer === closing && !result.answer.includes("\n") ? [result.answer]
