@@ -908,7 +908,7 @@ test("history compatibility: token-record approval holds while its Copilot accou
     await collector.configure({ ...config, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
     await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(70) }) + "\n");
     await collector.collectNow();
-    assert.equal((await read(signedOut[0].data.content)).usage?.total, 10200, "A fresh approval for the current account reads again");
+    assert.equal((await read(signedOut[0].data.content)).usage, null, "Fresh approval never backfills an exchange collected while signed out");
     assert.equal((await collector.status()).usageRecords, "on");
 
     // The approving account signing out between the index read and the commit refuses that commit.
@@ -1787,7 +1787,7 @@ test("history compatibility: a request with no token count right before a prompt
     await writeFile(file, JSON.stringify(index));
     assert.equal((await read()).prompt.reason, "no-call-before");
     await collector.collectNow();
-    assert.deepEqual(await reason(), expected, "The next collection names the reason on its own; the count doesn't change");
+    assert.deepEqual(await reason(), [null, "no-call-before", undefined, 400], "The older count and its missing baseline stay unchanged");
 });
 
 test("history compatibility: two explicitly linked usage receipts survive restart without cumulative totals or result text", async t => {
