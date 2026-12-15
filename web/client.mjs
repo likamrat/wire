@@ -6679,7 +6679,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const when = date && date !== "Date not recorded" ? " on " + date : "";
         const cli = ["cli-windows", "cli-wsl"].includes(origin);
         return {
-            archived: { label: "Archived chat", note: `This chat was archived in the Copilot app${when}. WIRE still collects and rechecks it like any other chat.` },
+            archived: { label: "Archived chat", note: `This chat was archived in the Copilot app${when}. WIRE still checks this chat for new activity.` },
             deleted: { label: "Deleted chat", note: `This chat was deleted ${cli ? "in the Copilot CLI" : "from the Copilot app"}. WIRE kept what it had already collected but can't read the chat again.` },
         }[state] ?? null;
     }
@@ -8074,8 +8074,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const followup = el("section", "request-context-prompt");
             const text = readerText(message.source, { key: message.key, mode: "complete", initialOpen: false, contentFirst: true, scenario,
                 originKind, visibility: linkedVisibility, contextTitle: singleMessage ? null : messageTitle(message.source), copyLabel: "Copy following message" });
-            const delivered = ["host-system", "system-source"].includes(authorship.read(message.source).basis);
-            const relation = { "same-request": delivered ? "Copilot delivered this message to the request without identifying who wrote it."
+            const systemMessage = authorship.read(message.source).basis === "host-system";
+            const relation = { "same-request": systemMessage ? "Copilot sent this system message as part of the request."
                 : "Copilot linked this message to the request.", "next-message": "Not a confirmed follow-up.",
                 conflicting: "The saved records disagree about whether this message belongs to the request." }[message.source.requestRelation]
                 ?? "WIRE can’t verify whether this message belongs to the request.";

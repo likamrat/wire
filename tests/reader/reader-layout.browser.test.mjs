@@ -499,6 +499,8 @@ for (const frontend of [undefined, "react"]) test(`message timing alone does not
             authorship: { actor: "agent", basis: "host-system" } },
         { ...message, sourceEventId: "older-delivery", association: HOST_DELIVERED_FOLLOW_UP, text: "Saved note.",
             authorship: { actor: "unknown", basis: "system-source" } },
+        { ...message, sourceEventId: "layout", association: HOST_DELIVERED_FOLLOW_UP, text: "Different layout.",
+            authorship: { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" } },
         { ...message, sourceEventId: "unlinked", text: "A different project." },
         { ...message, sourceEventId: "conflict", association: STEERING_FOLLOW_UP, sourceTimestamp: "2026-09-29T12:00:02Z", text: "Earlier note." },
     ];
@@ -508,9 +510,16 @@ for (const frontend of [undefined, "react"]) test(`message timing alone does not
     await context.locator("summary").press("Enter");
     const row = text => context.locator(".request-context-prompt").filter({ hasText: text });
     await expect(row("Include the agenda.")).toContainText("Copilot linked this message to the request.");
-    await expect(row("Added context.")).toContainText("Copilot delivered this message to the request without identifying who wrote it.");
+    await expect(row("Added context.").locator("[data-prompt-actor=agent]")).toContainText("Agent prompt");
+    await expect(row("Added context.")).toContainText("Copilot sent this system message as part of the request.");
+    await expect(row("Added context.").locator(".reader-sender-problem")).toHaveCount(0);
     await expect(row("Saved note.").locator("[data-prompt-actor=unknown]")).toBeVisible();
-    await expect(row("Saved note.")).toContainText("without identifying who wrote it.");
+    await expect(row("Saved note.")).toContainText("Copilot linked this message to the request.");
+    await expect(row("Saved note.").locator(".reader-sender-problem")).toContainText("but not who wrote it.");
+    await expect(row("Saved note.")).not.toContainText("problem in WIRE");
+    await expect(row("Different layout.")).toContainText("Copilot linked this message to the request.");
+    await expect(row("Different layout.").locator(".reader-sender-problem")).toContainText("WIRE couldn't check");
+    await expect(context).not.toContainText("rechecks");
     await expect(row("A different project.")).toContainText("WIRE can’t verify whether this message belongs to the request.");
     await expect(row("Earlier note.")).toContainText("The saved records disagree about whether this message belongs to the request.");
     await expect(context).not.toContainText("while this request was still running");

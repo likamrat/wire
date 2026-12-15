@@ -1353,6 +1353,28 @@ test("WIRE's network check in Settings is a person's action, including a copy sa
     }
 });
 
+test("a system delivery, an unreadable layout and a recorded Copilot sender are different facts", () => {
+    const screen = createPromptAuthorship({ screen: true });
+    const prompt = { sourceEventId: "saved", authorship: { actor: "unknown", basis: "system-source" } };
+    const delivery = screen.senderProblem(prompt);
+    assert.equal(delivery.what, "WIRE can't identify the original sender.");
+    assert.equal(delivery.why, "The saved message shows that Copilot delivered it, but not who wrote it.");
+    assert.doesNotMatch(JSON.stringify(delivery), /problem in WIRE|defect to fix|recheck/);
+    const unreadable = screen.senderProblem({ ...prompt, authorship: { ...prompt.authorship, issue: "delivery-layout-v1" } });
+    assert.match(unreadable.what, /problem in WIRE/);
+    assert.match(unreadable.why, /WIRE couldn't check/);
+    assert.doesNotMatch(unreadable.why, /not who wrote|didn't record/);
+    const sent = { ...prompt, authorship: { actor: "agent", basis: "host-system" } };
+    assert.equal(screen.senderProblem(sent), null);
+    assert.match(screen.senderNote(sent), /Copilot sent this message itself/);
+    for (const options of [{}, { deleted: true }, { inactiveDisposition: "source-paused" }, { inactiveDisposition: "nonlocal-not-read" }]) {
+        const problem = screen.senderProblem({ ...prompt, authorshipVersion: 5, authorship: { actor: "unknown", basis: "invalid-source" } }, options);
+        assert.match(problem.what, /problem in WIRE/);
+        assert.match(problem.why, /When this was saved/);
+        assert.doesNotMatch(problem.next, /recheck|check it again|after you resume|automatically/);
+    }
+});
+
 test("older unclear copies yield to a newer qualified author; current gaps and conflicting authors remain unknown", () => {
     const previous = { authorship: { actor: "user", basis: "host-direct-input" }, authorshipVersion: promptAuthorship.version };
     for (const basis of ["invalid-source", "unsupported-source", "system-source"]) {

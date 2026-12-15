@@ -416,7 +416,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             }
             list.append(definition("Human prompts", "A person sent the prompt."),
                 definition("Agent prompts", "An agent sent the prompt, or Copilot sent it itself: a schedule, automation, autopilot continuation, skill or system message."),
-                definition("WIRE problem", "WIRE couldn't read who sent the prompt. It isn't a third sender: WIRE counts it as a defect, shows why on the card and rechecks it automatically when the original chat is still available."),
+                definition("WIRE problem", "If WIRE can't identify the sender, it counts the prompt in the total but not under Human or Agent. The card explains why. WIRE won't fill in the sender later."),
                 definition("Missing prompt text", "Text availability does not determine authorship. Stored aliases count once."));
         } else if (topic === "tools") {
             list.append(definition("Discovery / preparation", "API, schema or agent lookup, not data-service execution."),

@@ -1282,18 +1282,18 @@ for (const interruption of ["checkpoint-1", "board-saved"]) test(
     for (const file of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(f.app.context.dataDir, file.path))), file.sha256);
 });
 
-test("an already-retained v6 origin gets its sender from the current rule automatically, changing only its sender", async t => {
+test("an already-retained v6 origin and all its saved aliases keep their original sender gaps", async t => {
     const f = await setup(t, "plan-agent");
     await f.app.restart();
-    await f.app.runtime().collector.collectNow();
-    const expected = structuredClone(f.state.evidence);
+    assert.equal((await f.app.runtime().collector.collectNow()).metrics.lastBytesRead, 0);
+    const after = await loadBoardState(f.app.context);
+    assert.deepEqual(after.evidence, f.state.evidence);
     for (const alias of f.target.aliases) {
-        const r = expected.find(record => record.scenarioId === alias.scenarioId);
-        Object.assign(alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index],
-            { authorship: f.target.prompt.authorship, authorshipVersion: promptAuthorship.version });
+        const r = after.evidence.find(record => record.scenarioId === alias.scenarioId);
+        const prompt = alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index];
+        assert.deepEqual([prompt.authorship.actor, prompt.authorshipVersion], ["unknown", 6]);
     }
     assert.notEqual(f.target.prompt.authorship.actor, "unknown");
-    assert.deepEqual((await loadBoardState(f.app.context)).evidence, expected);
     assert.deepEqual(await Promise.all(f.app.sourceFiles.map(file => readFile(file))), f.sourceBytes);
 });
 

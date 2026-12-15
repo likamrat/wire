@@ -10,7 +10,7 @@ import { replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 
 // Iron rule: every prompt is Human or Agent. A prompt whose sender WIRE couldn't read is a WIRE problem, never a third sender.
 const thirdSender = /sender unclear|unclear sender|sender unknown|unknown sender|author unverified|author not verified|unverified prompts/i;
-const problem = "WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.";
+const problem = "WIRE couldn't read who sent this prompt.";
 
 test("no screen or new report can show a third sender; a sender WIRE couldn't read is a WIRE problem", { timeout: 90000 }, async t => {
     // Saved copies from every older rule that left the sender unread, including a legacy record with no sender fields.
@@ -30,6 +30,7 @@ test("no screen or new report can show a third sender; a sender WIRE couldn't re
     const widget = page.locator('[data-breakdown="authors"]');
     assert.deepEqual(await widget.locator(".percentage-legend-row").evaluateAll(nodes => nodes.map(node => node.dataset.promptActor)), ["user", "agent"]);
     await expect(widget.locator(".problem-message")).toContainText("WIRE couldn't read who sent 6 of these prompts.");
+    await expect(widget.locator(".problem-message")).toContainText("Open a card to see why.");
 
     const defect = page.locator('#activityList .activity-card:has(.request-card-author[data-prompt-actor="unknown"])').first();
     await expect(defect.locator(".problem-message")).toContainText(problem);
@@ -37,6 +38,10 @@ test("no screen or new report can show a third sender; a sender WIRE couldn't re
     await expect(page.locator("#contextSidebar .reader-sender-problem")).toContainText(problem);
     await noThirdSender("reader");
     await page.locator("#closeContextSidebar").click();
+    await page.locator("#openChartReference").click();
+    await page.getByRole("button", { name: "Recorded prompt authors", exact: true }).click();
+    await expect(page.locator("#chartReferenceExplanation")).toContainText("counts the prompt in the total but not under Human or Agent");
+    await expect(page.locator("#chartReferenceExplanation")).not.toContainText("recheck");
 
     await page.goto(new URL("/trends?section=charts", app.runtime.url).href);
     await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt authors", exact: true }).click();
@@ -83,7 +88,7 @@ test("Prompt size on Trends and Compare counts a prompt whose sender WIRE couldn
     assert.doesNotMatch(await compare.innerText(), thirdSender);
 });
 
-test("archived and deleted chats are labeled on the card and in the reader; only a deleted chat's unread sender can't be rechecked", { timeout: 90000 }, async t => {
+test("chat status distinguishes new collection from a saved sender gap on the card and in the reader", { timeout: 90000 }, async t => {
     // Three invented copies an older rule couldn't read: one chat is archived in Copilot, one was deleted from it, one is active.
     const copy = (id, chat) => ({ ...fixture(id), sourceSessionId: chat, capturedAt: "2026-10-06T12:00:00.000Z",
         userPrompt: { text: `Invented request ${id}.`, status: "full", sourceEventId: `event-${id}`, sourceTimestamp: "2026-10-06T12:00:00.000Z",
@@ -107,28 +112,28 @@ test("archived and deleted chats are labeled on the card and in the reader; only
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await expect(page.locator("#activityList .activity-card")).toHaveCount(2);
     await expect(card("Invented request active.")).toHaveCount(1);
-    const notCollected = "WIRE no longer collects this chat because Copilot no longer links it to a workspace, so it can't check it again.";
+    const notCollected = "WIRE no longer collects this chat because Copilot no longer links it to a workspace.";
     await expect(card("Invented request unlinked.").locator(".problem-message")).toContainText(notCollected);
     await expect(card("Invented request unlinked.").locator(".problem-message")).not.toContainText("rechecks");
     await updateBoardState(app.context, state => { state.chatVisibility = { archived: true, deleted: true }; state.evidenceRevision++; });
     await page.reload();
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await expect(page.locator("#activityList .activity-card")).toHaveCount(4);
-    const rechecks = "WIRE rechecks it against the original chat automatically while collection is on.";
-    const gone = "This chat was deleted in the Copilot app, so WIRE can't check it again. Nothing in WIRE can change this.";
+    const saved = "WIRE won't fill in the sender later.";
+    const gone = "This chat was deleted in the Copilot app. WIRE keeps the saved record as it is.";
     await expect(card("Invented request archived.").locator(".card-glance-when .chat-state-tag")).toHaveText("Archived chat");
-    await expect(card("Invented request archived.").locator(".problem-message")).toContainText(rechecks);
+    await expect(card("Invented request archived.").locator(".problem-message")).toContainText(saved);
     await expect(card("Invented request deleted.").locator(".card-glance-when .chat-state-tag")).toHaveText("Deleted chat");
     await expect(card("Invented request deleted.").locator(".problem-message")).toContainText(gone);
     await expect(card("Invented request active.").locator(".chat-state-tag")).toHaveCount(0);
-    await expect(card("Invented request active.").locator(".problem-message")).toContainText(rechecks);
+    await expect(card("Invented request active.").locator(".problem-message")).toContainText(saved);
     await expect(page.locator("#activityList")).not.toContainText("unarchive");
     await card("Invented request archived.").locator(".card-glance-when").click();
     const reader = page.locator("#contextSidebar");
     await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Archived chat");
-    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was archived in the Copilot app on Oct 5, 2026. WIRE still collects and rechecks it like any other chat.");
+    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was archived in the Copilot app on Oct 5, 2026. WIRE still checks this chat for new activity.");
     await expect(reader.locator(".reader-section-toggle .reader-chat-state-tag")).toHaveText("Archived chat");
-    await expect(reader.locator(".reader-sender-problem")).toContainText(rechecks);
+    await expect(reader.locator(".reader-sender-problem")).toContainText(saved);
     await page.keyboard.press("Escape");
     await card("Invented request deleted.").locator(".card-glance-when").click();
     await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Deleted chat");
