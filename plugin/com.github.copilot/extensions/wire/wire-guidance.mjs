@@ -392,7 +392,7 @@ export function forAgent(tool, full, input = {}) {
         const { pages, opening, whereLine, chartBlock, chartRequired, wireLink, unreadChats, nextBlock, closingSentence, updateNote, otherParts, hidden, chats, copilotNotes } = sent;
         return { ...(next ? { continueWith: `Read any missing pages of wire_find_failures with the same filters, page ${next} through ${pages.of}. Never repeat a page already requested.` } : { reply: COMPOSE_FIRST }),
             pages, opening, whereLine, chartBlock, chartRequired, parts, otherParts, hidden, updateNote,
-            ...(pages.page === 1 && { chats, copilotNotes, wireLink, ...(!wireLink && { wireUrl: sent.wireUrl }), unreadChats, nextBlock, closingSentence }),
+            ...((pages?.page ?? 1) === 1 && { chats, copilotNotes, wireLink, ...(!wireLink && { wireUrl: sent.wireUrl }), unreadChats, nextBlock, closingSentence }),
             answer: "Use opening, whereLine, chartBlock, then every parts.line and otherParts bullet verbatim across all pages in page order. Keep the numbered requests with their evidence. Give the view link, applicable coverage notes and nextBlock once." };
     }
     return { ...(next ? { continueWith: `Call wire_find_failures with the same input and page ${next} before replying.` } : { reply: COMPOSE_FIRST }),
@@ -1206,6 +1206,7 @@ const guides = {
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
         const after = result.afterProblems;
         const finding = input.qualityAsked ? "WIRE records call outcomes, not whether the answers were right; a follow-up isn't proof of a bad answer."
+            : input.retryAsked && result.repeatLimit ? result.repeatLimit
             : input.retryAsked && after?.sameCallLater && after.sameCallCompletedLater
             ? `The same tool and operation were called again in ${after.sameCallLater} with a problem and a later call completed in ${after.sameCallCompletedLater}; this shows order, not a confirmed retry.`
             : input.followUpAsked && after?.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with a problem; WIRE can't tell whether you repeated the request.` : null;
@@ -1910,7 +1911,8 @@ function afterBlock(input, result) {
         sameCallLater: "The same tool and operation was called again", sameCallCompletedLater: "Called again and completed" };
     const rows = Object.keys(names).filter(key => parsed[key]).map(key => ({ k: names[key], n: Number(parsed[key][1]), count: Number(parsed[key][2]), of: Number(parsed[key][3]) }));
     if (rows.length < 2 || !rows.some(row => row.count)) return null;
-    const again = rows.find(row => row.k === names.sameCallLater) ?? rows[0], wrote = rows.find(row => row.k === names.followUpInRequest);
+    const again = rows.find(row => row.k === names.sameCallLater), wrote = rows.find(row => row.k === names.followUpInRequest);
+    if (!again) return null;
     const spec = { data: { values: rows.map(({ k, n }) => ({ k, n })) }, semantic_types: { k: "Category", n: "Percentage" },
         field_display_names: { k: "After the problem", n: "Share of interactions with a problem (%)" },
         chart_spec: { chartType: "Bar Chart",
@@ -2235,8 +2237,10 @@ function supportIds(item) {
 export function historyOf(facts, ids) {
     const own = facts?.shown?.failures?.find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
     const later = own?.insights?.find(item => item.lead === "Later in this chat");
+    const unknown = facts?.failures?.some(item => item.laterOperationUnknown && ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
     return [...(own?.sentences ?? []).filter(sentence => /WIRE kept/.test(sentence)),
-        later?.text && `${later.lead} (same tool and operation): ${later.text}`].filter(Boolean).join(" ") || null;
+        unknown ? "The tool ran again, but a missing path means WIRE can't tell whether it was the same operation."
+            : later?.text && `${later.lead} (same tool and operation): ${later.text}`].filter(Boolean).join(" ") || null;
 }
 // WIRE's card sentences on the rest of that request, led by its share of the request's calls that completed, so a line about one
 // request carries every WIRE line about it.
@@ -2253,6 +2257,13 @@ export const unrecordedOf = item => {
     const missing = [item.httpStatus == null && status, !item.requestId && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
     return missing.length ? `no ${missing.join(" or ")} recorded` : null;
 };
+
+// Compact pages send only the finished lines, not a duplicate of each group's data.
+export function overviewSizes({ groups, otherGroups = [] }, failed) {
+    const answer = failureAnswer({ groups, otherGroups, totals: { failed } }, null, [], true);
+    return { full: Buffer.byteLength(JSON.stringify(answer.parts.map(({ line }) => ({ line })))),
+        brief: new Map(otherGroups.map((group, i) => [group, Buffer.byteLength(JSON.stringify(answer.otherParts[i])) + 1])) };
+}
 
 // A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
@@ -2322,7 +2333,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
     // itself stays with the completion check, which carries whatever the reply left out.
     const parts = failures.map(item => ({ line: lineOf(item), head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
-    return { answerBlock: block, parts, ...(more && { otherParts: rest.map(brief), more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged, pagedOverview: compact }), mustContain: [...new Set(mustContain)] };
+    return { answerBlock: block, parts, ...(more && { otherParts: rest.map(brief), more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), pagedOverview: compact, mustContain: [...new Set(mustContain)] };
 }
 
 // Why a count's failed calls failed, one line per group, ready to paste: what WIRE recorded word for word, the next step and the

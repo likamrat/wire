@@ -130,7 +130,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     function afterward(problemCalls) {
         const byInteraction = new Map();
         for (const call of problemCalls) byInteraction.set(call.interactionId, [...(byInteraction.get(call.interactionId) ?? []), call]);
-        let followUp = 0, nextSoon = 0, retried = 0, completed = 0;
+        let followUp = 0, nextSoon = 0, retried = 0, completed = 0, unresolved = 0;
         const askedAgain = [];
         for (const [id, own] of byInteraction) {
             const scenario = byId.get(id);
@@ -146,27 +146,33 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             // call. A batched call that named the operation counts as a call to it.
             const firstOf = new Map();
             for (const call of own) { const key = `${call.tool}\n${call.operation}`, at = ms(call.startedAt); if (Number.isFinite(at) && !(firstOf.get(key) <= at)) firstOf.set(key, at); }
-            let again = false, done = false;
+            let again = false, done = false, unknown = false;
             for (const [key, at] of firstOf) {
                 const [tool, operation] = key.split("\n"), op = operation === "null" || operation === "undefined" ? null : operation;
-                const facts = (scenario.failureFacts?.failures ?? []).filter(fact => fact.tool === tool && (fact.operation ?? null) === op && fact.laterInChat);
-                if (facts.length) {
-                    again ||= facts.some(fact => fact.laterInChat.calls > 0);
-                    done ||= facts.some(fact => fact.laterInChat.completed > 0);
+                const toolOnly = !op && ["workiq-ask", "workiq-retrieve", "workiq-search_paths", "workiq-list_agents"].includes(tool);
+                const facts = hidden.size ? [] : (scenario.failureFacts?.failures ?? []).filter(fact => fact.tool === tool && (fact.operation ?? null) === op
+                    && own.some(call => fact.toolCallIds?.includes(call.toolCallId)));
+                unknown ||= facts.some(fact => fact.laterOperationUnknown);
+                if ((op || toolOnly) && facts.some(fact => fact.laterInChat)) {
+                    again ||= facts.some(fact => fact.laterInChat?.calls > 0);
+                    done ||= facts.some(fact => fact.laterInChat?.completed > 0);
                     continue;
                 }
-                const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => call.tool === tool && ms(call.startedAt) > at
-                    && ((call.operation ?? null) === op || (op !== null && call.operation == null && targetsOf(call).some(target => target?.path === op))));
+                const candidates = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => call.tool === tool && ms(call.startedAt) > at);
+                unknown ||= !toolOnly && candidates.some(call => !op || !call.operation && !targetsOf(call).some(target => target?.path));
+                const later = candidates.filter(call => toolOnly || op && (call.operation === op || !call.operation && targetsOf(call).some(target => target?.path === op)));
                 again ||= later.length > 0;
                 done ||= later.some(call => call.outcome === "success");
             }
             if (again) retried++;
             if (done) completed++;
+            if (unknown && !done) unresolved++;
         }
         const interactions = byInteraction.size;
         const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
         // Not enumerable: the per-interaction list goes with the counts without being read as one of them.
-        return Object.defineProperty({ followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: share(retried), sameCallCompletedLater: share(completed) },
+        const matches = count => ({ ...share(count), ...(unresolved && { unresolved }) });
+        return Object.defineProperty({ followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: matches(retried), sameCallCompletedLater: matches(completed) },
             "askedAgain", { value: askedAgain, enumerable: false });
     }
     // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
@@ -176,7 +182,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const facts = [
             how(counts.followUpInRequest) !== null && `you wrote again in the same request${how(counts.followUpInRequest)}`,
             how(counts.nextRequestSoon) !== null && `your next request came within ${REASK_MINUTES} minutes${how(counts.nextRequestSoon)}`,
-            how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
+            counts.sameCallLater.unresolved ? "WIRE can't tell whether later calls used the same operation because a path is missing"
+            : how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
                 : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
         ].filter(Boolean);
         // No lead word of its own ("Afterwards, …"): a case that labels the line would say it twice.
@@ -233,8 +240,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             recorded: reasons,
             afterward: afterwardText(outcomes),
             followedUp: outcomes.followUpInRequest.interactions,
-            recovered: (({ interactions, of }) => ({ interactions, of }))(outcomes.sameCallCompletedLater),
-            retried: (({ interactions, of }) => ({ interactions, of }))(outcomes.sameCallLater),
+            recovered: outcomes.sameCallCompletedLater,
+            retried: outcomes.sameCallLater,
             evidence: own.slice(0, 5).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId, started: call.started,
                 ...(request(call) && { request: request(call) }),
                 wireView: views.request(byId.get(call.interactionId)?.interactionBookmark) })),
@@ -272,6 +279,9 @@ const USER_SIDE = new Set(["access", "sign-in"]);
 function severity(pattern) {
     const { interactions = 0, of = 0 } = pattern.recovered ?? {};
     if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: Work IQ refused the item or asked for sign-in, which is low by WIRE's rule` };
+    if (pattern.recovered?.unresolved) return interactions
+        ? { severity: "medium", severityWhy: "a later call to the same operation completed; other calls have missing paths" }
+        : { severity: "high", severityWhy: "no later completion could be confirmed because an operation path is missing" };
     // Whether it was called again at all, said apart from whether a later call completed: never a retry that didn't happen.
     const again = pattern.retried?.interactions ?? 0;
     if (!interactions) return { severity: "high", severityWhy: !again ? `no later call to the same tool and operation completed; it wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
@@ -426,9 +436,10 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const after = analysis.afterward(items.map(item => item.call));
     // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
     const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
-    const afterPhrases = [retry && [after.sameCallLater.phrase, "had the same tool and operation called again"],
+    const unknown = after.sameCallLater.unresolved;
+    const afterPhrases = [retry && !unknown && [after.sameCallLater.phrase, "had the same tool and operation called again"],
         after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
-        after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
+        !unknown && after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
     const problemLine = `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
     const overall = items.length ? problemLine
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
@@ -451,7 +462,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         ...(qualityAsked ? { ranking: ranked.length ? "These patterns include only requests where you wrote again after the problem." : "No whole pattern matches that follow-up condition." }
             : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, problemLine: `${problemLine}.`, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
-        afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
+        afterProblems: Object.fromEntries(Object.entries(after).filter(([, value]) => !value.unresolved).map(([name, value]) => [name, value.phrase])),
+        ...(unknown && { repeatLimit: "Some later calls lack an operation match because a path is missing. WIRE can't give an exact repeat or completion rate." }),
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
         // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
         ...(retry && items.length && { retryLines: ranked.slice(0, 8).map(pattern => {
@@ -460,7 +472,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             const said = pattern.recorded?.[0]?.recorded, recorded = said && said !== pattern.recordedAs && !NO_REASON.has(said) ? said : null;
             const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id));
             return `- ${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
-                + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
+                + (pattern.retried?.unresolved ? pattern.afterward
+                    : !again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
                 + (recorded ? `. Recorded: "${recorded}"` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + retryEvidence(pattern);
         }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : [],
             ["These counts don't distinguish another call in the same request from one in a later request in that chat. To try again, ask Copilot again in that chat."]).join("\n") }),

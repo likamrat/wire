@@ -2978,7 +2978,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         }
         const limited = guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 }));
         // A busy month's groups come in parts, each part within the budget; together they list every group, each one complete.
-        const partsOf = async input => { const all = [], lines = [], sizes = []; for (let page = 1; page <= 50; page++) {
+        const partsOf = async input => { const all = [], lines = [], sizes = [], start = performance.now(); for (let page = 1; page <= 50; page++) {
             const value = await evidence.findFailures({ ...input, page }), text = (await toolResult("wire_find_failures", { ...input, page }, async () => value)).textResultForLlm;
             const sent = Buffer.byteLength(text), payload = JSON.parse(text);
             sizes.push(sent);
@@ -2987,10 +2987,11 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             assert.ok(sent <= 14 * 1024, `part ${page}: ${sent} bytes is over the 14 KB budget`);
             all.push(...value.groups, ...(value.otherGroups ?? []));
             lines.push(...payload.parts.map(part => part.line), ...(payload.otherParts ?? []));
-            if (!value.pages?.next) return { all, pages: value.pages, lines, sizes }; } };
+            if (!value.pages?.next) return { all, pages: value.pages, lines, sizes, ms: performance.now() - start }; } };
         const { all: every, pages, lines } = await partsOf({ days: 30, limit: 1 });
         const overview = await partsOf({ days: 30, overviewAsked: true });
-        t.diagnostic(`Overview bytes delivered to the agent per page: ${overview.sizes.join(", ")}`);
+        t.diagnostic(`Overview bytes delivered to the agent per page: ${overview.sizes.join(", ")}; offline read and serialization: ${overview.ms.toFixed(1)} ms`);
+        assert.equal(overview.sizes.length, 2, "all 40 compact lines fit in two bounded reads");
         assert.ok(overview.sizes.length > 1 && overview.lines.at(-1).includes("same request"), "shared request references survive paging");
         assert.equal(overview.lines.length, 40);
         assert.deepEqual(overview.all.map(group => [group.tool, group.operation]), every.map(group => [group.tool, group.operation]));
@@ -5056,6 +5057,15 @@ test("called again for a failed call reads WIRE's own fact for that failure; oth
     const batched = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [{ scenarioId: "s2", toolCallId: "c3", sourceSessionId: "chat-1", targets: [{ path: "/y" }] }] } },
         calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
     assert.equal(evalSummary(batched).afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
+    for (const operation of [null, "/other"]) {
+        const unknown = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [] } },
+            calls: [{ ...calls[0], operation: null }, { ...calls[1], operation }], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+        const summary = evalSummary(unknown, { retry: true });
+        assert.equal(summary.afterProblems.sameCallLater, undefined);
+        assert.equal(summary.afterProblems.sameCallCompletedLater, undefined);
+        assert.match(summary.retryLines, /can't tell.*same operation/);
+        assert.doesNotMatch(summary.patterns[0].severityWhy, /no later call|wasn't called again/);
+    }
 });
 test("a failures answer leads with WIRE's own tool-by-reason summary, every share of the same failed calls", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -5619,8 +5629,9 @@ test("a failure group spanning several requests never takes one request's line: 
         assert.match(one, /\[Open in WIRE\]\(http:\/\/[^)]*record=interaction-bookmark-v2-0+1\)/, "each request with its own card");
         assert.match(two, /\[Open in WIRE\]\(http:\/\/[^)]*record=interaction-bookmark-v2-0+2\)/);
         assert.equal(mixed.split("[Open in WIRE]").length - 1, 2, "one link per request, never one request's card for the whole group");
-        // A group from one request is unchanged: its request and its own failure time.
-        assert.match(other, /Request: "Find the budget plan" · written by you .* · Failed at Dec 3, 7:05:00 AM/);
+        assert.match(other, /Request: "Find the budget plan" · same request as .*7:07:00 AM.* · Failed at Dec 3, 7:05:00 AM/);
+        assert.equal(lines.join("\n").match(/written by you/g).length, 2, "the second group does not repeat a shared request's author, model and chat");
+        assert.match(other, /record=interaction-bookmark-v2-0+2\)/);
         const sent = resultData(result.textResultForLlm);
         assert.ok(!sent.groups.find(group => group.count === 3).inRequest, "no one request's completion sentence on a group from several");
         // The single-request group keeps its own card, kind and link, never the hidden request's that reused its call ID.
@@ -5639,6 +5650,19 @@ test("a failure group spanning several requests never takes one request's line: 
         const shared = resultData(overview.textResultForLlm).parts.find(part => part.line.includes("Internal error.")).line;
         assert.equal(shared.match(/\[Open in WIRE\]/g).length, 2);
         assert.match(shared, /6:36:00 AM \(other\).*7:03:00 AM \(Claude Opus 5\.5\).*7:07:00 AM \(Claude Opus 5\.5\)/);
+        for (const id of ["3", "4"]) {
+            rows.push(row(id, "a1", `2026-12-03T08:0${id}:00Z`, 500, "Internal error.", `ref-${id}`));
+            data.scenarios.push(scenario(id, `2026-12-03T08:0${id}:00Z`, `Plan ${id}`, [call("a1", "Internal error.", 500)]));
+        }
+        const multi = await toolResult("wire_find_failures", { overviewAsked: true }, () => evidence.findFailures({ overviewAsked: true }));
+        const expanded = resultData(multi.textResultForLlm).parts[0].line;
+        assert.match(expanded, /4 requests:.*Plan 3.*ref-3.*0+3\).*Plan 4.*ref-4.*0+4\)/);
+        assert.equal(expanded.match(/\[Open in WIRE\]/g).length, 4);
+        data.scenarios[3].failureFacts.failures.push({ toolCallIds: ["different"], message: "Not selected." });
+        data.scenarios[4].failureFacts.failures.push({ toolCallIds: ["different"], message: "Other request only." });
+        rows[rows.length - 2].toolCallId = "different";
+        const detail = await evidence.findFailures({ details: true, limit: 2 });
+        assert.doesNotMatch(JSON.stringify(detail.interactions.find(item => item.interactionId === "4")), /Other request only/);
     } finally { await server.close(); }
 });
 
@@ -5664,6 +5688,11 @@ test("failed calls with the same status but different recorded messages, or none
             { ...rows[1], toolCallId: "f", failureReading: { ...rows[1].failureReading, signalText: "Throttled" } }];
         const signalled = (await evidence.findFailures({ days: 7 })).groups.map(group => [group.count, group.httpStatus]).sort((p, q) => p[1] - q[1]);
         assert.deepEqual(signalled, [[1, 403], [1, 500]], "a group never shows one call's status for another's");
+        data.analytics.calls = [404, 503].map((status, i) => ({ ...rows[i + 2],
+            failureReading: { ...rows[i + 2].failureReading, returned: [{ status }] } }));
+        const entries = (await evidence.findFailures({ days: 7 })).groups;
+        assert.deepEqual(entries.map(group => [group.count, group.returnedStatuses]), [[1, [404]], [1, [503]]]);
+        assert.ok(entries.every(group => group.evidenceUrl?.endsWith(data.scenarios[0].interactionBookmark)), "links don't depend on optional card insights");
     } finally { await server.close(); }
 });
 

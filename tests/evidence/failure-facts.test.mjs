@@ -87,6 +87,20 @@ test("failure insights say what came later in the chat, which names only failed 
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
 });
 
+test("a missing fetch path proves neither a later match nor its absence", () => {
+    const path = { entityUrls: ["/chats/INVENTED/messages"] };
+    const later = (first, next) => buildFailureFacts([chat("sample", "chat-a", [
+        call("failed", "workiq-fetch", "2026-11-10T19:00:00.000Z", 500, serverError, first),
+        call("later", "workiq-fetch", "2026-11-10T19:00:04.000Z", 600, null, next),
+    ])]).get("sample").failures[0];
+    for (const entry of [later({}, {}), later({}, path), later(path, {})]) {
+        assert.equal(entry.laterInChat, null);
+        assert.equal(entry.laterOperationUnknown, true);
+    }
+    assert.equal(later(path, path).laterInChat.completed, 1);
+    assert.equal(later(path, { entityUrls: ["/me/drive"] }).laterInChat.calls, 0);
+});
+
 test("a group's own repeats count as calls made again, the same rule as the agent's eval patterns", () => {
     const results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
     const insight = (records, id, ids) => results.failureInsights(buildFailureFacts(records).get(id), ids, { day }).find(row => row.key === "later").text;
