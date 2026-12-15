@@ -317,9 +317,10 @@ export function createRunFacts() {
         const run = runReading(record);
         if (!run.kept) return { kept: false };
         const unresolved = run.trims.some(trim => trim.scope === "main" && trim.kind === "compaction" && trim.success === null);
-        return { kept: true, complete: run.complete && !unresolved, ending: { kind: run.ending.kind, actor: run.ending.actor, text: run.ending.text },
+        const trimmed = run.trims.some(trim => trim.scope === "main" && (trim.kind === "truncation" || trim.success === true));
+        return { kept: true, complete: run.complete, ending: { kind: run.ending.kind, actor: run.ending.actor, text: run.ending.text },
             endedBy: { actor: run.endedBy.actor, text: run.endedBy.text },
-            trimmedMain: run.trims.some(trim => trim.scope === "main" && (trim.kind === "truncation" || trim.success === true)),
+            trimmedMain: !trimmed && unresolved ? null : trimmed,
             modelSwitched: run.modelSwitches.some(change => change.scope === "main" && change.from !== change.to) };
     }
 
@@ -334,6 +335,8 @@ export function createRunFacts() {
         const interactions = new Map();
         for (const row of calls) if (!interactions.has(row.scenarioId)) interactions.set(row.scenarioId, row.runFacts ?? { kept: false });
         const runs = [...interactions.values()], kept = runs.filter(run => run.kept), complete = kept.filter(run => run.complete);
+        // A pending summary leaves only the trim question open, and only if no other trim succeeded.
+        const knownTrims = complete.filter(run => typeof run.trimmedMain === "boolean");
         const group = (list, key) => [...Map.groupBy(list, key)].sort((a, b) => b[1].length - a[1].length)
             .map(([label, items]) => ({ label, ...share(items.length, list.length) }));
         const agents = calls.filter(row => row.agent?.kept);
@@ -342,7 +345,7 @@ export function createRunFacts() {
             endedBy: group(kept, run => run.endedBy.text),
             // Out of requests read whole, since a trim or switch in an unread part can't be ruled out.
             readWhole: share(complete.length, kept.length),
-            trimmed: share(complete.filter(run => run.trimmedMain).length, complete.length),
+            trimmed: share(knownTrims.filter(run => run.trimmedMain).length, knownTrims.length),
             modelSwitched: share(complete.filter(run => run.modelSwitched).length, complete.length),
             agents: { calls: calls.length, kept: share(agents.length, calls.length),
                 byAgent: group(agents, row => row.agent.scope === "sub-agent" ? `Sub-agent ${row.agent.agentDisplayName ?? row.agent.agentName ?? "(name not kept)"}`

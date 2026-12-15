@@ -133,8 +133,13 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     }
 });
 
-test("unfinished history summaries and sub-agent switches are not completed main-chat changes", async t => {
-    const events = chat().filter(event => event.id !== "trim-end");
+for (const completed of [false, true]) test(`an unresolved summary does not hide a main-chat switch or a prior trim (prior trim: ${completed})`, async t => {
+    const events = chat().filter(event => completed || event.id !== "trim-end");
+    if (completed) {
+        const at = events.findIndex(event => event.id === "t2");
+        events.splice(at, 0, { id: "another-attempt", type: "session.compaction_start", timestamp: events[at].timestamp,
+            data: { compactionAttemptId: "another", trigger: "manual" } });
+    }
     const turn = events.find(event => event.id === "sub-turn");
     events.splice(events.indexOf(turn) + 1, 0, { ...turn, id: "sub-switch", type: "session.model_change",
         data: { previousModel: "old", newModel: "new", previousReasoningEffort: "high", reasoningEffort: "low", source: "agent" } });
@@ -143,8 +148,12 @@ test("unfinished history summaries and sub-agent switches are not completed main
     const snapshot = await currentStatePayload(app.context, state);
     const request = id => snapshot.scenarios.find(record => record.userPrompt.sourceEventId === id).runFactsReading;
     assert.equal(request("p1").historyTrims.complete, false);
-    assert.equal(snapshot.analytics.rows.find(row => row.toolCallId === "call-1").runFacts.trimmedMain, false);
-    assert.doesNotMatch(request("p1").run.trims[0].text, /summarized the chat history/);
+    const main = snapshot.analytics.rows.filter(row => ["call-1", "call-2"].includes(row.toolCallId));
+    const summary = summarizeRunFacts(main);
+    assert.deepEqual([summary.readWhole.count, summary.modelSwitched.count, summary.modelSwitched.of], [1, 1, 1]);
+    assert.deepEqual([summary.trimmed.count, summary.trimmed.of], completed ? [1, 1] : [0, 0]);
+    assert.equal(main[0].runFacts.trimmedMain, completed ? true : null);
+    assert.doesNotMatch(request("p1").run.trims.at(-1).text, /summarized the chat history/);
     const [change] = request("p2").run.modelSwitches;
     assert.deepEqual([change.scope, change.from, change.to, change.effortFrom, change.effortTo], ["sub-agent", "old", "new", "high", "low"]);
     assert.match(change.text, /sub-agent/i);
