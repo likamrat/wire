@@ -2,6 +2,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildSanitizedBundle } from "../../lib/export.mjs";
 import { fixture } from "../support/helpers.mjs";
+import { renderMarkdownReport } from "../../lib/product-report.mjs";
+
+test("two-sender reports distinguish missing and delivery-only evidence from an unreadable message layout", async () => {
+    const records = ["missing-source", "system-source", "invalid-source"].map((basis, i) => {
+        const record = fixture(`sender-${i}`);
+        record.userPrompt.sourceEventId = `event-${i}`;
+        record.userPrompt.authorship = { actor: "unknown", basis, ...(i === 2 && { issue: "body-boundary-v1" }) };
+        record.followUpPrompts = [];
+        return record;
+    });
+    const { snapshot, files } = await buildSanitizedBundle(records, "a".repeat(64), { promptMode: "original", formats: ["html", "markdown"] });
+    for (const report of [files["product-report.html"], files["product-report.md"]]) {
+        assert.match(report, /The saved message does not say whether a person or an agent sent it\./);
+        assert.match(report, /The record shows that Copilot delivered the message, but not who wrote it\./);
+        assert.match(report, /WIRE could not match the original prompt to a supported host message layout\./);
+        assert.match(report, /This table excludes 3 prompts because WIRE couldn't identify the sender\./);
+        assert.doesNotMatch(report, /This is a problem in WIRE|Sender unclear|Author not verified/);
+    }
+    const prior = structuredClone(snapshot);
+    delete prior.presentation.senderVersion;
+    const original = renderMarkdownReport(prior.records, { snapshot: prior });
+    assert.match(original, /Author not verified\. The host did not record the author/);
+    assert.match(original, /Sender unclear/);
+});
 
 for (const provenance of ["human-authored", "coordinator-message", "recorded-user-message-origin-unverified"]) {
     test(`new report prompt captions stay neutral for ${provenance}`, async () => {
@@ -18,9 +42,10 @@ for (const provenance of ["human-authored", "coordinator-message", "recorded-use
         });
         const before = structuredClone(source);
         const bundle = await buildSanitizedBundle([source], "a".repeat(64), { promptMode: "masked", formats: ["html", "json", "markdown"] });
-        for (const artifact of [bundle.previewHtml, bundle.files["product-report.md"]]) {
-            assert.match(artifact, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
-            assert.doesNotMatch(artifact, /Author not verified|Sender unclear/);
+        for (const artifact of [bundle.previewHtml, bundle.files["product-report.html"], bundle.files["product-report.md"]]) {
+            assert.match(artifact, /WIRE couldn(?:'|&#39;)t identify who sent this prompt\. This older record did not retain verifiable author metadata\./);
+            assert.match(artifact, /This table excludes 1 prompt because WIRE couldn't identify the sender\./);
+            assert.doesNotMatch(artifact, /Author not verified|Sender unclear|This is a problem in WIRE/);
             assert.equal(artifact.split("SYNTHETIC_PROMPT_CAPTION").length - 1, 1);
             for (const label of ["Tool 2: query", "Tool 2: filter", "Tool 3: question"]) {
                 assert.ok(artifact.includes(label), `Missing source label: ${label}`);

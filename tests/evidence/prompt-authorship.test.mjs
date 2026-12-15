@@ -833,7 +833,8 @@ test("an existing retained kickoff keeps its saved author, cursors, membership a
     await exports.review("invented-panel", preview.previewId, true);
     const saved = await exports.confirm("invented-panel", preview.previewId, true);
     const frozenFiles = Object.values(saved.bundle.files), frozenBytes = await Promise.all(frozenFiles.map(file => readFile(file)));
-    assert.match(preview.previewHtml, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
+    assert.match(preview.previewHtml, /WIRE couldn(?:'|&#39;)t identify who sent this prompt\./);
+    assert.doesNotMatch(preview.previewHtml, /This is a problem in WIRE/);
     await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context), afterIndex = JSON.parse(await readFile(indexPath, "utf8"));
     assert.deepEqual(after.evidence, before.evidence);
@@ -854,7 +855,8 @@ test("an existing retained kickoff keeps its saved author, cursors, membership a
         { kind: "selected", scenarioIds: [app.cases[0].scenarioId], revision: (await loadBoardState(app.context)).revision });
     const heading = newPreview.previewHtml.match(/<h4\b[^>]*data-prompt-actor="agent"[^>]*>([^]*?)<\/h4>/);
     assert.equal(heading, null);
-    assert.match(newPreview.previewHtml, /WIRE couldn(?:'|&#39;)t read who sent this prompt/);
+    assert.match(newPreview.previewHtml, /WIRE couldn(?:'|&#39;)t identify who sent this prompt\./);
+    assert.doesNotMatch(newPreview.previewHtml, /This is a problem in WIRE/);
 });
 
 test("missing original creator history never invents the legacy kickoff author", async t => {

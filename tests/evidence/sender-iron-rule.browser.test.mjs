@@ -57,7 +57,8 @@ test("no screen or new report can show a third sender; a sender WIRE couldn't re
     const bundle = await buildSanitizedBundle([unread, human], "a".repeat(64), { promptMode: "original", formats: ["html", "markdown"] });
     for (const name of ["product-report.html", "product-report.md"]) {
         assert.doesNotMatch(bundle.files[name], thirdSender, `new ${name}`);
-        assert.match(bundle.files[name], /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
+        assert.match(bundle.files[name], /WIRE couldn(?:'|&#39;)t identify who sent this prompt\. WIRE could not reconcile the recorded origin evidence\./);
+        assert.doesNotMatch(bundle.files[name], /This is a problem in WIRE/);
     }
 });
 
