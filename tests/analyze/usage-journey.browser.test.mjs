@@ -350,6 +350,14 @@ test("a metered zero is a baseline marker, not an invented column, unknown or em
     await expect(chart.locator(".token-zero")).toHaveCount(1);await expect(chart.locator(".token-line")).toHaveCount(0);
     await chart.getByRole("slider").press("ArrowRight");
     await expect(chart.locator(".token-day-value")).toHaveText("Token count unavailable");
+    const figure = page.locator(".analyze-figure-tokens");
+    const day = ago => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+    await page.goto(`${runtime.url}analyze?range=custom&from=${day(2)}&to=${day(2)}`);
+    await expect(figure.locator(".analyze-figure-value")).toHaveText("0");
+    await page.goto(`${runtime.url}analyze?range=custom&from=${day(1)}&to=${day(1)}`);
+    await expect(figure).toContainText("No verified token totals");
+    await expect(figure).not.toContainText("None");
+    await expect(figure.locator(".analyze-figure-value")).toHaveCount(0);
 });
 
 for(const frontend of ["react","bundled"])test(`${frontend}: daily chart readings cannot obscure a hovered point or clip date labels`,async t=>{

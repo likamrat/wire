@@ -1745,7 +1745,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     let refreshHelpVisibility = null;
     function renderSettingsRefresh(connection, model) {
         const host = $("freshActivity"), help = $("freshHelp");
-        const labelled = connection;
+        const labelled = connection || workspaceState.route.view === "collection-status";
         const storedOnly = refreshUsesStoredRecovery(model);
         const canAcquire = Boolean(collection?.config?.approved);
         for (const [id, originalText] of [["checkActivity", "Refresh"], ["refreshBtn", "Read stored activity"]]) {
@@ -1761,7 +1761,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ux.tooltip(control, labelled ? "" : text);
             control.classList.toggle("icon-only", !labelled);
             control.classList.toggle("quiet", !labelled);
-            control.classList.toggle("primary", labelled && id === "checkActivity" && !storedOnly
+            control.classList.toggle("primary", connection && id === "checkActivity" && !storedOnly
                 && canAcquire);
         }
         function checkedScope(check) {
@@ -5562,7 +5562,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         figures.push(why);
         // Tokens: the same verified totals as Token usage, split into what was read from cache, new input and output,
         // each as a share of all recorded tokens, with one way to read the heaviest interactions first.
-        const tokens = figure("tokens", "Tokens", usage.metered ? compact.format(usage.total) : "None", usage.metered ? `${format.format(usage.total)} tokens` : null);
+        const tokens = figure("tokens", "Tokens", usage.metered ? compact.format(usage.total) : null, usage.metered ? `${format.format(usage.total)} tokens` : null);
         if (usage.metered) {
             const line = (label, value, cue) => {
                 const node = el("p", "analyze-figure-line"), name = el("span", "analyze-figure-name");
@@ -10238,8 +10238,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (host.querySelector(".fresh-controls").lastElementChild !== $("freshResult")) {
             host.querySelector(".fresh-controls").append($("freshResult"));
         }
-        $("freshHeading").hidden = !contextual;
-        setText($("freshHeading"), connection ? "One-time check" : "Recorded activity");
+        $("freshHeading").hidden = !connection;
+        setText($("freshHeading"), "One-time check");
         const globalRecovery = !$("message").hidden && $("message").querySelector("[data-stored-refresh-retry]");
         const attention = ["checking", "applying", "waiting", "not-run"].includes(model.phase) || model.recovery
             || refreshOwnsReadFailure() || !globalRecovery && (["error", "unconfirmed"].includes(model.phase) || collectionReadError || workspaceState.stale && !workspaceState.loading);
@@ -10269,7 +10269,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const control = $("checkActivity");
         if (control.lastChild?.nodeType === Node.TEXT_NODE) control.lastChild.textContent = "Refresh";
         ux.pending(control, model.phase === "checking" || model.phase === "applying" && (Boolean(model.check) || !approved || Boolean(model.recovery)));
-        setText($("freshHelp").querySelector("summary"), connection ? "About Refresh" : "Update details");
+        setText($("freshHelp").querySelector("summary"), "About Refresh");
         const completed = ["complete", "partial"].includes(model.phase) && Boolean(model.check);
         setText($("freshChecked"), completed ? `Checked ${freshness(model.check.completedAt)}` : "");
         $("freshChecked").hidden = !completed;
@@ -10441,8 +10441,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (view.action) { setText(statusAction, view.action.label); statusAction.href = view.action.href; }
         $("collectionSourceLink").hidden = view.action?.href === "/settings?section=connection&setting=source";
         $("collectionHistoryLink").hidden = false;
-        for (const id of ["collectionTimes", "collectionCoverageCounts", "collectionIssues", "collectionSetup"]) $(id).hidden = false;
-        setText($("collectionChecked"), status.lastCheckedAt ? `Last checked ${freshness(status.lastCheckedAt)}` : "Not checked yet");
+        for (const id of ["collectionIssues", "collectionSetup"]) $(id).hidden = false;
+        $("collectionTimes").hidden = !status.lastCheckedAt && !status.lastNewDataAt;
+        $("collectionChecked").hidden = !status.lastCheckedAt;
+        setText($("collectionChecked"), status.lastCheckedAt ? `Last checked ${freshness(status.lastCheckedAt)}` : "");
         setText($("collectionNewActivity"), status.lastNewDataAt ? `Last new evidence ${freshness(status.lastNewDataAt)}` : "No new evidence collected yet");
         ux.tooltip($("collectionChecked"), status.lastCheckedAt ? `Last local check: ${timestamp(status.lastCheckedAt)}` : "");
         $("collectionChecked").tabIndex = status.lastCheckedAt ? 0 : -1;
@@ -10470,6 +10472,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("collectionExactTimes"), status.config
             ? `Read new history every ${count(status.cadence?.pollSeconds)} seconds; discover chats every ${count(status.cadence?.reconciliationSeconds ?? 30)} seconds; refresh this view every ${count(status.cadence?.browserPollSeconds ?? 5)} seconds.`
             : "Not configured.");
+        // Chat history already names an unchecked source. Keep actual gap and pending information visible.
+        $("collectionCoverageCounts").hidden = !status.lastCheckedAt && !unavailable && !limited && !c?.pending;
         setText($("collectionCoverageCounts"), c && status.lastCheckedAt
             ? `${status.error || ["error", "stopped", "disconnected"].includes(status.state) ? "Last known coverage: " : ""}${count(c.readable)} of ${count(c.eligible)} eligible chats have readable history.`
             : "History coverage is not available until a check completes.");

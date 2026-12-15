@@ -19,7 +19,7 @@ export const pageDefaultSpecs = {
             ["time", "outcomes", "interactions", "tools", "services", "models", "authors"]],
         choices: [["time", "Work IQ tool calls over time"], ["outcomes", "Tool call results"], ["usage", "Token usage"], ["interactions", "Interactions"],
             ["tools", "Work IQ tool calls"], ["services", "Services and operations"], ["models", "Response models"], ["authors", "Prompt authors"]] },
-    trendChart: { id: "defaultTrendChart", label: "Default trend chart", help: "Choose the chart to show on a fresh visit.", initial: "problems",
+    trendChart: { id: "defaultTrendChart", label: "Default trend chart", initial: "problems",
         choices: [["problems", "Errors &amp; failures"], ["rhythm", "Tool calls"], ["tools", "Tool usage"], ["services", "Services"], ["timing", "Call duration"], ["authors", "Prompt authors"], ["prompt-size", "Prompt size"], ["models", "Response models"], ["usage", "Token usage"]] },
     reportFormats: { id: "defaultReportFormats", label: "Default formats", help: "Choose at least one.", initial: ["html"],
         choices: [["html", "HTML"], ["pdf", "PDF"], ["markdown", "Markdown"], ["json", "JSON"]] },
@@ -177,7 +177,8 @@ function layoutPreview() {
 
 export function defaultField(key, icons) {
     const { id, label, choices, initial, help } = pageDefaultSpecs[key];
-    const described = `${id}Help ${id}Status`, hint = `<p class="settings-help" id="${id}Help">${help}</p>`;
+    const described = help ? `${id}Help ${id}Status` : `${id}Status`;
+    const hint = help ? `<p class="settings-help" id="${id}Help">${help}</p>` : "";
     const status = `<p class="settings-help" role="status" id="${id}Status" hidden></p>`;
     if (pageDefaultSpecs[key].ordered) return `<fieldset class="page-default-field analyze-layout-field" id="${id}" tabindex="-1" aria-describedby="${described}">
       <legend>${label}</legend>${hint}<div class="analyze-layout-editor"><ol>${choices.map(([k, name]) => `<li data-section="${k}"><div><span>${name}</span>

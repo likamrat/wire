@@ -204,7 +204,7 @@ export const settingsMarkup = `
     </section>
   </div>
   ${pageSettings("analyze", "Analyze", "Arrange your homepage and choose the defaults for Analyze.", ["analyzeLayout", "analyzeRange", "analyzeSort", "guideStart", "cardHideDuration"])}
-  ${pageSettings("trends", "Trends", "Set the chart Trends opens by default.", ["trendChart"])}
+  ${pageSettings("trends", "Trends", "Direct links open the chart they point to, regardless of this default.", ["trendChart"])}
   ${pageSettings("reports", "Reports", "Set defaults for new reports. Existing drafts and saved files stay as they are.", ["reportFormats", "reportPeriod"])}
   ${pageSettings("compare", "Compare", "Set the default period length for new comparisons.", ["compareDays"])}
   </div>
