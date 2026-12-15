@@ -106,7 +106,7 @@ export function createCopilotFacts() {
         // Beside the text the call put in the chat: the original size Copilot recorded belongs to the file, never the chat.
         fileResult: reading => `the full result${sizeText(reading.originalBytes) ? ` (${sizeText(reading.originalBytes)})` : ""} went to a file`,
         // One level deeper: why, and why it matters.
-        whyFile: reading => `Copilot puts results over ${sizeText(reading.largeResultLimitBytes) ?? "its size limit"} in a file instead of in the chat. When that happens, the AI sometimes fetches the same data again.`,
+        whyFile: reading => `Copilot puts results over ${sizeText(reading.largeResultLimitBytes) ?? "its size limit"} in a file instead of in the chat.`,
         chatFullness: reading => Number.isSafeInteger(reading.contextTokens) && Number.isSafeInteger(reading.contextTokenLimit) && reading.contextTokenLimit > 0
             ? `${(reading.contextTokens / reading.contextTokenLimit * 100).toFixed(1)}% (${reading.contextTokens.toLocaleString("en-US")} of ${reading.contextTokenLimit.toLocaleString("en-US")} tokens) when this call finished`
             : null,

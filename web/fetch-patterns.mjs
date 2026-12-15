@@ -131,12 +131,13 @@ export function createFetchPatterns() {
             "not-kept": "Not kept: WIRE saved this call before it kept page information",
         },
         repeat: {
-            "next-page": "Next page: follows the next-page link from an earlier call to the same operation",
+            "next-page": "Next page: the earlier result pointed to another page and this call asked for one",
             "same-request": "Fetched again: the same request as an earlier call in this request, not a next page",
             "changed-request": "Fetched again: the same operation as an earlier call, with different details, not a next page",
             "same-page": "Fetched again: the same page an earlier call already fetched",
             "marker-unavailable": "Can't tell whether this is the next page: the earlier call's page information wasn't available",
             "no-next-page-marker": "Asked for another page, but the earlier call's result had no next page",
+            "completion-unknown": "Can't tell whether this is the next page: the earlier call's completion time was not recorded",
             overlapping: "Asked for another page before the earlier call had finished",
         },
         afterLargeResult: "Came after an earlier call to the same operation whose result was too large and went to a file",
@@ -159,23 +160,23 @@ export function createFetchPatterns() {
             const earlier = item.start === null ? [] : calls.slice(0, position).filter(other => other.start !== null && sameOperation(other, item));
             let repeat = null;
             if (earlier.length) {
-                const previous = earlier.at(-1);
-                const exact = earlier.some(other => other.shape.exact === item.shape.exact);
+                const exact = earlier.findLast(other => other.shape.exact === item.shape.exact);
+                const previous = exact ?? earlier.at(-1);
                 let kind, basis;
                 if (!item.shape.page) [kind, basis] = ["fetched-again", exact ? "same-request" : "changed-request"];
                 else if (exact) [kind, basis] = ["fetched-again", "same-page"];
                 else {
                     const marker = nextPageOf(previous.call).status;
-                    if (marker === "present" && previous.end !== null && previous.end <= item.start) [kind, basis] = ["next-page", "next-page"];
+                    if (marker === "present" && previous.end === null) [kind, basis] = ["unclear", "completion-unknown"];
+                    else if (marker === "present" && previous.end <= item.start) [kind, basis] = ["next-page", "next-page"];
                     else if (marker === "present") [kind, basis] = ["unclear", "overlapping"];
                     else if (marker === "absent") [kind, basis] = ["unclear", "no-next-page-marker"];
                     else [kind, basis] = ["unclear", "marker-unavailable"];
                 }
-                const before = earlier.filter(other => other.end !== null && other.end <= item.start);
-                const large = kind === "next-page" ? null : before.filter(other => savedToFile(other.call)).at(-1) ?? null;
-                const firstDone = Math.min(...before.map(other => other.end));
-                const trim = kind === "next-page" || !before.length ? null
-                    : mainTrims.filter(event => time(event.at) >= firstDone && time(event.at) <= item.start).at(-1) ?? null;
+                // A file has its own call ID. A trim described as "between" refers to the linked pair.
+                const large = kind === "next-page" ? null : earlier.findLast(other => other.end !== null && other.end <= item.start && savedToFile(other.call));
+                const trim = kind === "next-page" || previous.end === null ? null
+                    : mainTrims.findLast(event => time(event.at) >= previous.end && time(event.at) <= item.start);
                 repeat = { of: previous.call.toolCallId, kind, basis,
                     ...(basis === "marker-unavailable" ? { earlierPage: nextPageOf(previous.call) } : {}),
                     afterLargeResult: large ? large.call.toolCallId : null,
