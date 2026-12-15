@@ -3,7 +3,9 @@ import test from "node:test";
 import { addedSources, recordedUsage } from "../../lib/interaction-usage.mjs";
 import { errorDiagnostic } from "../../lib/failure-details.mjs";
 import { STEERING_FOLLOW_UP } from "../../lib/history.mjs";
+import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
+import { createRequestContext } from "../../web/request-context.mjs";
 import { recordedResponseTiming } from "../../lib/response-timing.mjs";
 import { createRequestTiming } from "../../web/request-timing.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
@@ -71,6 +73,68 @@ test("the permitted prompt read keeps each sender separate and withholds hidden 
     const selected = snapshot.scenarios.find(r => r.scenarioId === "visible");
     selected.chatOrigin = "cli-wsl";
     assert.equal((await read()).prompt, null, "qualified and legacy copies in the same source still overlap");
+});
+
+test("the permitted read agrees with the reader on one exact visible sender without changing the later message's relation", async t => {
+    const selected = fixture("selected"), other = fixture("other");
+    selected.userPrompt = { ...selected.userPrompt, sourceEventId: "root", sourceTimestamp: "2026-10-01T10:00:00Z" };
+    const later = { sourceEventId: "later", sourceTimestamp: "2026-10-01T10:00:01Z", text: "  Just Monday.\n", status: "full",
+        provenance: "recorded-user-message-origin-unverified", association: STEERING_FOLLOW_UP };
+    selected.followUpPrompts = [later];
+    other.userPrompt = { ...later, association: undefined, authorship: { actor: "agent", basis: "host-system" } };
+    const { context } = await privateFixture(t, [selected, other]);
+    const snapshot = await currentStatePayload(context);
+    const anchor = snapshot.scenarios.find(r => r.scenarioId === "selected"), donor = snapshot.scenarios.find(r => r.scenarioId === "other");
+    const reader = createRequestContext();
+    const read = async (records, hidden = []) => {
+        const input = { interactionId: "selected" };
+        const evidence = cardEvidence({ ...snapshot, scenarios: [anchor, ...records] }, hidden);
+        const answer = await toolResult("wire_get_prompt_text", input, () => evidence.promptText(input));
+        assert.doesNotMatch(answer.textResultForLlm, /SYNTHETIC_PRIVATE_FOLLOWUP|private donor|sourceEventId|host-system|senderReading|cardVisibilityRef/);
+        return JSON.parse(answer.textResultForLlm);
+    };
+    const compare = async (records, expected) => {
+        const message = reader.select([anchor, ...records], "selected", { authorship: promptAuthorship, hidden: new Set() })
+            .messages.find(item => item.source.sourceEventId === "later").source;
+        assert.equal(promptAuthorship.read(message).actor, expected);
+        const { followUps, contextMessages } = await read(records);
+        assert.equal(contextMessages.length, 0);
+        assert.equal(followUps[0].requestRelation, "same-request");
+        assert.equal(followUps[0].text, later.text);
+        assert.equal(followUps[0].sender, expected === "agent" ? "Agent" : null);
+        if (expected === "agent") assert.equal(followUps[0].senderReason, promptAuthorship.senderNote(message));
+    };
+    await compare([donor], "agent");
+    const copy = { ...donor, userPrompt: { ...selected.userPrompt, sourceEventId: "different", text: "private donor" },
+        followUpPrompts: [{ ...donor.userPrompt, requestRelation: "next-message", senderReading: donor.promptSender }] };
+    await compare([copy], "agent");
+    for (const records of [[], [donor, { ...copy, scenarioId: "duplicate" }], [{ ...donor, sourceSessionId: "different" }],
+        [{ ...donor, sourceHost: "copilot-app-chat" }], [{ ...donor, chatOrigin: "cli-wsl" }], [{ ...donor, sourceOrigin: "cli-windows" }],
+        ...[{ text: later.text.trim() }, { status: "partial" }, { sourceTimestamp: "2026-10-01T10:00:02Z" },
+            { sourceEventId: "different" }, { capture: { conflict: true } }, { capture: { reason: "ambiguous-link" } },
+            { requestRelation: "conflicting" }, { authorship: { actor: "unknown", basis: "conflicting-source" } }]
+            .map(change => [{ ...donor, userPrompt: { ...donor.userPrompt, ...change } }])]) {
+        await compare(records, "unknown");
+    }
+    for (const hidden of [donor, copy]) assert.deepEqual((await read([hidden], [hidden.cardVisibilityRef])).followUps, []);
+    const ordinary = await cardEvidence(snapshot).getInteraction({ interactionId: "selected" });
+    assert.doesNotMatch(JSON.stringify(ordinary), /Just Monday|Copilot sent this message itself/);
+    const [own] = anchor.followUpPrompts;
+    assert.equal(own.authorship, undefined);
+    anchor.followUpPrompts.push({ ...own });
+    await compare([donor], "unknown");
+    anchor.followUpPrompts.pop();
+    own.requestRelation = "next-message";
+    const next = await read([donor]);
+    assert.equal(next.followUps.length, 0);
+    assert.equal(next.contextMessages[0].sender, "Agent");
+    assert.equal(next.contextMessages[0].requestRelation, "next-message");
+    own.requestRelation = "same-request";
+    own.authorship = { actor: "unknown", basis: "conflicting-source" };
+    await compare([donor], "unknown");
+    own.authorship = { actor: "user", basis: "source-user" };
+    own.senderReading = { sender: "Human", senderReason: promptAuthorship.senderNote(own) };
+    assert.equal((await read([donor])).followUps[0].sender, "Human");
 });
 
 test("request context separates measured text, the card clock and the chat's state without exposing prompt text", async t => {

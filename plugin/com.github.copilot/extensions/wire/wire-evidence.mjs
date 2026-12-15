@@ -1266,6 +1266,35 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         }
         return message => Boolean(chat && message?.sourceEventId && !events.has(message.sourceEventId));
     }
+    // The standalone plugin can't import web/request-context.mjs. Match its select/sameMessage
+    // boundary only for a permitted, visible later message. Use the host's own sender reading.
+    function laterSender(data, scenario, message) {
+        const own = message.senderReading, id = message.sourceEventId;
+        const disputed = item => item.capture?.conflict || item.capture?.reason === "ambiguous-link" || item.requestRelation === "conflicting";
+        if (message.authorship !== undefined || message.provenance !== "recorded-user-message-origin-unverified"
+            || typeof scenario.sourceSessionId !== "string" || !scenario.sourceSessionId || !scenario.chatOrigin || !chatOrigin(scenario)
+            || typeof id !== "string" || !id
+            || message.status !== "full" || typeof message.text !== "string" || disputed(message)
+            || typeof message.sourceTimestamp !== "string" || !Number.isFinite(Date.parse(message.sourceTimestamp))
+            || scenario.followUpPrompts.some(item => item !== message && item.sourceEventId === id)) return own;
+
+        let match;
+        for (const other of data.scenarios) {
+            if (other.scenarioId === scenario.scenarioId || other.sourceSessionId !== scenario.sourceSessionId
+                || other.sourceHost !== scenario.sourceHost || other.chatOrigin !== scenario.chatOrigin
+                || (other.sourceOrigin ?? "app") !== (scenario.sourceOrigin ?? "app")) continue;
+            for (const copy of [other.userPrompt, ...(other.followUpPrompts ?? [])]) {
+                if (copy?.sourceEventId !== id) continue;
+                if (match || copy.status !== "full" || copy.text !== message.text || copy.sourceTimestamp !== message.sourceTimestamp
+                    || disputed(copy) || !copy.authorship) return own;
+                const reading = copy === other.userPrompt ? other.promptSender : copy.senderReading;
+                if (!(reading?.sender === "Human" && copy.authorship.actor === "user"
+                    || reading?.sender === "Agent" && copy.authorship.actor === "agent")) return own;
+                match = reading;
+            }
+        }
+        return match ?? own;
+    }
     // One read of a period for eval patterns. Pattern ids depend only on the period, so a save can find them again.
     async function evalRead({ days, from, to }) {
         const context = timeContext();
@@ -2111,7 +2140,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 sender: reading?.sender ?? null, senderReason: reading?.senderReason ?? null });
             const root = scenario.userPrompt?.text && visible(scenario.userPrompt) ? prompt(scenario.userPrompt, scenario.promptSender) : null;
             const messages = (scenario.followUpPrompts ?? []).filter(item => item?.text && visible(item)).map(item => ({
-                ...prompt(item, item.senderReading), requestRelation: item.requestRelation ?? "unknown",
+                ...prompt(item, laterSender(snapshot.data, scenario, item)), requestRelation: item.requestRelation ?? "unknown",
             }));
             return {
                 interactionId,
