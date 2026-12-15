@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { createLauncher, findWindowsHost, followRunningHost, relinkToInstalled } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
+import { createLauncher, findWindowsHost, followRunningHost, relinkToInstalled, verifyTestShortcuts } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
 async function hosts(t, port = 4123) {
@@ -152,8 +152,10 @@ function shortcutWriter(owner, links, state) {
                 }
                 $links[$item.Name] = $item
             }
-            $generation = [guid]::NewGuid().ToString('N')
-            [IO.File]::WriteAllText($env:TEST_OWNER, $generation)
+            if ($env:TEST_OWNER) {
+                $generation = [guid]::NewGuid().ToString('N')
+                [IO.File]::WriteAllText($env:TEST_OWNER, $generation)
+            }
             if ($env:TEST_OWNED -eq 'yes') { $claim = [IO.File]::Open($env:TEST_OWNER, 'Open', 'ReadWrite', 'Read') }
             if ($env:TEST_READY -eq 'yes') {
                 $signal = [Threading.EventWaitHandle]::new($true, 'ManualReset', "Local\\WIRE-$generation-ready")
@@ -165,7 +167,7 @@ function shortcutWriter(owner, links, state) {
                 if ($claim) { $claim.Dispose() }
             }`;
         const result = await promisify(execFile)(file, ["-NoProfile", "-NonInteractive", "-Command", script], {
-            ...options, env: { ...options.env, TEST_OWNER: path.join(path.dirname(owner), "owner"),
+            ...options, env: { ...options.env, TEST_OWNER: owner ? path.join(path.dirname(owner), "owner") : "",
                 TEST_READY: ready ? "yes" : "no", TEST_OWNED: owned ? "yes" : "no",
                 TEST_REMOVED: removed ? "yes" : "no", TEST_DENIED: denied ? "yes" : "no",
                 TEST_LINKS: JSON.stringify(links.map(([TargetPath, Arguments], i) => ({ Name: `link${i}`, TargetPath, Arguments, WorkingDirectory: "", IconLocation: "" }))) },
@@ -174,6 +176,43 @@ function shortcutWriter(owner, links, state) {
         return result;
     };
 }
+
+test("test enrollment only inventories existing matching Windows shortcuts, before any host is running", { skip: process.platform !== "win32" }, async t => {
+    const { root, appData, port, add, installed } = await hosts(t);
+    const binding = { port, root: path.join(root, "installation"), store: path.join(root, "data") };
+    const original = await add("original"), other = await add("other", { store: path.join(root, "other") });
+    const dev = await add("dev", { developmentMain: true });
+    const prior = await add("prior", { installed: true, quietStart: true, node: "C:\\Node\\node.exe", git: "C:\\Git\\git.exe",
+        testBuild: { version: "1.2.3-test.1", stamp: "a".repeat(40), commit: "b".repeat(40), slot: "11111111-2222-4333-8444-555555555555" } });
+    const links = [[original, ""], [installed, "stop"], [dev, ""], [other, "stop"], [installed, "start-quiet"]];
+    const exec = shortcutWriter(null, links, () => ({ denied: true }));
+    const verify = (run = exec) => verifyTestShortcuts(binding, { appData, folders: [{ path: root, depth: 0 }], exec: run });
+    const both = { verified: true, start: true, stop: true };
+    assert.deepEqual(await verify(), both, "a Save would be denied");
+    links[0][0] = prior;
+    assert.deepEqual(await verify(), both, "a prior test registration is eligible");
+    links.shift();
+    assert.deepEqual((await verify()).missing, ["start"]);
+    links.shift();
+    assert.deepEqual((await verify()).missing, ["start", "stop"]);
+    assert.deepEqual(links, [[dev, ""], [other, "stop"], [installed, "start-quiet"]]);
+    const partial = await verify(async () => ({ stdout: "WIRE-VERIFIED: start\n" }));
+    assert.equal(partial.verified, false);
+    assert.equal(partial.missing, undefined);
+    assert.deepEqual(await verify(async () => { throw new Error("inventory unavailable"); }), partial);
+    let checked = 0;
+    const unexpected = async () => { checked++; return { stdout: "" }; };
+    for (const fields of [{ port: port + 1 }, { root: path.join(root, "other") }]) {
+        await add("conflicting", { ...fields, store: binding.store.toUpperCase() });
+        const conflict = await verify(unexpected);
+        assert.equal(conflict.verified, false);
+        assert.equal(conflict.missing, undefined);
+        assert.match(conflict.message, /same data folder/);
+    }
+    await writeFile(path.join(root, "WIRE", "WindowsHost", "conflicting", "binding.json"), "{");
+    assert.deepEqual(await verify(unexpected), partial);
+    assert.equal(checked, 0, "no inventory after a conflicting or unreadable registration");
+});
 
 test("a ready enrolled host verifies Start and Stop, including already moved entries, without creating missing links", { skip: process.platform !== "win32" }, async t => {
     const { root, appData, port, add, installed } = await hosts(t);

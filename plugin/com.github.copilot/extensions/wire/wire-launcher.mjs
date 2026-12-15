@@ -84,15 +84,20 @@ export function testRegistration(records, selected) {
     const tests = candidates.filter(row => row === selected || sameInstallation(row.binding, selected.binding))
         .sort((a, b) => b.registered - a.registered);
     if (!tests.length) return null;
-    const [latest, other] = tests, b = latest.binding, test = b.testBuild;
-    if (other?.registered === latest.registered || b.installed !== true || b.developmentMain || !test
+    const [latest, other] = tests;
+    return other?.registered === latest.registered || !validTestBinding(latest.binding) ? { problem: invalidTest } : latest;
+}
+
+function validTestBinding(b) {
+    const test = b.testBuild;
+    if (b.installed !== true || b.developmentMain || !test
         || typeof test.version !== "string" || !/^\d+\.\d+\.\d+-test\.[1-9]\d*$/.test(test.version)
         || !validHash(test.stamp) || !validHash(test.commit) || typeof test.slot !== "string"
         || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(test.slot)
         || ![b.root, b.store, b.git, b.node].every(windowsPath) || path.win32.basename(b.git).toLowerCase() !== "git.exe"
         || path.win32.basename(b.node).toLowerCase() !== "node.exe" || b.copilot !== undefined && typeof b.copilot !== "boolean"
-        || b.launcher !== undefined && b.launcher !== "node" || b.launcher !== "node" && b.quietStart !== true) return { problem: invalidTest };
-    return latest;
+        || b.launcher !== undefined && b.launcher !== "node" || b.launcher !== "node" && b.quietStart !== true) return false;
+    return true;
 }
 
 // Test enrollment wins within one installation, even when its executable is blocked. Never
@@ -209,6 +214,72 @@ async function replacedHosts(host, appData) {
     return replaced;
 }
 
+const shortcutFolders = () => [{ path: process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs") : null, depth: 2 },
+    { desktop: true, depth: 0 }];
+const unverifiedEntries = { verified: false, message: "WIRE couldn't verify both Start WIRE and Stop WIRE shortcuts. Check the Windows launcher before using either shortcut." };
+
+function shortcutInventory(lines, host) {
+    if (!lines.includes("WIRE-INVENTORY-COMPLETE")) return unverifiedEntries;
+    const missing = ["start", "stop"].filter(verb => !lines.includes(`WIRE-VERIFIED: ${verb}`));
+    if (!missing.length) return { verified: true, ...(host && { host }), start: true, stop: true };
+    const what = missing.length === 2 ? "Start WIRE and Stop WIRE shortcuts are" : `${missing[0] === "start" ? "Start" : "Stop"} WIRE shortcut is`;
+    return { verified: false, missing, message: `The ${what} missing for this installation. If you need shortcuts, ask the person who set up WIRE to restore them.` };
+}
+
+// Before enrollment no host need be running. Keep this read separate from the shortcut writer.
+const INVENTORY = `$ErrorActionPreference = 'Stop'
+$job = $env:WIRE_INVENTORY | ConvertFrom-Json
+$shell = New-Object -ComObject WScript.Shell
+foreach ($folder in $job.folders) {
+    $place = if ($folder.desktop) { [Environment]::GetFolderPath('Desktop') } else { $folder.path }
+    if (!$place -or !(Test-Path -LiteralPath $place)) { throw 'Shortcut location unavailable.' }
+    foreach ($file in Get-ChildItem -LiteralPath $place -Filter *.lnk -File -Recurse -Depth $folder.depth -ErrorAction Stop) {
+        $s = $shell.CreateShortcut($file.FullName)
+        if (!(Test-Path -LiteralPath $file.FullName -PathType Leaf)) { throw 'Shortcut changed during verification.' }
+        if ($job.targets -inotcontains $s.TargetPath) { continue }
+        $verb = ([string]$s.Arguments).Trim()
+        if (!$verb) { "WIRE-VERIFIED: start" }
+        if ($verb -ceq 'stop') { "WIRE-VERIFIED: stop" }
+    }
+}
+"WIRE-INVENTORY-COMPLETE"`;
+
+export async function verifyTestShortcuts(binding, { appData, folders = shortcutFolders(), exec = run } = {}) {
+    if (process.platform !== "win32" || !windowsPath(binding?.root) || !windowsPath(binding.store) || binding.developmentMain
+        || !Number.isInteger(binding.port) || binding.port < 1 || binding.port > 65535 || !folders?.length) return unverifiedEntries;
+    if (appData === undefined) appData = await localAppData();
+    if (!windowsPath(appData?.windows) || !windowsPath(appData.local)) return unverifiedEntries;
+    const base = path.join(appData.local, "WIRE", "WindowsHost"), targets = [];
+    try {
+        for (const entry of await readdir(base, { withFileTypes: true })) {
+            const name = entry.name;
+            if (name.startsWith("install-") || entry.isFile()) continue;
+            const home = path.join(base, name), file = path.join(home, "binding.json");
+            if (!entry.isDirectory() || !(await lstat(file)).isFile()) return unverifiedEntries;
+            const registered = JSON.parse(await readFile(file, "utf8"));
+            if (!windowsPath(registered?.store)) return unverifiedEntries;
+            if (path.win32.relative(registered.store, binding.store)) continue;
+            if (!windowsPath(registered.root) || path.win32.relative(registered.root, binding.root) || registered.port !== binding.port)
+                return { verified: false, message: "Another WIRE installation or port uses the same data folder. Check the Windows launcher registrations before enrolling this installation." };
+            if (registered.developmentMain || registered.launcher === "node") continue;
+            if (registered.launcher !== undefined || typeof registered.installed !== "boolean"
+                || Object.hasOwn(registered, "testBuild") && !validTestBinding(registered)) return unverifiedEntries;
+            if (!(await lstat(path.join(home, "WIRE.exe"))).isFile()) return unverifiedEntries;
+            targets.push(path.win32.join(appData.windows, "WIRE", "WindowsHost", name, "WIRE.exe"));
+        }
+    } catch (error) {
+        if (error instanceof SyntaxError || error.code !== undefined) return unverifiedEntries;
+        throw error;
+    }
+    if (!targets.length) return unverifiedEntries;
+    let result;
+    try {
+        result = await exec("powershell.exe", [...POWERSHELL, INVENTORY], { windowsHide: true, timeout: 60000,
+            env: { ...process.env, WIRE_INVENTORY: JSON.stringify({ targets, folders }) } });
+    } catch { return unverifiedEntries; }
+    return typeof result?.stdout === "string" ? shortcutInventory(result.stdout.split(/\r?\n/)) : unverifiedEntries;
+}
+
 // Rewrites every shortcut to a replaced host's WIRE.exe so it starts this host's instead, keeping its name, place, arguments
 // (none to start, stop to stop) and description. Looks wherever people open WIRE outside Copilot: the Start menu, with
 // setup's WIRE folder and the Startup folder, and the desktop, where WIRE's own instructions suggest making them by hand.
@@ -319,10 +390,7 @@ export async function relinkToInstalled(host, { appData, folders = null, exec = 
             || current.binding.testBuild.commit !== host.binding.testBuild.commit || current.binding.testBuild.stamp !== host.binding.testBuild.stamp)) return null;
         if (stopFor && (current?.home !== host.home || !current.exe || current.fallback?.home !== stopFor.home
             || !sameInstallation(current.binding, host.binding) || !(current.fallback.quiet || current.fallback.legacy))) return null;
-        // The Start menu where setup makes its entries (wire-setup.mjs), with the Startup folder; the desktop wherever Windows keeps it.
-        const places = folders ?? [{ path: process.env.APPDATA ? path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs") : null, depth: 2 },
-            { desktop: true, depth: 0 }];
-        const job = { from, to: exe(stopFor ?? host), folders: places, stopOnly: Boolean(stopFor), enrolled };
+        const job = { from, to: exe(stopFor ?? host), folders: folders ?? shortcutFolders(), stopOnly: Boolean(stopFor), enrolled };
         let stdout;
         try { ({ stdout } = await exec("powershell.exe", [...POWERSHELL, RELINK],
             { windowsHide: true, timeout: 60000, env: { ...process.env, WIRE_RELINK: JSON.stringify(job) } })); }
@@ -330,13 +398,7 @@ export async function relinkToInstalled(host, { appData, folders = null, exec = 
         const lines = stdout.split(/\r?\n/);
         const changed = lines.filter(line => line.startsWith("WIRE-RELINKED: ")).map(line => line.slice(15).trim());
         if (lines.some(line => line.startsWith("WIRE-RELINK-FAILED: "))) throw failed(null, changed);
-        if (enrolled) {
-            if (!lines.includes("WIRE-INVENTORY-COMPLETE")) return null;
-            const missing = ["start", "stop"].filter(verb => !lines.includes(`WIRE-VERIFIED: ${verb}`));
-            if (!missing.length) return { verified: true, host: job.to, start: true, stop: true };
-            const what = missing.length === 2 ? "Start WIRE and Stop WIRE shortcuts are" : `${missing[0] === "start" ? "Start" : "Stop"} WIRE shortcut is`;
-            return { verified: false, missing, message: `The ${what} missing for this installation. If you need shortcuts, ask the person who set up WIRE to restore them.` };
-        }
+        if (enrolled) return shortcutInventory(lines, job.to);
         if (stopFor && !changed.length && lines.includes("WIRE-STOP-VERIFIED")) return { alreadyCorrect: true };
         return changed;
     } finally {
@@ -538,7 +600,6 @@ export function createFindWire({ where, fetchImpl, appData = () => localAppData(
 // WIRE running through an installed-launcher host on this port: the Start menu and desktop entries for the host it replaced
 // follow it. The plugin calls this when it finds WIRE running, and every WIRE release's first start under its launcher
 // (scripts/start.mjs) does too, so the entries are right straight after Update and restart, with no chat.
-const unverifiedEntries = { verified: false, message: "WIRE couldn't verify both Start WIRE and Stop WIRE shortcuts. Check the Windows launcher before using either shortcut." };
 export async function followRunningHost({ port, installation, appData = () => localAppData(), owned = hostOwned,
     relink = (host, data) => relinkToInstalled(host, { appData: data }) }) {
     if (isWsl()) return null;
