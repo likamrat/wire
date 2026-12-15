@@ -665,6 +665,7 @@ function experimentFinding(result) {
 const RESULT_FACTS = "Use responseTiming only for elapsed time from the prompt to the final response. Never add call times or infer a missing interval. "
     + "returnedTextBytes measures text the call put in chat. When savedToFile is true, originalBytes measures the separate full result. Give bytes, never a token estimate. "
     + "Keep returnedEntries under their own parent tool and start time. Give each entry's service, operation, HTTP status and durationMs separately. A single call target is inherited, not a returned path. "
+    + "Keep each entry's errorCode and permitted diagnostic with that entry. Quote the recorded message as given or name its exclusion. If reported and diagnostic codes or statuses disagree, label both without choosing one. "
     + "A tool can complete with an error entry or fail with successful entries. Never copy times, services or statuses between them. Null means unavailable, zero is measured. An empty list means no entries were recorded. Explicitly note any omitted entries.";
 function elapsedLine(timing) {
     if (timing?.status === "measured") return `Prompt to final response: ${timing.durationMs.toLocaleString("en-US")} ms.`;
@@ -1092,6 +1093,7 @@ const guides = {
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
                 (input.elapsedAsked || input.textSizeAsked || input.entriesAsked) && RESULT_FACTS,
+                input.timingAsked && !input.elapsedAsked && "Use each call's own durationMs for tool timing, never the prompt-to-response interval.",
                 context ? "Use `failureContext` whole once, including the request and its evidence. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
@@ -2401,9 +2403,10 @@ export function guide(tool, input, result) {
             ...(input.elapsedAsked && { responseTiming, opening: elapsedLine(responseTiming) }),
             ...((input.entriesAsked || input.textSizeAsked || input.timingAsked) && { calls: (result.calls ?? []).map(call => ({
                 tool: call.tool, started: call.started, outcome: call.outcome, durationMs: call.durationMs,
+                service: call.service, operation: call.operation, httpStatus: call.httpStatus,
                 ...(input.entriesAsked && { returnedEntries: call.returnedEntries }),
-                ...(input.textSizeAsked && { returnedTextBytes: call.returnedTextBytes, copilotFacts: call.copilotFacts?.kept
-                    ? { savedToFile: call.copilotFacts.savedToFile, originalBytes: call.copilotFacts.originalBytes } : null }),
+                ...(input.textSizeAsked && { returnedTextBytes: call.returnedTextBytes }),
+                copilotFacts: call.copilotFacts,
             })) }),
             reply: "Answer only the requested facts in the ordinary reply with the card link. Start with opening when present.", present: RESULT_FACTS };
     }

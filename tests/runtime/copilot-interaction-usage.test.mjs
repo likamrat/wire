@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addedSources, recordedUsage } from "../../lib/interaction-usage.mjs";
+import { errorDiagnostic } from "../../lib/failure-details.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { recordedResponseTiming } from "../../lib/response-timing.mjs";
 import { createRequestTiming } from "../../web/request-timing.mjs";
@@ -50,6 +51,16 @@ test("a card reports only its verified prompt-to-final interval, including zero 
     assert.match(result.guided.opening, /prompt to final response.*12,345 ms/i);
     assert.equal(result.guided.closingSentence, result.guided.opening);
     assert.equal(result.guided.calls[0].durationMs, 452, "call time is separate from end-to-end time");
+    const waited = JSON.parse((await read("How long was I waiting for a reply on this card?")).textResultForLlm);
+    assert.equal(waited.opening, result.guided.opening);
+    assert.equal(waited.closingSentence, waited.opening);
+    const perTool = JSON.parse((await read("What was each tool call's response time?")).textResultForLlm);
+    assert.equal(perTool.calls[0].durationMs, 452);
+    assert.doesNotMatch(`${perTool.opening} ${perTool.closingSentence}`, /12,345|final response/);
+    assert.match(perTool.present, /call's own durationMs/);
+    const mixed = JSON.parse((await read("How long from prompt to final response, and which operations ran?")).textResultForLlm);
+    assert.equal(mixed.calls[0].operation, "/me/calendarView");
+    assert.equal(mixed.opening, waited.opening);
     assert.doesNotMatch(result.textResultForLlm, /Private response|promptEventId|completionEventId|finalEventId/);
     const timing = snapshot.assessment.catalog[0].responseTiming;
     timing.durationMs = 0;
@@ -68,16 +79,21 @@ test("returned text and reported entries belong to one call, not the file, sibli
     const call = r.toolCalls[0];
     call.durationMs = 4123;
     call.returnedTextBytes = 81;
-    call.copilotFacts = { version: 1, status: "recorded", savedToFile: { originalBytes: 48230 } };
+    call.copilotFacts = { version: 1, status: "recorded", savedToFile: { originalBytes: 48230 },
+        largeResultLimitBytes: 20000, contextTokens: 430, contextTokenLimit: 10000 };
     call.requestArgs = { entityUrls: ["/me/messages", "/me/drive"] };
     delete call.requestedApiPath;
     call.apiResults = [
         { index: 4, path: "/me/messages/private-message-id", statusCode: 200, durationMs: 0 },
-        { index: 4, path: "/me/drive/items/private-drive-id", statusCode: 403, durationMs: 127 },
+        { index: 4, path: "/me/drive/items/private-drive-id", statusCode: 403, durationMs: 127, errorCode: "AccessDenied",
+            errorDiagnostic: errorDiagnostic({ code: "PolicyDenied", statusCode: 409, message: "The file cannot be opened.",
+                details: [{ code: "CheckAccess", message: "Check access for person@example.invalid" }],
+                requestId: "11111111-2222-4333-8444-555555555555" }, "result-error") },
         { index: 7, statusCode: null },
     ];
     r.toolCalls.push({ ...call, toolCallId: "second", startEventId: "second-start", returnedTextBytes: 0,
-        toolSucceeded: false, reportedOutcome: "failed", copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 200, durationMs: 10 }] });
+        toolSucceeded: false, reportedOutcome: "failed", copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 200, durationMs: 10,
+            errorDiagnostic: errorDiagnostic({ message: "The document is restricted." }, "result-error") }] });
     r.toolCalls.push({ ...call, toolCallId: "third", startEventId: "third-start", requestArgs: { entityUrls: ["/me/calendarView"] },
         reportedOutcome: "partial", returnedTextBytes: undefined, copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 206 }] });
     const { context } = await privateFixture(t, [r]);
@@ -96,6 +112,18 @@ test("returned text and reported entries belong to one call, not the file, sibli
         ["Mail", "/me/messages/{id}", 200, 0], ["Files", "/me/drive/items/{id}", 403, 127], [null, null, null, null],
     ]);
     assert.deepEqual(completed.returnedEntries.map(e => e.durationMs), entries.map(row => investigation.duration(reader.returnedResult(call, row), "reported-api")));
+    const [first, deniedEntry, unknown] = completed.returnedEntries;
+    assert.equal(deniedEntry.errorCode, "AccessDenied");
+    assert.deepEqual(deniedEntry.diagnostic, { status: "redacted", code: "PolicyDenied", httpStatus: 409,
+        message: "The file cannot be opened.", details: [{ code: "CheckAccess", message: "Check access for [redacted]" }] });
+    assert.equal(deniedEntry.httpStatus, 403, "a conflicting diagnostic doesn't replace the reported status");
+    assert.equal(first.diagnostic, undefined);
+    assert.equal(unknown.diagnostic, undefined);
+    assert.deepEqual(failed.returnedEntries[0].diagnostic, { status: "sensitive-excluded" });
+    assert.doesNotMatch(answer.textResultForLlm, /11111111-|person@example\.invalid|errorDiagnostic|private-drive-id|document is restricted/);
+    const size = JSON.parse((await readCard(snapshot)("Compare the returned text size with Copilot's file threshold and context usage.")).textResultForLlm);
+    const file = size.calls.find(c => c.returnedTextBytes === 81).copilotFacts;
+    assert.deepEqual([file.originalBytes, file.largeResultLimitBytes, file.contextTokens, file.contextTokenLimit], [48230, 20000, 430, 10000]);
     assert.deepEqual(failed.returnedEntries.map(e => [e.httpStatus, e.durationMs]), [[200, 10]]);
     const partial = calls.find(c => c.outcome === "partial");
     assert.deepEqual(partial.returnedEntries, [{ service: "Calendar", operation: "/me/calendarView", operationSource: "single call target",

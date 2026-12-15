@@ -178,10 +178,11 @@ export function calendarWeek(name, input, words, evidence) {
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction") {
-        const timing = TIMING_WORDS.test(words ?? "") || /\belapsed\b|\bend[- ]to[- ]end\b|\btime from\b/i.test(words ?? "");
+        const timing = TIMING_WORDS.test(words ?? "") || /\b(?:elapsed|end[- ]to[- ]end|time from|wait(?:ed|ing)? time)\b/i.test(words ?? "");
         if (timing) input = { ...input, timingAsked: true };
-        if (timing && (/\b(?:final (?:answer|reply|response)|response time|end[- ]to[- ]end)\b/i.test(words)
-            || /\b(?:prompt|request|interaction)\b/i.test(words) && !/\b(?:tool|api|each|slowest|fastest) calls?\b/i.test(words))) input = { ...input, elapsedAsked: true };
+        const callTime = /\b(?:calls?|tool|api|entr(?:y|ies)|operations?)\b/i.test(words ?? "");
+        const replyTime = /\b(?:final (?:answer|reply|response)|end[- ]to[- ]end|prompt to|wait(?:ed|ing)? for (?:a |the )?(?:answer|reply|response))\b/i.test(words ?? "");
+        if (timing && (replyTime || !callTime && /\b(?:prompt|request|interaction|card|reply|answer|response)\b/i.test(words))) input = { ...input, elapsedAsked: true };
         if (/\b(?:bytes?|returned text|text size|file size|original size|how (?:much text|large|big))\b/i.test(words ?? "")) input = { ...input, textSizeAsked: true };
         if (/\b(?:returned|reported|api) (?:api )?(?:entr(?:y|ies)|results?)\b|\b(?:each|every|individual) (?:returned )?(?:entr(?:y|ies)|result)\b/i.test(words ?? "")) input = { ...input, entriesAsked: true };
     }
@@ -337,6 +338,24 @@ function finalResponseTiming(assessment, id) {
         ? { status: "measured", durationMs: timing.durationMs } : error;
 }
 
+// Only typed, screened fields from this entry. Never forward an error object, tracing ID or returned body.
+function returnedError(entry) {
+    const code = value => Number.isSafeInteger(value) || typeof value === "string" && value !== "failure" && /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(value);
+    const fields = item => ({
+        ...(code(item.code) && { code: item.code }),
+        ...(Number.isInteger(item.statusCode) && item.statusCode >= 100 && item.statusCode <= 599 && { httpStatus: item.statusCode }),
+        ...(typeof item.message === "string" && item.message && { message: item.message }),
+    });
+    const result = code(entry.errorCode) ? { errorCode: entry.errorCode } : {};
+    const diagnostic = entry.errorDiagnostic;
+    if (diagnostic?.version !== 1) return result;
+    const { status, details } = diagnostic;
+    if (SHOWN_MESSAGE.has(status)) result.diagnostic = { status, ...fields(diagnostic),
+        ...(Array.isArray(details) && details.length && { details: details.map(fields) }) };
+    else if (["not-supplied", "unsupported-format", "size-excluded", "sensitive-excluded"].includes(status)) result.diagnostic = { status };
+    return result;
+}
+
 // WIRE keys each returned row by parent and filtered metadata offset, not by the optional, reusable source index.
 // Only read duration and path provenance from retained metadata. The path itself must be WIRE's normalized template.
 function interactionResults(scenario, activity) {
@@ -363,7 +382,7 @@ function interactionResults(scenario, activity) {
             const operation = result.endpoint?.path?.startsWith("/") ? result.endpoint.path : null;
             return { service: services?.join(", ") || null, operation,
                 ...(operation && entry.path == null && entry.requestedApiPath == null && { operationSource: "single call target" }),
-                outcome: result.outcome, httpStatus: result.status ?? null,
+                outcome: result.outcome, httpStatus: result.status ?? null, ...returnedError(entry),
                 durationMs: Number.isFinite(entry.durationMs) && entry.durationMs >= 0 ? entry.durationMs : null };
         });
         return { returnedTextBytes, returnedEntries: rows.length === returnedEntries.length && returnedEntries.every(Boolean) ? returnedEntries : null };
