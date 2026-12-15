@@ -164,10 +164,11 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
   WIRE, outside the repository. [What WIRE saves and where](docs/collection.md#what-wire-saves-and-where)
   shows what's kept and the folder for each platform. To run more than one WIRE instance, see
   [platform setup](docs/development.md#windows-wsl-and-linux).
-- Saving Copilot's replies needs your separate approval. What Copilot said
-  each Work IQ call was for is kept by default, in WIRE's data folder; you can
-  turn that off. Review report copies
-  before sharing; local masking can miss confidential information.
+- WIRE saves Copilot's one-line call descriptions by default. Saving replies
+  needs your separate approval. Turning either setting off in
+  [Settings > Privacy & saved data](docs/user-guide.md#privacy--saved-data)
+  deletes that text from WIRE's activity but leaves saved reports intact.
+  Review report copies before sharing; local masking can miss confidential information.
 
 ### Remove WIRE
 

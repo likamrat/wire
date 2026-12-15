@@ -285,6 +285,14 @@ to narrow them.
   request IDs and link. Ask for a request ID, code, status or failure time and
   the answer opens with it. Over weeks or months, failures read as each
   period's failure rate, or as counts when you ask how many.
+- **Effort.** Ask about a prompt to see the effort on its first model request
+  and any changes that followed. For a particular tool call, ask about that
+  call. WIRE needs a link to the model request that made it. The chat's
+  starting effort can be different.
+- **Work IQ server.** Ask which Work IQ plugin version and address WIRE saw
+  for a request. WIRE checks the settings for the Copilot app or CLI that
+  recorded the chat. They can't tell you whether Copilot reached that address
+  or which server handled the call. See [Calls and results](user-guide.md#calls-and-results).
 - **Search.** Answers open with WIRE's total number of matches, and quotes end
   on whole words, with "…" where WIRE shortened the text. The closing line
   gives the number of matches, never just a link.

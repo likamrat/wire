@@ -48,7 +48,7 @@ becomes part of your Copilot chat), or saving, downloading or sharing a report.
 | What | Kept in the WIRE data folder |
 | --- | --- |
 | Activity | Each prompt's text, who sent it and when. Each Work IQ call's tool, operation, target, timing and outcome, with returned status codes, screened error text and sizes. Token counts. What Copilot recorded about each call and request, such as its effort, how the request ended and the skills it loaded. Each source's Work IQ plugin version and address. |
-| Optional text | Copilot's replies, only while **Recorded replies** is on. Copilot's one-line description of each Work IQ call, while **Save what each Work IQ call was for** is on (the default). |
+| Optional text | Copilot's replies, only while **Save Copilot replies locally** is on. Copilot's one-line description of each Work IQ call, while **Save what each Work IQ call was for** is on (the default). |
 | Settings and reports | Source approvals and consent, collection progress, named report drafts and the files of every report you save (in its `exports` folder). |
 
 WIRE doesn't keep what Work IQ returned (the mail, files, chats or meetings it
@@ -92,7 +92,7 @@ See [Store ownership](#store-ownership).
 
 | Setting | Default | Turning it on | Turning it off |
 | --- | --- | --- | --- |
-| **Settings > Privacy & saved data > Recorded replies** | Off | Saves Copilot's replies from chats read from then on. Replies that weren't saved aren't restored. | Deletes the saved replies. Your activity and saved reports stay. |
+| **Settings > Privacy & saved data > Save Copilot replies locally** | Off | Saves recorded reply text on this computer. Replies can be incomplete. | Deletes the saved replies. Your activity and saved reports stay. |
 | **Settings > Privacy & saved data > Save what each Work IQ call was for** | On | Saves Copilot's description of each Work IQ call recorded from then on: from WIRE's first collection with an approved source, or from when you turn it back on. Earlier calls, and calls Copilot didn't describe, have none. | Deletes the saved descriptions, including recovery copies, not the calls. Stays off across restarts and updates. |
 Two actions also change what's kept:
 
@@ -113,7 +113,7 @@ Copilot calls Work IQ twice and answers.
 - **The WIRE data folder**, after WIRE's next check, holds your prompt, both
   calls with their tool, target, timing and outcome, the token counts and how
   the request ended. It holds Copilot's description of each call (on by default),
-  and Copilot's reply only while **Recorded replies** is on. It
+  and Copilot's reply only while **Save Copilot replies locally** is on. It
   never holds the messages Work IQ returned.
 - **A saved report** adds its files to the data folder's `exports` folder.
   Downloads and copies you make are files wherever you put them.
@@ -680,29 +680,18 @@ keeps only sizes, limits, codes and versions, never result text.
   and tokens. Each Work IQ call shows the effort of the model request that made
   it, through the same receipt links WIRE uses for that request's tokens; calls
   made by one request share it. It's never filled from the chat's starting
-  effort, a later setting or a default: a receipt without it reads **Not
-  recorded**, one saved before WIRE kept it reads **Not kept** until the chat's
-  history fills it (`COPILOT_FACTS_READ_VERSION`), and a call WIRE can't link
-  to one main-chat request reads **Not linked**.
+  effort, a later setting or a default. A receipt without an effort level
+  reads **Not recorded**. A receipt saved before WIRE kept effort reads
+  **Not kept**. **Not linked** means WIRE can't tie the call to one
+  main-chat model request, even if Copilot recorded the effort.
 - Other telemetry, such as file IDs and tool sources, isn't read.
 
 A missing fact is never zero:
 
 - **Not recorded**: the completion has no such facts; Copilot didn't record
   them.
-- **Not kept**: WIRE has no history to read them from: the chat's history
-  file is gone, or its completion is too large to read.
-
-Every call WIRE shows takes these facts from its chat's history file, in
-ordinary collection: the same chats whose calls WIRE shows, including, with
-archived chats included, archived chats past the app's bounded list that WIRE
-holds activity from. A call saved without them is read again from its chat's
-start (`COPILOT_FACTS_READ_VERSION`), in bounded pages across cycles, keeping
-only the read position between cycles. A completion larger than a page is
-read in pieces within the cycle's budget; one that didn't fit is read again in
-a later cycle, at most three times. Only these facts are added, and only to
-calls whose completion ID, time and outcome match. No Check or Confirm is
-needed.
+- **Not kept**: WIRE didn't save the facts. For example, the chat's history
+  file may be gone, or the completion may have been too large to read.
 
 #### How a request ran
 
@@ -732,11 +721,7 @@ aren't a load. A request read before WIRE kept skill loads shows **Not kept**;
 "none" holds only for a request read whole from its prompt. Earlier loads are
 complete only when WIRE read the chat from its start while keeping them
 (`skillsSince` and `chatSkills` in the chat's run state); otherwise WIRE lists
-those it holds and says there may be others. Interactions saved before WIRE kept
-skill loads get them from the same once-per-chat read that fills their run
-facts. When that read is already under way, it also completes the skill loads of
-the chat's other interactions saved with only part of them. It never starts a
-read for skill loads alone.
+those it holds and says there may be others.
 
 Each Work IQ call also keeps the agent that ran it: a sub-agent named by
 its own `subagent.started` (linked through the task call), or the main agent
@@ -758,14 +743,8 @@ WIRE's readings are kept apart from these records:
   network (`transport_failure`). Otherwise it's "not recorded"; no cause is
   inferred from timing.
 
-A request first read partway, or one saved before WIRE kept these, is read
-again from its chat's start with Copilot's call facts (`COPILOT_FACTS_READ_VERSION`),
-in the same bounded pages: requests are placed on the prompts WIRE saved
-interactions for, and a steering message WIRE can't place stops attaching
-events. That read waits while the chat's own reads are catching up, and calls
-added by **Check chats for missing calls** never start it. Nothing else is
-changed. A request whose history file is gone, or with a gap inside it, shows
-**Not kept** and never "none".
+If WIRE couldn't read the request's history, **Not kept** doesn't mean
+that nothing happened during the request.
 
 #### Next-page markers and repeated fetches
 
@@ -2042,9 +2021,9 @@ collection window, source eligibility or saved reports.
 
 ## Optional replies
 
-**Settings > Privacy & saved data > Recorded replies** has a draft switch and a
-separate confirmation. The supported category is already-recorded assistant
-text.
+In **Settings > Privacy & saved data**, switch on **Save Copilot replies
+locally**, then confirm **Turn on response saving**. WIRE saves reply text
+that Copilot recorded.
 
 | Bound | Maximum |
 | --- | --- |
@@ -2070,7 +2049,7 @@ than choosing a convenient default.
 ## Optional call descriptions
 
 **Settings > Privacy & saved data > Save what each Work IQ call was for** is
-a peer of Recorded replies with its own choice, separate from reply consent.
+separate from **Save Copilot replies locally**.
 It is on by default. With no stored choice, the collector records the on
 setting and its start time before it first reads an approved source, either
 on a fresh setup or on the first run after an update. An explicit off stays off
