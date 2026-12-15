@@ -219,9 +219,10 @@ you ask a question that needs WIRE.
   **Open WIRE** only opens its address in your browser. If the shortcuts
   are missing or Windows blocked `WIRE.exe`, use the Copilot panel.
 - If Copilot starts WIRE with the original launcher after an update, the
-  panel can open before the shortcut check finishes. If you see "WIRE
-  couldn't verify that Stop WIRE reaches this copy" above WIRE, you can
-  keep using it. [Confirm shutdown before removing WIRE](#remove-wire).
+  panel can open before the shortcut check finishes. You can keep using
+  WIRE if this warning appears above it: "The Stop WIRE shortcut in Windows
+  might not stop the WIRE instance you’re using. Before uninstalling WIRE,
+  check that it has stopped." See [Remove WIRE](#remove-wire).
 - If WIRE won't start, the panel or the answer says why in one line, with the
   next step: **Try again** in the panel, or ask again in the chat. If another
   program is using WIRE's port, it says so in about 15 seconds.
