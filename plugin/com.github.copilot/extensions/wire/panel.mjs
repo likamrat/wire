@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setupScreen } from "./wire-setup-screen.mjs";
+import { STOP_WARNING } from "./wire-launcher.mjs";
 import { WHERE } from "./wire-where.mjs";
 
 const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
@@ -175,7 +176,7 @@ frame.addEventListener("load", async () => {
   bar.hidden = true;
   const result = await relay("/stop-notice", { runtimeId: stopRuntime });
   if (generation !== load) return;
-  bar.textContent = result.ok ? result.message || "" : "WIRE couldn't check the Stop WIRE shortcut. Check that WIRE has stopped before removing it.";
+  bar.textContent = result.ok ? result.message || "" : ${JSON.stringify(STOP_WARNING)};
   bar.hidden = !bar.textContent;
 });
 addEventListener("message", async event => {

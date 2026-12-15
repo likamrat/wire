@@ -189,6 +189,7 @@ foreach ($folder in $job.folders) {
 // stopFor reverses only Stop entries after this installed launcher refused and the original took over.
 // A verified existing target returns { alreadyCorrect: true }; an empty list alone confirms nothing.
 export const ENTRIES_NOT_MOVED = "WIRE_ENTRIES_NOT_MOVED";
+export const STOP_WARNING = "The Stop WIRE shortcut in Windows might not stop the WIRE instance you’re using. Before uninstalling WIRE, check that it has stopped.";
 export async function relinkToInstalled(host, { appData, folders = null, exec = run, lockMs = 120000, stopFor = null } = {}) {
     if (!host?.installed || !host.exe || host.binding?.developmentMain || isWsl() || !appData) return stopFor ? null : [];
     const exe = target => `${appData.windows}\\WIRE\\WindowsHost\\${path.basename(target.home)}\\WIRE.exe`;
@@ -514,10 +515,9 @@ export function createLauncher({ port: usualPort, findWire, appData = () => loca
                     try { if (wire.origin === wireOrigin(port)) moved = await relinkHost(refusedHost, host); }
                     catch (error) { if (error.code !== ENTRIES_NOT_MOVED) throw error; }
                     if (!moved?.length && !moved?.alreadyCorrect) {
-                        const message = "WIRE couldn't verify that Stop WIRE reaches this copy. Check that WIRE has stopped before removing it.";
                         stopCheck.runtimeId = wire.runtimeId;
-                        warn(message);
-                        return set({ stage: "ready", url: `${wire.origin}/`, message });
+                        warn(STOP_WARNING);
+                        return set({ stage: "ready", url: `${wire.origin}/`, message: STOP_WARNING });
                     }
                     stopCheck = null;
                 }

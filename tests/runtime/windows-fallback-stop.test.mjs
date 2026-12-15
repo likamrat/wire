@@ -116,8 +116,8 @@ test("the panel opens before Stop verification finishes and only warns for the m
     await expect(content).toBeVisible();
     await expect(bar).toBeHidden();
     check.resolve([]);
-    const { message } = await opening;
-    await expect(bar).toHaveText(message);
+    await opening;
+    await expect(bar).toHaveText("The Stop WIRE shortcut in Windows might not stop the WIRE instance you’re using. Before uninstalling WIRE, check that it has stopped.");
     await expect(bar).toBeInViewport({ ratio: 1 });
     const bounds = await bar.boundingBox();
     assert.ok((await page.locator("#wire").boundingBox()).y >= bounds.y + bounds.height);
@@ -179,7 +179,7 @@ test("only a serving fallback takes Stop, and the next installed start gets it b
     const relink = (host, stopFor) => relinkToInstalled(host, { appData, stopFor, folders: [{ path: root, depth: 0 }], exec });
     const unconfirmed = await launcher(relink).ensure();
     assert.equal(unconfirmed.stage, "ready");
-    assert.match(unconfirmed.message, /couldn't verify that Stop WIRE/);
+    assert.match(unconfirmed.message, /Stop WIRE shortcut in Windows might not stop/);
     assert.deepEqual(warnings, [unconfirmed.message]);
     assert.equal(links[1][0], installed);
     ready = true;
