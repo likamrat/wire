@@ -9,6 +9,13 @@ import { scopedDeckRequest } from "./deck-consent.mjs";
 import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
 
 const CAPABILITY = /^[a-f0-9]{64}$/;
+// Only fixed read routes may appear in error details, never URLs, headers or request bodies.
+const READ_PATHS = new Set(["/api/session", "/api/snapshot", "/api/interaction/client-ids", "/api/collection/status",
+    "/api/trends", "/api/period-comparison", "/api/search/query", "/api/report-drafts/list"]);
+// A lost acknowledgment isn't a refusal. Stop before another edit could create a second draft.
+const unconfirmedDraft = cause => Object.assign(new WireToolError("wire_draft_unconfirmed", "WIRE couldn't confirm the report draft change."), {
+    next: "Check the draft in Reports before making another change.", cause,
+});
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SHOWN_MESSAGE = new Set(["recorded", "redacted"]);
 const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?|sdks?)\b|\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?|sdks?)\b[^.?!]*\bwork ?iq\b|\bmcp\b/i;
@@ -1139,6 +1146,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // answer into a failed step, and a repeat adds the same read again. So a request waits up to READ_WAIT_MS, and one that
     // still runs out says so in words.
     async function post(origin, path, body, capability, { waitMs = readWaitMs } = {}) {
+        const call = READ_PATHS.has(path) ? `POST ${path}` : undefined;
         let response;
         try {
             response = await fetchImpl(origin + path, {
@@ -1151,22 +1159,25 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 body: JSON.stringify(body),
                 signal: AbortSignal.timeout(waitMs),
             });
+            return { ok: response.ok, status: response.status, body: await response.json(), call };
         } catch (error) {
-            if (error?.name !== "TimeoutError" && error?.name !== "AbortError") throw error;
+            // The server can refuse a request even when its explanation couldn't be read.
+            if (response && !response.ok) return { ok: false, status: response.status, body: null, call };
+            if (!call || (error?.name !== "TimeoutError" && error?.name !== "AbortError")) {
+                if (response && call) throw Object.assign(new WireToolError("wire_invalid_response", "WIRE couldn't read the response."), { call });
+                throw error;
+            }
             throw Object.assign(new WireToolError("wire_slow", `WIRE didn't answer within ${waitMs / 1000} seconds.`), {
-                recorded: "WIRE was still working on the request when the wait ran out; nothing was changed.",
+                call, recorded: "The wait ended before WIRE returned the read result.",
                 next: "Your computer or WIRE is busy. Wait a minute, then ask again.",
             });
         }
-        let payload = null;
-        try { payload = await response.json(); } catch {}
-        return { ok: response.ok, status: response.status, body: payload };
     }
     function refused(result, fallback) {
         const reason = result.body?.error || fallback;
         // WIRE turns work away while it has too many open connections; that's WIRE being busy, not a broken read.
         if (result.status === 429) return Object.assign(new WireToolError("wire_busy", "WIRE is busy right now and turned this request away."), {
-            status: 429, recorded: `${reason} (WIRE answered 429.)`,
+            call: result.call, status: 429, recorded: `${reason} (WIRE answered 429.)`,
             next: "Close WIRE tabs and panels you aren't using, wait a minute, then ask again.",
         });
         return Object.assign(new WireToolError(result.body?.code || `wire_http_${result.status}`, `${reason} (WIRE answered ${result.status}.)`),
@@ -2256,12 +2267,22 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ...(id ? { id } : { name: name.trim() }), scenarioId: interactionId, expected: catalog.version, included: !remove,
                     }, "WIRE didn't change the draft.");
                     let result;
-                    try { result = await edit(); }
-                    catch (error) {
-                        if (error.status !== 409) { skipped.push({ interactionId, reason: error.message }); continue; }
-                        catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
-                        try { result = await edit(); } catch (again) { skipped.push({ interactionId, reason: again.message }); continue; }
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            result = await edit();
+                        } catch (error) {
+                            if (error.status === 409 && !attempt) {
+                                catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
+                                continue;
+                            }
+                            if (!error.status) throw unconfirmedDraft(error);
+                            skipped.push({ interactionId, reason: error.message });
+                            break;
+                        }
+                        if (!result?.catalog) throw unconfirmedDraft();
+                        break;
                     }
+                    if (!result) continue;
                     catalog = result.catalog;
                     id = result.draftId ?? id;
                     changed.push(interactionId);

@@ -3134,10 +3134,11 @@ test("WIRE agent tools say plainly when WIRE is too busy to answer, with WIRE's 
             responseType: "error",
             message: "wire_busy: WIRE is busy right now and turned this request away.",
             recorded: `${reason} (WIRE answered 429.)`,
+            call: "POST /api/session",
             next: "Close WIRE tabs and panels you aren't using, wait a minute, then ask again.",
         });
         assert.equal(result.error, "Find failed Work IQ calls (wire_find_failures) didn't finish. WIRE is busy right now and turned this request away. "
-            + `What WIRE recorded: ${reason} (WIRE answered 429.) What you can do: Close WIRE tabs and panels you aren't using, wait a minute, then ask again. Error: wire_busy.`);
+            + `What WIRE recorded: ${reason} (WIRE answered 429.) WIRE call: POST /api/session. What you can do: Close WIRE tabs and panels you aren't using, wait a minute, then ask again. Error: wire_busy.`);
     } finally {
         await server.close();
     }
@@ -3162,9 +3163,12 @@ test("WIRE agent tools say in words when WIRE doesn't answer within the wait, ne
         assert.deepEqual(JSON.parse(result.textResultForLlm), {
             responseType: "error",
             message: "wire_slow: WIRE didn't answer within 0.3 seconds.",
-            recorded: "WIRE was still working on the request when the wait ran out; nothing was changed.",
+            recorded: "The wait ended before WIRE returned the read result.",
+            call: "POST /api/snapshot",
             next: "Your computer or WIRE is busy. Wait a minute, then ask again.",
         });
+        assert.match(result.error, /WIRE call: POST \/api\/snapshot\./);
+        assert.doesNotMatch(JSON.stringify(result), new RegExp(`a{64}|${server.origin}|timeContext`));
         assert.equal(released.length, 1, "the read session is still released");
     } finally {
         await server.close();
@@ -3512,6 +3516,37 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         streamResponse?.end();
         await server.close();
     }
+});
+
+test("a read that times out after headers still names only the safe read operation", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), fetchImpl: async url => {
+        if (url.endsWith("/api/session")) return Response.json({ capability: CAPABILITY });
+        if (url.endsWith("/api/collection/status")) return { ok: true, status: 200, json: async () => { throw new DOMException("Timeout", "AbortError"); } };
+        return Response.json({});
+    } });
+    const result = await toolResult("wire_collection_status", {}, () => evidence.collectionStatus());
+    assert.equal(result.resultType, "failure");
+    assert.equal(JSON.parse(result.textResultForLlm).call, "POST /api/collection/status");
+    assert.match(result.error, /WIRE call: POST \/api\/collection\/status\..*wire_slow/);
+});
+
+test("a lost draft edit response is unconfirmed, never a skipped or repeated edit", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const calls = [];
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), fetchImpl: async url => {
+        const path = new URL(url).pathname;
+        calls.push(path);
+        if (path === "/api/session") return Response.json({ capability: CAPABILITY });
+        if (path === "/api/report-drafts/list") return Response.json({ version: "v1", drafts: [] });
+        if (path === "/api/report-drafts/edit") throw new DOMException("Timeout", "TimeoutError");
+        return Response.json({});
+    } });
+    const result = await toolResult("wire_edit_report_draft", {}, () => evidence.editReportDraft({ name: "Private draft example", interactionIds: ["s-1", "s-2"] }));
+    assert.equal(result.resultType, "failure");
+    assert.match(result.error, /couldn't confirm.*draft.*Check.*Reports/i);
+    assert.doesNotMatch(JSON.stringify(result), /Private draft example|nothing was changed|ask again|s-1|s-2/i);
+    assert.deepEqual(calls, ["/api/session", "/api/report-drafts/list", "/api/report-drafts/edit", "/api/session/release"]);
 });
 
 test("the WIRE agent builds report drafts through WIRE and never prepares or saves", async () => {
