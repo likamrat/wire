@@ -23,12 +23,13 @@ future round. Neither a template nor a verdict adds work or starts another round
 
 1. **Prove the exact installed candidate.** The build owner already ran the
    [plugin load preflight](../../wire-end-to-end-delivery/references/build-delivery.md#plugin-skills-and-agents-load)
-   (metadata and load by name). Before the first case, the round owner proves the
-   installed copy: the plugin reports the candidate's version, its files match
-   the candidate's plugin folder (line endings aside), and one fresh chat with the
-   WIRE agent selected answers from that version with every shipped skill and
-   agent available by name. A missing entry stops the round before any case and
-   becomes the verdict's reason. Prove it again after any special state.
+   (metadata and load by name). The independent round owner verifies development's
+   saved proof that the WIRE agent answered normally from the candidate in the
+   ungraded installation chat. Do not repeat that chat. Before the first case
+   and after any special state, verify the installed version, matching plugin
+   files (line endings aside) and availability of every shipped skill and agent
+   by name. A confirmed missing entry stops the round and becomes the verdict's
+   reason.
 2. **Open a new report.** Use the approved template for layout. Before the
    first case, open the round's own file in a new tab of the round
    owner's own canvas, the one the user reads, not only in a worker's session.
@@ -38,9 +39,9 @@ future round. Neither a template nor a verdict adds work or starts another round
    per selected case per approved setting. On resume, reconcile saved evidence
    and grades with those slots and resume only missing work.
 3. **Keep identities apart.** The report names only the candidate under test.
-   Earlier builds appear only on the comparison chart, which includes only rounds
-   with the same template, selected cases, setups, settings, graders and rubric.
-   With none, it says there is nothing to compare yet.
+   Earlier builds appear only on the comparison chart. Compare only calibrated
+   rounds with the same template, selected cases, setups, settings, graders
+   and rubric. With none, it says there is nothing to compare yet.
 4. **Save one grader brief** (rubric, grading instructions, how to update the
    report and grade ledger) before the first grader starts.
 
@@ -71,7 +72,10 @@ future round. Neither a template nor a verdict adds work or starts another round
   the case not run, never pass or fail.
 - During a round: no test suites, load, stress or repeat loops, and no Computer
   Use or Browser Use; the answering chats are the only load on the host.
-  Record anything stuck past two minutes and move on.
+- Monitor progress. Elapsed time alone is not a deadline, a failure or a reason
+  to retry or discard a reply. Grade a slow but completed answer on what the
+  user received. A pending reply is not missing. Record evidence of a stall
+  or of completion without a delivered answer before reporting either.
 
 ## Questions, permissions and approvals
 
@@ -93,6 +97,11 @@ never relay a worker's question to the user.
 ## Grade
 
 - A run is never graded by the model family that answered it.
+- Calibrate graders independently on the same blind samples. Until calibration
+  passes, continue eligible collection but hold official grades, scores and
+  the scored verdict. Give all graders the same approved clarifications and
+  recalibrate before grading under them. A changed standard starts a new
+  comparison baseline.
 - Grade saved transcripts only, as the user would read the reply. In doubt, the
   stricter grade wins. Update the report after every grading batch.
 - Report pass rate (passes / graded slots) and coverage (graded / planned
@@ -105,13 +114,15 @@ never relay a worker's question to the user.
 - After a grader has graded 12 chats, replace it with a fresh grader on the same
   model. The outgoing grader finishes its transcript and saves its rows; the
   successor resumes from the persisted grades and report, never the old
-  conversation. Rotation never changes a grade or the rubric. A rubric fix
-  means regrading every round that used it.
+  conversation. Rotation never changes a grade or the rubric.
+- Revisit a sealed result only with explicit user permission. Never edit or
+  regrade earlier rounds. Record the evidence, the decision and its effect on
+  future grading separately from the original results.
 
 ## Void or reset
 
-Return the current report to "not started": the same file and tab, with its
-scores, rows and charts cleared. Its status line reads only "not started", with
+Only void or reset an unsealed round. Clear its scores, rows and charts in
+the same file and tab. Its status line reads only "not started", with
 no reason, attempt marks, not-run or invalid marks, or links to the voided
 attempt. Keep the reason, diagnostic links and the voided attempt's evidence in
 a separate private diagnostics folder and the owner's handoff. Never delete
