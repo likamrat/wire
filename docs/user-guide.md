@@ -944,7 +944,7 @@ Type in **Search settings** to find a setting by its name, description or
 keywords: `record` finds reply saving, token records and deletion; `city`
 finds Time zone.
 
-<img src="images/settings-search.png" alt="Settings results for record include saved replies, deletion, Missing calls and results, token records and the network diagnostic." width="248">
+<img src="images/settings-search.png" alt="Settings results for record include saved replies, deletion, missing calls, token records and the network diagnostic." width="248">
 
 Selecting a result reveals the setting without changing anything. Escape
 clears the search. It's separate from the main Search and doesn't read your
@@ -1107,9 +1107,12 @@ See [Refresh and uncertain outcomes](collection.md#refresh-and-uncertain-outcome
   removes saved replies from your activity. Saved reports can still contain them.
 - **Review deletion** previews the activity you choose before you delete it.
   Saved reports and downloads can keep copies.
-- **Missing calls and results > Choose chats** opens **Check chats for missing
-  calls**. Choose chats and dates, then **Preview what WIRE finds**; nothing
-  changes until you confirm. This can't restore deleted calls or prompts.
+- **Missing calls > Choose chats** opens **Check chats for missing
+  calls**. Use it when a call is missing entirely. Choose chats and dates,
+  then **Preview what WIRE finds**. Only confirmation adds the missing calls.
+  This can't supply a result for a call already listed or restore deleted
+  calls or prompts. If you don't see confirmation after saving, choose
+  **Check recollection result** instead of saving again.
 - If you connected more than one app or CLI, use **Sources** to leave one
   out of a deletion or a check for missing calls.
 - **Save what each Work IQ call was for** is on by default. When Copilot

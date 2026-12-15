@@ -139,10 +139,10 @@ missing details. Saved reports keep the facts they had when you saved them.
 | Refresh | One bounded read of already-approved local history, including the deliberate GitHub manual exception under Pause. |
 | Read stored activity | Reads WIRE's saved view/status, without checking original history. |
 | Token records | Separately approves the displayed usage file for the identified Copilot account. On by default for a source that isn't approved yet; turn it off to read only the approved history. A connected source without a saved choice shows **Off until you approve** and reads nothing until someone chooses **Approve token records** or **Keep off**. |
-| [Count tokens in chats already read](#count-tokens-in-chats-already-read) | Checks eligible chats for missing totals. Only a separate confirmation saves the counts shown. |
+| [Check a previous token save](#check-a-previous-token-save) | Checks what happened to the original save without counting again. |
 | Save Copilot replies locally | Separate permission for bounded, screened assistant text from the same approved source. |
 | Review deletion | Previews an exact retained-activity scope; a separate confirmation deletes it. |
-| Missing calls and results | Preview missing, nondeleted activity in selected approved chats and dates. Confirm separately to save it. |
+| Check chats for missing calls | Preview calls WIRE hasn't saved in the approved chats and dates you select. Confirm separately to add them. Existing calls stay as they were. |
 | Sign out | Stops collection and hides private retained content across this instance's tabs, without deleting it or signing out of GitHub, Copilot or other independent WIRE instances. |
 
 View dates, Search, opening an interaction, report selection and report
@@ -228,7 +228,7 @@ enough.
   check can collect the call from the unchanged cursor.
 - A mapping first supplied **after** progress was saved is different. Updating
   WIRE or refreshing doesn't rewind the cursor or authorize a historical
-  reread. Use **Missing calls and results** to review eligible missing calls; only a
+  reread. Use **Missing calls** to review eligible calls; only a
   separately confirmed preview can save them.
 
 A failed managed call can return a JSON error labeled with its opaque connector
@@ -301,27 +301,16 @@ other CLI's.
   stays without an outcome; identifying the entry as a tool response can
   still preserve independently verified model counts. An unidentified entry
   isn't grounds to show a subtotal.
-  For a Windows or WSL interaction WIRE collected before it recognized the
-  response, open it in Analyze, choose **Tokens** and then **Check this chat
-  log**. WIRE rereads only that chat in its approved CLI folder. **Save
-  count** rechecks the match and fills only that interaction. Neither step
-  turns on a source, changes its collection position or reads a CLI token database.
-  To correct a saved call that still says it has no result, open **Settings >
-  Privacy & saved data > Missing calls and results > Choose chats**, select the CLI chat and one day, and choose
-  **Also add results Copilot saved later for calls WIRE already has**. For a large
-  successful result, the review can show the end time, duration and UTF-8 size
-  of `result.content` when the original call and its hook chain agree. It
-  doesn't count a second copy of the text in `detailedContent` or
-  `structuredContent`, save the returned text, or change the interaction's
-  model tokens. Check the listed calls before confirming. Later read parts
-  and final verification are separate choices.
+  [Checking for missing calls](#explicit-recollection) can add a call WIRE
+  missed. It can't add a result to a call WIRE already has or recalculate
+  the interaction's token total.
 - **Analyze, Trends, Compare and reports.** The Source filter, **By source**
   view and report source choice appear when two or more GitHub Copilot
   sources have activity. Trends takes the source choice from Analyze or its
   own filters and carries it into Compare, where it applies to both periods
   and their drill-downs. A report without a source choice keeps every source,
   as before; a chosen set is frozen in its scope.
-- **Privacy actions.** **Review deletion** and **Missing calls and results** show
+- **Privacy actions.** **Review deletion** and **Missing calls** show
   the same source choice. The server checks it at preview and confirmation:
   deletion removes only the chosen sources' identities, receipts and
   checkpoint events, and leaves another source's records, receipts and
@@ -551,8 +540,6 @@ Work IQ connector start qualifies through the app's current mapping of that
 exact start, as for ordinary collection; its name alone doesn't. A verified
 main-agent failure keeps its failed outcome and completion time; its
 error wasn't read, so the reader says the details exceeded the saving limit.
-**Check this chat log** accepts that same completion line as the call's end
-when counting model tokens, without reading its error or a tool charge.
 
 Copilot can save a blob result twice in one entry (`content` and
 `detailedContent`) and again in its `postToolUse` hook, so both entries can
@@ -582,10 +569,7 @@ When the person stops a request, Copilot writes an `abort` event instead of a
 completion. WIRE keeps the main request's abort, with only its short reason code
 such as `user_initiated`, and links it to calls still open before it in the
 same read. A history gap or the call's own completion breaks that link, so a
-stop is never inferred from a missing completion. **Check chats for missing
-calls** applies the same rule to calls WIRE already saved without a result:
-with saved-call results selected, Preview lists each as "mark as stopped by you
-in the chat", and only Confirm saves it.
+stop is never inferred from a missing completion.
 
 - For a newly observed completion split from its start by a chunk boundary or
   restart, WIRE can make one fresh lookbehind ending at that exact completion.
@@ -963,9 +947,8 @@ read-only for the same approved chat.
   A total keeps the app turn it was counted from, so rows the app later files
   under another turn with the same prompt text withdraw it; WIRE never moves
   them to the other prompt. A withdrawn total keeps those turns, so later
-  collection, a restart or **Count tokens in chats already read** can't give
-  the rows to the other prompt either. Totals saved before WIRE kept the turn
-  are compared as before.
+  collection or a restart can't give the rows to the other prompt either.
+  Totals saved before WIRE kept the turn are compared as before.
 - If an exchange stopped without an answer, starting another chat turn can
   establish its end. WIRE keeps its verified tokens after restart even when
   Copilot has already added the newer turn to its records.
@@ -994,146 +977,30 @@ read-only for the same approved chat.
 These optional fields use the existing evidence snapshot; no store conversion
 is needed.
 
-#### Check one chat log
-
-For a **single blank interaction**, its **Token usage** reader has a different
-action: **Check this chat log**. It rereads only the named, currently approved
-Copilot chat, with collection active and within the approved window. It does
-not require **Token records** to be on. If the log can't establish the total
-for a GitHub Copilot app prompt and **Token records** is approved for the current
-account, it reads only that chat's rows from the per-call accounting file and
-applies the same qualification as ordinary collection; otherwise it never opens
-that file. Checking shows a proposed model total and its calls without saving.
-A chat log WIRE read to its end that is larger than 64 MiB is refused as too
-large without being opened. The log is also left unopened when WIRE hasn't
-finished reading it, when only an unfinished last entry remains or when WIRE has
-no usable saved reading of the chat; the check names which applies.
-
-**Save count** rereads and verifies the same source, prompt, Work IQ calls and
-model receipts. It fills only the still-missing count. A change to the account,
-source, dates, saved activity or receipts prevents saving. A partial, ambiguous
-or unavailable chat gives no total. For a larger log, **Read next part** continues
-the check. If another message arrives during the check, close it, **Refresh**
-in Analyze and start a fresh check for the original interaction.
-During Save, WIRE asks before reading each additional part and saves
-only after it verifies the complete count. Each step reads at most 32 MiB
-including read guards. The whole log must fit the 64 MiB history window and
-the check is limited to 20,000 original events, 32 Work IQ calls and 512 model
-receipts. All steps share the original two-minute deadline.
-If the log contains an identical copy of a model charge, WIRE counts it once.
-A repeated, byte-identical model reply inside the same exchange doesn't add
-another model call. A reply delivered outside that exchange still has to pass
-the ownership and timing checks.
-A changed entry with the same event ID prevents saving.
-Selecting a recent call doesn't extend the approved collection window. If its
-prompt falls outside that window, WIRE explains why it didn't open the chat log.
-If another panel changes that window while the count is under review, the
-old Save offer closes. Checking against the new window is a separate choice.
-Ordinary collection also leaves a missing total blank when its prompt is
-outside the new window. Shortening the window doesn't remove existing totals.
-A large pasted image doesn't hide the count when WIRE can verify that the
-entry is just an image from this chat. WIRE doesn't save the image.
-A large result from another tool does not hide model receipts if WIRE can
-verify that entire entry is a main-agent tool completion. Its body and its
-own service charge are not part of the model total. If that other tool failed,
-WIRE can still check the model count without reconstructing the tool's error.
-An unidentified entry still blocks Save of a count from the log's own token
-records, and the check says a large entry couldn't be identified. A count from
-Copilot's approved token records, like one from ordinary collection, keeps such
-an entry as a gap instead.
-If several large results arrive together, each must match its own saved
-successful call in this interaction. Saving the model count leaves each tool's
-outcome and charge unchanged. A model request shared by two calls counts once.
-If the log includes a fuller breakdown of the same tool charge, it must confirm
-the saved total and every saved input or output count. The check doesn't add
-the extra detail to the saved call.
-If Copilot logged hooks between the start and the result, WIRE verifies the
-complete chain against that chat, tool and arguments. When a large result and
-its start fall in different reads, WIRE can reread up to 4 MiB ending at the
-result. This uses the same step budget; **Read next part** may still be needed.
-A conflicting hook elsewhere in the log blocks Save. Hook payloads aren't
-saved or counted.
-If WIRE has no saved result for a Work IQ call, the outcome stays **unknown**.
-A closed exchange can still have a count if its model receipts identify that
-call's start. A large error entry can be checked for that link without saving
-its body or supplying a missing tool charge.
-It won't rewrite a collector checkpoint: if the saved history cannot reproduce
-the count or distinguish later activity from this exchange, it offers no save.
-If identical saved copies point to the same original, a chat-log Save fills
-only the opened copy. Disagreeing copies cannot confirm one another.
-If only the token receipts are missing from saved history, the same next
-independent prompt in both records can mark the end. Later prompts in the chat
-don't need a delivery label of their own.
-For the last request, a matching session shutdown or completion receipt can
-establish that boundary. Without either, the log and saved history must both
-link the same final answer to the prompt, its model request and the turn-end
-event. A turn end alone isn't enough. A model charge can arrive after the
-close if it matches in both places and identifies a request made before the close.
-If saved history identifies another model request, its charge must also be
-present in the log. Different request IDs for the same reply, or token records
-that disagree, prevent Save even if the closing events agree. A missing request
-ID in older saved history isn't a contradiction. If a saved reply names a
-different model than its token record, WIRE leaves the count unavailable.
-Resumed work without a separate prompt withdraws that count.
-An edit in a different Copilot chat does not, by itself, cancel this check.
-WIRE rechecks the selected chat and account before accepting the newer app state.
-After a lost response, **Check saved count** checks the original result, without
-counting again. If you close the dialog before it answers, the receipt stays
-available. Its late answer won't appear on another interaction.
-**Check earlier save** checks an outstanding receipt that can't be matched to
-the open interaction. It never reads this chat or starts a new save.
-If WIRE can't read the receipt in this tab, **Check count receipt** retries
-that receipt after browser storage is available. It won't start a fresh check
-or overwrite an unreadable receipt.
-
-While collection is paused, the interaction stays readable but a new chat-log
-check isn't available. When collection resumes, you can choose **Check this
-chat log** in the same open interaction. Resuming doesn't start that check.
-
-#### Count tokens in chats already read
-
-**Settings > Sources > Count tokens in chats already read** is a separate,
-never automatic operation. It's offered only while token records are approved
-for the current file and account, the source is approved and collection isn't
-paused or signed out. Turning records off, a changed approval, Pause or sign-out
-hides it and retires an open check.
-
-1. **Check chats** writes nothing. It considers approved local chats in the
-   approved window whose retained interactions have tool calls and no total;
-   a total already on a record is never touched. Identical saved copies of one
-   prompt and its calls count as one interaction. If one copy already has a
-   total, Settings doesn't offer to count it again. If distinct prompts claim
-   the same charge, Settings explains the conflict without replacing either
-   saved reading. For each chat (up to 128, 32 MiB
-   of reading, the last 64 MiB per file and 20,000 saved records) it rereads the
-   original journal, rechecks the approval, reads only that chat's index rows and
-   applies the same qualification as ordinary collection. A chat larger than the
-   reading still left is refused as too large without being read, so the
-   remaining chats are still checked. It shows how many
-   interactions in how many chats can be counted, their tokens, and how many
-   can't, by reason. If the chat log itself has model token records, Settings
-   points to **Check this chat log** under **Tokens** in that interaction's
-   reader. That is a
-   separate review, even when the accounting file is missing.
-   If the log ends partway through an entry, WIRE skips that chat instead of
-   offering a total based on the earlier entries.
-2. Confirming within two minutes rereads the same chats and refuses, with
-   **Nothing was saved**, if the stored activity, configuration, approval,
-   account, journal stamps, row digests or previewed totals changed. Records
-   written to other chats in Copilot's file don't refuse by themselves. The
-   single writer then adds only `usageCalls` (the ordinary indexed shape) and
-   clears `usageGap` on exactly the previewed interactions, with one receipt
-   (operation, counted interactions and chats, refused count, tokens). Collector
-   checkpoints aren't rewritten; ordinary collection keeps these totals by the
-   existing rules.
-3. A lost response offers **Check result**, also after reload. It reads the
-   original receipt and never confirms again.
-
 When a response explicitly identifies a retained Work IQ run, its request-only
 receipt can survive a collection restart before the final boundary arrives.
 Sending a follow-up into the same running request doesn't discard that receipt
 when another prompt starts. A separately saved prompt remains a separate owner.
 WIRE still shows no total until it verifies the complete exchange.
+
+<a id="check-one-chat-log"></a>
+<a id="count-tokens-in-chats-already-read"></a>
+
+#### Check a previous token save
+
+WIRE counts tokens as new activity arrives. You can't start a new count for
+an old interaction. If an earlier save never showed a confirmation, you can
+still check its result, even after an update.
+
+- In the interaction's **Tokens** section, choose **Check saved count**.
+  **Check earlier save** means WIRE can't match that save to the open
+  interaction. It checks the earlier save without reading the open chat.
+- For a count started in **Settings > Sources**, choose **Check result** there.
+- If the browser couldn't read the saved receipt, **Check count receipt**
+  tries again when browser storage is available.
+
+These checks only read the original result. They don't save another count
+or overwrite an unreadable receipt.
 
 #### Chats read before counting improved
 
@@ -1198,7 +1065,7 @@ can supply `tool.execution_complete.data.toolUsage`, even on failure.
 - Ordinary collection keeps token counts only for a uniquely matched Work IQ
   invocation, including when WIRE reads the start and completion from an
   earlier portion of the chat on separate passes.
-- When **Missing calls and results** finds a missing call, confirming it also keeps
+- When **Missing calls** finds a call, confirming it also keeps
   that call's own verified tool count. It doesn't recount the interaction or
   add the tool's charge to the model's total.
 - Tool operation and accounting IDs use the same bounded, privacy-screened
@@ -2051,25 +1918,24 @@ activity permission isn't artifact mutation permission.
 
 ## Explicit recollection
 
-In the normal Copilot runtime, this is a review of **missing, nondeleted
-activity**.
+Use **Check chats for missing calls** if a call is missing altogether.
+For example, if WIRE saved one of two calls, you can review and add the
+second. If both are present but one says **No result recorded**, this
+check can't supply its result.
 
-- Both local source approval and active acquisition must still be valid. This
-  operation doesn't use manual Refresh's Pause exception.
-- A panel can preview its selected scope without writing evidence. Only a
-  separate confirmation of that still-current preview can publish it.
+- Collection must be on and the local source still approved. Unlike
+  **Refresh**, this check doesn't run while collection is paused.
+- Previewing doesn't save anything. You confirm separately to add the calls.
 - It can't restore suppressed calls or deleted prompts.
 - Reading an existing receipt doesn't need another source read.
 
 ### Steps
 
-1. Open **Missing calls and results > Choose chats**. **Check chats for missing
-   calls** opens; select eligible approved local chats. Selection survives
-   paging. Inclusive dates intersect the approved window for new activity; they
-   do not grant wider history or a new source. With saved-call results
-   selected, calls WIRE already saved are checked on every selected day, even
-   one before the window; nothing new is added from those days. **Look for these results again** in Analyze
-   opens the same panel with the chats and days already chosen.
+1. Open **Settings > Privacy & saved data > Missing calls > Choose chats**.
+   In **Check chats for missing calls**, select approved local chats and
+   dates. You can move between pages without losing your selection.
+   WIRE checks only the selected dates within the approved history
+   window. If none overlap, it won't start the check.
 2. Choose **Preview what WIRE finds** and read the deleted, newly available,
    already-present and unavailable counts. Bounds are 128 chats, 32 MiB per
    read, the last 64 MiB per file and 20,000 candidate records.
@@ -2081,51 +1947,20 @@ An edit in a different Copilot chat doesn't invalidate your preview by itself.
 WIRE rechecks the physical source database and the selected chats, their
 histories and the proposed changes before saving.
 
-- If Work IQ was identified late, confirming calls adds only those calls.
-  For a wholly new interaction, a complete, in-scope review can also keep a
-  private check of which model receipts were present. **Refresh** can then count
-  the model receipts WIRE already holds, including after restart, without
-  reopening the chat. The calls, receipts, totals and source must still match.
-  An unrelated shutdown the next day doesn't move a finished interaction.
-  If the interaction's own model receipts span two days, include both days in the review.
-  A partial review, a missing receipt or a changed mapping is not a token count.
+- If WIRE already has the interaction, confirmation adds only the missing
+  calls. It leaves the prompt, author, model, response time and token count
+  unchanged.
 - A changed selection or expired preview needs a fresh review.
-- The panel tells a known refusal before saving apart from a lost response. Only
-  a lost response needs a receipt check.
-- Neither is retried automatically.
+- If WIRE says nothing was saved, it gives the reason. Only a lost response
+  needs a result check. WIRE doesn't repeat the save automatically.
 
-### Corrections to saved calls
+<a id="corrections-to-saved-calls"></a>
 
-**Also add results Copilot saved later for calls WIRE already has** is off by
-default; **Look for these results again** turns it on for its chats and days.
-The preview names each proposed change (up to 32).
+### Calls already saved
 
-- An unknown can become a completed call only through the bounded original
-  start and completion qualification. Omitted bodies or HTTP statuses aren't
-  recovered from success alone.
-- A verified Work IQ failure of 1 to 64 MiB that an older WIRE saved without a
-  result becomes a failed call with its recorded time.
-- One check reads a chat in consecutive bounded reads of the same unchanged
-  file, so a call's start, hooks and completion can be matched across them.
-- For each saved call it couldn't fill, Preview says why: Copilot recorded no
-  result, the entry is over 64 MiB, large entries use a field WIRE doesn't
-  recognize (named), the result didn't match the call, entries couldn't be
-  read, or the check didn't reach the end. When you confirm, or choose **Record
-  what WIRE found** if nothing needs restoring, the reader shows that outcome
-  instead of offering the check again; Cancel changes nothing.
-  WIRE keeps only the call's identity hash, counts and field names in its data
-  folder, with its reader version; a WIRE that can read more offers the check
-  again. Each collection cycle drops findings for calls that are no longer open
-  in an eligible chat, and deleting activity removes them.
-- When Copilot recorded that the request was stopped before the tool finished,
-  the unknown call is marked as stopped, with the recorded reason.
-- For an already completed call, WIRE can fill an absent result or failure
-  carrier when the start, completion, outcome and retained entries agree. It
-  never replaces conflicting facts.
-- Duplicate targets, an unread prefix or incomplete tail, and missing or
-  contradictory checkpoint evidence prevent correction.
-- Checkpoints and saved reports aren't rewritten. If an existing checkpoint needs
-  a different postimage, the separately reviewed maintenance path is required.
+The preview counts calls WIRE already has and skips them. It can't change an
+outcome, add an error or mark a saved call as stopped. A new completion for
+an open call can still arrive through [ordinary collection](#split-completions).
 
 ### Large chats
 
@@ -2144,8 +1979,6 @@ one read.
 
 Only one large-chat read is held in memory at once, with bounded screened event
 context and no raw partial-line buffer on disk.
-The same continuation can keep a model receipt from an earlier part until the
-rest of its interaction is verified. It doesn't publish a count from a partial read.
 
 - Cancellation, access withdrawal, restart or the original two-minute deadline
   retires it. Continued steps don't extend the deadline.
@@ -2354,10 +2187,13 @@ again.
 
 ### Compatibility-mode previews
 
-Older compatibility-mode previews can include deleted records. Only those
-previews offer **Also restore original prompts for these requests**. It starts
-unchecked and needs an exact association between the selected call and its
-source prompt. Neither normal recovery mode offers that choice.
+Only older standalone compatibility mode can offer to bring back deleted
+records. This requires an approved source, a review of the exact selection
+and separate confirmation. **Also restore original prompts for these requests**
+starts unchecked. It includes available prompts and follow-ups only when
+WIRE can match them to selected calls in an interaction that is missing
+altogether. It can't add text to an interaction WIRE already saved. Neither
+normal recovery mode offers that choice.
 
 - Host envelopes can't promote an agent kickoff to User.
 - Anonymous local records and owned HTTP diagnostics can't be recovered through
@@ -2365,9 +2201,10 @@ source prompt. Neither normal recovery mode offers that choice.
 
 ### What confirmation publishes
 
-Confirmation rechecks source stamps, mapping, approval, revision, expiry and
-canonical membership. It then atomically publishes evidence, narrowly scoped
-hash-only restoration grants and its receipt.
+Confirmation rechecks the source files, mapping, approval, revision, expiry
+and selected records. It saves the added records and the operation receipt
+together. In compatibility mode, any permission to restore deleted material
+applies only to the selected records.
 
 - Shared event and context suppression isn't cleared broadly.
 - Deleted optional replies don't return.
