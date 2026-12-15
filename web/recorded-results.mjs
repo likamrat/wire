@@ -1223,11 +1223,25 @@ export function createRecordedResults({ screen = false } = {}) {
                 : `None of the ${count(c)} completed ${calls(c)} WIRE kept${since} asked for exactly the same fields and arguments as ${these}.` });
         }
         const timing = entry.durations;
-        if (timing && timing.calls > n) {
+        if (timing && timing.calls > entry.durationsMs.length) {
+            const timedOthers = timing.calls - entry.durationsMs.length;
+            const others = entry.recurrence.toolCalls - entry.toolCallIds.length;
+            const comparison = entry.durationsMs.length < entry.toolCallIds.length ? "the longest timed call in this group" : these;
             const longest = timing.longestCompletedMs == null ? "" : `, the longest for ${secondsText(timing.longestCompletedMs)}`;
-            out.push({ key: "durations", lead: "Timing", text: timing.longerCompleted
-                ? `${share(timing.longerCompleted, timing.calls)} (${count(timing.longerCompleted)} of ${count(timing.calls)}) of the ${tool} calls WIRE kept${since} ran longer than ${these} and still completed${longest}.`
-                : `None of the ${count(timing.calls - n)} other ${tool} calls WIRE kept${since} ran longer than ${these} and completed.` });
+            let text;
+            if (timing.longerCompleted) {
+                const fraction = `${share(timing.longerCompleted, timing.calls)} (${count(timing.longerCompleted)} of ${count(timing.calls)})`;
+                const subject = timing.calls < entry.recurrence.toolCalls
+                    ? `WIRE has durations for ${count(timing.calls)} of the ${count(entry.recurrence.toolCalls)} ${tool} calls${since}. Of those, ${fraction}`
+                    : `${fraction} of the ${tool} calls WIRE kept${since}`;
+                text = `${subject} ran longer than ${comparison} and still completed${longest}.`;
+            } else {
+                const subject = timedOthers < others
+                    ? `WIRE has durations for ${count(timedOthers)} of the ${count(others)} other ${tool} calls${since}. None of those`
+                    : others === 1 ? `No other ${tool} call WIRE kept${since}` : `None of the ${count(others)} other ${tool} calls WIRE kept${since}`;
+                text = `${subject} ran longer than ${comparison} and completed.`;
+            }
+            out.push({ key: "durations", lead: "Timing", text });
         }
         return out;
     }

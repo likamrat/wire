@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildFailureFacts } from "../../lib/failure-facts.mjs";
+import { buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { fixture } from "../support/helpers.mjs";
 
@@ -85,6 +85,41 @@ test("failure insights say what came later in the chat, which names only failed 
     assert.deepEqual(lines(["d1"]), ["Later in this chat: WIRE kept no later workiq-fetch call to /shares/{id}/driveItem."]);
     assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
+});
+
+test("timeout comparisons explain which calls had a recorded duration in the reader and agent", () => {
+    const timing = duration => {
+        const facts = buildFailureFacts([request("run", [
+            call("slow", "workiq-fetch", "2026-11-10T19:00:00Z", 30000, timeout),
+            call("first", "workiq-fetch", "2026-11-10T19:01:00Z", 0),
+            call("second", "workiq-fetch", "2026-11-10T19:02:00Z", duration),
+            call("missing", "workiq-fetch", "2026-11-10T19:03:00Z", undefined),
+        ])]).get("run");
+        const shown = shownFailureFacts(facts, { timeZone: "UTC", locale: "en-US" }).failures[0];
+        const reader = createRecordedResults({ screen: true }).failureInsights(facts, ["slow"], { day: () => "Nov 10" });
+        const text = reader.find(item => item.key === "durations").text;
+        assert.equal(shown.insights.find(item => item.lead === "Timing").text, text);
+        assert.match(shown.sentences.at(-1), /other 3 workiq-fetch calls/);
+        return text;
+    };
+    assert.equal(timing(30000), "WIRE has durations for 2 of the 3 other workiq-fetch calls since Nov 10. None of those ran longer than this one and completed.");
+    assert.equal(timing(60000), "WIRE has durations for 3 of the 4 workiq-fetch calls since Nov 10. Of those, 33.3% (1 of 3) ran longer than this one and still completed, the longest for 60 seconds.");
+});
+
+test("an untimed timeout in the group does not exclude a timed peer from comparison", () => {
+    const timing = (...peers) => {
+        const facts = buildFailureFacts([request("run", [
+            call("timed", "workiq-ask", "2026-11-10T19:00:00Z", 90000, timeout),
+            call("untimed", "workiq-ask", "2026-11-10T19:02:00Z", undefined, timeout),
+            ...peers,
+        ])]).get("run");
+        return shownFailureFacts(facts, { timeZone: "UTC", locale: "en-US" }).failures[0].insights.find(item => item.lead === "Timing")?.text;
+    };
+    const other = call("other", "workiq-ask", "2026-11-10T19:04:00Z", 2000);
+    const missing = call("missing", "workiq-ask", "2026-11-10T19:06:00Z", undefined);
+    assert.equal(timing(missing), undefined, "no other recorded duration to compare");
+    assert.equal(timing(other), "No other workiq-ask call WIRE kept since Nov 10 ran longer than the longest timed call in this group and completed.");
+    assert.match(timing(other, missing, call("second", "workiq-ask", "2026-11-10T19:08:00Z", 1000)), /durations for 2 of the 3 other workiq-ask calls/);
 });
 
 test("a missing fetch path proves neither a later match nor its absence", () => {
