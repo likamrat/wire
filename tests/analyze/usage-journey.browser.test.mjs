@@ -28,12 +28,11 @@ async function expectTokenReading(usage, input, output) {
     await expect(lead).toContainText(`Output: ${output} tokens.`);
     await expect(usage.locator(".problem-message[data-usage-gap]")).toHaveCount(0);
 }
-// The card's "No verified token count… See why" (no check offered) reads as the reader's problem message without a chat log check:
-// this fixture's collection is paused, so its next step says so instead of offering "Check this chat log".
+// Pausing or resuming collection cannot add a missing total to a saved prompt.
 async function expectNoVerifiedCount(usage) {
     const missing=usage.locator(".problem-message[data-usage-gap]");
     await expect(missing).toContainText("WIRE has no verified token count for this prompt.");
-    await expect(missing.locator(".problem-message-next")).toHaveText("Chat log checks are paused. Resume collection to check this interaction.");
+    await expect(missing.locator(".problem-message-next")).toHaveText("Nothing in WIRE can add a count for this prompt now.");
     await expect(missing.getByRole("button",{name:/^Check /})).toHaveCount(0);
     await expect(usage.locator(".usage-explained")).toHaveCount(0);
 }

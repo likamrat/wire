@@ -102,14 +102,13 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             "index-calls-changed":"Copilot's token records no longer match the model calls previously counted for this interaction.",
             "index-missing-requests":"Copilot's token file has fewer recorded model calls than the chat log for one round.",
             "index-call-before-prompt":"Copilot's token file dates a model call before this prompt.",
-            "not-counted-since-read":"WIRE hasn't counted tokens for this interaction since it read this chat. The chat hasn't changed since, so collection reads it again on its own only after WIRE's counting improves, and only if the chat log is 64 MiB or smaller.",
+            "not-counted-since-read":"WIRE saved this interaction without a token count.",
         };
         const progress = scenario?.usageProgress, clock = progress && formatTime(progress.at);
         if (progress?.state === "writing" || progress?.state === "seen") host.append(el("p", "", progress.state === "writing"
             ? `WIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
             : `WIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`));
         else {
-            // The reader replaces "next" with a scoped check when one is offered for this prompt.
             // Calls a sub-agent made can only be counted from the app's per-call records; the log's own rules refuse nested work.
             const delegated = scenario?.promptAssociationEvidence?.method === "delegated-task"
                 && ["conflicting-link", "incomplete-or-nested", "history-gap", "interaction-link-or-boundary"].includes(scenario.usageGap);
