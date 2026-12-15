@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { collectionSummary } from "../../lib/collector.mjs";
-import { readWorkIqConnection, safeServiceAddress, workIqConnectionAt, WORKIQ_CONNECTION_FILE } from "../../lib/workiq-connection.mjs";
+import { openWorkIqConnectionLog, readWorkIqConnection, safeServiceAddress, workIqConnectionAt, WORKIQ_CONNECTION_FILE } from "../../lib/workiq-connection.mjs";
 import { recollectionFixture, addWslChat } from "./recollection-fixture.mjs";
 
 // An invented Copilot home with Work IQ's plugin installed the way Copilot records it. The plugin's recorded
@@ -36,6 +36,48 @@ test("a service address keeps only scheme, host and a plain path", () => {
     assert.deepEqual(safeServiceAddress("https://workiq.example.test/mcp/a1b2c3d4e5f6a7b8c9d0e1f2a3b4"), { address: "https://workiq.example.test", partsRemoved: true });
     assert.equal(safeServiceAddress("file:///etc/passwd").address, null);
     assert.equal(safeServiceAddress("${WORKIQ_URL}").address, null);
+});
+
+test("Windows and WSL keep their own checked address at call time, never a later setting or an unreadable interval", async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-plugin-checks-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const win = path.join(root, "windows"), wsl = path.join(root, "wsl");
+    const config = { cliSources: { "cli-windows": { sessionRoot: path.join(win, "session-state") },
+        "cli-wsl": { sessionRoot: path.join(wsl, "session-state") } } };
+    const origins = Object.keys(config.cliSources);
+    const time = minute => new Date(Date.UTC(2026, 11, 1, 0, minute)).toISOString();
+    let minute = 0;
+    const open = () => openWorkIqConnectionLog(root, { now: () => time(minute) });
+    let log = await open();
+    const check = async at => { minute = at; await log.commit(await log.read(config, origins)); };
+    await copilotHome(win, { version: "3.7.3", url: "https://user:private@windows.example.test/mcp?token=secret#hidden" });
+    await copilotHome(wsl, { version: "3.0.0", url: "https://wsl.example.test/mcp" });
+    await check(0); await check(2);
+    await copilotHome(win, { version: "3.7.4", url: "https://later.example.test/mcp" });
+    await writeFile(path.join(wsl, "settings.json"), "{");
+    await check(3); await log.flush();
+    log = await open();
+    await writeFile(path.join(wsl, "settings.json"), "{}");
+    await check(4);
+    const at = (origin, minute) => workIqConnectionAt(log.status(origin), time(minute));
+    const reading = (origin, minute) => at(origin, minute).span.plugins.map(p => [p.version, p.servers[0].address]);
+    assert.deepEqual(reading("cli-windows", 1), [["3.7.3", "https://windows.example.test/mcp"]]);
+    assert.deepEqual(reading("cli-wsl", 1), [["3.0.0", "https://wsl.example.test/mcp"]]);
+    assert.deepEqual(reading("cli-windows", 4), [["3.7.4", "https://later.example.test/mcp"]]);
+    assert.equal(at("cli-wsl", 3).state, "between-checks");
+    assert.equal(at("cli-windows", -1).state, "before-recording");
+    assert.doesNotMatch(JSON.stringify(log.snapshot()), /private|secret|hidden|oauth|gho_|reached/);
+});
+
+test("plugin versions and service paths cannot carry credential-shaped values", async t => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "wire-plugin-fields-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const secret = "ghp_" + "a".repeat(36);
+    await copilotHome(home, { version: secret, url: `https://workiq.example.test/mcp/${secret}` });
+    const [plugin] = (await readWorkIqConnection(home)).plugins;
+    assert.equal(plugin.version, null);
+    assert.equal(plugin.servers[0].address, "https://workiq.example.test");
+    assert.equal(plugin.servers[0].partsRemoved, true);
 });
 
 test("a Copilot home's Work IQ plugin is read without its credentials or other plugins", async t => {
