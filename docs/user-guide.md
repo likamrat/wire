@@ -598,6 +598,11 @@ The period total in Analyze includes all the input and output for matching
 interactions with a verified count. It can be larger even for one interaction
 because it includes earlier conversation the model read again.
 
+In the Copilot panel, leave the interaction open and ask the
+[WIRE agent](copilot-plugin.md#ask-the-wire-agent) for its token breakdown.
+**Input added** and **Copilot output** correspond to **Input** and **Output**
+here. Ask about the preceding request in the same chat to see its own counts.
+
 <img src="images/interaction-tokens.png" alt="The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers." width="523">
 
 A [missing count](#check-a-missing-count) doesn’t mean the prompt used zero

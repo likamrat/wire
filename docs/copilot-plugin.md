@@ -269,9 +269,31 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 - **Say "this".** The agent reads what the WIRE panel shows: the row you have open,
   or the cards on the page as soon as the panel opens, even before you scroll.
 
-Answers open with the finding and its date range together, give WIRE's numbers
-percentage first, and include a chart when they count across many
-interactions. The chart measures what you asked about, such as failures,
+To check one prompt, open its interaction in the WIRE panel and ask the
+WIRE agent: "How many tokens did this prompt add, how much came from tool
+results, and how much did Copilot write?" The answer includes the time
+and a link back to that interaction.
+
+- **Input added** measures how much the main conversation grew. **Prompt
+  and attached context** includes Copilot's setup at the start of a chat.
+  **Other tools and context** covers growth WIRE couldn't link to a Work IQ
+  tool. **Re-read from cache** and **Re-sent context** don't count as new input.
+- Work IQ tools can share one result count. If you see **Linked tool results
+  together**, the lines below break down that subtotal. Don't add it again.
+  These are counts, not the returned text, file sizes or charges per call.
+  A tool can return results even when WIRE can't measure its share separately.
+- **Copilot output** includes working steps and sub-agent writing. WIRE can
+  show it even when it can't measure added input or separate the **Final
+  answer** from working steps. If the records are incomplete or conflict,
+  WIRE may have no verified count. Older versions may lack the input breakdown.
+
+Ask "And the preceding one?" for the previous visible request with Work IQ
+calls across chats. Say "in this chat" to stay in the same chat. The agent
+uses only that request's counts. See [How to read token numbers](user-guide.md#how-to-read-token-numbers).
+
+For a period, answers open with the finding and its date range together,
+give WIRE's numbers percentage first, and include a chart when they count
+across many interactions. The chart measures what you asked about, such as failures,
 paging or how requests ended over a period, and is left out when WIRE didn't
 keep that fact. For the same dates, its counts match WIRE's pages, including
 activity from chats WIRE no longer collects; ask for chats WIRE still collects
