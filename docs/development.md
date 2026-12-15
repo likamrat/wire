@@ -168,6 +168,21 @@ launcher or adapter protocols. Keep the stamp out of `main`.
 
    Setup stops before switching if it can't check both shortcuts or Windows
    can't build and run `WIRE.exe`. It doesn't create missing shortcuts.
+
+   **If the installer was interrupted and you can't tell whether it switched
+   builds**, keep all WIRE hosts stopped. Don't repeat the installation.
+   Run the same reviewed installer with the exact arguments from step 3,
+   adding `--recover-test`.
+
+   Recovery checks the recorded selection and verifies the launcher files
+   against their saved checksum. It finishes registering only the selected
+   launcher, or prints its path if registration already finished. It doesn't
+   fetch or build anything, switch versions or change saved activity.
+
+   Continue to step 4 only when recovery confirms the `WIRE.exe` path. If
+   setup stopped before WIRE recorded the selection, the arguments don't
+   match or WIRE can't verify the registration, stop and inspect the reported
+   problem. Don't edit the journal or start an older launcher.
 4. Keep the printed `WIRE.exe` path. Start that executable without arguments,
    or open the matching updated Copilot panel. Old launchers refuse to start
    the test build. Wait for WIRE to be ready, then check that both shortcuts
