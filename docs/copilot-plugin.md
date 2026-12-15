@@ -295,19 +295,22 @@ uses only that request's counts. See [How to read token numbers](user-guide.md#h
 
 With the interaction open, you can also ask:
 
-- "How much time elapsed from my prompt to the final reply?" **Prompt to
-  final response** is the measured interval in milliseconds. Adding call
-  durations can't tell you how long the reply took.
+- "How long did I wait for a reply?" **Prompt to final response** measures
+  that interval in milliseconds. Ask for each tool call's response time to
+  see its own duration. Don't add those durations to estimate your wait.
 - "How many bytes did each call put in the chat?" **Returned text** counts
   bytes, not tokens. If Copilot saved the full result to a file, its
   original size appears separately when recorded. Neither count reveals the contents.
 - "What did each returned entry report?" Each entry stays with its call
   and has its own service, operation, HTTP status and duration when recorded.
-  A completed call can include an error. If an entry has no path, WIRE can
-  use the call's only target, but it can't match batch items by position.
+  A completed call can include an error. Check the affected entry for its
+  error code and message or the reason WIRE left the message out. If the
+  diagnostic and the entry report different codes or statuses, the agent
+  labels both. Redacted details stay hidden.
 
-Zero is a measurement. An unavailable value isn't zero. If WIRE recorded
-no entries, it can't tell you from that alone whether the result was empty.
+If an entry has no path, WIRE can use the call's only target, but it can't
+match batch items by position. If WIRE recorded no entries, that alone
+doesn't prove the result was empty. A missing measurement isn't zero.
 
 For a period, answers open with the finding and its date range together,
 give WIRE's numbers percentage first, and include a chart when they count
