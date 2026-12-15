@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { fixture, privateFixture } from "../support/helpers.mjs";
+import { chooseTheme, fixture, navigateMain, navigateSettings, privateFixture } from "../support/helpers.mjs";
+import { searchFixture } from "../search/live-search-fixture.mjs";
 
 // Invented records: one interaction with a result Copilot handed over as a file and a failed call, and one saved before WIRE kept these facts.
 function records() {
@@ -90,6 +91,52 @@ const earlier = { observedAt: "2026-09-30T11:00:00.000Z", confirmedAt: "2026-09-
 const latest = { observedAt: "2026-09-30T13:00:00.000Z", confirmedAt: "2026-09-30T14:00:00.000Z", plugins: [] };
 const workIq = details => ({ basis: "collection-time", recordedSince: "2026-09-29T20:00:00.000Z", current: latest, lastReadProblem: null,
     managedConnectorAddress: "not-in-local-configuration", ...(details ? { spans: [earlier, latest] } : { spans: [latest], spanCount: 2 }) });
+
+for (const frontend of ["react", "bundled"]) test(`Sources keeps the server setting ahead of a wrapping Work IQ address (${frontend})`, async t => {
+    const { runtime } = await searchFixture(t, { records: records(), reply: false, cliDetection: {}, frontend });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const address = "https://regional-workspace.services.example.test/teams/research-and-planning/shared-workspace/operations/calendar/mcp";
+    const current = { ...latest, plugins: [{ ...plugin, servers: [{ ...plugin.servers[0], address, enabled: false }] }] };
+    const withPlugin = data => ({ ...data, sources: { ...data.sources,
+        app: { ...data.sources?.app, workIq: { ...workIq(false), current, spans: [current] } },
+        "cli-windows": { ...data.sources?.["cli-windows"], workIq: { ...workIq(false), current: earlier, spans: [earlier] } },
+    } });
+    await page.route(/\/api\/(collection\/status|snapshot)$/, async route => {
+        const response = await route.fetch(), body = await response.json();
+        await route.fulfill({ response, json: body.collection ? { ...body, collection: withPlugin(body.collection) } : withPlugin(body) });
+    });
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    await navigateMain(page, "settings");
+    await navigateSettings(page, "connection");
+    const facts = page.locator("#sourceWorkIqFacts");
+    await expect(facts).toBeVisible();
+    const toggle = page.locator("#connectionSourceToggle");
+    await toggle.press("Enter");
+    await expect(facts).toBeHidden();
+    await toggle.press("Enter");
+    await expect(toggle).toBeFocused();
+    await page.evaluate(() => document.fonts.ready);
+    if (process.env.WIRE_VISUAL_PROOF) for (const theme of ["light", "dark"]) {
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await chooseTheme(page, theme);
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 960 });
+            await facts.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+            await page.screenshot({ path: `${process.env.WIRE_VISUAL_PROOF}\\${frontend}-sources-${width}-${theme}.png`, animations: "disabled" });
+        }
+    }
+    await page.setViewportSize({ width: 390, height: 960 });
+    await expect(facts.locator("dt")).toHaveText(["Plugin", "Plugin setting", "MCP server", "Server setting", "Connection type", "Address"]);
+    await expect(facts.locator("dd")).toHaveText(["workiq@copilot-plugins 3.0.0", "On", "workiq", "Off in Copilot", "HTTP", address]);
+    const where = facts.getByText(address, { exact: true });
+    assert.ok(await where.evaluate(node => node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) && node.scrollWidth <= node.clientWidth));
+    assert.ok((await facts.getByText("Off in Copilot").boundingBox()).y < (await where.boundingBox()).y);
+    await page.locator("#cliWindowsSourceToggle").press("Enter");
+    await expect(page.locator("#cliWindowsWorkIqFacts dd")).toHaveText(["workiq@copilot-plugins 3.0.0", "On", "workiq", "On in Copilot", "HTTP", plugin.servers[0].address]);
+});
 
 test("Settings and the reader show each source's Work IQ plugin as collection checks recorded it, never today's value for an earlier call", { timeout: 60000 }, async t => {
     const cleanup = [];

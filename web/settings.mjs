@@ -403,9 +403,11 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${prefix}WorkIqSince`).textContent = value.since ? `Recorded since ${value.since}` : "";
             const list = $(`${prefix}WorkIqFacts`);
             list.replaceChildren();
-            for (const [label, text] of [["Plugin", value.plugin], ["MCP server", value.address], ["Last check", value.problem]]) {
+            const rows = value.rows ?? [["Plugin", value.plugin]];
+            for (const [label, text] of [["Last check", value.problem], ...rows]) {
                 if (!text) continue;
                 const term = document.createElement("dt"), detail = document.createElement("dd");
+                if (label === "Plugin" || label === "MCP server") term.className = "source-record-start";
                 term.textContent = label; detail.textContent = text;
                 list.append(term, detail);
             }

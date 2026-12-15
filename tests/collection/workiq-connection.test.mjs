@@ -63,6 +63,11 @@ test("an MCP server's own on/off stays apart from its plugin's, and missing or u
     assert.deepEqual([off.plugins[0].enabled, off.plugins[0].servers[0].enabled], [true, false]);
     assert.equal(screen(off.plugins).plugin, "workiq@copilot-plugins 3.0.0");
     assert.equal(screen(off.plugins).address, "workiq · HTTP · https://workiq.example.test/mcp · turned off in Copilot's MCP settings");
+    assert.deepEqual(screen(off.plugins).rows, [
+        ["Plugin", "workiq@copilot-plugins 3.0.0"], ["Plugin setting", "On"],
+        ["MCP server", "workiq"], ["Server setting", "Off in Copilot"], ["Connection type", "HTTP"],
+        ["Address", "https://workiq.example.test/mcp"],
+    ]);
     assert.equal(workIqReading(off), "Work IQ plugin workiq@copilot-plugins version 3.0.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, turned off in Copilot's MCP settings");
     // The plugin's MCP configuration is gone: no server is claimed.
     await rm(path.join(home, "installed-plugins", "copilot-plugins", "workiq", ".mcp.json"));
@@ -75,7 +80,29 @@ test("an MCP server's own on/off stays apart from its plugin's, and missing or u
     const unreadable = await readWorkIqConnection(home);
     assert.equal(unreadable.plugins[0].mcpConfig, "unreadable");
     assert.equal(screen(unreadable.plugins).address, "Its MCP settings couldn't be read");
+    assert.deepEqual(screen([...missing.plugins, ...unreadable.plugins]).rows.filter(([label]) => label === "MCP server"),
+        [["MCP server", "No MCP settings found for this plugin"], ["MCP server", "Its MCP settings couldn't be read"]]);
     assert.match(workIqReading(unreadable), /, whose MCP settings WIRE couldn't read$/);
+});
+
+test("a historical check keeps each server setting beside its own name even when the plugin is off or an address is withheld", async () => {
+    const { createCollectionStatus } = await import("../../lib/collection-status.mjs");
+    const at = "2026-12-01T00:00:00Z";
+    const plugins = [{ id: "workiq", version: null, enabled: false, mcpConfig: "read", servers: [
+        { name: "remote", enabled: true, transport: "http", address: "https://workiq.example.test", partsRemoved: true },
+        { name: "desktop", enabled: false, transport: "stdio" },
+        { name: "other", partsRemoved: true },
+    ] }];
+    const log = { spans: [{ observedAt: at, confirmedAt: at, plugins }] };
+    assert.deepEqual(createCollectionStatus().workIq.at(log, at, iso => iso).rows, [
+        ["Plugin", "workiq (version not recorded)"], ["Plugin setting", "Off"],
+        ["MCP server", "remote"], ["Server setting", "On in Copilot"], ["Connection type", "HTTP"],
+        ["Address", "https://workiq.example.test (private parts not kept)"],
+        ["MCP server", "desktop"], ["Server setting", "Off in Copilot"], ["Connection type", "Local command"],
+        ["Address", "Runs on this computer, no address"],
+        ["MCP server", "other"], ["Server setting", "Not recorded"], ["Connection type", "Not recorded"],
+        ["Address", "Address not kept: it could carry a key"],
+    ]);
 });
 
 test("each committed check records the Work IQ plugin per source, as distinct spans from when each was seen", async t => {
