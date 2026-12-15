@@ -6,12 +6,12 @@
 // (WIRE_PORT, else 4000), then the most recently used. A development host is never the plugin's WIRE.
 // Resolves to { origin, port, source: "windows" | "wsl" | "default", home? }.
 import { execFile } from "node:child_process";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { defaultPort, wireOrigin } from "./wire-runtime.mjs";
-import { defaultDistroRunning, localAppData, WSL_MARKER } from "./wire-launcher.mjs";
+import { defaultDistroRunning, localAppData, testRegistration, windowsBindings, WSL_MARKER } from "./wire-launcher.mjs";
 import { isWsl } from "./wire-transport.mjs";
 
 const run = promisify(execFile);
@@ -22,17 +22,16 @@ async function readJson(file) {
 }
 
 async function windowsRecords(appData) {
-    if (!appData) return [];
-    const base = path.join(appData.local, "WIRE", "WindowsHost");
+    const bindings = await windowsBindings(appData);
     const records = [];
-    for (const name of await readdir(base).catch(() => [])) {
-        // install-* is a launcher folder the installer is still making; reading it can make Windows refuse its move.
-        if (name.startsWith("install-")) continue;
-        const home = path.join(base, name);
-        const binding = await readJson(path.join(home, "binding.json"));
-        if (!binding || binding.developmentMain || !validPort(binding.port)) continue;
-        const used = await stat(path.join(home, "owner")).catch(() => stat(path.join(home, "binding.json"))).catch(() => null);
-        records.push({ source: "windows", port: binding.port, copilot: binding.copilot === true, used: used?.mtimeMs ?? 0, home });
+    const unreadable = bindings.find(row => row.problem);
+    if (unreadable) return [unreadable];
+    for (const row of bindings) {
+        const { binding, used, home } = row;
+        if (binding.developmentMain) continue;
+        const test = testRegistration(bindings, row);
+        records.push({ source: "windows", port: binding.port, copilot: binding.copilot === true, used, home: test?.home ?? home,
+            ...(test?.problem ? { problem: test.problem } : test && { testSlot: test.binding.testBuild.slot }) });
     }
     return records;
 }
@@ -61,6 +60,7 @@ async function wslInsideRecord({ wsl, exec }) {
 export async function wireRecords({ appData = () => localAppData(), wsl = isWsl(), exec = run } = {}) {
     const data = await appData().catch(() => null);
     const records = await windowsRecords(data);
+    if (records[0]?.problem && !records[0].port) return records;
     const marker = data ? await readJson(path.join(data.local, "WIRE", WSL_MARKER)) : null;
     if (marker && validPort(marker.port)) {
         const used = await stat(path.join(data.local, "WIRE", WSL_MARKER)).catch(() => null);
@@ -81,5 +81,7 @@ export async function locateWire({ env = process.env, ...options } = {}) {
     const usualPort = defaultPort(env);
     const record = chooseRecord(await wireRecords(options), usualPort);
     if (!record) return { origin: wireOrigin(usualPort), port: usualPort, source: "default" };
-    return { origin: wireOrigin(record.port), port: record.port, source: record.source, ...(record.home && { home: record.home }) };
+    if (record.problem) return { origin: wireOrigin(record.port ?? usualPort), port: record.port ?? usualPort, source: "windows", problem: record.problem };
+    return { origin: wireOrigin(record.port), port: record.port, source: record.source, ...(record.home && { home: record.home }),
+        ...(record.testSlot && { testSlot: record.testSlot }) };
 }

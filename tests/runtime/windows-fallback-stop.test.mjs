@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { createLauncher, findWindowsHost, relinkToInstalled } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
+import { createLauncher, findWindowsHost, followRunningHost, relinkToInstalled } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
 async function hosts(t, port = 4123) {
@@ -131,13 +131,10 @@ test("the panel opens before Stop verification finishes and only warns for the m
     await expect(page.locator("#stopNotice")).toHaveCount(0);
 });
 
-test("only a serving fallback takes Stop, and the next installed start gets it back", { skip: process.platform !== "win32" }, async t => {
-    const { root, appData, port, add, installed, launcher, launches, warnings } = await hosts(t);
-    const original = await add("original"), other = await add("other", { store: path.join(root, "other") });
-    const links = [[installed, ""], [installed, "stop"], [installed, "start-quiet"], [other, "stop"]];
-    // Exercise the actual shortcut script with a private generation and in-memory links, never the Windows shell.
-    let ready = false, owned = true, removed = false, denied = false;
-    const exec = async (file, args, options) => {
+// Exercise the actual shortcut script with a private generation and in-memory links, never the Windows shell.
+function shortcutWriter(owner, links, state) {
+    return async (file, args, options) => {
+        const { ready, owned, removed, denied } = state();
         const script = `
             $ErrorActionPreference = 'Stop'
             $links = @{}
@@ -168,7 +165,7 @@ test("only a serving fallback takes Stop, and the next installed start gets it b
                 if ($claim) { $claim.Dispose() }
             }`;
         const result = await promisify(execFile)(file, ["-NoProfile", "-NonInteractive", "-Command", script], {
-            ...options, env: { ...options.env, TEST_OWNER: path.join(path.dirname(original), "owner"),
+            ...options, env: { ...options.env, TEST_OWNER: path.join(path.dirname(owner), "owner"),
                 TEST_READY: ready ? "yes" : "no", TEST_OWNED: owned ? "yes" : "no",
                 TEST_REMOVED: removed ? "yes" : "no", TEST_DENIED: denied ? "yes" : "no",
                 TEST_LINKS: JSON.stringify(links.map(([TargetPath, Arguments], i) => ({ Name: `link${i}`, TargetPath, Arguments, WorkingDirectory: "", IconLocation: "" }))) },
@@ -176,6 +173,40 @@ test("only a serving fallback takes Stop, and the next installed start gets it b
         for (const [, index, target] of result.stdout.matchAll(/^SAVED: link(\d+) (.+)$/gm)) links[index][0] = target;
         return result;
     };
+}
+
+test("a ready enrolled host verifies Start and Stop, including already moved entries, without creating missing links", { skip: process.platform !== "win32" }, async t => {
+    const { root, appData, port, add, installed } = await hosts(t);
+    const original = await add("original"), other = await add("other", { store: path.join(root, "other") });
+    const selected = await add("enrolled", { installed: true, quietStart: true, node: "C:\\Node\\node.exe", git: "C:\\Git\\git.exe",
+        testBuild: { version: "1.2.3-test.1", stamp: "a".repeat(40), commit: "b".repeat(40), slot: "11111111-2222-4333-8444-555555555555" } });
+    const home = path.dirname(selected);
+    await mkdir(path.join(home, "lib"));
+    for (const file of ["managed.mjs", "background.mjs", "lib\\update-launch.mjs"]) await writeFile(path.join(home, file), "");
+    const links = [[original, ""], [installed, "stop"], [other, "stop"], [installed, "start-main something"]];
+    let ready = false, denied = false;
+    const exec = shortcutWriter(selected, links, () => ({ owned: true, ready, denied }));
+    const follow = () => followRunningHost({ port, installation: path.join(root, "installation"), appData: async () => appData, owned: async dir => dir === home,
+        relink: host => relinkToInstalled(host, { appData, folders: [{ path: root, depth: 0 }], exec }) });
+    assert.equal((await follow()).verified, false, "no ready generation");
+    assert.deepEqual(links.map(([exe]) => exe), [original, installed, other, installed]);
+    ready = true;
+    const result = { verified: true, host: selected, start: true, stop: true };
+    assert.deepEqual(await follow(), result);
+    assert.deepEqual(links, [[selected, ""], [selected, "stop"], [other, "stop"], [installed, "start-main something"]]);
+    denied = true;
+    assert.deepEqual(await follow(), result, "no rewrite needed");
+    links.splice(1, 1);
+    assert.equal((await follow()).verified, false, "Start alone isn't success");
+    assert.equal(links.length, 3);
+});
+
+test("only a serving fallback takes Stop, and the next installed start gets it back", { skip: process.platform !== "win32" }, async t => {
+    const { root, appData, port, add, installed, launcher, launches, warnings } = await hosts(t);
+    const original = await add("original"), other = await add("other", { store: path.join(root, "other") });
+    const links = [[installed, ""], [installed, "stop"], [installed, "start-quiet"], [other, "stop"]];
+    let ready = false, owned = true, removed = false, denied = false;
+    const exec = shortcutWriter(original, links, () => ({ ready, owned, removed, denied }));
     const relink = (host, stopFor) => relinkToInstalled(host, { appData, stopFor, folders: [{ path: root, depth: 0 }], exec });
     const unconfirmed = await launcher(relink).ensure();
     assert.equal(unconfirmed.stage, "ready");
