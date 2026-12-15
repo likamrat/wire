@@ -243,10 +243,10 @@ function kit(assets, id) {
         panel: (x, y, w, h, edge = c.rule) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${c.paper}" stroke="${edge}" stroke-width="1.25"/>`,
         well: (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${c.page}"/>`,
         bar: (x, y, w, h, ok, fail) => {
-            const total = ok + fail, okW = total ? w * ok / total : 0, gap = ok && fail ? 2 : 0;
+            const total = ok + fail, okW = total ? w * ok / total : 0;
             return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${c.canvas}"/>`
-                + (ok ? `<rect x="${x}" y="${y}" width="${Math.max(okW - gap, h)}" height="${h}" rx="${h / 2}" fill="${c.success}"/>` : "")
-                + (fail ? `<rect x="${x + okW + gap}" y="${y}" width="${Math.max(w - okW - gap, h)}" height="${h}" rx="${h / 2}" fill="${c.failure}"/>` : "");
+                + (ok ? `<rect x="${x}" y="${y}" width="${okW}" height="${h}" rx="${h / 2}" fill="${c.success}"/>` : "")
+                + (fail ? `<rect x="${x + okW}" y="${y}" width="${w - okW}" height="${h}" rx="${h / 2}" fill="${c.failure}"/>` : "");
         },
         header: kicker => [logo(L, 60, 30, "head"), `<rect x="${L + 147 + 22}" y="62" width="1.5" height="26" fill="${c.rule}"/>`,
             caps(L + 147 + 46, 81, kicker, { color: c.ink })].join(""),

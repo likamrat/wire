@@ -4141,6 +4141,20 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
         patterns: [{ id: "P1", kind: "delivery", tool: "workiq-fetch", operation: "/shares/{id}/driveItem", service: "Files", calls: 5, when: "Dec 2", severityWhy: "no later call to the same tool and operation completed" }],
         days: [day("2026-12-01", 0), day("2026-12-02", 8), day("2026-12-03", 0), day("2026-12-04", 0), day("2026-12-05", 0), day("2026-12-06", 0)],
     };
+    const services = [1000, 999, 980, 950, 900].map(succeeded => ({
+        label: `Service ${succeeded}`, category: "Files", calls: 1000, succeeded, failed: 1000 - succeeded, successPercent: succeeded / 10,
+    }));
+    const scaled = renderDeck({ ...base, services }, assets);
+    for (const service of services) {
+        const row = scaled.html.split(`${service.label}</text>`)[1].split("<text")[0];
+        const [track, success, failure] = [...row.matchAll(/<rect x="([^"]+)"[^>]* width="([^"]+)"/g)].map(([, x, width]) => ({ x: +x, width: +width }));
+        assert.equal(success.x, track.x);
+        assert.ok(Math.abs(success.width / track.width - service.successPercent / 100) < 1e-9);
+        if (service.failed) {
+            assert.equal(failure.x, success.x + success.width);
+            assert.ok(Math.abs(failure.x + failure.width - track.x - track.width) < 1e-9);
+        } else assert.equal(failure, undefined);
+    }
     const burst = renderDeck(base, assets);
     assert.deepEqual(burst.titles.map(title => title.split(":")[0]), ["My Work IQ findings", "At a glance", "The good", "The bad", "The ugly"],
         "one day with every failure is no timeline finding, and next-steps or methodology slides never appear");
