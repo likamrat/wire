@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { HOST_DELIVERED_FOLLOW_UP, STEERING_FOLLOW_UP } from "../../lib/history.mjs";
 import { fixture, privateFixture, chooseTheme, revealAnalyzeRecords, navigateMain } from "../support/helpers.mjs";
 import { prepareLandingReport, clickReportOption, chooseLandingReportDates } from "../reports/report-journey-helpers.mjs";
 import { contract, retainedResponse, samples } from "../evaluation/assessment-ui-fixtures.mjs";
@@ -439,6 +440,82 @@ for (const frontend of [undefined, "react"]) test(`compare calls keeps each entr
     await expect(page.locator("#collectionSetup")).not.toHaveAttribute("open", "");
     await page.goBack(); await expect(status).toBeFocused();
     await expect(page.locator("#contextSidebarBody")).toHaveJSProperty("scrollTop", position);
+});
+
+for (const frontend of [undefined, "react"]) test(`Result lands on the failed call without opening its purpose tooltip (${frontend ?? "standalone"})`, async t => {
+    const record = readerRecord();
+    const completed = { ...record.toolCalls[0], toolCallId: "files", startEventId: "files-start", requestArgs: { entityUrls: ["/me/drive/root/children"] },
+        startedAt: "2026-09-30T12:00:04.000Z", completedAt: "2026-09-30T12:00:05.000Z" };
+    record.toolCalls.push(completed);
+    Object.assign(record.toolCalls[0], { requestArgs: { entityUrls: ["/me/messages"] }, toolSucceeded: false, reportedOutcome: "failed", apiResults: [],
+        failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded",
+            diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure",
+                message: "MCP server 'workiq': MCP error -32001: Request timed out" } } });
+    const { page } = await setup(t, [record], { frontend });
+    const reader = page.locator("#requestContent"), body = page.locator("#contextSidebarBody");
+    const origin = reader.getByRole("button", { name: "Call #1, workiq-fetch: open in Calls" });
+    const call = reader.locator('[data-tool-call-id="invented-reader-call"] .reader-call-toggle'), tip = page.getByRole("tooltip");
+    const full = reader.getByRole("link", { name: "Show full activity" });
+    if (await full.isVisible()) await full.click();
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 960 });
+        await reader.locator(".reader-section-jumps").getByText("Result", { exact: true }).press("Enter");
+        await origin.focus();
+        const top = await body.evaluate(node => node.scrollTop);
+        await origin.press("Enter");
+        await readerSettled(page);
+        await expect(call).toBeFocused();
+        await expect(reader.locator(".reader-interpretation")).toBeInViewport({ ratio: 1 });
+        const columns = reader.locator(".reader-calls-columns");
+        await expect(columns).toBeInViewport({ ratio: 1 });
+        assert.ok(await columns.evaluate(node => node.getBoundingClientRect().top >=
+            node.closest(".reader-section").querySelector("h2").getBoundingClientRect().bottom));
+        await readerShot(page, `result-arrival-${frontend ?? "standalone"}-${width}`);
+        assert.equal(await tip.count(), 0, "The jump leaves the interpretation unobstructed");
+        await page.getByRole("button", { name: "Back to Result", exact: true }).press("Enter");
+        await expect(origin).toBeFocused();
+        await expect(body).toHaveJSProperty("scrollTop", top);
+        await origin.press("Enter");
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        await expect(call).toBeFocused();
+        await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+        await page.getByRole("button", { name: "Back to Result", exact: true }).press("Enter");
+        await expect(tip).toBeHidden();
+    }
+    await origin.press("Enter");
+    await expect(call).toBeFocused();
+    await expect(tip).toBeHidden();
+    await call.hover();
+    await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+});
+
+for (const frontend of [undefined, "react"]) test(`message timing alone does not establish a request link or name a writer (${frontend ?? "standalone"})`, async t => {
+    const record = readerRecord();
+    const message = { ...record.userPrompt, sourceTimestamp: "2026-09-30T12:00:02.500Z" };
+    record.followUpPrompts = [
+        { ...message, sourceEventId: "steer", association: STEERING_FOLLOW_UP, text: "Include the agenda." },
+        { ...message, sourceEventId: "delivery", association: HOST_DELIVERED_FOLLOW_UP, text: "Added context.",
+            authorship: { actor: "agent", basis: "host-system" } },
+        { ...message, sourceEventId: "older-delivery", association: HOST_DELIVERED_FOLLOW_UP, text: "Saved note.",
+            authorship: { actor: "unknown", basis: "system-source" } },
+        { ...message, sourceEventId: "unlinked", text: "A different project." },
+        { ...message, sourceEventId: "conflict", association: STEERING_FOLLOW_UP, sourceTimestamp: "2026-09-29T12:00:02Z", text: "Earlier note." },
+    ];
+    const { page } = await setup(t, [record], { frontend });
+    await sourceToggle(page).press("Enter");
+    const context = page.locator(".reader-linked-context");
+    await context.locator("summary").press("Enter");
+    const row = text => context.locator(".request-context-prompt").filter({ hasText: text });
+    await expect(row("Include the agenda.")).toContainText("Copilot linked this message to the request.");
+    await expect(row("Added context.")).toContainText("Copilot delivered this message to the request without identifying who wrote it.");
+    await expect(row("Saved note.").locator("[data-prompt-actor=unknown]")).toBeVisible();
+    await expect(row("Saved note.")).toContainText("without identifying who wrote it.");
+    await expect(row("A different project.")).toContainText("WIRE can’t verify whether this message belongs to the request.");
+    await expect(row("Earlier note.")).toContainText("The saved records disagree about whether this message belongs to the request.");
+    await expect(context).not.toContainText("while this request was still running");
+    await context.locator("summary").evaluate(node => node.scrollIntoView({ block: "start" }));
+    await readerShot(page, `message-link-${frontend ?? "standalone"}`);
 });
 
 test("Source identifiers can be selected without copying or folding the prompt", async t => {

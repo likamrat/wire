@@ -7395,7 +7395,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const dismiss = button("", () => {
                 const place = returnPlace;
                 clearReturn();
-                if (place?.destination?.isConnected) place.destination.focus({ preventScroll: true });
+                if (place?.destination?.isConnected) ux.restoreFocus(place.destination);
             }, "quiet icon-only");
             dismiss.setAttribute("aria-label", `Dismiss Back to ${label}`);
             dismiss.append(ux.icon("close"));
@@ -8074,7 +8074,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const followup = el("section", "request-context-prompt");
             const text = readerText(message.source, { key: message.key, mode: "complete", initialOpen: false, contentFirst: true, scenario,
                 originKind, visibility: linkedVisibility, contextTitle: singleMessage ? null : messageTitle(message.source), copyLabel: "Copy following message" });
-            const relation = { "same-request": message.source.association, "next-message": "Not a confirmed follow-up.",
+            const delivered = ["host-system", "system-source"].includes(authorship.read(message.source).basis);
+            const relation = { "same-request": delivered ? "Copilot delivered this message to the request without identifying who wrote it."
+                : "Copilot linked this message to the request.", "next-message": "Not a confirmed follow-up.",
                 conflicting: "The saved records disagree about whether this message belongs to the request." }[message.source.requestRelation]
                 ?? "WIRE can’t verify whether this message belongs to the request.";
             text.querySelector(".full-text-header").after(el("p", "context-help-note", relation));
@@ -8543,9 +8545,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         if (!activitySection.isOpen()) activitySection.apply(true, false);
                         const toggle = rowNode.querySelector(".reader-call-toggle") ?? rowNode;
                         rememberPlace(name, "Result", toggle);
-                        contextBody.scrollTop += rowNode.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(rowNode);
+                        // On the first row, land the column labels just below the sticky Calls heading.
+                        const columns = rowNode === journey.firstElementChild && activitySection.body.querySelector(".reader-calls-columns");
+                        const start = columns && columns.checkVisibility() ? columns : rowNode;
+                        contextBody.scrollTop += start.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(start);
                         if (toggle === rowNode) rowNode.tabIndex = -1;
-                        toggle.focus({ preventScroll: true });
+                        ux.restoreFocus(toggle);
                     }, "reader-result-call");
                     name.setAttribute("aria-label", `${label}, ${tool.tool}: open in Calls`);
                 } else name = el("span", "reader-result-call", label);
