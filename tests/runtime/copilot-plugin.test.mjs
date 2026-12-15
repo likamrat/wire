@@ -3944,7 +3944,15 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         // Cases drawn from a read narrowed to one tool: the file's overview counts that tool's calls only, and says so.
         const narrowed = await wire.evidence.evalPatterns({ from: "2026-11-27", to: "2026-12-03", tool: "workiq-ask" });
         const everyTool = await wire.evidence.evalPatterns({ from: "2026-11-27", to: "2026-12-03" });
-        const scopedSave = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C3" }), scope: { from: "2026-11-27", to: "2026-12-03", tool: "workiq-ask", service: null, kind: null } });
+        const scope = { from: "2026-11-27", to: "2026-12-03", tool: "workiq-ask", service: null, kind: null };
+        const selected = document({ id: "C3" });
+        const before = await readdir(wire.directory);
+        const changed = await wire.evidence.saveEvalCases({ userAgreed: true, cases: selected, scope: { ...scope, tool: "workiq-fetch" } });
+        assert.equal(changed.saved, false);
+        assert.equal(changed.problems[0].field, "evidence.patternIds");
+        assert.deepEqual(await readdir(wire.directory), before, "a changed tool selection writes neither files nor charts");
+        const scopedSave = await wire.evidence.saveEvalCases({ userAgreed: true, cases: selected, scope });
+        assert.equal(scopedSave.saved, true);
         const scopedFile = readFileSync(scopedSave.file, "utf8");
         assert.match(scopedFile, /\(Los Angeles time\), workiq-ask only, visible activity only\./);
         const kindRows = text => [...text.split("## At a glance")[1].split("\n## ")[0].matchAll(/^\| ([^|]+) \| ([^|]+% \([^|]+\)) \|$/gm)].filter(row => !/·/.test(row[1])).map(row => `${row[1].trim()}: ${row[2].trim()}`);

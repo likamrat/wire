@@ -1745,7 +1745,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (checked.problems) return notSaved(checked.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
             const { snapshot, analysis } = await evalRead(checked.document.source.period);
             const hidden = hiddenIds(snapshot.data);
-            const filled = fillEvidence(checked.document, analysis, { scenarios: snapshot.data.scenarios, hidden });
+            const filled = fillEvidence(checked.document, analysis, { scenarios: snapshot.data.scenarios, hidden, scope });
             if (filled.problems?.some(item => item.hidden)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
             if (filled.problems) return notSaved(filled.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
             const byId = new Map((snapshot.data.scenarios ?? []).map(scenario => [scenario.scenarioId, scenario]));
