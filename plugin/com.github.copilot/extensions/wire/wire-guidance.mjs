@@ -2237,10 +2237,8 @@ function supportIds(item) {
 export function historyOf(facts, ids) {
     const own = facts?.shown?.failures?.find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
     const later = own?.insights?.find(item => item.lead === "Later in this chat");
-    const unknown = facts?.failures?.some(item => item.laterOperationUnknown && ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
     return [...(own?.sentences ?? []).filter(sentence => /WIRE kept/.test(sentence)),
-        unknown ? "The tool ran again, but a missing path means WIRE can't tell whether it was the same operation."
-            : later?.text && `${later.lead} (same tool and operation): ${later.text}`].filter(Boolean).join(" ") || null;
+        later?.text && `${later.lead} (same tool and operation): ${later.text}`].filter(Boolean).join(" ") || null;
 }
 // WIRE's card sentences on the rest of that request, led by its share of the request's calls that completed, so a line about one
 // request carries every WIRE line about it.

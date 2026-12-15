@@ -99,6 +99,17 @@ test("a missing fetch path proves neither a later match nor its absence", () => 
     }
     assert.equal(later(path, path).laterInChat.completed, 1);
     assert.equal(later(path, { entityUrls: ["/me/drive"] }).laterInChat.calls, 0);
+    const batch = later(path, { entityUrls: ["/me/drive", {}] });
+    assert.equal(batch.laterInChat, null);
+    assert.equal(batch.laterOperationUnknown, true);
+    const mixed = buildFailureFacts([chat("mixed", "chat-b", [
+        call("f", "workiq-fetch", "2026-11-10T19:00:00.000Z", 500, serverError, path),
+        call("unknown", "workiq-fetch", "2026-11-10T19:00:04.000Z", 500, null),
+        call("confirmed", "workiq-fetch", "2026-11-10T19:00:08.000Z", 500, null, path),
+    ])]).get("mixed");
+    const insight = createRecordedResults({ screen: true }).failureInsights(mixed, ["f"], { day: value => value });
+    assert.match(insight.find(item => item.key === "later")?.text ?? "", /At least one.*completed.*missing path/i);
+    assert.doesNotMatch(insight[0].text, /%|no later|retry|first came/i);
 });
 
 test("a group's own repeats count as calls made again, the same rule as the agent's eval patterns", () => {

@@ -154,19 +154,21 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
                     && own.some(call => fact.toolCallIds?.includes(call.toolCallId)));
                 unknown ||= facts.some(fact => fact.laterOperationUnknown);
                 if ((op || toolOnly) && facts.some(fact => fact.laterInChat)) {
-                    again ||= facts.some(fact => fact.laterInChat?.calls > 0);
-                    done ||= facts.some(fact => fact.laterInChat?.completed > 0);
+                    again ||= facts.some(fact => fact.laterInChat?.confirmed || fact.laterInChat?.calls > 0);
+                    done ||= facts.some(fact => fact.laterInChat?.completionConfirmed || fact.laterInChat?.completed > 0);
                     continue;
                 }
                 const candidates = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => call.tool === tool && ms(call.startedAt) > at);
-                unknown ||= !toolOnly && candidates.some(call => !op || !call.operation && !targetsOf(call).some(target => target?.path));
-                const later = candidates.filter(call => toolOnly || op && (call.operation === op || !call.operation && targetsOf(call).some(target => target?.path === op)));
+                const matches = call => toolOnly || op?.startsWith("/") && (call.operation === op || targetsOf(call).some(target => target?.path === op));
+                unknown ||= candidates.some(call => !matches(call) && (!op?.startsWith("/") || !call.operation?.startsWith("/")
+                    && (!targetsOf(call).length || targetsOf(call).some(target => !target?.path?.startsWith("/")))));
+                const later = candidates.filter(matches);
                 again ||= later.length > 0;
                 done ||= later.some(call => call.outcome === "success");
             }
             if (again) retried++;
             if (done) completed++;
-            if (unknown && !done) unresolved++;
+            if (unknown) unresolved++;
         }
         const interactions = byInteraction.size;
         const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
@@ -182,7 +184,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const facts = [
             how(counts.followUpInRequest) !== null && `you wrote again in the same request${how(counts.followUpInRequest)}`,
             how(counts.nextRequestSoon) !== null && `your next request came within ${REASK_MINUTES} minutes${how(counts.nextRequestSoon)}`,
-            counts.sameCallLater.unresolved ? "WIRE can't tell whether later calls used the same operation because a path is missing"
+            counts.sameCallLater.unresolved ? `${counts.sameCallLater.interactions ? `at least one later call to the same operation ${counts.sameCallCompletedLater.interactions ? "completed" : "was recorded"}; ` : ""}WIRE can't tell whether every later call used the same operation because a path is missing`
             : how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
                 : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
         ].filter(Boolean);

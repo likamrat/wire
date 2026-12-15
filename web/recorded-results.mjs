@@ -1197,7 +1197,10 @@ export function createRecordedResults({ screen = false } = {}) {
         const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
         const these = n > 1 ? "these" : "this one", calls = value => `${tool} ${value === 1 ? "call" : "calls"}${entry.operation ? ` to ${entry.operation}` : ""}`;
         const later = entry.laterInChat;
-        if (later) {
+        if (entry.laterOperationUnknown) {
+            const known = later?.confirmed ? `At least one later ${calls(1)} ${later.completionConfirmed ? "completed" : "was recorded"}. ` : "";
+            out.push({ key: "later", lead: "Later in this chat", text: known + "A missing path prevents WIRE from checking every later call to the same tool against this operation." });
+        } else if (later) {
             const repeats = later.repeats ?? 0, m = later.calls - repeats, k = later.completed;
             const after = repeats ? "the first of these" : these;
             const when = k ? `${elapsed(later.firstCompletedAfterMs)} after ${after}${later.sameTarget ? ", on the same path" : ""}` : "";

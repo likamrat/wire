@@ -5057,6 +5057,12 @@ test("called again for a failed call reads WIRE's own fact for that failure; oth
     const batched = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [{ scenarioId: "s2", toolCallId: "c3", sourceSessionId: "chat-1", targets: [{ path: "/y" }] }] } },
         calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
     assert.equal(evalSummary(batched).afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
+    const mixed = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [{ scenarioId: "s2", toolCallId: "c3", targets: [{ path: "/z" }, { path: "[endpoint unavailable]" }] }] } },
+        calls: [...calls, { ...calls[1], toolCallId: "c4", operation: "/y" }], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+    const partial = evalSummary(mixed, { retry: true });
+    assert.equal(partial.afterProblems.sameCallCompletedLater, undefined);
+    assert.match(partial.retryLines, /at least one later call to the same operation completed.*path is missing/i);
+    assert.equal(partial.patterns[0].severity, "medium");
     for (const operation of [null, "/other"]) {
         const unknown = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [] } },
             calls: [{ ...calls[0], operation: null }, { ...calls[1], operation }], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
