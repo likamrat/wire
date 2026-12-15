@@ -22,8 +22,9 @@
 - [License](#license)
 
 WIRE shows what happened after a person or an agent asked for something in the
-GitHub Copilot app or the GitHub Copilot CLI. Open a recorded interaction and
-choose [Calls](docs/user-guide.md#calls-and-results) to compare the Work IQ
+GitHub Copilot app or the GitHub Copilot command-line interface (CLI).
+Open a recorded interaction and choose [Calls](docs/user-guide.md#calls-and-results)
+to compare the Work IQ
 tools, what each one tried to reach, how long it took and what it reported.
 A tool can complete even when one of the items it returned has an error.
 
@@ -50,22 +51,22 @@ a private copy on your computer for inspection and reports.
 The [architecture guide](docs/architecture.md) shows what runs inside a WIRE
 instance and where it keeps its data.
 
-### Supported coding agent harnesses
+<a id="supported-coding-agent-harnesses"></a>
+
+### Copilot chat histories WIRE can read
 
 - GitHub Copilot app
-- GitHub Copilot CLI (Windows)
-- GitHub Copilot CLI (WSL)
+- GitHub Copilot CLI on Windows
+- GitHub Copilot CLI in Windows Subsystem for Linux (WSL)
 
 <a id="start"></a>
 
 ## Getting started
 
-Start with the WIRE plugin for GitHub Copilot. In the Copilot app, WIRE opens
-beside your chat, and in the app or the CLI the **WIRE** agent answers
-questions with WIRE's own numbers and turns recurring failures into suggested
-Work IQ eval cases. WIRE itself runs on your computer (Windows,
-WSL or Linux), reads the Copilot app or CLI history stored there, and
-also opens in your browser.
+In the Copilot app, open WIRE beside your chat. In the app or CLI, ask the
+**WIRE** agent about your recorded activity or have it suggest test cases
+from recurring failures. WIRE runs on your computer (Windows, WSL or Linux)
+and also opens in a browser.
 
 <!-- macos-support:start -->
 > [!NOTE]
@@ -77,9 +78,6 @@ also opens in your browser.
 ### Add WIRE to GitHub Copilot
 
 <a id="add-the-wire-plugin"></a>
-
-WIRE's agent, skills and panel for Copilot work in both the Copilot app and the
-CLI.
 
 Copilot needs Git to add a plugin marketplace. Check that it's installed:
 
@@ -103,7 +101,7 @@ doesn't see Git until it starts again.
    copilot plugin install wire@wire
    ```
 
-3. If you use only the Copilot CLI, turn on its experimental features, which
+3. If you use WIRE in the Copilot CLI, turn on its experimental features, which
    WIRE's tools need:
 
    ```sh
@@ -111,7 +109,7 @@ doesn't see Git until it starts again.
    ```
 
 4. Open **WIRE** from the Canvas picker in the Copilot app, or ask the **WIRE**
-   agent a question. The first time, WIRE sets itself up on this computer.
+   agent a question. On Windows or WSL, this starts setup if needed.
 
 If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
 In the CLI, start a new session and allow **Launch extension "plugin:wire:wire"**
@@ -126,9 +124,9 @@ See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
 
 ### Install and start WIRE
 
-**From Copilot (Windows or WSL):** the first time you open WIRE or ask the WIRE
-agent, setup runs by itself, step by step, like a WIRE update. It takes a few
-minutes and gets anything that's missing, such as Node.js or Git.
+**From Copilot (Windows or WSL):** opening WIRE or asking the WIRE agent
+starts setup if needed. The panel or chat shows each step, including any
+downloads such as Node.js or Git.
 
 - To run WIRE in WSL, choose **Use Windows Subsystem for Linux (WSL) instead**.
 - In the CLI, the agent asks where WIRE should run.

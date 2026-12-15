@@ -27,15 +27,17 @@ Open the address WIRE prints to start in **Analyze**. To start elsewhere,
 bookmark `/trends`, `/reports`, `/compare`, `/settings`, a Settings category or
 a [Documentation](#documentation) section.
 
-- Dates and filters aren't part of the address, so a copied address opens the
-  page with its defaults. Older links that include dates or filters still open
-  that scope.
-- An interaction's address keeps opening the same record after WIRE restarts or
-  updates, after you sign in to WIRE again and after you change collection
-  settings, including addresses from v0.2.14. It opens only while you're
-  signed in to this WIRE, stops working after you delete any activity, and
-  doesn't contain the chat or record ID. An address made before
-  v0.2.13 says so; open the interaction from Analyze instead.
+- A copied page address usually opens the page with its defaults. A link
+  that includes dates or filters, such as a dated link from the WIRE agent,
+  opens that selection.
+- An interaction link opens the same record after a restart, update or
+  change to collection settings. You must be signed in to the same WIRE.
+  The address contains neither the chat ID nor the record ID. Deleting
+  any activity invalidates interaction links. If you see **This link was
+  made before a WIRE update**, open the interaction from Analyze instead.
+  **This interaction is unavailable** can mean it was deleted or the link
+  came from a different WIRE instance. Check that you're in the right
+  instance, then look for the interaction in Analyze.
 - Search words, exact calls and chat or source filters stay only in the open
   page. **Back** in the same tab returns to them; a reload or a copied address
   doesn't. WIRE then offers **Open this view without the private selection**.
@@ -909,7 +911,7 @@ Work IQ tool calls)**, their interactions and typical call time. Small counts
 are shown as they are; read the count before the percentage. Calls in an
 interaction that used several models, where WIRE can't tell which model made
 the call, are listed as **Several models**. Select a rate to see its calls.
-A report made with a model filter names that model in its scope.
+A report made with a model filter names the selected model.
 
 ## Make a report
 
@@ -919,8 +921,8 @@ open a draft under **Drafts** and choose **Prepare preview**. Preparing doesn't
 save files; read the finding, then choose **Save report**. Saved reports are in
 **Saved library**.
 
-See [Create and read reports](reporting.md) for scope, text masking, files and
-deletion.
+See [Create and read reports](reporting.md) to choose which interactions
+to include, mask text and manage saved files.
 
 ### Suggest Work IQ eval cases
 
@@ -936,13 +938,16 @@ case describes the kind of request, never your own words.
    recorded, word for word. A JSON block in the
    [`wire.eval-cases` format](../plugin/skills/wire-evals/references/eval-case-format.md)
    follows for eval tools to read.
-3. To keep them, say yes when the agent offers to save. Copilot asks your
-   permission first. WIRE writes a Markdown file to the **WIRE eval cases**
-   folder in your Documents, with the cases as JSON at the end.
+3. In the same chat, say "Save these cases to a file" or choose yes when
+   the agent asks whether to save them. A message relayed from another
+   chat doesn't count as permission. If Copilot asks to write the file,
+   review the request.
+   The Markdown file goes in **Documents > WIRE eval cases**, with the
+   cases as JSON at the end.
 
-WIRE records outcomes, not whether an answer was right, so it can't point to
-wrong answers; it suggests cases from requests you asked again instead. To add
-the agent, see [Use WIRE in GitHub Copilot](copilot-plugin.md).
+WIRE can show that you wrote again after a problem in the same request.
+That doesn't prove you repeated the request or that the answer was wrong.
+See [Use WIRE in GitHub Copilot](copilot-plugin.md).
 
 ## Find saved text
 
@@ -962,9 +967,9 @@ Type in **Search**. Results appear as you type.
   shows every type again.
 - Back from a result returns to its row.
 
-Search runs on this device, without AI, providers or new collection. Your
-query isn't saved or put in the address. A notice names any content Search
-can't include.
+Search runs on this device without AI or new collection. WIRE doesn't save
+your search words or put them in the address. If a notice says some items
+couldn't be searched, **No matches** applies only to the items WIRE could read.
 
 <a id="find-a-setting"></a>
 
@@ -1071,7 +1076,7 @@ Open **Settings > Sources** to choose which Copilot app and CLI histories
 WIRE reads and how often it checks them. **Chat history** in a filter only
 changes which saved activity you see.
 Edit anything and **What changes** lists the effect before you save; **Cancel**
-puts everything back. Claude Code and Codex are **Coming soon**.
+puts everything back. You can't connect Claude Code or Codex here.
 
 - **Read older history**: choose a longer **History to include**, up to 120
   days, then **Save preferences**. A shorter window keeps what WIRE has.

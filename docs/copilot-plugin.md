@@ -4,7 +4,7 @@ The WIRE plugin brings your WIRE instance into GitHub Copilot. In the GitHub
 Copilot app, WIRE opens in a panel beside your chat. In the app or the GitHub
 Copilot CLI, the **WIRE** agent answers questions about your Work IQ activity
 with WIRE's own numbers. It reads the same WIRE instance you use in the
-browser, so nothing is copied.
+browser. The answer becomes part of your Copilot chat.
 
 **Contents**
 
@@ -21,18 +21,20 @@ browser, so nothing is copied.
 ## Architecture
 
 The WIRE agent picks a skill for your question, and WIRE tools read your WIRE
-instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
+instance on this computer over local HTTP. In the Copilot app, the panel
+shows WIRE's pages beside your chat. See [What it asks first](#what-it-asks-first)
+for the difference between allowing a tool and asking WIRE to save a file.
 
 <a href="images/wire-plugin-dark.svg#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow-dark.svg">
-    <img src="images/wire-plugin-dark.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches, edits a draft or saves eval cases or a deck to a file." width="982">
+    <img src="images/wire-plugin-dark.svg" alt="In the Copilot app or CLI, the WIRE agent uses skills and tools to read your WIRE instance over local HTTP. The app also shows WIRE beside the chat. Copilot may ask permission to read full prompts, show Search matches, edit drafts or save files." width="982">
   </picture>
 </a>
 <a href="images/wire-plugin.svg#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow.svg">
-    <img src="images/wire-plugin.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches, edits a draft or saves eval cases or a deck to a file." width="982">
+    <img src="images/wire-plugin.svg" alt="In the Copilot app or CLI, the WIRE agent uses skills and tools to read your WIRE instance over local HTTP. The app also shows WIRE beside the chat. Copilot may ask permission to read full prompts, show Search matches, edit drafts or save files." width="982">
   </picture>
 </a>
 
@@ -62,14 +64,14 @@ doesn't see Git until it starts again.
    copilot plugin install wire@wire
    ```
 
-3. If you use only the Copilot CLI, turn on its experimental features, which
+3. If you use WIRE in the Copilot CLI, turn on its experimental features, which
    WIRE's tools need:
 
    ```sh
    copilot config experimental on
    ```
 
-It's on straight away in the Copilot app. If **WIRE** isn't in the app's Canvas
+The Copilot app doesn't need that setting. If **WIRE** isn't in the app's Canvas
 picker, reload extensions. In the CLI, start a new session and allow
 **Launch extension "plugin:wire:wire"** when Copilot asks.
 
@@ -142,8 +144,7 @@ In WSL, run the prompt in the WSL CLI too.
 
 1. In the Copilot app, choose **WIRE** in the Canvas picker to open WIRE beside
    your chat, or **WIRE** in the agent picker to ask about your Work IQ activity.
-2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few
-   minutes.
+2. On Windows or WSL, opening WIRE starts setup if needed.
 3. If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
 4. In the CLI, start a new session and allow **Launch extension
    "plugin:wire:wire"** when Copilot asks.
@@ -156,27 +157,26 @@ To update, ask the WIRE agent (below) or run:
 copilot plugin update wire@wire
 ```
 
-In the Copilot app, **wire** is listed under **Customize > Installed**. Plugin
-updates can also come between WIRE releases; they change only the plugin.
+In the Copilot app, **wire** is listed under **Customize > Installed**.
+Updating the plugin changes the WIRE agent and skills, not WIRE itself.
 
-- **The agent tells you.** When a newer WIRE agent & skills is published, or
-  your WIRE and its agent & skills are out of step, the first WIRE answer in a
-  chat answers your question, then ends with a short note. The note offers
-  to update for you and gives the command to run yourself. Reply "update it" (or
-  yes) as your next message and the agent updates them; say no, or ask
-  anything else, and nothing changes. The plugin
-  checks at most once a day and says nothing when it can't check. A WIRE from
-  before v0.2.16 doesn't report its plugin version and counts as in step.
-- **Or ask it to update.** Say "update the WIRE agent". It first checks the
-  published version. If you already have the newest, it says so. Otherwise it
-  asks "Update the WIRE agent & skills from vX to vY now?" and changes nothing
-  until you choose **Yes, update**. It then runs Copilot's own plugin update and
-  tells you the new version, or Copilot's error and the command to run if it
-  couldn't update.
-- **After an update works, start a new session with the WIRE agent.** A chat
-  that's already open keeps the agent & skills it started with.
-- **WIRE itself** updates from its own **Update and restart**, so the agent
-  points you there instead of updating WIRE.
+- **If the agent offers a plugin update**, reply "update it" or "yes" as your
+  next message to accept. Saying no, asking for instructions or asking
+  another question doesn't start the update.
+- **To request an update**, say "Update the WIRE agent." The agent checks
+  the published version and tells you if you already have the newest one.
+  Otherwise, choose **Yes, update** or **No**. If the version check fails,
+  you can still choose to run Copilot's update. An explicit request to
+  update without asking again skips the question.
+- An automatic check can reuse a result for up to a day. Older WIRE
+  installations may not report which plugin they need. If you see no
+  notice, you can still ask the agent to check for an update.
+- **After a confirmed update**, start a new session with the WIRE agent.
+  An open chat keeps the agent and skills it started with. If the update
+  fails or the version doesn't change, check the agent's message before
+  trying the command it gives you.
+- **If WIRE is older than the plugin**, open WIRE and choose
+  [Settings > General > Update and restart](user-guide.md#update-wire).
 
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
 running on Windows.
@@ -233,11 +233,9 @@ you ask a question that needs WIRE.
 
 ### The first time
 
-On a computer without WIRE, opening WIRE or asking the WIRE agent sets it up.
-Setup looks and moves like a WIRE update: **Prepare**, **Download**, **Install**,
-**Start** and **Open**. It takes a few minutes and gets anything that's missing,
-such as Node.js or Git. The panel names the current step, such as
-**Downloading WIRE**.
+On Windows or WSL, opening WIRE or asking the WIRE agent starts setup if
+needed. The panel shows **Prepare**, **Download**, **Install**, **Start**
+and **Open**, including any downloads such as Node.js or Git.
 
 - WIRE runs on Windows. To run it in WSL instead, choose **Use Windows Subsystem
   for Linux (WSL) instead**. That's for people who work mainly in the Copilot
@@ -372,9 +370,9 @@ to narrow them.
   The prompt time can't fill the gap. A configured address doesn't prove
   Copilot reached it or identify which server handled the call.
   See [Calls and results](user-guide.md#calls-and-results).
-- **Search.** Answers open with WIRE's total number of matches, and quotes end
-  on whole words, with "…" where WIRE shortened the text. The closing line
-  gives the number of matches, never just a link.
+- **Search.** The agent gives the number of matches, even if it lists
+  only the first few. It marks shortened quotes with "…". If some items
+  couldn't be searched, the count covers only the items WIRE could read.
 - **Comparisons.** A side with fewer than 5 calls is too little data to judge,
   so the answer gives no verdict.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
@@ -386,7 +384,7 @@ instead of answering from chat history.
 
 Ask "What can you do?" for a short list. Try:
 
-> What failed in Work IQ from Dec 1 to Dec 3?
+> What failed in Work IQ over the last three days?
 
 > Compare workiq-ask with workiq-retrieve over the last 30 days.
 
@@ -394,25 +392,27 @@ Ask "What can you do?" for a short list. Try:
 
 > Which of last month's failures would make good eval cases?
 
-> Make me a dark deck of my Work IQ findings since September.
+> Make me a dark deck of my Work IQ findings for the last month.
 
-The deck is one HTML file in `Documents\WIRE decks`, for any period, light or
-dark:
+Ask for a findings deck directly in the chat. The agent saves an HTML file
+in `Documents\WIRE decks`. The default is a light deck for the last 30
+days. To get two files, ask for **light and dark** in the same request.
+Or ask "Can I get a light copy too?" in your next message after a dark
+deck is saved. The copy keeps the same dates and options.
 
 - It covers what held up, every kind of failure, when failures clustered and
   the weakest services. **The bad** shows each error whole, as WIRE recorded
   it, with its HTTP status and codes; a long one continues on the next card.
-- For a problem no later call completed, it says whether that tool and
-  operation were called again. WIRE records calls, not retries: asking again
-  happens in the Copilot chat where the call ran.
+- When no later call completed, the deck says whether the same tool and
+  operation ran again. WIRE can't tell whether a later call was a retry.
 - When the period runs to today, today's bar is drawn open and marked as not
   over yet.
-- A question about one service, tool or operation gets an ordinary answer,
-  not a deck.
-- Ask for insights or recommendations and it ends with **What you can do**,
-  WIRE's next step for each kind of failure.
-- WIRE counts every figure, the same period always gives the same slides, and
-  the file has no prompt text.
+- Decks cover all Work IQ services. If you name just one service, tool or
+  operation, the agent answers in chat instead. It also skips the file if
+  WIRE has no activity for the period.
+- If calls failed, ask for insights or recommendations to include **What
+  you can do**, with a next step for each kind of failure.
+- The deck leaves out prompt text, chat names, models and request IDs.
 - In the Copilot app the deck opens beside your chat in the WIRE panel. In the
   CLI, the answer gives where it was saved.
 - Asking for slides, a presentation or a PowerPoint gives the same HTML deck,
@@ -438,10 +438,17 @@ dark:
 
 ## What it asks first
 
-Copilot asks your permission before the agent reads your prompt text, shows
-Search matches, changes a report draft or saves eval cases or a deck to a file. Saving a
-report is always your click in WIRE. The agent can't change settings or
-sources, retry calls or start collection.
+Depending on your permissions, Copilot may ask before the agent reads a
+full prompt, shows Search matches, edits a report draft or writes a file.
+Answers about a failed call can already include a short prompt excerpt.
+
+Even if you've allowed file writes, ask for a deck or a file of suggested
+eval cases directly in that chat. For eval cases, you can also accept the
+agent's confirmation question about saving them. A request relayed from
+another chat isn't approval.
+
+To save a report, choose **Save report** in WIRE. The agent can't change
+settings or sources, retry calls or start collection.
 
 Only a permitted prompt read gives the sender and recorded reason for each
 message. A record of Copilot delivering a message doesn't identify who
