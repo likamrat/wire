@@ -207,12 +207,17 @@ and keeps `wire@wire`.
 
 ## Open WIRE in Copilot
 
-Choose **WIRE** in the app's Canvas picker. Analyze opens in the panel; if WIRE
-is stopped, the panel starts it first. The WIRE agent does the same when you
-ask it something.
+Choose **WIRE** in the app's Canvas picker. The panel opens Analyze and can
+start a stopped copy that Copilot set up. The agent can also start it when
+you ask a question that needs WIRE.
 
-- After the computer restarts or WIRE stops unexpectedly, the next start brings
-  WIRE back once its checks show your data is safe to reopen.
+- WIRE doesn't start at Windows sign-in. After a restart, open the panel
+  when you need it. If WIRE stopped unexpectedly, it checks that your data
+  is safe to reopen before it starts.
+- If setup can run `WIRE.exe`, it tries to add shortcuts under **WIRE** in
+  the Windows Start menu. **Start WIRE** starts it in the background.
+  **Open WIRE** only opens its address in your browser. If the shortcuts
+  are missing or Windows blocked `WIRE.exe`, use the Copilot panel.
 - If WIRE won't start, the panel or the answer says why in one line, with the
   next step: **Try again** in the panel, or ask again in the chat. If another
   program is using WIRE's port, it says so in about 15 seconds.
@@ -369,19 +374,26 @@ any are hidden, the agent says its numbers cover only what you can see.
 
 ## Remove WIRE
 
-Remove WIRE first, then the plugin. Your saved activity and reports stay
-unless you delete them in the last step. For a WIRE you started with
-`npm start`, stop it with Ctrl+C and delete its folder.
+Confirm that WIRE has stopped before removing any files or the plugin.
+Closing a browser tab doesn't stop WIRE. If you used `npm start`, press
+Ctrl+C in that terminal and wait for the command to finish before deleting
+the installation folder. Your saved activity and reports stay unless you
+delete them separately.
 
 ### On Windows
 
-Run these in PowerShell.
+These PowerShell commands use the default Windows installation folders.
+Don't delete a folder another installation still uses.
 
-1. Stop WIRE: in the Start menu, choose **WIRE** > **Stop WIRE**, or run:
+1. If available, choose **WIRE > Stop WIRE** in the Start menu. If you know
+   which `WIRE.exe` started this copy, you can run that executable with
+   `stop` instead.
 
-   ```powershell
-   Get-ChildItem "$env:LOCALAPPDATA\WIRE\WindowsHost\*\WIRE.exe" | ForEach-Object { Start-Process $_.FullName -ArgumentList stop-quiet -Wait -WindowStyle Hidden }
-   ```
+   **Don't continue unless you can confirm that this copy closed cleanly.**
+   If Copilot fell back to the original launcher, the shortcut may still
+   point to the newer, inactive one. In that case, the message "WIRE isn't running."
+   can refer to the wrong copy. If Windows blocked `WIRE.exe` and you
+   can't confirm shutdown, leave the files in place.
 
 2. Delete WIRE's program:
 
@@ -396,7 +408,7 @@ Run these in PowerShell.
    cmd /c rmdir /s /q "%LOCALAPPDATA%\WIRE"
    ```
 
-4. Delete its Start menu entries:
+4. Delete its Start menu entries if present:
 
    ```powershell
    cmd /c rmdir /s /q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\WIRE"

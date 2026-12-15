@@ -172,8 +172,8 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
 
 ### Remove WIRE
 
-Stop WIRE, delete its folders, then remove the plugin. Your saved activity and
-reports stay unless you delete them too. See the
+Confirm that WIRE has stopped before deleting its folders or removing the
+plugin. Your saved activity and reports stay unless you delete them too. See the
 [steps for Windows and WSL](docs/copilot-plugin.md#remove-wire).
 
 ## Trends

@@ -49,30 +49,37 @@ the host only prepares its files; it does not start WIRE or stop another owner.
 node .\scripts\windows-host\install.mjs --installation "C:\apps\wire" --data-dir "$env:LOCALAPPDATA\WorkIQEvidence\data" --port 4000
 ```
 
-The installer prints an absolute path to `WIRE.exe` under your local app data.
-Create a **Start WIRE** shortcut targeting that executable, and a **Stop WIRE**
-shortcut with the same quoted target followed by `stop`. For example, right-click
+If Windows can build and run `WIRE.exe`, the installer prints its absolute
+path under your local app data. Create a **Start WIRE** shortcut targeting
+that executable and a **Stop WIRE** shortcut with the same quoted target
+followed by `stop`. For example, right-click
 the desktop, choose **New > Shortcut**, and paste the quoted path (add ` stop`
 after it for Stop WIRE). Use the GUI executable
 itself, not `cmd`, PowerShell or `node.exe`, as the shortcut target.
 If replacing a running launcher, first use **its** normal clean-stop path;
 do not close a shared Windows Terminal or kill the writer. Double-click Start
-and open `http://127.0.0.1:4000/`. Stop waits for that host to confirm a clean
-close; use Start again to return to the same installation. Stop also stops a
-WIRE the Copilot plugin started hidden through Node.js. A refused start
-displays its reason in one plain line; after a failed running session, check
-`last-error.txt` beside the executable before restarting. `WIRE.exe start-quiet`
-and `WIRE.exe stop-quiet` work the same without any dialog, writing a refusal
-only to `last-error.txt`; the plugin uses them when `binding.json` has
-`"quietStart": true`.
+and open `http://127.0.0.1:4000/` if you used the default port. The
+**Open WIRE** shortcut that Copilot setup may add only opens the browser.
+
+**Stop WIRE** contacts only its own Windows host. It can stop a copy that
+Copilot started through Node.js on that host. If Copilot fell back to the
+original launcher after an update, the shortcut may still point to the
+inactive launcher. Neither the message "WIRE isn't running." nor a zero
+exit code from `stop-quiet` proves the active copy stopped. Don't replace
+or remove files until you can confirm that copy closed cleanly.
+
+If the launcher refuses to start, it displays the reason. After a failed
+session, check `last-error.txt` beside the executable before restarting.
+`WIRE.exe start-quiet` and `WIRE.exe stop-quiet` show no dialog. They write
+errors to `last-error.txt`.
 
 If app control, such as AppLocker, App Control for Business (formerly Windows
 Defender Application Control) or Smart App Control, won't build or run
 `WIRE.exe`, the installer says what Windows blocked and prints the host's
 `binding.json` path instead. There is then no executable for shortcuts: open
-WIRE from the WIRE panel in the Copilot app, which starts it hidden through
-Node.js and works the same. A development host needs `WIRE.exe`, so its
-installer stops instead.
+the WIRE panel in the Copilot app to start WIRE in the background through
+Node.js. Without a runnable `WIRE.exe`, the Stop command above isn't
+available. A development host needs `WIRE.exe`, so its installer stops instead.
 
 `--git` accepts an absolute `git.exe` if the intended Git is not first on PATH.
 Use `--start-installed` **only** for an existing installation already qualified
@@ -665,7 +672,7 @@ Step 6. Start WIRE so it keeps running after this chat ends.
     If none does, show the last 30 lines of LOG and try once more in detached mode. If that fails too, stop.
 - Windows: from INSTALL run
   node scripts\windows-host\install.mjs --installation "INSTALL" --data-dir "DATA" --port PORT
-  - Its last line is the path to WIRE.exe. Start that WIRE.exe with no arguments.
+  - If the last line is the path to WIRE.exe, start that WIRE.exe with no arguments.
   - If the last line ends in binding.json instead, Windows blocked WIRE.exe. Then start
     node scripts\launch.mjs --port PORT as a detached process with WORKIQ_EVIDENCE_DATA_DIR=DATA.
 - Check http://127.0.0.1:PORT/health every 5 seconds for up to 3 minutes.
@@ -696,7 +703,9 @@ Step 9. Final report.
   3. On macOS, Linux and WSL: the WIRE panel can't start a WIRE installed this way. Start WIRE with the Step 6 command before opening the canvas.
   4. How to start WIRE again after a restart (the exact Step 6 command, with DATA filled in), and how to stop it.
      macOS, Linux and WSL: lsof -ti tcp:PORT gives the process ID; kill <that ID> stops WIRE cleanly.
-     Windows: run the same WIRE.exe followed by stop.
+     Windows: if Step 6 started WIRE.exe, run that same executable followed by stop.
+     If Step 6 started scripts\launch.mjs directly, report that this installation has no
+     WIRE.exe Stop command. Don't remove files without confirming a clean shutdown.
   5. Anything that didn't work on this computer.
 ```
 
