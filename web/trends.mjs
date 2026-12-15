@@ -780,7 +780,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     }
     // Prompt size leaves out prompts WIRE couldn't read a sender for; say how many.
     function unreadSenders(count) {
-        return `WIRE couldn't read who sent ${quantity(count, "prompt")}, so ${count === 1 ? "it isn't" : "they aren't"} in these totals. This is a problem in WIRE, not your data; each card says why.`;
+        return `These sizes exclude ${quantity(count, "prompt")} because WIRE couldn't identify the sender. See the cards in Analyze for details.`;
     }
     function sizeCoverage(values) {
         const sum = key => values.reduce((n, v) => n + v[key], 0);
@@ -945,9 +945,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         else if (id !== "usage") captions.push(summary + " in this period");
         if (id === "problems" && totals.values.problems[0].unknownCalls) scopeNotes.push(unknownOutcomes(totals));
         if (id === "authors") {
-            // A prompt WIRE couldn't read a sender for is a WIRE defect: it stays in the population but in neither sender series.
+            // The interaction stays in the population but in neither sender series.
             const unread = totals.interactions - totals.values.authors.reduce((sum, value) => sum + value.interactions, 0);
-            if (unread > 0) scopeNotes.push(`WIRE couldn't read who sent ${quantity(unread, "prompt")}. This is a problem in WIRE, not your data; each card says why.`);
+            if (unread > 0) scopeNotes.push(`WIRE couldn't identify who sent ${quantity(unread, "prompt")}. ${unread === 1 ? "It counts" : "They count"} toward the total but not under Human or Agent. See the cards in Analyze for details.`);
         }
         if (id === "timing" && totals.calls && source.window.count === source.window.totalDays && source.days.length > 1) {
             const active = source.days.filter(d=>d.calls);

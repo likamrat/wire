@@ -1304,8 +1304,8 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             section.append(periodReadings("Median size of retained original prompts", ["Prompt author", "Baseline", "Selected", "Change"], rows));
             // Prompts WIRE couldn't read a sender for are in neither row; say how many rather than letting the totals shrink.
             const unread = [a, b].map(side => side.promptSizes.unknown?.eligible ?? 0);
-            if (unread.some(Boolean)) section.append(el("p", `WIRE couldn't read who sent ${unread[0]} baseline and ${unread[1]} selected `
-                + `${unread[0] + unread[1] === 1 ? "prompt, so it isn't" : "prompts, so they aren't"} in this table. This is a problem in WIRE, not your data; each card says why.`, "compare-caption"));
+            if (unread.some(Boolean)) section.append(el("p", `Prompts excluded because WIRE couldn't identify the sender: `
+                + `${number(unread[0])} in Baseline, ${number(unread[1])} in Selected. See the cards in Analyze for details.`, "compare-caption"));
             content.append(section);
         }
         if (!readCurrent(started, publication)) return;

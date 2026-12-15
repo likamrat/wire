@@ -46,7 +46,8 @@ test("no screen or new report can show a third sender; a sender WIRE couldn't re
     await page.goto(new URL("/trends?section=charts", app.runtime.url).href);
     await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt authors", exact: true }).click();
     const trend = page.locator('.trends-panel[data-family="authors"]');
-    await expect(trend).toContainText("WIRE couldn't read who sent 6 prompts.");
+    await expect(trend).toContainText("WIRE couldn't identify who sent 6 prompts. They count toward the total but not under Human or Agent.");
+    await expect(trend).not.toContainText("This is a problem in WIRE");
     await expect(trend.locator('[data-trend-mark][data-series="unknown"]')).toHaveCount(0);
     await noThirdSender("Trends");
 
@@ -75,13 +76,15 @@ test("Prompt size on Trends and Compare counts a prompt whose sender WIRE couldn
     await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt size", exact: true }).click();
     const sizes = page.locator('.trends-panel[data-family="prompt-size"]');
     await expect(sizes).toContainText("11 of 11 prompts measured");
-    await expect(sizes).toContainText("WIRE couldn't read who sent 1 prompt, so it isn't in these totals. This is a problem in WIRE, not your data; each card says why.");
+    await expect(sizes).toContainText("These sizes exclude 1 prompt because WIRE couldn't identify the sender.");
+    await expect(sizes).not.toContainText("This is a problem in WIRE");
     assert.doesNotMatch(await sizes.innerText(), thirdSender);
 
     await page.goto(new URL("/compare?aFrom=2026-10-11&aTo=2026-10-12&bFrom=2026-10-13&bTo=2026-10-14", app.runtime.url).href);
     const compare = page.locator(".compare-prompt-size");
     await expect(compare.getByRole("table", { name: "Median size of retained original prompts" })).toBeVisible();
-    await expect(compare).toContainText("WIRE couldn't read who sent 0 baseline and 1 selected prompt, so it isn't in this table. This is a problem in WIRE, not your data; each card says why.");
+    await expect(compare).toContainText("Prompts excluded because WIRE couldn't identify the sender: 0 in Baseline, 1 in Selected.");
+    await expect(compare).not.toContainText("This is a problem in WIRE");
     const measured = (await compare.getByRole("row").allInnerTexts()).join(" ").match(/\((\d+) of \d+ measured\)/g)
         .map(text => Number(text.match(/\d+/)[0])).reduce((sum, n) => sum + n, 0);
     assert.equal(measured + 1, 12, "The table's measured prompts and the named WIRE problem account for all twelve");
