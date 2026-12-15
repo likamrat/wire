@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, fork, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { release, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -293,13 +293,39 @@ async function stampTest(f, channel, version, { previous, incompatible = false, 
 }
 
 async function registerWindowsHost(f, ...args) {
-    const { stdout } = await promisify(execFile)(process.execPath, [path.join(f.root, "scripts", "windows-host", "install.mjs"),
+    const installer = path.join(f.root, "scripts", "windows-host", "install.mjs");
+    const entry = f.interruptRegistration ? ["--input-type=module", "-e", `
+        import {install} from ${JSON.stringify(pathToFileURL(installer).href)};
+        await install(process.argv.slice(1), {move:async()=>{ throw Error("Interrupted before publishing the binding"); }});
+    `, "--"] : [installer];
+    const { stdout } = await promisify(execFile)(process.execPath, [...entry,
         "--installation", f.root, "--data-dir", f.store, "--port", String(f.port), ...args],
     { cwd: f.root, env: f.env, windowsHide: true, timeout: 90000 });
     return path.dirname(stdout.trim().split(/\r?\n/).at(-1));
 }
 
 const installTestHost = (f, version, stamp) => registerWindowsHost(f, "--start-installed", "--test-version", version, "--test-commit", stamp);
+
+async function resumeInterruptedEnrollment(f, version, stamp) {
+    await assert.rejects(installTestHost({ ...f, interruptRegistration: true }, version, stamp), /Interrupted before publishing/);
+    const recover = selected => registerWindowsHost(f, "--start-installed", "--test-version", version, "--test-commit", selected, "--recover-test");
+    const before = await f.events();
+    await assertRefused(f.launch({ port: f.port }), /not compatible/);
+    await assertRefused(f.launch({ installed: true, port: f.port }), /settled installed release/);
+    await assert.rejects(recover("f".repeat(40)), /does not match/);
+    const registrations = path.join(f.env.LOCALAPPDATA, "WIRE", "WindowsHost");
+    const pending = (await readdir(registrations)).filter(name => name.startsWith("install-"));
+    assert.equal(pending.length, 1);
+    const entry = path.join(registrations, pending[0], "background.mjs");
+    const bytes = await readFile(entry);
+    await writeFile(entry, "changed fixture registration");
+    await assert.rejects(recover(stamp), /could not be verified/);
+    await writeFile(entry, bytes);
+    const home = await recover(stamp);
+    assert.equal(await recover(stamp), home, "a lost registration response returns the same host");
+    assert.deepEqual(await f.events(), before);
+    return home;
+}
 
 async function verifyShortcuts(f, home) {
     return promisify(execFile)(path.join(home, "WIRE.exe"), ["verify-shortcuts"], { env: f.env, windowsHide: true, timeout: 10000 })
@@ -351,7 +377,7 @@ activationTest("test mode fences the installed and original launchers before the
     await assert.rejects(installTestHost(f,version,incompatible),/does not match the selected commit/);
     await assert.rejects(installTestHost({...f,port:f.port+1},version,stamp),/clean stop/);
     await assert.rejects(installTestHost(f,"1.0.1-test.2",stamp),/newer test build/);
-    const home = await installTestHost(f, version, stamp);
+    const home = await resumeInterruptedEnrollment(f, version, stamp);
     for (const stale of [original, installed]) {
         await assert.rejects(promisify(execFile)(path.join(stale, "WIRE.exe"), ["start-quiet"],
             { env: f.env, windowsHide: true, timeout: 15000 }), error => error.code === 1);
@@ -371,7 +397,7 @@ activationTest("test mode fences the installed and original launchers before the
     });
     await assert.rejects(installTestHost(f,version,stamp),/newer test build/);
     const next = "1.0.2-test.2", second = await stampTest(f,channel,next,{previous:host});
-    const secondHost = f.git(f.origin,"rev-parse",`${second}^`), secondHome = await installTestHost(f,next,second);
+    const secondHost = f.git(f.origin,"rev-parse",`${second}^`), secondHome = await resumeInterruptedEnrollment(f, next, second);
     const refuse = await promisify(execFile)(path.join(home,"WIRE.exe"),["start-quiet"],{env:f.env,windowsHide:true}).catch(e=>e);
     assert.equal(refuse.code,1);
     assert.match(await readFile(path.join(home,"last-error.txt"),"utf8"),/does not match/);

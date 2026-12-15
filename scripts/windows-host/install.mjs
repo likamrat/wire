@@ -6,6 +6,37 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { choosePort, portBusy, recordedPorts } from "../../lib/choose-port.mjs";
 
+const bootstrap = ["background.mjs", "lib/update-launch.mjs", "lib/update-launch-state.mjs", "lib/update-launch-child.mjs",
+    "lib/update-launch-artifact.mjs", "lib/update-source.mjs", "lib/wire-release.mjs", "lib/paths.mjs", "lib/runtime-endpoint.mjs"];
+const verifyNotice = "Start the printed host, then run it with verify-shortcuts. Setup is incomplete until both Start WIRE and Stop WIRE are verified.";
+
+async function registrationDigest(folder) {
+    const hash = createHash("sha256");
+    for (const name of ["WIRE.exe", "binding.json", "managed.mjs", ...bootstrap]) {
+        const file = path.join(folder, name);
+        if (!(await lstat(file)).isFile() || await realpath(file) !== file) throw Error("The test launcher files moved.");
+        hash.update(createHash("sha256").update(await readFile(file)).digest());
+    }
+    return hash.digest("hex");
+}
+
+async function recoverRegistration(base, binding, receipt) {
+    const invalid = () => Error("The selected test registration could not be verified. Keep WIRE stopped and inspect the original installation.");
+    if (receipt.base !== base || !/^install-[A-Za-z0-9]{6}$/.test(receipt.stage) || !/^[0-9a-f]{20}$/.test(receipt.id)) throw invalid();
+    const stage = path.join(base, receipt.stage), destination = path.join(base, receipt.id);
+    const present = folder => lstat(folder).then(() => true, error => {
+        if (error.code === "ENOENT") return false;
+        throw error;
+    });
+    const published = await present(destination);
+    if (published === await present(stage)) throw invalid();
+    const folder = published ? destination : stage;
+    if (await registrationDigest(folder) !== receipt.digest ||
+        await readFile(path.join(folder, "binding.json"), "utf8") !== JSON.stringify(binding, null, 2)) throw invalid();
+    if (!published) await rename(stage, destination);
+    return [verifyNotice, path.join(destination, "WIRE.exe")];
+}
+
 // Returns the lines the command prints. Tests may name a compiler that is missing, as on a computer without csc.exe.
 // --port auto chooses a free port (lib/choose-port.mjs) and prints "WIRE-PORT: <n>"; --copilot marks a host set up by the Copilot plugin.
 export async function install(args = process.argv.slice(2), { compiler: chosenCompiler, choose = choosePort, move = rename,
@@ -14,14 +45,14 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
     const { values } = parseArgs({ args, options: { installation: { type: "string" }, "data-dir": { type: "string" },
         git: { type: "string" }, port: { type: "string", default: "4000" }, "start-installed": { type: "boolean" },
         "development-main": { type: "boolean" }, copilot: { type: "boolean" },
-        "test-version": { type: "string" }, "test-commit": { type: "string" } } });
+        "test-version": { type: "string" }, "test-commit": { type: "string" }, "recover-test": { type: "boolean" } } });
     if (values["development-main"] && values["start-installed"]) throw Error("A development binding cannot select an installed release launcher.");
     if (values["development-main"] && values.copilot) throw Error("A development binding isn't the Copilot plugin's WIRE.");
     for (const name of ["installation", "data-dir"]) {
         if (!values[name] || !path.isAbsolute(values[name])) throw Error(`Supply an existing absolute --${name} directory.`);
     }
     const auto = values.port === "auto";
-    const test = values["test-version"] !== undefined || values["test-commit"] !== undefined;
+    const test = values["test-version"] !== undefined || values["test-commit"] !== undefined || values["recover-test"];
     if (test && (!values["start-installed"] || auto || !args.includes("--port")))
         throw Error("Test mode requires --start-installed and the original explicit --port.");
     if (!auto && (!/^[1-9]\d{0,4}$/.test(values.port) || Number(values.port) > 65535)) throw Error("Supply a port between 1 and 65535, or auto.");
@@ -62,19 +93,22 @@ export async function install(args = process.argv.slice(2), { compiler: chosenCo
             throw Error(result?.message ?? "WIRE could not verify both Start WIRE and Stop WIRE. Test setup stopped.");
     };
     await checkShortcuts();
+    const checkPort = async () => {
+        if (await portBusy(binding.port)) throw Error("The original WIRE port is still in use. Test setup stopped.");
+    };
     return installTestBuild(binding, { version: values["test-version"], stamp: values["test-commit"] },
-        (selected, verify) => registerHost(selected, { ...options, beforePublish: async () => {
-            await checkShortcuts();
-            if (await portBusy(binding.port)) throw Error("The original WIRE port is still in use. Test setup stopped.");
-            await verify();
-        } }));
+        (selected, prepareSelection) => registerHost(selected, { ...options, prepareSelection, checkShortcuts, checkPort }),
+        values["recover-test"] ? async (selected, receipt) => {
+            await checkPort();
+            return recoverRegistration(base, selected, receipt);
+        } : null);
 }
 
-async function registerHost(binding, { base, auto, run, chosenCompiler, move, pause, beforePublish }) {
+async function registerHost(binding, { base, auto, run, chosenCompiler, move, pause, checkShortcuts, checkPort, prepareSelection }) {
     const { root } = binding;
     const bridge = new URL("managed.mjs", import.meta.url), source = new URL("WireHost.cs", import.meta.url);
     const stage = await mkdtemp(path.join(base, "install-"));
-    let destination, moved = null;
+    let destination, moved = null, preserve = false;
     try {
         const framework = process.arch === "ia32" ? "Framework" : "Framework64";
         const compiler = chosenCompiler ?? path.join(process.env.SystemRoot, "Microsoft.NET", framework, "v4.0.30319", "csc.exe");
@@ -105,8 +139,7 @@ async function registerHost(binding, { base, auto, run, chosenCompiler, move, pa
             // The original installation's bootstrap cannot select a test slot.
             // Both Windows entry points need the reviewed selector before loading any slot.
             await mkdir(path.join(stage, "lib"));
-            for (const name of ["background.mjs", "lib/update-launch.mjs", "lib/update-launch-state.mjs", "lib/update-launch-child.mjs",
-                "lib/update-launch-artifact.mjs", "lib/update-source.mjs", "lib/wire-release.mjs", "lib/paths.mjs", "lib/runtime-endpoint.mjs"]) {
+            for (const name of bootstrap) {
                 const bytes = await readFile(new URL(name.startsWith("lib/") ? `../../${name}` : name, import.meta.url));
                 hash.update(bytes);
                 await writeFile(path.join(stage, name), bytes);
@@ -116,7 +149,21 @@ async function registerHost(binding, { base, auto, run, chosenCompiler, move, pa
         destination = path.join(base, id);
         if (!blocked) await copyFile(bridge, path.join(stage, "managed.mjs"));
         await writeFile(path.join(stage, "binding.json"), JSON.stringify(binding, null, 2));
-        await beforePublish?.();
+        if (binding.testBuild) {
+            await checkShortcuts();
+            await checkPort();
+            const digest = await registrationDigest(stage);
+            const select = await prepareSelection({ base, stage: path.basename(stage), id, digest });
+            preserve = true;
+            try {
+                select();
+                await move(stage, destination);
+            }
+            catch (error) {
+                throw Error(`Test registration was interrupted. Keep WIRE stopped and use the same installer arguments with --recover-test. ${error.message}`);
+            }
+            return [verifyNotice, path.join(destination, "WIRE.exe")];
+        }
         // The folder's name is a hash of its contents, so one already there with the same binding is this launcher, put
         // there by an earlier or concurrent setup. Windows can refuse the move for a moment while antivirus checks the
         // new WIRE.exe, so a refused move is tried again before setup gives up.
@@ -150,9 +197,8 @@ async function registerHost(binding, { base, auto, run, chosenCompiler, move, pa
                 await pause(Math.min(3000, 500 * (attempt + 1)));
             }
         }
-    } finally { await rm(stage, { recursive: true, force: true }); }
+    } finally { if (!preserve) await rm(stage, { recursive: true, force: true }); }
     return [...(binding.fallback ? [`WIRE-HOST-NOTICE: ${binding.fallback}`] : []), ...(moved ? [`WIRE-HOST-MOVE: ${moved}`] : []), ...(auto ? [`WIRE-PORT: ${binding.port}`] : []),
-        ...(binding.testBuild ? ["Start the printed host, then run it with verify-shortcuts. Setup is incomplete until both Start WIRE and Stop WIRE are verified."] : []),
         path.join(destination, binding.fallback ? "binding.json" : "WIRE.exe")];
 }
 const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";
