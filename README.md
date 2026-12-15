@@ -22,14 +22,16 @@
 - [License](#license)
 
 WIRE shows what happened after a person or an agent asked for something in the
-GitHub Copilot app or the GitHub Copilot CLI. Open a recorded interaction to
-see the prompt, the Work IQ tools it used and the results each call returned.
+GitHub Copilot app or the GitHub Copilot CLI. Open a recorded interaction and
+choose [Calls](docs/user-guide.md#calls-and-results) to compare the Work IQ
+tools, what each one tried to reach, how long it took and what it reported.
+A tool can complete even when one of the items it returned has an error.
 
 Use those records to find patterns in your own work. If you're building an
 agent, a failed call or an unexpected follow-up can give you a concrete case
 to test that a synthetic evaluation might have missed.
 
-[![Analyze's figures for interactions, tool calls, why calls failed and tokens, beside an open interaction whose Result names its failed call, a workiq-fetch that timed out, with Work IQ's recorded reason.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
+[![Analyze's figures for interactions, tool calls, why calls failed and tokens. In the open interaction, Result shows that one of two calls completed and the workiq-fetch call to Mail timed out.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
 
 Search runs on-device without AI or provider calls. Reports save locally as
 HTML, PDF, JSON or Markdown, with detected personal details hidden by default.

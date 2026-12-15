@@ -364,7 +364,7 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.getByRole("button", { name: "Maximize interaction", exact: true }).click();
         await expect(page.getByRole("button", { name: "Restore reader width", exact: true })).toBeVisible();
         await page.locator("#contextSidebarBody").evaluate(n => n.scrollTo({ top: 0, behavior: "instant" }));
-        await capture("interaction-maximized", { region: [page.locator("#contextSidebar")], pad: 0, height: 700 });
+        await capture("interaction-maximized", { region: [page.locator("#contextSidebar")], pad: 0 });
         await page.getByRole("button", { name: "Restore reader width", exact: true }).click();
         if (!widgetsOnly) {
             await page.locator("#contextSidebar .report-draft-trigger").click();

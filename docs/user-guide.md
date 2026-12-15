@@ -356,7 +356,7 @@ counts says so and names the page that has them.
 
 Open the interaction and choose **Tokens**. **Token usage** tells you when
 WIRE last saw Copilot writing the response or why it couldn’t verify a count.
-If only **Input** is unavailable, use the **?** next to it to see what’s missing.
+If you see **Input unavailable**, use the **?** next to it to see what’s missing.
 
 If a count you saved is still unconfirmed, choose **Check saved count** under
 **Tokens** in that interaction, or **Check result** in **Settings > Sources**
@@ -389,14 +389,17 @@ Each interaction in Analyze is one row: when it was asked, whether a person or
 an agent asked (**Human prompt** or **Agent prompt**), where (for example
 **GitHub Copilot app**), the start of the prompt and its outcome, such as **1 of
 2 tool calls failed**. Select the row to open it in the reader; a row with
-failed calls opens on them. In this example the first mail fetch timed out and
-the second completed. **Result** names the failed call with its recorded
-reason; open the call in **Calls** for what it means and what you can do.
+failed calls opens on them. In this example the Mail call timed out and the
+Files call completed. **Result** names the failed call with its recorded
+reason. Choose **Calls** to compare them.
 
-![Analyze lists interactions as rows, such as one where 1 of 2 tool calls failed. Opened beside them, the reader's top row jumps to Prompt, Result, Calls (1 failed), Tokens and Details, with Collapse all, Add to report and Hide. Below are the row's 747-character prompt and Result: 50% of the tool calls completed, and the failed call, Call #1 workiq-fetch, timed out with Work IQ's recorded reason.](images/interaction.png)
+![Analyze with an interaction open beside the list. One of its two workiq-fetch calls failed because the Mail request timed out.](images/interaction.png)
 
-**Collection status** above the list shows the contributing chats and source
-coverage.
+To check whether WIRE could read your chats, choose **Details > View
+collection status**. This opens [Collection status](#collection-status)
+at the top, with the latest checks and any gaps in chat history. Opening
+it doesn't start a check or change your settings. Use your browser's
+**Back** button to return to the link at the same place in the reader.
 
 ### Ask the WIRE agent
 
@@ -409,8 +412,8 @@ browser doesn't show it. For other questions to ask the agent, see
 
 ### Calls and results
 
-The reader reads top to bottom: **Prompt**, **Result**, **Calls**, **Tokens**,
-then **Interaction details**. The row at the top jumps to each part, and
+Use the top row to jump to **Prompt**, **Result**, **Calls**, **Tokens**
+or **Details**. The reader opens the section you choose.
 **Calls** shows how many failed, such as **Calls (3 failed)**. **Collapse all**
 folds every part and **Expand all** opens them again; **Add to report** and
 **Hide** sit beside them. Close or Back returns to your results.
@@ -419,37 +422,40 @@ folds every part and **Expand all** opens them again; **Add to report** and
   errors, then names each failed call with its recorded reason, then shows
   Copilot's reply when it was saved. Choose a failed call to open it in
   **Calls**; **Back to Result** returns to the same place.
-- **Calls** lists every call with its tool, outcome and time. Open a call for
-  its **Call details**.
+- In **Calls**, compare **Call and target**, **Tool outcome**, **Time** and
+  **Returned** across rows. Both calls in this example used `workiq-fetch`, but only
+  the Files call has a saved entry.
+- Open a call to see its details. Select **1 entry** on the Files row to
+  see the path and status it returned. You can keep the entry open while
+  you expand or collapse the call. Entries with errors are already visible.
 - **1 tool call failed** opens the failed call; it doesn't mean the whole
   request failed. **4 tool calls completed** opens those calls within your
   filters.
-- Each call has its own outcome and **Call duration**. Its returned entries
-  keep their order, status and timing. **Full diagnostic** opens a shortened
-  error in full.
+- A returned entry's status and time belong to that item. The Files entry
+  shows **HTTP 200** and **Entry duration: Not recorded**. The 240 ms is
+  the call's duration. An **HTTP 403** on one item wouldn't make a completed
+  tool call a failure.
+  A successful entry doesn't tell you whether Copilot's answer was correct.
+  **Full diagnostic** opens a shortened error in full.
 - Tools, requested targets and operations are separate. A search or Copilot
   request doesn't show which apps were used.
 - **What Copilot said it was for** on a call is Copilot's one-line description
   of the call, in its own words. It appears while
   [Save what each Work IQ call was for](#privacy--saved-data) is on, which it
   is by default, for calls recorded after WIRE began saving them.
-- **Interaction details** names where the interaction was recorded, its
-  **Session ID** and its other identifiers. For a CLI chat, the session ID
-  works with `copilot --resume`.
-- Choose **Details** to see the **Work IQ plugin** and **Work IQ MCP server**
-  settings WIRE recorded for the time of the call. These come from checks
-  of the Copilot app or CLI that recorded the chat.
-  The plugin shows its version and whether it's on. Each
-  MCP server it declares shows its name, connection type, address and whether
-  Copilot's MCP settings turn it on or off. That's a setting, not proof the
-  server was reached, and it doesn't say which server handled a call. A call
-  that no check covered says why, such as **Not
-  recorded: no check ran between** two times, instead of showing today's
-  value. **Not on this device** means a GitHub-managed Work IQ connection
-  has no local address to show. Work IQ may still have handled the call.
+- In **Details**, **This request** shows the model, timing and skills for
+  this prompt. **Chat settings and history** names the chat, where Copilot
+  recorded it and its **Session ID**. For a CLI chat, use that ID with
+  `copilot --resume`. Open **Record identifiers** for the other IDs.
+- **Work IQ settings at the time** shows the **Plugin** and **MCP server**
+  settings WIRE recorded for that app or CLI. **Server setting** and
+  **Address** don't prove that Copilot reached the server or tell you
+  which server handled a call. If no check covered that time, WIRE says
+  why instead of substituting today's settings. **Not on this device**
+  means a GitHub-managed connection has no local address to show.
 - **WIRE interpretation** explains a recorded condition or gap with fixed
   local rules, without AI. It doesn't suggest fixes.
-- **Tool latency** is the recorded call interval. **Prompt to final response**
+- **Time** is the recorded call duration. **Prompt to final response**
   runs from the message to its final response. Concurrent calls aren't added
   together, and missing timing isn't zero.
 
@@ -474,15 +480,12 @@ them beside WIRE's reading, never in its place.
   and the step it failed at, such as **Server error (server_error), during the
   call (invoke)**. The failure's kind line adds it too: **Service error ·
   Copilot recorded a server error during the call**.
-- **Model and effort:** in **Interaction details**, the model line adds the
-  effort this prompt's first model request used, such as **Claude Opus 5.5,
-  High effort**. If that request used another model, it gets its own
-  **First model request** row. When the prompt's model requests didn't all use
-  the same model and effort, **Model requests** counts each, such as
-  **Effort on this request's 3 model calls: High (2), Medium (1)**.
-  **Starting effort** (the setting the chat began with) and **Copilot
-  version** follow on their own rows. A request can run at a different effort
-  from the one the chat started with.
+- **Model and effort:** under **This request**, look for **First model
+  request**. It shows the model and effort when known. If WIRE can't
+  identify that request, **First request effort** explains the gap.
+  **Model requests** can show changes or gaps across the prompt's model
+  calls. **Starting effort** under **Chat settings and history** is the
+  setting the chat began with. It can differ from what this prompt used.
 - **Effort used:** **Call details** shows, for each call, the effort Copilot
   recorded on the model request that made it, with that request's model, such
   as **Medium effort, recorded on the model request that made this call
@@ -503,7 +506,7 @@ them beside WIRE's reading, never in its place.
 
 A missing fact is never zero:
 
-- **Not recorded**, or **effort not recorded** on the model line: Copilot didn't record it.
+- **Not recorded**: Copilot didn't record it.
 - **Not kept**: WIRE didn’t save that detail, for example because it saved
   the call before it began keeping that information.
 
@@ -589,27 +592,29 @@ because the result went to a file. It doesn't mean there was none.
 
 ### Tokens and returned text
 
-Choose **Tokens** in the reader. **Token usage** starts with the prompt's
-**Input** and **Output**, for example 5,980 and 800 tokens.
+Choose **Tokens** in the reader. In this example the prompt added 5,980
+tokens to the conversation and Copilot wrote 800.
 
-- **Input** is what this prompt brought into the conversation, counted once:
-  your message and attachments, tool results and anything else that came in
-  while Copilot worked.
-- **Output** is everything Copilot wrote, including working steps and
-  sub-agents.
+- **Input added** groups **Prompt and attached context**, results WIRE can
+  link to Work IQ tools and **Other tools and context**. At the start of a
+  chat the first group also includes Copilot's setup.
+- **Output** includes sub-agent writing. WIRE separates **Final answer**
+  and **Working steps** only when it can identify the model request that
+  wrote the final answer.
 - **Input unavailable** means WIRE can't separate this prompt's part. Hover over
   or tab to the **?** beside it to see why.
 
-The period total in Analyze includes all the input and output for matching
-interactions with a verified count. It can be larger even for one interaction
-because it includes earlier conversation the model read again.
+**How WIRE counted input** explains what WIRE left out. Open **Details by
+token type and model request** for the full counts, including what Copilot
+read again. The period total in Analyze includes those repeated reads for
+all matching interactions with a verified count.
 
 In the Copilot panel, leave the interaction open and ask the
 [WIRE agent](copilot-plugin.md#ask-the-wire-agent) for its token breakdown.
-**Input added** and **Copilot output** correspond to **Input** and **Output**
-here. Ask about the preceding request in the same chat to see its own counts.
+Look for **Input added** and **Copilot output** in the answer. Ask about
+the preceding request in the same chat to see its own counts.
 
-<img src="images/interaction-tokens.png" alt="The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers." width="523">
+<img src="images/interaction-tokens.png" alt="Input added: 5,980 tokens, including 5,200 for the prompt and attached context and 780 for other tools and context. Output: 800 tokens, including 680 for the final answer and 120 for working steps." width="523">
 
 A [missing count](#check-a-missing-count) doesn’t mean the prompt used zero
 tokens.
@@ -640,7 +645,7 @@ To report on token totals, choose **Add to report** in the reader; see
 
 Copilot calls the model several times for one prompt: it plans, calls a tool,
 reads the result and writes the answer. Each call sends the whole conversation
-again, so WIRE counts **Input** as how much each call grew from the one before
+again, so WIRE counts **Input added** as how much each call grew from the one before
 it, starting from the last call before your prompt.
 
 - **Counted:** your message and attachments, Work IQ results such as
@@ -679,8 +684,10 @@ The **?** explains why. WIRE can still show the recorded output. See
 
 The sender tells you who asked, not who carried out each call. When a
 coordinator or another agent passes on your words, it's an Agent prompt.
-**Interaction details** says what Copilot recorded about the sender and whether a
-call links directly to the prompt or by message order.
+In **Details**, **What was recorded** explains how WIRE identified the
+sender and linked calls to the prompt. **Message in this request** means
+the record links that message to the request. **Next saved message** came
+later in the chat. It isn't necessarily a follow-up or a retry.
 
 If WIRE couldn't read the sender, the row says so, with the reason. The prompt
 stays in **All prompts** and totals, but not under Human or Agent.
@@ -714,11 +721,12 @@ activity can't be prepared until you turn the switch back on. See
 ### Resize or maximize the reader
 
 Drag the reader's left edge or use its minus and plus buttons to resize it.
-**Maximize interaction** gives calls, replies and tables more room;
-**Restore reader width** keeps your place. On a narrow screen the reader fills
-the window.
+Choose **Maximize interaction** for more room. In this view, select
+**Call details** beside the duration to expand a call. **Restore reader
+width** takes you back to the narrower view without losing your place.
+On a narrow screen the reader fills the window.
 
-![Maximized reader with its jumps, Collapse all, Add to report and Hide in one row, the full prompt and its size, then Result with how the request ended and its failed call.](images/interaction-maximized.png)
+![Maximized reader showing the full prompt and the failed Mail call. Result lists the timeout but says the request's ending wasn't kept. Call details is beside the 30-second duration.](images/interaction-maximized.png)
 
 ### Add to a report
 
