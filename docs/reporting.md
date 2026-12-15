@@ -143,6 +143,12 @@ Reports keep the sender information available when you prepared them.
 Preparing a new report doesn't make WIRE reread old chats to identify
 missing senders.
 
+The sender warning "This is a problem in WIRE, not your data." means the
+sender is unknown. It doesn't prove WIRE lost that information. Copilot
+may not have identified the writer, or WIRE may have been unable to read
+the sender details. Open the [interaction in Analyze](user-guide.md#prompt-sender)
+and look under **Details > What was recorded** for the saved reason, if available.
+
 ## Read the findings
 
 New focused reports put a finding, its population and one recorded example
