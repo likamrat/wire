@@ -217,16 +217,13 @@ test("a main-chat compaction recorded between two fetches of the same data is sh
     assert.equal(summary.afterHistoryTrim.trimsKept.text, "100% (1)");
 });
 
-test("calls saved before WIRE kept page information get it from history still on disk, once, and keep their other facts", async t => {
+test("page information is collected only from new completions", async t => {
     const { context, collector, state } = await installation(t, chat());
     const before = new Map(state.evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
+    assert.equal(before.get("call-1").nextPage.status, "present");
     await replaceEvidence(context, records => ({ records: records.map(record => ({ ...record,
         toolCalls: record.toolCalls.map(({ nextPage: _page, ...call }) => call) })), importCoverage: state.importCoverage }));
-    for (let n = 0; n < 6; n++) {
-        const result = await collector.collectNow();
-        if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
-    }
+    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "no history read for missing page information");
     const after = new Map((await loadBoardState(context)).evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
-    for (const [id, call] of before) assert.deepEqual(after.get(id), call, id);
-    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    for (const [id, { nextPage: _page, ...saved }] of before) assert.deepEqual(after.get(id), saved, id);
 });
