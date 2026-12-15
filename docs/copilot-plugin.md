@@ -280,6 +280,10 @@ and a link back to that interaction.
   and attached context** includes Copilot's setup at the start of a chat.
   **Other tools and context** covers growth WIRE couldn't link to a Work IQ
   tool. **Re-read from cache** and **Re-sent context** don't count as new input.
+- Ask for **gross input** to include cache reads. If one model request
+  started several tool calls, count its tokens once. They're already in
+  the model total. The agent gives a tool's own token count only when WIRE
+  can verify it, without dividing the model count among the tools.
 - Work IQ tools can share one result count. If you see **Linked tool results
   together**, the lines below break down that subtotal. Don't add it again.
   These are counts, not the returned text, file sizes or charges per call.
@@ -295,9 +299,20 @@ uses only that request's counts. See [How to read token numbers](user-guide.md#h
 
 With the interaction open, you can also ask:
 
+- "What was the prompt size and when was it recorded?" WIRE measures
+  characters and bytes. For a partial prompt, the figures are minimums.
+  The card may show the first timed call or when WIRE saved the
+  interaction instead of the prompt time. You can also ask about the chat's
+  state, whether it had a project (without its path) and which calls WIRE
+  could link to the prompt.
 - "How long did I wait for a reply?" **Prompt to final response** measures
   that interval in milliseconds. Ask for each tool call's response time to
   see its own duration. Don't add those durations to estimate your wait.
+  The interval alone can't tell you whether WIRE saved the reply or when
+  Copilot sent it.
+- "When did each call end?" An end time and a reference to a completion
+  record are separate facts. Neither tells you whether execution succeeded
+  or what outcome the tool reported.
 - "How many bytes did each call put in the chat?" **Returned text** counts
   bytes, not tokens. If Copilot saved the full result to a file, its
   original size appears separately when recorded. Neither count reveals the contents.
@@ -308,9 +323,15 @@ With the interaction open, you can also ask:
   diagnostic and the entry report different codes or statuses, the agent
   labels both. Redacted details stay hidden.
 
-If an entry has no path, WIRE can use the call's only target, but it can't
-match batch items by position. If WIRE recorded no entries, that alone
-doesn't prove the result was empty. A missing measurement isn't zero.
+Ask how many entries the tool supplied and how many WIRE kept. If an entry
+has no path, WIRE can use the call's only target, but it can't match batch
+items by position. Requested targets and search sources don't prove which
+apps ran. If WIRE saved no entries, that alone doesn't prove the result
+was empty. A missing measurement isn't zero.
+
+When recorded, the agent can explain limits on result content and the
+source description. A source description is separate from Copilot's note
+about why it made the call.
 
 For a period, answers open with the finding and its date range together,
 give WIRE's numbers percentage first, and include a chart when they count
@@ -338,10 +359,11 @@ to narrow them.
   request IDs and link. Ask for a request ID, code, status or failure time and
   the answer opens with it. Over weeks or months, failures read as each
   period's failure rate, or as counts when you ask how many.
-- **Effort.** Ask about a prompt to see the effort on its first model request
-  and any changes that followed. For a particular tool call, ask about that
-  call. WIRE needs a link to the model request that made it. The chat's
-  starting effort can be different.
+- **Effort.** Ask about a prompt's first model request and any changes
+  that followed, or which model and effort were linked to each tool call.
+  The model that wrote the reply may differ from the one that requested
+  the tool. Neither the reply model nor the chat's starting effort fills a
+  missing link. Counts by effort cover model requests and can be partial.
 - **Work IQ server.** Ask which plugin version and address WIRE recorded
   for a request. The agent matches each Work IQ call's start time to
   settings checks for the app or CLI that recorded the chat. If settings
@@ -420,6 +442,10 @@ Copilot asks your permission before the agent reads your prompt text, shows
 Search matches, changes a report draft or saves eval cases or a deck to a file. Saving a
 report is always your click in WIRE. The agent can't change settings or
 sources, retry calls or start collection.
+
+Only a permitted prompt read gives the sender and recorded reason for each
+message. A record of Copilot delivering a message doesn't identify who
+wrote it. The next saved message isn't necessarily part of the same request.
 
 Interactions you've hidden in the WIRE panel stay out of every answer. While
 any are hidden, the agent says its numbers cover only what you can see.
