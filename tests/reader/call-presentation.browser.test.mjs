@@ -84,6 +84,40 @@ test("Analyze does not count the same saved model receipt under two different pr
     assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");
 });
 
+for (const frontend of [undefined, "react"]) test(`the reader shows known prompt input and its sources (${frontend ?? "standalone"})`, async t => {
+    const records = ["growth", "smaller"].map(id => {
+        const record = fixture(id);
+        record.sourceSessionId = `chat-${id}`;
+        Object.assign(record.userPrompt, { text: `Read the ${id} report.`, sourceEventId: `${id}-prompt`, sourceTimestamp: record.capturedAt });
+        record.usageBaseline = { input: 8400, at: "2026-09-30T11:59:00.000Z" };
+        record.usageCalls = [
+            { apiCallId: `${id}-first`, receiptId: `${id}-one`, at: "2026-09-30T12:00:01.000Z", model: "example",
+                tokens: { freshInput: 5200, cacheRead: 8400, cacheWrite: 1120, output: 134 }, linkedToolStarts: [record.toolCalls[0].startEventId] },
+            { apiCallId: `${id}-next`, receiptId: `${id}-two`, at: "2026-09-30T12:00:05.000Z", model: "example",
+                tokens: id === "growth" ? { freshInput: 1260, cacheRead: 14720, cacheWrite: 0, output: 484 }
+                    : { freshInput: 840, cacheRead: 9132, cacheWrite: 0, output: 350 }, linkedToolStarts: [] },
+        ];
+        return record;
+    });
+    const { context } = await privateFixture(t, records);
+    const runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false } });
+    t.after(() => runtime.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    for (const record of records) {
+        const open = page.locator("#activityList article", { hasText: record.userPrompt.text }).locator(".card-glance-open");
+        await open.press("Enter");
+        const usage = page.locator("[data-reader-section=usage] .usage-explained");
+        const growth = record.scenarioId === "growth";
+        await expect(usage.locator(".usage-lead")).toContainText(growth ? "Input: 7,446 tokens" : "Input: 6,320 tokens");
+        await expect(usage.locator(".usage-sources li")).toHaveText([
+            "Your message and what Copilot attached to it: 6,320", ...(growth ? ["workiq-fetch results: 1,126"] : []),
+        ]);
+        await page.keyboard.press("Escape"); await expect(open).toBeFocused();
+    }
+});
+
 test("Input unavailable stays a short label; its ? gives the reason on keyboard focus", async t => {
     const record = fixture("unmetered"), at = "2026-11-20T17:00:00.000Z";
     Object.assign(record.userPrompt, { text: "Continue from where you left off.", sourceEventId: "unmetered-prompt", sourceTimestamp: at,
