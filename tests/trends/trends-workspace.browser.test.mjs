@@ -1499,10 +1499,12 @@ test("a Source choice narrows Trends, its drill-down and the period comparison t
     wsl.originalModelEvidence.sourceSessionId = wsl.sourceSessionId;
     const { page, reads } = await setup(t, false, { records });
     await page.locator("#trendsView .filter-entry").click();
+    await expect(page.locator("#trendsSource-control")).toHaveAccessibleName(/Chat history/);
     await selectActivityOption(page, "trendsSource", "cli-wsl");
     const reading = page.waitForRequest("**/api/trends");
     await page.getByRole("button", { name: "Apply filters" }).click();
     assert.deepEqual((await reading).postDataJSON().filters, { origins: ["cli-wsl"] });
+    await expect(page.locator("#trendsView .filter-entry")).toHaveAttribute("title", "Chat history: GitHub Copilot CLI (WSL)");
     await page.getByRole("navigation", { name: "Trends sections" }).getByRole("button", { name: "Overview" }).click();
     await page.locator(".trends-discover").getByRole("button", { name: "Compare measures", exact: true }).click();
     const pair = page.locator(".trends-panel-pair");

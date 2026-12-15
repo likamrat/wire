@@ -227,7 +227,10 @@ test("a GitHub Copilot source choice counts as one active filter in Analyze and 
         comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 1, options, selection: { withinServices: [] } },
         scope: { hasSearch: false, projects: [], sessions: [], endpoints: [] } }, { githubOnly: true });
     assert.equal(paired.activeCount, 1);
-    assert.equal(paired.restrictionText, "Source: CLI (WSL)");
+    assert.equal(paired.restrictionText, "Chat history: GitHub Copilot CLI (WSL)");
+    assert.equal(sourced.describe({ applied: { layer: "tool", filters: { scope: "all", origins: ["app"] } },
+        acceptedRoute: {}, period: "All dates", analytics: {}, snapshot: {}, singleSource: true }).restrictionText,
+        "Chat history: GitHub Copilot app");
 });
 test("a failure reason filter is named and counted like any other restriction", () => {
     const named = scope.describe({ applied: { layer: "tool", filters: { scope: "all", outcomes: ["failure"], failureReasons: ["workiq-fetch|throttled"] } },

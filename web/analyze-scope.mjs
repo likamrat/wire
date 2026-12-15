@@ -31,7 +31,7 @@ export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabe
                 parts.push(text); restrictions.push(text);
             }
         } else if (!singleSource || filters.sources?.some(id => id !== "github-copilot")) add("Source", sources);
-        add(singleSource || caption?.githubOnly ? "Source" : "GitHub Copilot", filters.origins?.map(originLabel));
+        add("Chat history", filters.origins?.map(originLabel));
         add("Chats", filters.chatStates?.map(id => ({ active: "Active", archived: "Archived", deleted: "Deleted" })[id] ?? id));
         add("Tool", filters.tools);
         if (filters.services?.length) {

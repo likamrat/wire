@@ -15,6 +15,34 @@ async function capture(page, name) {
     await page.mouse.move(2, 2);
     await page.screenshot({ path: path.join(proof, `${name}.png`) });
 }
+test("Analyze identifies chat histories, keeping unknown origins apart from legacy app chats", async t => {
+    const records = frontendRecords(4);
+    for (const [index, origin] of [[1, "cli-windows"], [2, "cli-wsl"], [3, "unrecognized"]]) {
+        records[index].sourceOrigin = origin;
+        records[index].sourceSessionId = `${origin}.${records[index].sourceSessionId}`;
+    }
+    const { runtime } = await searchFixture(t, { frontend: "react", records, reply: false, cliDetection: {} });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    await page.goto(runtime.url); await ready(page);
+    const cards = page.locator("#activityList .request-row");
+    await expect(cards).toHaveCount(4);
+    await expect(cards.filter({ hasText: records[0].title }).locator(".request-card-source")).toHaveText("GitHub Copilot app");
+    await expect(cards.filter({ hasText: records[3].title })).toContainText("Chat history unknown");
+    await openAnalyzeFilters(page);
+    await page.locator("#moreFilters > summary").click();
+    await expect(page.locator("#originFilterLabel")).toHaveText("Chat history");
+    await selectActivityOption(page, "originFilter", ["app"]); await ready(page);
+    await closeAnalyzeFilters(page);
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText(records[0].title);
+    await openAnalyzeFilters(page);
+    await expect(page.locator("#originFilter-control")).toContainText("GitHub Copilot app");
+    await page.locator("#resetView").click(); await ready(page);
+    await expect(cards).toHaveCount(4);
+});
+
 for (const [width, scale, theme] of [[1440, 1, "light"], [390, 2, "dark"]]) {
     test(`Analyze names only accepted filters at rest (${width}px, ${scale}×)`, async t => {
         // Invented detection: this machine's own Copilot CLI would otherwise raise the source-found notice mid-test.

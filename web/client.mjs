@@ -4,9 +4,9 @@ export function createFilterState(results, authorship) {
         { id: "github-copilot", label: "GitHub Copilot" },
     ];
     const origins = [
-        { id: "app", label: "App" },
-        { id: "cli-windows", label: "CLI (Windows)" },
-        { id: "cli-wsl", label: "CLI (WSL)" },
+        { id: "app", label: "GitHub Copilot app" },
+        { id: "cli-windows", label: "GitHub Copilot CLI (Windows)" },
+        { id: "cli-wsl", label: "GitHub Copilot CLI (WSL)" },
     ];
     // A valid nonempty origin list in canonical order, or null.
     function originValue(values) {
@@ -14,7 +14,7 @@ export function createFilterState(results, authorship) {
         return origins.filter(origin => values.includes(origin.id)).map(origin => origin.id).join(",");
     }
     function originLabel(id) {
-        return origins.find(origin => origin.id === id)?.label ?? "Source unavailable";
+        return origins.find(origin => origin.id === id)?.label ?? "Chat history unknown";
     }
     // Active, archived and deleted chats; a nonempty valid list in this order, or null.
     const chatStates = [{ id: "active", label: "Active" }, { id: "archived", label: "Archived" }, { id: "deleted", label: "Deleted" }];
@@ -1859,15 +1859,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
     }
     // A CLI found on this device but not yet approved is offered once at the top of Analyze; WIRE reads nothing from it until approved.
-    const sourceFullNames = { app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" };
+    const sourceFullNames = Object.fromEntries(filterState.origins.map(({ id, label }) => [id, label]));
     // Declared, not assigned: the reader can open from a link while the shell is still starting.
     // The GitHub Copilot source that recorded an interaction; null for records from other sources.
     function interactionOrigin(scenario) {
-        return scenario && ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)
-            ? ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app" : null;
+        if (!["copilot-app", "copilot-app-chat"].includes(scenario?.sourceHost)) return null;
+        if (scenario.chatOrigin !== undefined) return scenario.chatOrigin;
+        if (scenario.sourceOrigin === undefined) return "app";
+        return filterState.origins.some(({ id }) => id === scenario.sourceOrigin) ? scenario.sourceOrigin : null;
     }
-    function originName(origin) {
-        return ({ app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" })[origin];
+    function originName(origin, source) {
+        return !origin && source && source.id !== "github-copilot" ? source.label : filterState.originLabel(origin);
     }
     function cardIdentity(label, value) {
         const field = el("div", "card-identity-field"), items = el("dd", "card-identity-values");
@@ -4323,16 +4325,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ux.pending($("resultFilterScope"), workspaceState.loading);
         $("resultSummary").setAttribute("aria-busy", String(workspaceState.loading));
     }
-    // GitHub Copilot origins that have kept records; the Source control appears only when there is a choice.
+    // Only known histories can be selected; unfiltered activity also keeps unknown origins.
     function presentOrigins() {
-        const present = new Set((workspaceState.evidence?.scenarios ?? []).filter(record => ["copilot-app", "copilot-app-chat"].includes(record.sourceHost))
-            .map(record => ["cli-windows", "cli-wsl"].includes(record.sourceOrigin) ? record.sourceOrigin : "app"));
+        const present = new Set((workspaceState.evidence?.scenarios ?? []).map(interactionOrigin));
         for (const value of workspaceState.scope?.filters.origins ?? []) present.add(value);
         return filterState.origins.filter(origin => present.has(origin.id));
     }
     function originSelectionLabel(values) {
         const present = presentOrigins();
-        return !values?.length || present.every(origin => values.includes(origin.id)) ? "All sources" : values.map(filterState.originLabel).join(", ");
+        return !values?.length || present.every(origin => values.includes(origin.id)) ? "All chat histories" : values.map(filterState.originLabel).join(", ");
     }
     // Active chats, plus archived or deleted ones whose Settings switch is on. No choice appears while both are off.
     function offeredChatStates() {
@@ -4367,7 +4368,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function syncOriginFilter() {
         const control = $("originFilter"), present = presentOrigins();
         $("originSummary").hidden = present.length < 2;
-        setText($("originFilterLabel"), showSourceChoice() ? "GitHub Copilot" : "Source");
         const accepted = workspaceState.scope?.filters.origins ?? present.map(origin => origin.id);
         for (const item of control.options) {
             item.hidden = !present.some(origin => origin.id === item.value);
@@ -5079,7 +5079,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.append(ux.icon("close"));
             host.append(chip);
         }
-        const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", chatStates: "Chats", tool: "Tool", failure: "Failure reason", model: "Model", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
+        const labels = { source: "Source", origins: "Chat history", chatStates: "Chats", tool: "Tool", failure: "Failure reason", model: "Model", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
             endpoint: "API path", session: workspaceState.scope.layer === "http" ? "Recorder source" : "Chat", layer: "Activity", scope: "Collection" };
         const selectedLabel = id => $(id).selectedOptions[0]?.textContent;
         for (const [key, label] of Object.entries(labels)) {
@@ -5321,7 +5321,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         document.querySelectorAll("[data-chart]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.chart === chartType)));
         const interval = ["week", "month"].includes(workspaceState.scope.bucket) ? `by ${workspaceState.scope.bucket}` : "over time";
         $("chartTitle").textContent = chartType === "time" ? `${frontendActivity ? results.unit(layer, 2) : "Activity"} ${interval}`
-            : chartType === "origin" ? "Sources" : chartType === "workload" ? layer === "tool" ? "Activity categories" : "Service categories" : layer === "tool" ? "Paths and operations" : "API paths requested";
+            : chartType === "origin" ? "Chat history" : chartType === "workload" ? layer === "tool" ? "Activity categories" : "Service categories" : layer === "tool" ? "Paths and operations" : "API paths requested";
         const notes = $("chartReadingNotes");
         const reading = el("dl");
         for (const [label, text] of [
@@ -5726,14 +5726,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const groups = new Map();
         for (const row of workspaceState.analytics.rows ?? []) {
             if (row.sourceId !== "github-copilot") continue;
-            const origin = row.sourceOrigin ?? "app";
+            const origin = row.sourceOrigin === undefined ? "app" : row.sourceOrigin;
             if (!groups.has(origin)) groups.set(origin, { id: "origin:" + origin, origin, label: filterState.originLabel(origin), total: 0,
                 ...Object.fromEntries(resultKeys.map(key => [key, 0])) });
             const group = groups.get(origin);
             group.total++;
             if (Object.hasOwn(group, row.outcome)) group[row.outcome]++;
         }
-        return filterState.origins.filter(origin => groups.has(origin.id)).map(origin => groups.get(origin.id));
+        return [...filterState.origins.map(origin => origin.id), null].filter(id => groups.has(id)).map(id => groups.get(id));
     }
     function renderSourceComparison() {
         const groups = sourceGroups();
@@ -5742,8 +5742,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             unit: total => results.columnUnit(workspaceState.scope.layer, total),
             renderValue: group => ux.countShare({ count: group.total, percentage: percentageMath.percent(group.total, workspaceState.analytics.totals.count) }),
             summary: group => `${group.label}: ${count(group.total)} ${results.unit(workspaceState.scope.layer, group.total)}; ${groupSummary(group)}.`,
-            createAction: group => link("", "activity", { origins: group.origin, page: undefined }),
+            createAction: group => group.origin ? link("", "activity", { origins: group.origin, page: undefined }) : el("div"),
         });
+        chart.querySelector('[data-group-id="origin:null"]')?.removeAttribute("aria-label");
         chart.tabIndex = 0;
         chart.setAttribute("aria-label", $("chartTitle").textContent);
         chart.setAttribute("aria-describedby", "chartReadingNotes");
@@ -5772,7 +5773,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (window && window.count < window.total) caption.append(` ${window.count ? `Showing ${date(window.from, true)} – ${date(window.to, true)}` : "No dated records in this window"}; use Timeline dates below the chart to reach every interval. Totals cover all selected dated records.`);
         if (groups.length > 24) caption.append(" Totals include every page.");
         if (layer === "reported-api") caption.append(" Error results include HTTP 4xx/5xx or a reported error code.");
-        const dateLabel = time ? workspaceState.scope.bucket === "week" ? "Week starting" : workspaceState.scope.bucket === "month" ? "Month starting" : "Date" : chartType === "origin" ? "Source" : chartType === "endpoint" ? workspaceState.scope.layer === "tool" ? "Path / operation" : "API path" : categoryNoun();
+        const dateLabel = time ? workspaceState.scope.bucket === "week" ? "Week starting" : workspaceState.scope.bucket === "month" ? "Month starting" : "Date" : chartType === "origin" ? "Chat history" : chartType === "endpoint" ? workspaceState.scope.layer === "tool" ? "Path / operation" : "API path" : categoryNoun();
         table.setAttribute("aria-label", "Exact data for the visible chart");
         table.className = "exact-data-table";
         const columns = el("colgroup");
@@ -6161,7 +6162,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (origin || sourceIdentity) {
             source = el("span", "request-card-source");
             if (origin) { source.dataset.sourceOrigin = origin; source.append(ux.icon("source-github")); }
-            source.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
+            source.append(el("span", "", originName(origin, sourceIdentity)));
         }
         const summary = results.summarize(fullRowsFor(scenario.scenarioId, "tool") ?? rows);
         const outcome = summary?.count ? results.toolCardOutcome(summary) : null;
@@ -6933,7 +6934,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             row.classList.add("card-glance");
             const source = origin || sourceIdentity ? el("span", "request-card-source") : null;
             if (origin) { source.dataset.sourceOrigin = origin; source.append(ux.icon("source-github")); }
-            source?.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
+            source?.append(el("span", "", originName(origin, sourceIdentity)));
             const cue = exception ?? (summary?.count && summary.success === summary.count ? results.labels(layer).success : null);
             const badge = outcome ? ux.cardOutcome(failedOfAll ? { ...outcome, label: failedOfAll } : outcome)
                 : cue ? el("span", "request-card-exception", cue) : null;
@@ -6971,8 +6972,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (origin || sourceIdentity) {
             const value = el("span", "request-card-source");
             if (origin) { value.dataset.sourceOrigin = origin; value.append(ux.icon("source-github")); }
-            value.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
-            lead.push(cardIdentity("Source", value));
+            value.append(el("span", "", originName(origin, sourceIdentity)));
+            lead.push(cardIdentity("Chat history", value));
         }
         lead.push(cardIdentity(entry.label === "Message recorded" ? "Recorded" : entry.label, recorded));
         identities.prepend(...lead);

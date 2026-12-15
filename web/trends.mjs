@@ -44,9 +44,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         else node.append(ux.icon(direction));
         return node;
     };
-    const select = (name, choices, change) => {
+    const select = (name, choices, change, id = "trends" + name.replace(/[^A-Za-z0-9]/g, "")) => {
         const label = el("label", "trends-control"), field = el("select");
-        field.id = "trends" + name.replace(/[^A-Za-z0-9]/g, "");
+        field.id = id;
         label.append(el("span", "", name), field);
         for (const [value, text] of choices) { const option = el("option", "", text); option.value = value; field.append(option); }
         field.addEventListener("change", () => change(field.value)); return { label, field };
@@ -747,7 +747,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         // A narrowed set from Analyze stays choosable as it came; otherwise one source or all.
         const sourceChoices = (data.origins ?? []).map(id => [id, sourceName(id)]);
         if (filters.origins?.length > 1) sourceChoices.unshift([filters.origins.join(","), filters.origins.map(sourceName).join(" and ")]);
-        const source = sourceChoices.length > 1 || filters.origins ? select("Source", [["", "All sources"], ...sourceChoices], () => {}) : null;
+        const source = sourceChoices.length > 1 || filters.origins ? select("Chat history", [["", "All chat histories"], ...sourceChoices], () => {}, "trendsSource") : null;
         author.field.value = filters.author ?? ""; tool.field.value = filters.tool ?? ""; service.field.value = filters.service ?? ""; model.field.value = filters.model ?? "";
         if (source) { source.field.value = filters.origins?.join(",") ?? ""; local.append(source.label); }
         local.append(author.label, tool.label, service.label, model.label);
@@ -1270,7 +1270,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Chats WIRE still collects" : "Chats WIRE no longer collects" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : key === "model" ? "models" : "services"].find(row => row.id === value)?.label
             ?? ({ Discovery: "Discovery / preparation", missing: "Missing service detail" }[value]) ?? value);
         restrictionText.textContent = Object.entries(filters).map(([key, value]) =>
-            `${({author:"Prompt author",tool:"Tool",service:"Service",model:"Model",collection:"Collection",origins:"Source",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
+            `${({author:"Prompt author",tool:"Tool",service:"Service",model:"Model",collection:"Collection",origins:"Chat history",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
         restrictions.hidden = !allCharts || !Object.keys(filters).length;
         if (!Object.keys(filters).length && doc.activeElement === clearFilters) filtersButton.focus({ preventScroll: true });
         clearFilters.disabled = !Object.keys(filters).length;
