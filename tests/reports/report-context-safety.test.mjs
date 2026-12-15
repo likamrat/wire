@@ -4,17 +4,130 @@ import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { readSavedReportFile, readSavedReportView } from "../../lib/report-artifacts.mjs";
 import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { reportContextFixture } from "./report-context-fixture.mjs";
 import { projectReportContext } from "../../lib/report-context.mjs";
 import { normalizeReportOptions, projectReportCopy } from "../../lib/prompt-projection.mjs";
 import { inspectSavedReportSnapshot } from "../../lib/saved-report-snapshot.mjs";
 
-async function prepare(context, controller, id, options = {}) {
+async function prepare(context, controller, id, options = {}, promptAuthors = ["user"]) {
     const state = await loadBoardState(context);
     return controller.preview("context-owner", undefined, { recordedContext: true, formats: ["html", "json", "markdown"], ...options },
-        { kind: "selected", revision: state.revision, scenarioIds: [id], promptAuthors: ["user"] });
+        { kind: "selected", revision: state.revision, scenarioIds: [id], promptAuthors });
 }
+
+async function pdfPages(pdf) {
+    const task = getDocument({ data: new Uint8Array(pdf), useSystemFonts: true });
+    const document = await task.promise;
+    const pages = [];
+    try {
+        for (let number = 1; number <= document.numPages; number++) {
+            const page = await document.getPage(number), viewport = page.getViewport({ scale: 1 }), content = await page.getTextContent();
+            for (const item of content.items.filter(item => item.str?.trim())) {
+                assert.ok(item.transform[4] >= -1 && item.transform[4] + item.width <= viewport.width + 2);
+                assert.ok(item.transform[5] >= 0 && item.transform[5] <= viewport.height + 1);
+            }
+            pages.push(content.items.map(item => item.str ?? "").join(" "));
+        }
+    } finally { await task.destroy(); }
+    return pages;
+}
+
+test("a conflicting later copy cannot use the next interaction's sender to enter a Human-only preview", async t => {
+    const { context, records } = await reportContextFixture(t), controller = createExportController(context);
+    const state = await loadBoardState(context);
+    const [anchor, next] = records;
+    const sentinel = "INVENTED_AGENT_ONLY_NOTE";
+    for (const changed of ["text", "body only", "actor", "time", "source", "ambiguous", "duplicate copy"]) {
+        const other = { ...anchor.followUpPrompts[0],
+            ...(["text", "actor"].includes(changed) ? { authorship: { actor: "agent", basis: "source-agent" } } : {}),
+            ...(["text", "body only"].includes(changed) ? { text: sentinel } : {}),
+            ...(changed === "time" ? { sourceTimestamp: "2026-09-30T12:00:03Z" } : {}) };
+        const evidence = state.evidence.map(r => {
+            if (r.scenarioId === anchor.scenarioId) return { ...r, followUpPrompts: changed === "duplicate copy"
+                ? [other, { ...other, text: sentinel }] : [other] };
+            if (r.scenarioId === next.scenarioId && changed === "source") return { ...r, sourceOrigin: "cli-wsl" };
+            return r;
+        });
+        if (changed === "ambiguous") evidence.push({ ...next, scenarioId: "ambiguous-neighbor", toolCalls: [] });
+        await replaceEvidence(context, () => ({ records: evidence, importCoverage: state.importCoverage }));
+        if (changed === "body only") {
+            const selection = { kind: "selected", revision: (await loadBoardState(context)).revision, scenarioIds: [anchor.scenarioId] };
+            await assert.rejects(controller.preview("context-owner", undefined, { recordedContext: true, formats: ["json"] }, selection),
+                /Linked copies of a recorded message conflict/);
+        }
+        for (const recordedContext of [false, true]) {
+            const preview = await prepare(context, controller, anchor.scenarioId, { recordedContext });
+            const copy = preview.records[0].prompts.find(p => p.kind === "followup");
+            assert.equal(copy.text, null, `${changed}, context: ${recordedContext}`);
+            assert.doesNotMatch(JSON.stringify(preview), /INVENTED_AGENT_ONLY_NOTE|Here are three synthetic|Three synthetic documents/);
+            if (recordedContext) {
+                const { entries, anchors } = preview.snapshot.recordedContext;
+                assert.deepEqual(anchors[0].groups.map(group => group.relation), ["selected"]);
+                assert.ok(!entries.some(e => e.kind === "response" && e.text !== null), "the neighbor's reply is not included");
+            }
+        }
+    }
+});
+
+test("exact Human and Agent neighbors respect the report author choice with or without linked replies", async t => {
+    const { context, records: [anchor, next] } = await reportContextFixture(t), controller = createExportController(context);
+    const state = await loadBoardState(context);
+    const agent = { actor: "agent", basis: "source-agent" };
+    for (const [actor, neighbor] of [["user", "user"], ["user", "agent"], ["agent", "agent"], ["agent", "user"]]) {
+        const records = structuredClone(state.evidence);
+        const earlier = records.find(r => r.scenarioId === anchor.scenarioId);
+        const later = records.find(r => r.scenarioId === next.scenarioId);
+        if (actor === "agent") earlier.userPrompt.authorship = agent;
+        if (neighbor === "agent") earlier.followUpPrompts[0].authorship = later.userPrompt.authorship = agent;
+        await replaceEvidence(context, () => ({ records, importCoverage: state.importCoverage }));
+        for (const recordedContext of [false, true]) {
+            const preview = await prepare(context, controller, anchor.scenarioId, { recordedContext, formats: ["json"] }, [actor]);
+            const copy = preview.records[0].prompts.find(p => p.kind === "followup");
+            assert.equal(copy.text, actor === neighbor ? next.userPrompt.text : null);
+            assert.equal(copy.authorship.actor, actor === neighbor ? neighbor : "unknown");
+            assert.equal(/Here are three synthetic/.test(preview.files["product-report.json"]), recordedContext && actor === neighbor);
+            assert.equal(preview.snapshot.selectionScope.requestGroups, 1);
+        }
+    }
+});
+
+test("verified report files omit a mismatched later message without changing earlier saved copies", { timeout: 30000 }, async t => {
+    const { context, records: [anchor] } = await reportContextFixture(t), controller = createExportController(context);
+    async function save(options) {
+        const preview = await prepare(context, controller, anchor.scenarioId, options);
+        await controller.review("context-owner", preview.previewId, true);
+        return (await controller.confirm("context-owner", preview.previewId, true)).bundle;
+    }
+    const prior = await save({ formats: ["json"] });
+    const frozen = await readFile(prior.files["product-report.json"]);
+    const state = await loadBoardState(context);
+    const records = structuredClone(state.evidence);
+    const message = records.find(r => r.scenarioId === anchor.scenarioId).followUpPrompts[0];
+    message.text = "Invented excluded sender note";
+    message.authorship = { actor: "agent", basis: "source-agent" };
+    await replaceEvidence(context, () => ({ records, importCoverage: state.importCoverage }));
+    const excluded = /Invented excluded sender note|Three synthetic documents|Here are three synthetic/i;
+    for (const recordedContext of [false, true]) {
+        const formats = ["html", "json", "markdown", "pdf"];
+        const saved = await save({ formats, recordedContext, promptMode: "original" });
+        const current = await loadBoardState(context);
+        for (const format of formats) {
+            const { bytes } = await readSavedReportFile(context, current, saved.bundleId, format);
+            const text = format === "pdf" ? (await pdfPages(bytes)).join(" ").replace(/\s+/g, " ") : bytes.toString();
+            assert.match(text, /Find five synthetic/);
+            assert.doesNotMatch(text, excluded);
+        }
+        const opened = await readSavedReportView(context, current, saved.bundleId);
+        assert.match(opened.text, /Find five synthetic/);
+        assert.doesNotMatch(opened.text, excluded);
+    }
+    const previous = await readSavedReportView(context, await loadBoardState(context), prior.bundleId);
+    assert.equal(previous.sourceFormat, "json");
+    assert.match(previous.text, /Three synthetic documents/);
+    assert.deepEqual(await readFile(prior.files["product-report.json"]), frozen);
+});
 
 test("shared context aliases merge equal choices but reject conflicts and unrelated edit keys", async t => {
     const { context } = await reportContextFixture(t), controller = createExportController(context);
@@ -54,19 +167,7 @@ test("context edits and omissions rebuild all real formats, freeze saved bytes a
             { key: response.key, text: "EDITED_REPLY ContextResearchCanary. Contact person@example.invalid. password='invented-secret'." }] });
     await assert.rejects(controller.review("context-owner", first.previewId, true), /not found/);
     const json = JSON.parse(revised.files["product-report.json"]), pdf = Buffer.from(revised.files["product-report.pdf"].data, "base64");
-    const task = getDocument({ data: new Uint8Array(pdf), useSystemFonts: true });
-    const document = await task.promise;
-    const pages = [];
-    try {
-        for (let number = 1; number <= document.numPages; number++) {
-            const page = await document.getPage(number), viewport = page.getViewport({ scale: 1 }), content = await page.getTextContent();
-            for (const item of content.items.filter(item => item.str?.trim())) {
-                assert.ok(item.transform[4] >= -1 && item.transform[4] + item.width <= viewport.width + 2);
-                assert.ok(item.transform[5] >= 0 && item.transform[5] <= viewport.height + 1);
-            }
-            pages.push(content.items.map(item => item.str ?? "").join(" "));
-        }
-    } finally { await task.destroy(); }
+    const pages = await pdfPages(pdf);
     for (const text of [JSON.stringify(json), revised.files["product-report.html"], revised.files["product-report.md"], pages.join("\n")]) {
         assert.match(text, /EDITED_REPLY/);
         assert.doesNotMatch(text, /person@example|invented-secret|ContextResearchCanary|Find five synthetic/);
