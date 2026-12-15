@@ -390,10 +390,11 @@ Don't delete a folder another installation still uses.
    `stop` instead.
 
    **Don't continue unless you can confirm that this copy closed cleanly.**
-   If Copilot fell back to the original launcher, the shortcut may still
-   point to the newer, inactive one. In that case, the message "WIRE isn't running."
-   can refer to the wrong copy. If Windows blocked `WIRE.exe` and you
-   can't confirm shutdown, leave the files in place.
+   If Copilot used the original launcher because the updated one couldn't
+   start, WIRE redirects matching **Stop WIRE** shortcuts only after it
+   verifies which copy is running. If the shortcut still points to an
+   inactive copy, "WIRE isn't running." can refer to that copy alone.
+   If you can't confirm shutdown, leave the files in place.
 
 2. Delete WIRE's program:
 

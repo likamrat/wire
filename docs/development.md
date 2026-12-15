@@ -62,11 +62,18 @@ and open `http://127.0.0.1:4000/` if you used the default port. The
 **Open WIRE** shortcut that Copilot setup may add only opens the browser.
 
 **Stop WIRE** contacts only its own Windows host. It can stop a copy that
-Copilot started through Node.js on that host. If Copilot fell back to the
-original launcher after an update, the shortcut may still point to the
-inactive launcher. Neither the message "WIRE isn't running." nor a zero
-exit code from `stop-quiet` proves the active copy stopped. Don't replace
-or remove files until you can confirm that copy closed cleanly.
+Copilot started through Node.js on that host. If the updated launcher
+refuses to start, Copilot can try the original launcher only if it finds
+one unambiguous match for the same installation, data folder and port.
+Once WIRE verifies that the original executable is running the app, it
+redirects matching **Stop WIRE** shortcuts to it. **Start WIRE** stays
+with the updated launcher. The next time that launcher starts WIRE
+successfully through Copilot, **Stop WIRE** follows it again.
+
+If WIRE can't verify or change the shortcut, it may still point to an
+inactive copy. Neither the message "WIRE isn't running." nor a zero exit
+code from `stop-quiet` proves the active copy stopped. Don't replace or
+remove files until you can confirm that copy closed cleanly.
 
 If the launcher refuses to start, it displays the reason. After a failed
 session, check `last-error.txt` beside the executable before restarting.
