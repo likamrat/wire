@@ -6,6 +6,7 @@ import path from "node:path";
 import { privateFixture } from "../support/helpers.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { createDeletionController } from "../../lib/deletion.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { createRunFold, retainRunEvent } from "../../lib/run-facts.mjs";
 import { runReading, skillsReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts, requestEffortReadings, interactionRunFacts } from "../../web/run-facts.mjs";
@@ -361,6 +362,71 @@ test("each Work IQ call keeps the effort recorded on the model request behind it
     const [shown] = (await currentStatePayload(app.context, state)).scenarios;
     assert.deepEqual(shown.runFactsReading.calls["call-a"].requestEffort, snapshot.calls["call-a"].requestEffort);
     assert.deepEqual(shown.runFactsReading.requestEffort.distinct, ["medium"]);
+});
+
+test("an open request keeps its directly linked effort without claiming a total, then finishes from new receipts", async t => {
+    const events = effortChat({ firstEffort: "medium", secondEffort: "high" });
+    events[0].data.reasoningEffort = "low";
+    const split = events.findIndex(e => e.id === "t2-start");
+    const app = await installation(t, events.slice(0, split));
+    const current = async () => (await settle(app)).byPrompt.get("p1");
+    const open = await current();
+    assert.equal(open.usageGap, "no-end-after-tool-request");
+    assert.ok(!open.usageCalls?.length);
+    assert.deepEqual(open.requestEfforts, [{ first: true, receiptId: "u1", apiCallId: "api-1", at: events.find(e => e.id === "u1").timestamp,
+        model: "gpt-6.1-sol", effort: { status: "recorded", value: "medium" }, linkedToolStarts: ["start-a", "start-b"] }]);
+    await fs.appendFile(app.file, encoded(events.slice(split).filter(e => e.id !== "u2")));
+    const partial = await current();
+    assert.equal(partial.usageGap, "partial-receipts");
+    assert.deepEqual(partial.requestEfforts, open.requestEfforts);
+    await fs.appendFile(app.file, encoded(events.filter(e => e.id === "u2")));
+    const closed = await current();
+    assert.equal(closed.requestEfforts, undefined);
+    assert.deepEqual(closed.usageCalls.map(c => c.effort.value), ["medium", "high"]);
+    assert.equal(closed.chatSetup.reasoningEffort, "low");
+});
+
+test("a later receipt cannot supply first-request or unlinked call effort", async t => {
+    const events = effortChat({ secondEffort: "high" }).filter(e => e.id !== "u1");
+    const app = await installation(t, events);
+    const { state } = await settle(app);
+    const [record] = state.evidence;
+    assert.equal(record.usageGap, "partial-receipts");
+    assert.deepEqual(record.requestEfforts?.map(r => [r.first, r.effort.value, r.linkedToolStarts]), [[false, "high", undefined]]);
+    const [shown] = (await currentStatePayload(app.context, state)).scenarios;
+    assert.equal(shown.runFactsReading.calls["call-a"].requestEffort.status, "unlinked");
+});
+
+test("individual effort needs its own link and disappears with a disputed receipt", async t => {
+    const events = effortChat().filter(e => e.id !== "u2");
+    events.find(e => e.id === "ask").data.toolRequests.pop();
+    const app = await installation(t, events);
+    const first = await settle(app);
+    assert.deepEqual(first.byPrompt.get("p1").requestEfforts[0].linkedToolStarts, ["start-a"]);
+    const other = structuredClone(events.find(e => e.id === "u1"));
+    other.id = "disputed";
+    other.data.usage.reasoningEffort = "high";
+    await fs.appendFile(app.file, encoded([other]));
+    const after = (await settle(app)).byPrompt.get("p1");
+    assert.equal(after.requestEfforts, undefined);
+    assert.ok(!after.usageCalls?.length);
+    assert.equal(after.usageGap, "conflicting-receipt");
+});
+
+test("deleting an interaction with effort but no total removes its receipt from the checkpoint", async t => {
+    const app = await installation(t, effortChat().filter(e => e.id !== "u2"));
+    const { state } = await settle(app);
+    assert.equal(state.evidence[0].requestEfforts[0].receiptId, "u1");
+    await app.collector.close();
+    const dir = path.join(app.context.dataDir, "collector");
+    const { fingerprint } = JSON.parse(await fs.readFile(path.join(dir, "index.json")));
+    const checkpoint = async () => JSON.parse(await fs.readFile(path.join(dir, fingerprint, `${sourceId}.json`))).events;
+    assert.ok((await checkpoint()).some(e => e.id === "u1"));
+    const deletion = createDeletionController(app.context);
+    const preview = await deletion.preview("panel", { scope: "all", origins: ["app"], timeContext: { timeZone: "UTC", locale: "en-US" } });
+    await deletion.confirm("panel", { operationId: preview.operationId, confirmed: true });
+    assert.equal((await loadBoardState(app.context)).evidence.length, 0);
+    assert.ok(!(await checkpoint()).some(e => e.id === "u1"));
 });
 
 // Two prompts in one chat: the first on one model and effort, then you switch, then the second on the other.
