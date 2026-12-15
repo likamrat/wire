@@ -608,10 +608,11 @@ multiplied.
 and Agent prompts, it shows each period's median size of complete original
 prompts in bytes, how many were measured, and the change in bytes. If either
 period has no measured prompt for that sender, the change is **Not
-comparable**. Prompts whose sender WIRE couldn't read aren't in this table; a
-line below it gives how many there are in each period.
+comparable**. The line below the table counts prompts excluded from each
+period because WIRE couldn't identify the sender. See the
+[interaction in Analyze](user-guide.md#prompt-sender) for the saved reason.
 
-![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. The Agent median is 38 bytes in Baseline and 47 bytes in Selected, +9 bytes. Below, WIRE couldn't read who sent 0 baseline and 1 selected prompt.](images/compare-prompt-size.png)
+![Compare's Prompt size, Baseline to Selected. Human: 46 bytes (3 of 3 measured) to 61 bytes (7 of 7), up 15 bytes. Agent: 38 bytes (1 of 1) to 47 bytes (4 of 4), up 9 bytes. WIRE excluded 0 prompts in Baseline and 1 in Selected because it couldn't identify the sender. See the cards in Analyze for details.](images/compare-prompt-size.png)
 
 ### Report on a comparison
 
