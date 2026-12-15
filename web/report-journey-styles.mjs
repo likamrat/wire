@@ -686,6 +686,7 @@ ${optionRow}:has(>input:disabled){cursor:not-allowed;color:var(--muted)}
 #reportPrivacyOptions .prompt-choice:has(>input[value=original]:enabled) strong{color:var(--disclosure-risk)}
 #reportPrivacyOptions .prompt-choice:has(>input[value=masked]:enabled) strong{color:var(--disclosure-masked)}
 .report-options-popover :is(.report-field,.report-author-choice){display:grid;gap:12px;margin:18px 0}
+.report-options-popover .report-origin-choice:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:inherit}
 .report-options-popover :is(input:not([type=checkbox]):not([type=radio]),select,textarea){width:100%;min-width:0;min-height:44px}
 .report-options-popover .format-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));grid-auto-rows:auto;gap:var(--space-xs) var(--space-sm)}
 .report-options-popover .format-choices label::before{content:none}

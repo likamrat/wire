@@ -93,3 +93,34 @@ test("source chat counts distinguish known empty membership from unavailable sou
         assert.equal(result.sourceSessionCount, null);
     }
 });
+
+test("report filters explain author exclusions first and then chat history, without counting a request twice", () => {
+    const scope = createReportScope(promptAuthorship);
+    const catalog = buildExportCatalog(["app", "cli-wsl", "cli-windows", "other"].map((origin, index) => {
+        const record = fixture(origin);
+        if (index) record.sourceOrigin = origin;
+        record.userPrompt.authorship = index === 2 ? { actor: "agent", basis: "source-agent" } : { actor: "user", basis: "source-user" };
+        return record;
+    }));
+    const selection = (authors, histories) => scope.resolve(catalog, "all", [], [], authors, histories);
+    const all = selection();
+    assert.equal(scope.filterSummary(all), "4 of 4 interactions included.");
+    const history = selection(undefined, ["app"]);
+    assert.equal(history.authorExcludedRequestGroups, 0);
+    assert.equal(history.sourceExcludedRequestGroups, 3);
+    assert.match(scope.filterSummary(history), /3 excluded by chat history/);
+    assert.doesNotMatch(scope.summary(history), /author/);
+    assert.match(scope.filterSummary(selection(["user"])), /1 excluded by prompt author/);
+    const both = selection(["user"], ["app"]);
+    assert.deepEqual(both.requests.map(record => record.scenarioId), ["app"]);
+    assert.equal(both.authorExcludedRequestGroups, 1);
+    assert.equal(both.sourceExcludedRequestGroups, 2);
+    assert.match(scope.filterSummary(both), /1 of 4 interactions included\. 1 excluded by prompt author, 2 by chat history/);
+    assert.match(scope.summary(selection(undefined, ["app", "cli-wsl"])), /chat history/);
+    assert.match(scope.summary(selection(["agent"], ["app"])), /prompt author and chat history/);
+    const empty = scope.resolve(catalog, "selected", [], ["other"], undefined, ["app"]);
+    assert.match(scope.inclusion(empty), /chat history/);
+    assert.match(scope.summary(empty), /chat history/);
+    assert.doesNotMatch(scope.summary(empty), /author/);
+    assert.equal(scope.inclusion(scope.resolve(catalog, "selected", [], [], ["user"], ["app"])), "No requests selected");
+});

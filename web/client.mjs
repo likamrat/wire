@@ -8495,6 +8495,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ux.tooltip(pick, block || (membership.disabled ? "This interaction has no reportable activity." : ""));
         ux.tooltip(next, next.disabled ? block || "Add this interaction before continuing." : "");
     }
+    function reportScopeLabel() {
+        const base = namedReport ? namedReport.name : !reportBaseExplicit ? ""
+            : reportScope === "current" ? reportDatesReplaced ? "Based on Analyze filters" : "Current Analyze view"
+            : reportScope === "selected" ? "Selected interactions" : "";
+        if (periodReport) return base || "Paired periods";
+        const authors = reportAuthors.length === authorship.actors.length ? "" : authorship.selectionLabel(reportAuthors);
+        const history = reportOrigins?.map(filterState.originLabel).join(", ");
+        const restriction = history ? `${authors ? authors + " from" : "Chat history:"} ${history}` : authors;
+        if (!restriction) return base || "All retained activity";
+        return base ? `${base} (${restriction})` : restriction;
+    }
     function reportSelection(kind = reportScope) {
         if (periodReport && kind === reportScope) {
             const value = periodReport.value;
@@ -8761,9 +8772,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("reportRecordedContextHelp"), draft.options().promptMode === "none"
             ? "No prompts also excludes linked replies."
             : $("reportRecordedContext").checked ? "Linked context does not expand the measured activity or prove one task. Unavailable replies stay excluded." : "");
-        setText($("reportPromptAuthorSummary"), value.available === false ? "Interaction counts are unavailable for this scope."
-            : `${count(value.requests.length)} of ${count(value.baseRequests.length)} ${value.baseRequests.length === 1 ? "interaction" : "interactions"} included.${value.authorExcludedRequestGroups ? ` ${count(value.authorExcludedRequestGroups)} excluded by authors. Your selection is kept.` : ""}`);
-        $("reportPromptAuthorSummary").hidden = !periodReport && value.available !== false && !value.authorExcludedRequestGroups;
+        setText($("reportPromptAuthorSummary"), reportScopes.filterSummary(value, count));
+        $("reportPromptAuthorSummary").hidden = !periodReport && value.available && value.requests.length === value.baseRequests.length;
         $("scopeExplanation").replaceChildren();
         $("scopeExplanation").hidden = true;
         const reportIds = new Set(value.requests.flatMap(request => request.aliases));
@@ -8942,14 +8952,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (selection) row.prepend(selection);
                 if (picking) {
                     const request = workspaceState.evidence.exportCatalog.requests.find(item => item.scenarioId === scenario.scenarioId);
-                    if (!reportAuthors.includes(request.promptAuthor ?? "unknown")) row.querySelector(".request-card-open").append(
-                        el("p", "context-help-note", "Not included with the current prompt-author choice."));
+                    const excluded = reportAuthors.length !== authorship.actors.length && !reportAuthors.includes(request.promptAuthor ?? "unknown")
+                        ? "prompt author" : reportOrigins && !reportOrigins.includes(request.sourceOrigin === undefined ? "app" : request.sourceOrigin) ? "chat history" : null;
+                    if (excluded) row.querySelector(".request-card-open").append(el("p", "context-help-note", `Excluded by ${excluded}.`));
                 }
                 return row;
         };
         if (!candidates) {
             listHost.append(empty(picking ? "No reportable activity saved" : "No interactions included",
-                workspaceState.stale ? "Activity could not be checked. Retry the stored view." : picking ? "Collect activity to create a report." : "Choose another scope or include other prompt authors."));
+                workspaceState.stale ? "Activity could not be checked. Retry the stored view." : picking ? "Collect activity to create a report." : "Choose another scope or change the report filters."));
         }
         else if (!matching.length) listHost.append(empty("No interactions match", "Clear this search to show the list. Your report selection is unchanged."));
         if (matching.length) pagedList(listHost, matching, { key, size, noun: "report requests", wrapList, renderItem,
@@ -12038,9 +12049,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             loading: workspaceState.loading || workspaceState.stale || reportPreparing,
             preparing: reportJourney.snapshot().phase === "scanning",
             unavailable: workspaceState.loading || workspaceState.stale,
-            scopeLabel: namedReport ? namedReport.name : !reportBaseExplicit ? "All retained activity"
-                : reportScope === "current" ? reportDatesReplaced ? "Based on Analyze filters" : "Current Analyze view"
-                    : reportScope === "selected" ? "Selected interactions" : "All retained activity",
+            scopeLabel: reportScopeLabel(),
             services: categories.entries.filter(entry => !["Multiple workloads", "Platform metadata", "Unknown"].includes(entry.id)).map(entry => entry.id),
         }),
         choose: chooseReportPreset, changeDates: changeReportDates, closePreview: backToReports, allowEdit,
