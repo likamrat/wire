@@ -178,13 +178,22 @@ export function calendarWeek(name, input, words, evidence) {
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
     if (name === "wire_get_interaction") {
-        const timing = TIMING_WORDS.test(words ?? "") || /\b(?:elapsed|end[- ]to[- ]end|time from|wait(?:ed|ing)? time)\b/i.test(words ?? "");
+        const timeWords = (words ?? "").replace(/\bhow long (?:is|was) (?:the |this |my |that )?(?:prompt|message)\b(?![- ]to\b)/ig, "");
+        const timing = TIMING_WORDS.test(timeWords)
+            || /\b(?:elapsed|end[- ]to[- ]end|time from|wait(?:ed|ing)? time)\b/i.test(words ?? "");
         if (timing) input = { ...input, timingAsked: true };
         const callTime = /\b(?:calls?|tool|api|entr(?:y|ies)|operations?)\b/i.test(words ?? "");
         const replyTime = /\b(?:final (?:answer|reply|response)|end[- ]to[- ]end|prompt to|wait(?:ed|ing)? for (?:a |the )?(?:answer|reply|response))\b/i.test(words ?? "");
         if (timing && (replyTime || !callTime && /\b(?:prompt|request|interaction|card|reply|answer|response)\b/i.test(words))) input = { ...input, elapsedAsked: true };
         if (/\b(?:bytes?|returned text|text size|file size|original size|how (?:much text|large|big))\b/i.test(words ?? "")) input = { ...input, textSizeAsked: true };
         if (/\b(?:returned|reported|api) (?:api )?(?:entr(?:y|ies)|results?)\b|\b(?:each|every|individual) (?:returned )?(?:entr(?:y|ies)|result)\b/i.test(words ?? "")) input = { ...input, entriesAsked: true };
+        if (timeWords !== (words ?? "") || /\b(?:project|archived|deleted chat|chat (?:state|status)|characters?|prompt (?:size|length|state|time|timestamp|link|association)|card time|request link)\b|\b(?:when|how (?:big|large)|what time)\b[^.?]*\b(?:prompt|message)\b|\b(?:prompt|message)\b[^.?]*\b(?:sent|linked|recorded at|bytes|truncated)\b/i.test(words ?? "")) input = { ...input, requestContextAsked: true };
+        if (/\b(?:targets?|requested (?:sources?|services?|paths?|operations?)|search scope|result (?:content|description|coverage)|status conflict|conflicting (?:reported )?statuses|directly observed)\b|\b(?:sources?|apps?|services?)\b[^.?]*\b(?:search|requested)\b|\b(?:entries|results?)\b[^.?]*\b(?:retained|supplied|available|excluded|kept)\b/i.test(words ?? "")) input = { ...input, resultMetadataAsked: true };
+        if (/\b(?:completion (?:evidence|event|time)|execution (?:outcome|success)|reported outcome)\b|\b(?:calls?|tools?)\b[^.?]*\b(?:end|ended|finish|finished|completion)\b|\b(?:when|what time)\b[^.?]*\b(?:calls?|tools?)\b[^.?]*\bcompleted?\b/i.test(words ?? "")) input = { ...input, completionAsked: true };
+        if (/\b(?:saved|retained|available|recorded at|when|what time)\b[^.?]*\b(?:reply|answer|response)\b|\b(?:reply|answer|response)\b[^.?]*\b(?:saved|retained|available|timestamp|recorded at)\b/i.test(words ?? "")) input = { ...input, replyAvailabilityAsked: true };
+        if (/\b(?:model|effort)s?\b/i.test(words ?? "") && /\b(?:calls?|linked|each|counts?|how many|breakdown)\b/i.test(words)) input = { ...input, modelDetailsAsked: true };
+        if (/\b(?:(?:gross|total|full) input|cache(?:d| reads?| writes?)?|model (?:steps?|receipts?|charges?)|tool (?:operation )?tokens?|shared charge|tool[- ]reported (?:token|input|output))\b/i.test(words ?? "")
+            || input.tokensAsked && /\b(?:per|each|individual) (?:model|tool|call|operation)\b/i.test(words)) input = { ...input, usageDetailsAsked: true };
     }
     if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
     if (name === "wire_get_interaction" && /\bchat (?:itself )?(?:(?:hit|have|record|show) (?:any )?)?(?:copilot )?errors?\b/i.test(words ?? "")) input = { ...input, chatErrorsAsked: true };
@@ -358,7 +367,7 @@ function returnedError(entry) {
 
 // WIRE keys each returned row by parent and filtered metadata offset, not by the optional, reusable source index.
 // Only read duration and path provenance from retained metadata. The path itself must be WIRE's normalized template.
-function interactionResults(scenario, activity) {
+function interactionResults(scenario, activity, topics) {
     const byParent = Array.isArray(activity?.["reported-api"]) ? Map.groupBy(activity["reported-api"]
         .filter(entry => entry.scenarioId === scenario.scenarioId), entry => entry.parentCallId) : null;
     const callKey = call => call.toolCallId ? `call:${JSON.stringify([scenario.sourceSessionId, call.toolCallId])}`
@@ -370,7 +379,21 @@ function interactionResults(scenario, activity) {
             && sources.every(item => item === sources[0] || JSON.stringify(item) === JSON.stringify(sources[0])) ? sources[0] : null;
         const bytes = source?.returnedTextBytes;
         const returnedTextBytes = Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
-        if (!source || !byParent || !row.id) return { returnedTextBytes, returnedEntries: null };
+        const details = { returnedTextBytes };
+        if (topics.completionAsked) details.completion = source ? {
+            completedAt: Number.isFinite(Date.parse(source.completedAt)) ? source.completedAt : null,
+            eventRecorded: Boolean(source.completionEventId),
+            reportedOutcome: ["succeeded", "failed", "partial", "unknown"].includes(source.reportedOutcome) ? source.reportedOutcome : null,
+            executionSucceeded: typeof source.toolSucceeded === "boolean" ? source.toolSucceeded : null,
+        } : null;
+        if (topics.resultMetadataAsked || topics.entriesAsked) details.resultMetadata = resultMetadata(row, source);
+        if (topics.usageDetailsAsked) {
+            const charge = source?.requestingModelCharge, amounts = source?.toolTokenConflict ? null : source?.toolTokens;
+            details.toolTokenConflict = source?.toolTokenConflict === true;
+            details.toolTokens = amounts ? { input: amounts.input, output: amounts.output, total: amounts.total } : null;
+            details.requestingModelCharge = charge ? { total: charge.total, linkedCalls: charge.linkedCalls } : null;
+        }
+        if (!source || !byParent || !row.id) return { ...details, returnedEntries: null };
         const rows = byParent.get(row.id) ?? [];
         const entries = new Map(rows.map(entry => [entry.id, entry]));
         const metadata = (source.apiResults ?? []).filter(entry => entry && typeof entry === "object"
@@ -385,7 +408,26 @@ function interactionResults(scenario, activity) {
                 outcome: result.outcome, httpStatus: result.status ?? null, ...returnedError(entry),
                 durationMs: Number.isFinite(entry.durationMs) && entry.durationMs >= 0 ? entry.durationMs : null };
         });
-        return { returnedTextBytes, returnedEntries: rows.length === returnedEntries.length && returnedEntries.every(Boolean) ? returnedEntries : null };
+        return { ...details, returnedEntries: rows.length === returnedEntries.length && returnedEntries.every(Boolean) ? returnedEntries : null };
+    };
+}
+
+function resultMetadata(row, source) {
+    const evidence = source?.resultEvidence?.version === 1 ? source.resultEvidence : null;
+    const conflict = evidence?.statusConflict;
+    const scope = source?.tool === "workiq-retrieve" && source.requestedSearchScope;
+    const association = row.serviceAssociation?.layer === "tool" ? row.serviceAssociation : null;
+    return {
+        requestedTargets: row.targets?.map(target => target.path?.startsWith("/") ? target.path : null) ?? null,
+        requestedServices: association?.basis === "recorded-target" ? association.services : null,
+        attribution: association?.status ?? null,
+        ...(association?.gaps?.length && { limits: association.gaps.map(gap => gap.description) }),
+        directlyObserved: typeof source?.observedGraphHttp === "boolean" ? source.observedGraphHttp : null,
+        ...(scope && { requestedSearchScope: { label: scope.label, description: scope.description } }),
+        supplied: evidence?.resultCount ?? null, retained: source?.apiResults?.length ?? null,
+        contentStatus: evidence?.contentStatus ?? null, sourceDescriptionStatus: evidence?.description?.status ?? null,
+        applicationError: evidence?.applicationError ?? null, reportedStatus: evidence?.statusCode ?? null,
+        ...(conflict && { statusConflict: { structured: conflict.structured, text: conflict.text } }),
     };
 }
 
@@ -456,11 +498,25 @@ function spansYears(snapshot) {
 
 // The time a WIRE card shows ("Recorded Dec 3, 2:54 PM"): the message's own time, else its first
 // timed call, so the agent names a card the way the user sees it.
-function cardTime(snapshot, scenario, own) {
-    const starts = own.map(call => call.startedAt).filter(Boolean).sort();
-    const when = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt].find(value => value && !Number.isNaN(Date.parse(value))) ?? null;
+function cardTime(snapshot, scenario, own, contextAsked = false) {
+    const starts = own.map(call => call.startedAt).filter(value => value && Number.isFinite(Date.parse(value))).sort();
+    const times = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt];
+    const index = times.findIndex(value => value && Number.isFinite(Date.parse(value)));
+    const when = times[index] ?? null;
     const { timeZone, locale } = snapshot.context;
-    return { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
+    const clock = { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
+    if (contextAsked) {
+        const size = scenario.promptSize;
+        const chatState = scenario.chatState ?? snapshot.data.analytics?.calls?.find(row => row.scenarioId === scenario.scenarioId)?.chatState;
+        clock.requestContext = {
+            promptSize: size ? { state: size.state, characters: size.characters ?? null, bytes: size.bytes ?? null, ...(size.typed === false && { typed: false }) } : null,
+            promptRecordedAt: index === 0 ? when : null, cardTimeSource: ["prompt", "first timed call", "capture"][index] ?? null,
+            association: scenario.promptAssociation ?? null, chatOrigin: chatOrigin(scenario),
+            chatState: ["active", "archived", "deleted"].includes(chatState) ? chatState : null,
+            project: scenario.projectId || scenario.project ? "associated" : null,
+        };
+    }
+    return clock;
 }
 
 // What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
@@ -473,6 +529,11 @@ function chatOrigin(scenario) {
     const qualified = /^(cli-windows|cli-wsl)\./.exec(scenario.sourceSessionId ?? "")?.[1];
     if (scenario.sourceOrigin === undefined) return qualified ?? "app";
     return Object.hasOwn(SURFACES, scenario.sourceOrigin) && (!qualified || qualified === scenario.sourceOrigin) ? scenario.sourceOrigin : null;
+}
+function chatOf(item) {
+    const origin = chatOrigin(item);
+    const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
+    return origin && raw ? `${origin}\n${raw}` : null;
 }
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
@@ -542,6 +603,16 @@ export function promptEffortLines(reading, names, local = iso => iso, responseMo
     const changes = runs.filter((run, index) => index && run.text !== runs[index - 1].text);
     const time = run => Object.hasOwn(receipt, "first") ? "" : `${local(run.at) ?? "At a time not recorded"}: `;
     return [`- That prompt used ${first.text}${receipt.partial ? " (partial record)" : ""}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${time(run)}${run.text}`)] : [])].join("\n");
+}
+function modelUsageOf(usage, names) {
+    if (!usage) return null;
+    const counts = ({ total, tokens }) => ({ input: total - tokens.output, output: tokens.output,
+        freshInput: tokens.freshInput, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite });
+    const { input, ...rest } = counts(usage);
+    return { grossInput: input, ...rest, steps: usage.steps.map((step, i) => ({
+        model: names?.[step.model] || step.model, at: step.at, ...counts(step),
+        ...(step.subagent && { subagent: true }), ...(usage.answer?.step === i && { finalAnswer: true }),
+    })) };
 }
 // Use only the drawer's verified figures. A change in input is neither the size of the result text nor a charge per tool call.
 function tokenLinesOf(scenario) {
@@ -1180,6 +1251,21 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return ids;
     }
     const anyHidden = () => { const { refs, unknown } = hiddenCards(); return unknown || refs.size > 0; };
+    // A message on a visible card may also be the prompt or a later message of a hidden card.
+    function visibleMessages(data, scenario) {
+        if (!anyHidden()) return () => true;
+        const hidden = hiddenIds(data);
+        const events = new Set(), chat = chatOf(scenario);
+        for (const other of data.scenarios) {
+            if (!hidden.has(other.scenarioId)) continue;
+            const otherChat = chatOf(other);
+            if (chat && otherChat && chat !== otherChat) continue;
+            for (const message of [other.userPrompt, ...(other.followUpPrompts ?? [])]) {
+                if (message?.sourceEventId) events.add(message.sourceEventId);
+            }
+        }
+        return message => Boolean(chat && message?.sourceEventId && !events.has(message.sourceEventId));
+    }
     // One read of a period for eval patterns. Pattern ids depend only on the period, so a save can find them again.
     async function evalRead({ days, from, to }) {
         const context = timeContext();
@@ -1482,23 +1568,27 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
             data: await snapshotOf(session, { filters }) }));
     }
-    function calls(snapshot, scenario = null) {
+    function calls(snapshot, scenario = null, topics = {}) {
         const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
         const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
         const rows = snapshot.data.analytics?.calls ?? [];
-        const project = row => projectCall(row, evidence, snapshot.origin, local, snapshot.data.modelNames);
+        const names = snapshot.data.modelNames;
+        const project = row => projectCall(row, evidence, snapshot.origin, local, names);
         if (!scenario) return rows.map(project);
-        const results = interactionResults(scenario, snapshot.data.requestActivity);
-        return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row) }));
+        const results = interactionResults(scenario, snapshot.data.requestActivity, topics);
+        return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row),
+            ...(topics.modelDetailsAsked && { responseModel: row.responseModel ? names?.[row.responseModel] || row.responseModel : null,
+                responseModelBasis: row.responseModelBasis ?? null }) }));
     }
     // The request line for one projected call, from its interaction and WIRE's own row for that call.
-    function requestFor(snapshot, call) {
+    function requestFor(snapshot, call, { promptTimeOnly = false } = {}) {
         if (!call) return null;
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-        return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
+        const timed = !promptTimeOnly || Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp));
+        return scenario ? requestOf(scenario, row, timed ? cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded : null, { names: snapshot.data.modelNames }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
     // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
@@ -1798,7 +1888,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, sdkAsked = false, experimentAsked = false, effortAsked = false, tokensAsked = false }) {
+        async getInteraction(input) {
+            const { interactionId, record, latest, previousOf, inChat, workIqAsked, sdkAsked, experimentAsked, effortAsked, tokensAsked } = input;
             const snapshot = await read();
             const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -1817,9 +1908,6 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const before = () => {
                 const anchor = scenarioOf(snapshot, previousOf);
                 refuseHidden(snapshot.data, anchor.scenarioId);
-                const chatOf = item => { const origin = chatOrigin(item);
-                    const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
-                    return origin && raw ? `${origin}\n${raw}` : null; };
                 const chat = chatOf(anchor);
                 if (inChat && !chat) throw new WireToolError("chat_not_recorded", "WIRE didn't record which chat that request was in, so it can't find the one before it in the same chat.");
                 const byInteraction = Map.groupBy(all, call => call.scenarioId), hidden = hiddenIds(snapshot.data);
@@ -1839,13 +1927,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const prior = previousOf ? before() : null;
             const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const id = scenario.scenarioId, own = calls(snapshot, scenario);
+            const id = scenario.scenarioId, own = calls(snapshot, scenario, input);
+            const promptVisible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt);
             // How the request ran and which agent ran (and who ended) each call, from WIRE's run reading; not kept when WIRE has none.
             const reading = scenario.runFactsReading ?? null;
             const { timeZone, locale } = snapshot.context;
             const local = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(iso)) : null;
             const ran = own.map(call => { const facts = reading?.calls?.[call.toolCallId];
+                const linked = facts?.requestEffort?.model;
                 return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }),
+                    ...((input.modelDetailsAsked || effortAsked) && { linkedModel: linked ? snapshot.data.modelNames?.[linked] || linked : null }),
                     // The effort on the model request that made this call, as the reader's Call details show it; for a question about one call.
                     ...(facts?.requestEffort?.plain && { effortUsed: facts.requestEffort.plain }) }; });
             // Copilot's own one-line description of what each call was for (Settings > Privacy & saved data > Save what each Work IQ call
@@ -1858,7 +1949,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return {
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
-                ...cardTime(snapshot, scenario, own),
+                ...(promptVisible ? cardTime(snapshot, scenario, own, input.requestContextAsked) : { recordedAt: null, recorded: null }),
+                ...(input.replyAvailabilityAsked && { replyAvailability: "WIRE cannot verify whether a reply was saved or when it was sent from this card's timing record." }),
                 responseTiming: finalResponseTiming(snapshot.data.assessment, id),
                 timeZone: snapshot.context.timeZone,
                 capturedAt: scenario.capturedAt ?? null,
@@ -1866,8 +1958,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 chatOrigin: chatOrigin(scenario),
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
-                promptAvailable: Boolean(scenario.userPrompt?.text),
-                request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }),
+                promptAvailable: promptVisible && Boolean(scenario.userPrompt?.text),
+                request: promptVisible && !input.requestContextAsked
+                    ? requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }, { promptTimeOnly: true }) : null,
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
@@ -1891,6 +1984,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
                 ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local, recordedModel(scenario, snapshot.data.modelNames)) }),
+                ...(input.modelDetailsAsked && { effortCounts: reading?.requestEffort?.plain ?? null }),
+                ...(input.usageDetailsAsked && { modelUsage: modelUsageOf(scenario.usage, snapshot.data.modelNames) }),
                 ...(tokensAsked && { tokenLines: tokenLinesOf(scenario) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
@@ -2011,16 +2106,19 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId);
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const prompt = value => value?.text ? { text: value.text, provenance: value.provenance ?? null, recordedAt: value.sourceTimestamp ?? null } : null;
-            const messages = (scenario.followUpPrompts ?? []).filter(item => item?.text).map(item => ({
-                ...prompt(item), requestRelation: item.requestRelation ?? "unknown",
+            const visible = visibleMessages(snapshot.data, scenario);
+            const prompt = (value, reading) => ({ text: value.text, recordedAt: value.sourceTimestamp ?? null,
+                sender: reading?.sender ?? null, senderReason: reading?.senderReason ?? null });
+            const root = scenario.userPrompt?.text && visible(scenario.userPrompt) ? prompt(scenario.userPrompt, scenario.promptSender) : null;
+            const messages = (scenario.followUpPrompts ?? []).filter(item => item?.text && visible(item)).map(item => ({
+                ...prompt(item, item.senderReading), requestRelation: item.requestRelation ?? "unknown",
             }));
             return {
                 interactionId,
-                prompt: prompt(scenario.userPrompt),
+                prompt: root,
                 followUps: messages.filter(item => item.requestRelation === "same-request"),
                 contextMessages: messages.filter(item => item.requestRelation !== "same-request"),
-                association: Object.hasOwn(scenario, "chatOrigin") ? scenario.promptAssociation ?? null : null,
+                association: root && Object.hasOwn(scenario, "chatOrigin") ? scenario.promptAssociation ?? null : null,
             };
         },
 

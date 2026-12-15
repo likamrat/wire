@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { addedSources, recordedUsage } from "../../lib/interaction-usage.mjs";
 import { errorDiagnostic } from "../../lib/failure-details.mjs";
+import { STEERING_FOLLOW_UP } from "../../lib/history.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { recordedResponseTiming } from "../../lib/response-timing.mjs";
 import { createRequestTiming } from "../../web/request-timing.mjs";
@@ -20,17 +21,178 @@ const step = (n, input, output, cacheRead = 0) => ({
 });
 const question = "How many tokens did this prompt add, how much came from tool results, and how much did Copilot write?";
 
-function readCard(snapshot, { hidden = false } = {}) {
-    const evidence = createWireEvidence({
+function cardEvidence(snapshot, hidden = []) {
+    return createWireEvidence({
         findWire: async () => ({ origin: "http://wire.invalid" }),
-        hiddenCards: () => ({ refs: new Set(hidden ? [snapshot.scenarios[0].cardVisibilityRef] : []), unknown: false }),
+        hiddenCards: () => ({ refs: new Set(hidden), unknown: false }),
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}),
     });
+}
+
+function readCard(snapshot, { hidden = false } = {}) {
+    const evidence = cardEvidence(snapshot, hidden ? [snapshot.scenarios[0].cardVisibilityRef] : []);
     return (words = question, selection = { record: snapshot.scenarios[0].interactionBookmark }) => {
         const input = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", selection), words, evidence);
         return toolResult("wire_get_interaction", input, () => evidence.getInteraction(input));
     };
 }
+
+test("the permitted prompt read keeps each sender separate and withholds hidden events in either role", async t => {
+    const visible = fixture("visible"), other = fixture("other");
+    const message = (id, actor, basis, issue) => ({ sourceEventId: `event-${id}`, text: `message ${id}`, status: "full",
+        sourceTimestamp: `2026-10-01T10:00:0${id}Z`, authorship: { actor, basis, ...(issue && { issue }) } });
+    visible.userPrompt = message(1, "user", "source-user");
+    visible.followUpPrompts = [{ ...message(2, "agent", "host-system"), association: STEERING_FOLLOW_UP },
+        message(3, "unknown", "system-source"), message(4, "unknown", "system-source", "delivery-layout-v1"),
+        message(5, "agent", "autopilot"), message(6, "agent", "host-skill")];
+    other.userPrompt = visible.followUpPrompts[3];
+    other.followUpPrompts = [visible.followUpPrompts[4]];
+    const { context } = await privateFixture(t, [visible, other]);
+    const snapshot = await currentStatePayload(context);
+    const hidden = snapshot.scenarios.find(r => r.scenarioId === "other");
+    const evidence = cardEvidence(snapshot, [hidden.cardVisibilityRef]);
+    const read = () => evidence.promptText({ interactionId: "visible" });
+    const result = await read();
+    assert.equal(result.prompt.sender, "Human");
+    assert.equal(result.followUps[0].sender, "Agent");
+    assert.match(result.followUps[0].senderReason, /Copilot sent this message itself/);
+    assert.deepEqual(result.contextMessages.map(item => item.sender), [null, null]);
+    assert.match(result.contextMessages[0].senderReason, /not who wrote/);
+    assert.match(result.contextMessages[1].senderReason, /couldn't check what the model received/);
+    assert.doesNotMatch(JSON.stringify(result), /message [56]|automatically|skill instructions|event-|delivery-layout|authorship/);
+    hidden.followUpPrompts.push(visible.userPrompt);
+    assert.equal((await read()).prompt, null);
+    const ordinary = await evidence.getInteraction({ interactionId: "visible" });
+    assert.doesNotMatch(JSON.stringify(ordinary), /message [1-6]|senderReason|Copilot sent this message itself|2026-10-01T10:00:01Z/);
+    hidden.sourceSessionId = "cli-wsl.test-session";
+    hidden.chatOrigin = "cli-wsl";
+    assert.equal((await read()).contextMessages.length, 4);
+    assert.equal((await read()).prompt.sender, "Human");
+    const selected = snapshot.scenarios.find(r => r.scenarioId === "visible");
+    selected.chatOrigin = "cli-wsl";
+    assert.equal((await read()).prompt, null, "qualified and legacy copies in the same source still overlap");
+});
+
+test("request context separates measured text, the card clock and the chat's state without exposing prompt text", async t => {
+    const r = fixture("context");
+    r.userPrompt = { ...r.userPrompt, text: "éa", status: "partial", authorship: { actor: "unknown", basis: "system-source" } };
+    r.project = "C:\\private\\local-project";
+    r.toolCalls[0].startedAt = "2026-10-01T10:00:05Z";
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = readCard(snapshot);
+    const result = await read("What was the prompt size and when did it start? Was this chat associated with a project?");
+    const sent = JSON.parse(result.textResultForLlm);
+    assert.deepEqual(sent.requestContext.promptSize, { state: "partial", characters: 2, bytes: 3 });
+    assert.equal(sent.requestContext.promptRecordedAt, null);
+    assert.equal(sent.requestContext.cardTimeSource, "first timed call");
+    assert.equal(sent.requestContext.project, "associated");
+    assert.match(sent.requestContext.association, /does not establish/);
+    assert.doesNotMatch(result.textResultForLlm, /éa|local-project|test-project|system-source/);
+    snapshot.scenarios[0].userPrompt.sourceTimestamp = "2026-10-01T10:00:01Z";
+    snapshot.scenarios[0].chatState = "archived";
+    const again = (await read("Show the chat state and prompt size.")).guided.requestContext;
+    assert.equal(again.promptRecordedAt, "2026-10-01T10:00:01Z");
+    assert.equal(again.cardTimeSource, "prompt");
+    assert.equal(again.chatState, "archived");
+    snapshot.scenarios[0].promptSize = { state: "unavailable", notice: "private text" };
+    const absent = await read("How many characters did the prompt contain?");
+    assert.equal(absent.guided.requestContext.promptSize.characters, null);
+    assert.doesNotMatch(absent.textResultForLlm, /private text|éa/);
+    assert.equal((await read("How many tokens did this prompt add?")).guided.requestContext, undefined);
+    const length = (await read("How long was the prompt in characters?")).guided;
+    assert.equal(length.responseTiming, undefined);
+    assert.equal(length.closingSentence, undefined);
+});
+
+test("call completion, target coverage and status conflicts stay with the selected request", async t => {
+    const r = fixture("coverage");
+    Object.assign(r.toolCalls[0], { completionEventId: "do-not-disclose", completedAt: "2026-10-01T10:00:12Z",
+        reportedOutcome: "partial", toolSucceeded: true, requestedApiPath: undefined,
+        requestArgs: { entityUrls: ["/me/messages/private-one", "/me/drive/items/private-two"] },
+        resultEvidence: { version: 1, source: "sdk-result", contentStatus: "body-excluded", applicationError: null,
+            statusCode: null, resultCount: 3, statusConflict: { structured: 200, text: 403 },
+            description: { version: 1, status: "recorded", text: "Not for ordinary disclosure" } } });
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = readCard(snapshot);
+    const result = await read("Which targets were requested, how many entries were retained and when did each call end?");
+    const sent = JSON.parse(result.textResultForLlm);
+    const [item] = sent.calls;
+    assert.deepEqual(item.completion, { completedAt: "2026-10-01T10:00:12Z", eventRecorded: true, reportedOutcome: "partial", executionSucceeded: true });
+    assert.deepEqual(item.resultMetadata.requestedTargets, ["/me/messages/{id}", "/me/drive/items/{id}"]);
+    assert.deepEqual(item.resultMetadata.requestedServices, ["Mail", "Files"]);
+    assert.equal(item.resultMetadata.directlyObserved, false);
+    assert.deepEqual(item.resultMetadata.statusConflict, { structured: 200, text: 403 });
+    assert.deepEqual([item.resultMetadata.supplied, item.resultMetadata.retained, item.resultMetadata.sourceDescriptionStatus], [3, 1, "recorded"]);
+    assert.doesNotMatch(result.textResultForLlm, /do-not-disclose|private-one|private-two|ordinary disclosure|SYNTHETIC_PRIVATE/);
+    const saved = (await read("Was a reply saved and when?")).guided;
+    assert.match(saved.replyAvailability, /cannot verify/i);
+    const source = snapshot.scenarios[0].toolCalls[0];
+    delete source.completionEventId;
+    delete source.completedAt;
+    source.resultEvidence.contentStatus = "partial";
+    source.resultEvidence.resultCount = null;
+    const partial = (await read("What completion evidence and returned entry coverage are available?")).guided.calls[0];
+    assert.equal(partial.completion.eventRecorded, false);
+    assert.equal(partial.completion.completedAt, null);
+    assert.equal(partial.resultMetadata.supplied, null);
+    assert.equal(partial.resultMetadata.retained, 1);
+});
+
+test("requested search sources do not establish which apps ran or expose unrecognized arguments", async t => {
+    const r = fixture("search");
+    r.toolCalls = [{ tool: "workiq-retrieve", toolCallId: "lookup", startEventId: "start", reportedOutcome: "succeeded",
+        requestArgs: { capabilities: [{ name: "Email" }, { name: "private-source" }], query: "private-query" } }];
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const answer = await readCard(snapshot)("Which sources did the search request, and which services did it actually use?");
+    const [call] = JSON.parse(answer.textResultForLlm).calls;
+    assert.equal(call.resultMetadata.requestedSearchScope.label, "Requested sources: email");
+    assert.match(call.resultMetadata.requestedSearchScope.description, /could not be identified/);
+    assert.equal(call.resultMetadata.requestedServices, null);
+    assert.equal(call.resultMetadata.directlyObserved, null);
+    assert.equal(call.resultMetadata.retained, null);
+    assert.doesNotMatch(answer.textResultForLlm, /private-source|private-query|SYNTHETIC_PRIVATE/);
+});
+
+test("linked call effort, shared model cost and measured tool amounts stay separate from gross and added input", async t => {
+    const record = fixture("models");
+    record.usageCalls = [{ ...step(1, 1300, 80, 1000), linkedToolStarts: ["start-a", "start-b"], effort: { status: "recorded", value: "high" } },
+        { ...step(2, 1500, 42, 1300), answer: true }];
+    record.toolCalls = ["a", "b"].map((toolCallId, i) => ({ ...record.toolCalls[0], toolCallId, startEventId: `start-${toolCallId}`,
+        completionEventId: `end-${toolCallId}`, toolTokenReceipt: { operationRef: toolCallId.repeat(64),
+            ...(i ? { conflict: true } : { input: 0, output: 21, total: 21 }) } }));
+    const { context } = await privateFixture(t, [record]);
+    const snapshot = await currentStatePayload(context);
+    snapshot.modelNames = { example: "Model A" };
+    snapshot.analytics.calls[0].responseModel = "Model B";
+    const read = readCard(snapshot);
+    const result = await read("Which model and effort were linked to each call? Show the tool tokens, gross input, cache and model steps.");
+    const sent = JSON.parse(result.textResultForLlm);
+    assert.match(sent.effortCounts, /high \(1\).*not kept \(1\)/i);
+    assert.equal(sent.calls[0].linkedModel, "Model A");
+    assert.equal(sent.calls[0].responseModel, "Model B");
+    assert.match(sent.calls[1].effortUsed, /High effort/);
+    assert.deepEqual(sent.calls[0].toolTokens, { input: 0, output: 21, total: 21 });
+    assert.equal(sent.calls[1].toolTokenConflict, true);
+    assert.deepEqual(sent.calls[0].requestingModelCharge, { total: 1380, linkedCalls: 2 });
+    assert.equal(sent.modelUsage.grossInput, 2800);
+    assert.equal(sent.modelUsage.cacheRead, 2300);
+    assert.deepEqual(sent.modelUsage.steps.map(s => [s.input, s.output]), [[1300, 80], [1500, 42]]);
+    assert.match(sent.present, /shared.*once/i);
+    assert.doesNotMatch(result.textResultForLlm, /apiCallId|receiptId|model-request-|test-session|SYNTHETIC_PRIVATE/);
+    assert.equal((await read()).guided.modelUsage, undefined);
+    const toolOnly = (await read("How many tokens did each tool use?")).guided;
+    assert.equal(toolOnly.calls[0].toolTokens.total, 21);
+    assert.equal(toolOnly.closingSentence, undefined);
+    const reading = snapshot.scenarios[0].runFactsReading;
+    reading.requestEffort.plain = "Partial record of model calls: high (1)";
+    reading.calls.b.requestEffort = { status: "conflicting", model: null };
+    const partial = (await read("How many model calls ran at each effort?")).guided;
+    assert.match(partial.effortCounts, /Partial.*high \(1\)/);
+    assert.equal(partial.calls[1].linkedModel, null);
+});
 
 test("a card reports only its verified prompt-to-final interval, including zero and unmeasured time", async t => {
     const r = fixture("elapsed");

@@ -667,6 +667,17 @@ const RESULT_FACTS = "Use responseTiming only for elapsed time from the prompt t
     + "Keep returnedEntries under their own parent tool and start time. Give each entry's service, operation, HTTP status and durationMs separately. A single call target is inherited, not a returned path. "
     + "Keep each entry's errorCode and permitted diagnostic with that entry. Quote the recorded message as given or name its exclusion. If reported and diagnostic codes or statuses disagree, label both without choosing one. "
     + "A tool can complete with an error entry or fail with successful entries. Never copy times, services or statuses between them. Null means unavailable, zero is measured. An empty list means no entries were recorded. Explicitly note any omitted entries.";
+function cardDetails(input) {
+    return [
+        (input.elapsedAsked || input.textSizeAsked || input.entriesAsked) && RESULT_FACTS,
+        input.requestContextAsked && "Use requestContext for the prompt. Partial sizes are lower bounds. Only promptRecordedAt dates the prompt. Keep the card clock and call link separate.",
+        input.completionAsked && "Separate the call's end, recorded completion event, reported outcome and execution success from how the request ended. A missing reference doesn't prove the call never finished.",
+        input.replyAvailabilityAsked && "Use replyAvailability. An elapsed time doesn't prove a saved reply or its timestamp.",
+        (input.entriesAsked || input.resultMetadataAsked) && "Give supplied and retained counts separately. Keep conflicting statuses and exclusions. Requested targets or sources don't prove which services ran or identify entries by position. directlyObserved refers only to direct HTTP observation.",
+        input.modelDetailsAsked && "Use linkedModel and effortUsed for each call, and effortCounts for measured model calls. Keep partial counts partial. Never infer a link from the response model.",
+        input.usageDetailsAsked && "Gross input includes cache reads. Keep model steps separate from added input and toolTokens. Count a shared requestingModelCharge once, never as tool usage. Don't estimate missing amounts.",
+    ].filter(Boolean).join(" ");
+}
 function elapsedLine(timing) {
     if (timing?.status === "measured") return `Prompt to final response: ${timing.durationMs.toLocaleString("en-US")} ms.`;
     return timing?.status === "error" ? "WIRE couldn't verify the time from prompt to final response." : "Time from prompt to final response: unavailable.";
@@ -1077,7 +1088,8 @@ const guides = {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
-        const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, input.textSizeAsked, input.entriesAsked,
+        const details = cardDetails(input);
+        const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, details,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
         const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
@@ -1092,7 +1104,7 @@ const guides = {
             ...(focused && input.idsAsked && result.idLines && { answerBlock: [result.idLines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
-                (input.elapsedAsked || input.textSizeAsked || input.entriesAsked) && RESULT_FACTS,
+                details,
                 input.timingAsked && !input.elapsedAsked && "Use each call's own durationMs for tool timing, never the prompt-to-response interval.",
                 context ? "Use `failureContext` whole once, including the request and its evidence. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
@@ -1103,7 +1115,7 @@ const guides = {
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 input.copilotFailureAsked && "Give each matching failed call's `copilotFacts.plain.copilotFailure` as recorded, separate from the Work IQ error. Do not substitute the overall completion rate.",
                 result.experimentLines && "Required: give `experimentLines` as written, a shared reading once: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
-                result.effortLines && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
+                result.effortLines && !input.modelDetailsAsked && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 result.previousOf && `This is the visible Work IQ request just before the one read earlier, looked for ${result.previousOf.scope === "same chat" ? "in that request's own chat only" : `across all chats${result.previousOf.sameChat === true ? " (it is in the same chat)" : result.previousOf.sameChat === false ? " (it is in a different chat)" : " (WIRE didn't record whether it is the same chat)"}`}: say so in a few words with its time, then answer the same question about it.`,
                 input.reasoningAsked && "Required: the question asks why Copilot called Work IQ or for the model's reasoning, so open the reply with `reasoningLine` as written, then the skills `runLines` lists and the calls in order, with any call description (`copilotIntention`) quoted as Copilot's note. Never a reason of your own for why Copilot called Work IQ.",
                 RUN_FACTS].filter(Boolean).join(" "),
@@ -1572,7 +1584,8 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
-        wire_get_interaction: () => input.tokensAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
+        wire_get_interaction: () => input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
+            : input.modelDetailsAsked || input.usageDetailsAsked || input.completionAsked ? NONE
             : input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
             ? `${out.workIq.finding.replace(/\.$/, "")}; ${sdk}` : sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
@@ -1584,7 +1597,7 @@ export function closingOf(tool, out, input = {}) {
             // plugin, why it failed, paging, the model's reasoning) never does, and with no fitting line it has no closing sentence.
             ?? experimentFinding(out)
             ?? (input.endingAsked && typeof out.runEnding === "string" ? out.runEnding : null)
-            ?? ([input.timingAsked, input.textSizeAsked, input.entriesAsked, input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
+            ?? ([input.timingAsked, cardDetails(input), input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
                 : p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
         wire_save_findings_deck: () => { const none = /^- (No Work IQ call failed)\b/m.exec(String(out.answerBlock ?? ""))?.[1];
             // A period with no failure: that's its finding, never a headline that gives only a direction and no figure.
@@ -2396,19 +2409,30 @@ function nextBlock(reading, suggestions) {
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
-    if (tool === "wire_get_interaction" && responseType === "value" && (input?.elapsedAsked || input?.textSizeAsked || input?.entriesAsked)
-        && !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && !["elapsedAsked", "timingAsked", "textSizeAsked", "entriesAsked"].includes(key))) {
-        const { interactionId, previousOf, recorded, timeZone, responseTiming, evidenceUrl } = result;
-        return { responseType, interactionId, previousOf, recorded, timeZone, evidenceUrl,
+    if (tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})
+        && !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && !["elapsedAsked", "timingAsked", "textSizeAsked", "entriesAsked",
+            "requestContextAsked", "completionAsked", "replyAvailabilityAsked", "resultMetadataAsked", "modelDetailsAsked", "usageDetailsAsked",
+            "effortAsked", "tokensAsked", "endingAsked"].includes(key))) {
+        const { interactionId, previousOf, recorded, recordedAt, timeZone, responseTiming, evidenceUrl,
+            requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts } = result;
+        return { responseType, interactionId, previousOf, recorded, recordedAt, timeZone, evidenceUrl,
+            requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts,
+            ...(input.endingAsked && { runEnding: result.runEnding, runLines: result.runLines?.split("\n", 2).join("\n") }),
             ...(input.elapsedAsked && { responseTiming, opening: elapsedLine(responseTiming) }),
-            ...((input.entriesAsked || input.textSizeAsked || input.timingAsked) && { calls: (result.calls ?? []).map(call => ({
+            ...((input.entriesAsked || input.textSizeAsked || input.timingAsked || input.completionAsked || input.resultMetadataAsked
+                || input.modelDetailsAsked || input.usageDetailsAsked) && { calls: (result.calls ?? []).map(call => ({
                 tool: call.tool, started: call.started, outcome: call.outcome, durationMs: call.durationMs,
                 service: call.service, operation: call.operation, httpStatus: call.httpStatus,
+                ...(input.completionAsked && { completion: call.completion, endedBy: call.endedBy }),
+                ...(input.modelDetailsAsked && { linkedModel: call.linkedModel, effortUsed: call.effortUsed,
+                    responseModel: call.responseModel, responseModelBasis: call.responseModelBasis }),
+                ...(input.usageDetailsAsked && { toolTokens: call.toolTokens, toolTokenConflict: call.toolTokenConflict, requestingModelCharge: call.requestingModelCharge }),
+                resultMetadata: call.resultMetadata,
                 ...(input.entriesAsked && { returnedEntries: call.returnedEntries }),
                 ...(input.textSizeAsked && { returnedTextBytes: call.returnedTextBytes }),
-                copilotFacts: call.copilotFacts,
+                ...((input.textSizeAsked || input.entriesAsked || input.timingAsked) && { copilotFacts: call.copilotFacts }),
             })) }),
-            reply: "Answer only the requested facts in the ordinary reply with the card link. Start with opening when present.", present: RESULT_FACTS };
+            reply: "Give all requested facts in the ordinary reply with the card link. Start with opening when present. Null means unavailable, never zero.", present: cardDetails(input) };
     }
     if (tool === "wire_get_interaction" && result.tokenLines && responseType === "value"
         && !Object.keys(input ?? {}).some(key => key !== "tokensAsked" && key.endsWith("Asked") && input[key])) {
