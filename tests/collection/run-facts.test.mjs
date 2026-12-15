@@ -382,6 +382,18 @@ test("an open request keeps its directly linked effort without claiming a total,
     assert.ok(!open.usageCalls?.length);
     assert.deepEqual(open.requestEfforts, [{ first: true, receiptId: "u1", apiCallId: "api-1", at: events.find(e => e.id === "u1").timestamp,
         model: "gpt-6.1-sol", effort: { status: "recorded", value: "medium" }, linkedToolStarts: ["start-a", "start-b"] }]);
+    const [shown] = (await currentStatePayload(app.context)).scenarios;
+    assert.equal(shown.requestEfforts, undefined);
+    assert.doesNotMatch(JSON.stringify(shown), /api-1/);
+    assert.equal(shown.usage, null);
+    assert.equal(shown.runFactsReading.requestEffort.first.effort, "medium");
+    assert.equal(shown.runFactsReading.requestEffort.partial, true);
+    assert.match(shown.runFactsReading.requestEffort.plain, /partial/i);
+    assert.equal(shown.runFactsReading.calls["call-a"].requestEffort.effort, "medium");
+    const other = { ...open, scenarioId: "different", userPrompt: { sourceEventId: "other-prompt" } };
+    const conflicted = requestEffortReadings([other, open]).get(open.scenarioId);
+    assert.equal(conflicted.calls.get("call-a").status, "conflicting");
+    assert.equal(conflicted.requests[0].effort, null);
     await fs.appendFile(app.file, encoded(events.slice(split).filter(e => e.id !== "u2")));
     const partial = await current();
     assert.equal(partial.usageGap, "partial-receipts");
@@ -402,6 +414,22 @@ test("a later receipt cannot supply first-request or unlinked call effort", asyn
     assert.deepEqual(record.requestEfforts?.map(r => [r.first, r.effort.value, r.linkedToolStarts]), [[false, "high", undefined]]);
     const [shown] = (await currentStatePayload(app.context, state)).scenarios;
     assert.equal(shown.runFactsReading.calls["call-a"].requestEffort.status, "unlinked");
+    assert.equal(shown.runFactsReading.requestEffort.first, null);
+    assert.deepEqual(shown.runFactsReading.requestEffort.distinct, ["high"]);
+});
+
+test("the first model request follows recorded replies, not the arrival of their receipts", async t => {
+    const events = effortChat({ firstEffort: null, secondEffort: "high" });
+    const first = events.find(e => e.id === "u1"), second = events.find(e => e.id === "u2");
+    [first.timestamp, second.timestamp] = [second.timestamp, first.timestamp];
+    const app = await installation(t, events);
+    const { state } = await settle(app);
+    assert.equal(state.evidence[0].usageCalls[0].receiptId, "u2");
+    const [shown] = (await currentStatePayload(app.context, state)).scenarios;
+    const { requestEffort } = shown.runFactsReading;
+    assert.equal(requestEffort.partial, false);
+    assert.equal(requestEffort.first.status, "not-recorded");
+    assert.deepEqual(requestEffort.requests.map(request => request.effort), [null, "high"]);
 });
 
 test("individual effort needs its own link and disappears with a disputed receipt", async t => {

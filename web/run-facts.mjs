@@ -360,27 +360,49 @@ export function createRunFacts() {
     const effortWords = value => EFFORT_WORDS[value] ?? value.replaceAll(/[_-]/g, " ");
     const keptEffort = value => plain(value) && (value.status === "recorded" && code(value.value) || ["not-recorded", "unreadable"].includes(value.status))
         ? value.status === "recorded" ? { status: "recorded", value: value.value } : { status: value.status } : null;
+    // Receipts can arrive out of order. Only the replies belonging to this prompt establish request order.
+    function effortReceipts(record) {
+        const journal = (record.usageCalls ?? []).filter(u => u?.source !== "copilot-usage-index");
+        if (!journal.length) {
+            const receipts = record.requestEfforts ?? [];
+            const first = receipts.filter(u => u.first === true);
+            return { receipts, partial: true, first: first.length === 1 && first[0] === receipts[0] ? first[0] : null };
+        }
+        const evidence = record.originalModelEvidence;
+        const order = new Map();
+        if (evidence?.version === 1 && !evidence.invalid && !evidence.ambiguous && !evidence.conflict
+            && evidence.sourceSessionId === record.sourceSessionId && evidence.promptEventId === record.userPrompt?.sourceEventId) {
+            for (const response of evidence.responses) {
+                const key = response.apiCallRef ?? response.apiCallId;
+                if (key && !order.has(key)) order.set(key, order.size);
+            }
+        }
+        const ordered = journal.every(u => order.has(u.apiCallId));
+        if (ordered) journal.sort((a, b) => order.get(a.apiCallId) - order.get(b.apiCallId));
+        return { receipts: journal, partial: false, first: ordered || journal.length === 1 ? journal[0] : null };
+    }
     function requestEffortReadings(records) {
         const out = new Map();
         for (const group of Map.groupBy((records ?? []).filter(r => r?.sourceSessionId), r => r.sourceSessionId).values()) {
             const claims = { request: new Map(), receipt: new Map(), start: new Map() }, efforts = new Map();
             const claim = (map, key, owner) => { if (key) map.set(key, !map.has(key) || map.get(key) === owner ? owner : null); };
-            for (const r of group) for (const u of r.usageCalls ?? []) {
-                if (u?.source === "copilot-usage-index") continue;
-                const owner = JSON.stringify([r.userPrompt?.sourceEventId ?? r.scenarioId, u.apiCallId, u.receiptId, u.linkedToolStarts ?? []]);
+            const readings = new Map(group.map(r => [r, effortReceipts(r)]));
+            const ownerOf = (r, u) => JSON.stringify([r.userPrompt?.sourceEventId ?? r.scenarioId, u.apiCallId, u.receiptId, u.model, u.linkedToolStarts ?? []]);
+            for (const [r, { receipts }] of readings) for (const u of receipts) {
+                const owner = ownerOf(r, u);
                 claim(claims.request, u.apiCallId, owner); claim(claims.receipt, u.receiptId, owner);
                 for (const start of u.linkedToolStarts ?? []) claim(claims.start, start, owner);
                 const effort = keptEffort(u.effort);
                 if (effort) { const prior = efforts.get(u.apiCallId); efforts.set(u.apiCallId, prior === undefined || JSON.stringify(prior) === JSON.stringify(effort) ? effort : null); }
             }
-            for (const r of group) {
-                const journal = (r.usageCalls ?? []).filter(u => u?.source !== "copilot-usage-index");
-                const requests = journal.map(u => {
-                    const owner = JSON.stringify([r.userPrompt?.sourceEventId ?? r.scenarioId, u.apiCallId, u.receiptId, u.linkedToolStarts ?? []]);
-                    const trusted = claims.request.get(u.apiCallId) === owner && claims.receipt.get(u.receiptId) === owner;
+            for (const [r, { receipts, first, partial }] of readings) {
+                const requests = receipts.map(u => {
+                    const owner = ownerOf(r, u);
+                    const trusted = !r.userPrompt?.capture?.conflict && r.userPrompt?.capture?.reason !== "ambiguous-link"
+                        && claims.request.get(u.apiCallId) === owner && claims.receipt.get(u.receiptId) === owner;
                     const effort = !Object.hasOwn(u, "effort") ? { status: "not-kept" } : efforts.get(u.apiCallId) === null || !trusted ? { status: "conflicting" }
                         : keptEffort(u.effort) ?? { status: "unreadable" };
-                    return { u, owner, trusted, reading: { at: typeof u.at === "string" ? u.at : null, model: typeof u.model === "string" ? u.model : null,
+                    return { u, owner, trusted, reading: { at: trusted && instant(u.at) ? u.at : null, model: trusted && typeof u.model === "string" ? u.model : null,
                         effort: effort.status === "recorded" ? effort.value : null, status: effort.status, linkedCalls: 0 } };
                 });
                 const calls = new Map();
@@ -388,18 +410,19 @@ export function createRunFacts() {
                     if (typeof call?.toolCallId !== "string" || !call.tool?.startsWith("workiq-")) continue;
                     const linked = requests.filter(entry => entry.u.linkedToolStarts?.includes(call.startEventId));
                     let reading;
-                    if (linked.length === 1 && claims.start.get(call.startEventId) === linked[0].owner && linked[0].trusted) {
+                    if (linked.length === 1 && claims.start.get(call.startEventId) === linked[0].owner && linked[0].trusted
+                        && (!call.promptLink || call.promptLink.promptEventId === r.userPrompt?.sourceEventId)) {
                         if (call.delegation || ![undefined, "source-field-absent"].includes(call.agentMarkerEvidence)) reading = { status: "unlinked", reason: "not-main-request" };
                         else { linked[0].reading.linkedCalls++; reading = { ...linked[0].reading }; delete reading.linkedCalls; }
                     } else if (linked.length) reading = { status: "conflicting", effort: null, model: null };
-                    else reading = { status: "unlinked", reason: !r.usageCalls?.length ? "no-counted-request"
-                        : r.usageCalls.every(u => u?.source === "copilot-usage-index") ? "app-index" : "no-link" };
+                    else reading = { status: "unlinked", reason: requests.length ? "no-link" : r.usageCalls?.length ? "app-index" : "no-counted-request" };
                     reading = { effort: null, model: null, at: null, ...reading };
                     reading.plain = reading.status === "recorded" ? `${capital(effortWords(reading.effort))} effort, recorded on the model request that made this call`
                         : reading.status === "unlinked" ? UNLINKED_PLAIN[reading.reason] : EFFORT_PLAIN[reading.status];
                     calls.set(call.toolCallId, reading);
                 }
-                out.set(r.scenarioId, { calls, requests: requests.map(entry => entry.reading) });
+                out.set(r.scenarioId, { calls, partial, first: requests.find(entry => entry.u === first)?.reading ?? null,
+                    requests: requests.map(entry => entry.reading) });
             }
         }
         return out;
@@ -413,10 +436,11 @@ export function createRunFacts() {
         const counts = [...Map.groupBy(requests, label)].map(([text, items]) => [text, items.length]);
         const distinct = [...new Set(requests.filter(item => item.status === "recorded").map(item => item.effort))];
         const calls = n => `${n} model call${n === 1 ? "" : "s"}`;
-        const plainText = counts.length === 1 && requests[0].status === "recorded"
+        const plainText = reading.partial ? `Partial record of model calls: ${counts.map(([text, n]) => `${text} (${n})`).join(", ")}`
+            : counts.length === 1 && requests[0].status === "recorded"
             ? `${capital(counts[0][0])} effort on ${requests.length === 1 ? "this request's model call" : `each of this request's ${calls(requests.length)}`}`
             : `Effort on this request's ${calls(requests.length)}: ${counts.map(([text, n]) => `${text} (${n})`).join(", ")}`;
-        return { requests, distinct, plain: plainText };
+        return { requests, first: reading.first, partial: reading.partial, distinct, plain: plainText };
     }
 
     // The skills Copilot recorded loading: for this request (main agent or a sub-agent), and earlier in the chat by the main agent.
