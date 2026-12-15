@@ -1112,6 +1112,29 @@ async function readChatsWithoutTotals(t, { stopped = false, unidentified = false
     return { app, id, other, unmatched, file, index, usage, text, settings, counting, read, after: ms => new Date(Date.parse(unmatched.at(-1).timestamp) + ms).toISOString(),
         collector: () => collector, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
+test("history compatibility: token counting declines new historical work, but existing receipts remain private and readable", async t => {
+    const f = await readChatsWithoutTotals(t);
+    const before = await loadBoardState(f.app.context);
+    const operationId = randomUUID(), receiptToken = "a".repeat(64);
+    const owner = "invented-owner";
+    for (const input of [{}, { source: "chat-log", scenarioId: before.evidence[0].scenarioId }]) {
+        await assert.rejects(f.counting.preview(owner, input), { code: "USAGE_COUNT_RETIRED" });
+    }
+    await assert.rejects(f.counting.confirm(owner, { operationId, confirmed: true }), { code: "USAGE_COUNT_RETIRED" });
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, before.evidence);
+    const { deletionHash } = await import("../../lib/deletion-identities.mjs");
+    const receipt = { operationId, phase: "complete", counts: { interactions: 1, tokens: 11400 } };
+    await updateBoardState(f.app.context, state => {
+        state.usageRecordCounts = { schemaVersion: 1, operations: { [operationId]: { ...receipt,
+            ownerHash: deletionHash(owner), receiptHash: deletionHash(receiptToken) } } };
+    });
+    await f.restart();
+    await assert.rejects(f.counting.status("other", { operationId }), { status: 403 });
+    assert.deepEqual(await f.counting.status("other", { operationId, receiptToken }), receipt);
+    assert.deepEqual(await f.counting.confirm(owner, { operationId, confirmed: true }), receipt);
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, before.evidence);
+});
+
 test("history compatibility: an unchanged chat and an unrelated append leave absent totals and reasons alone", async t => {
     const f = await readChatsWithoutTotals(t);
     // A record saved without a total or a reason, as WIRE kept interactions before it counted tokens.
@@ -2915,7 +2938,7 @@ async function legacyModelInstallation(t, { spacingMs = 2000 } = {}) {
     } };
 }
 
-test("explicit original-model qualification repairs only selected legacy EOF metadata and survives restart", async t => {
+test("explicit original-model qualification cannot fill selected legacy metadata, including after restart", async t => {
     const app = await legacyModelInstallation(t);
     const input = { operationId: randomUUID(), scenarioIds: [app.before.evidence[0].scenarioId],
         expectedSourceRevision: app.before.evidenceRevision };
@@ -2923,11 +2946,9 @@ test("explicit original-model qualification repairs only selected legacy EOF met
     const indexFile = path.join(app.context.dataDir, "collector", "index.json"), indexBefore = await readFile(indexFile);
     const fingerprints = app.before.evidence.map(evaluationRecordFingerprint), key = "a".repeat(64);
     const reports = app.before.evidence.map(record => buildSanitizedRecord(record, key));
-    const result = await app.collector.qualifyInteractionModels(input);
-    assert.equal(result.phase, "complete");
-    assert.equal(result.applied, 1);
+    await assert.rejects(app.collector.qualifyInteractionModels(input), /only as new activity arrives/);
     const after = await loadBoardState(app.context);
-    assert.equal(interactionModelFact(after.evidence[0]).value, "original-model-0");
+    assert.equal(interactionModelFact(after.evidence[0]).value, "Not verified (tool metadata only)");
     assert.deepEqual(after.evidence[1], app.before.evidence[1]);
     assert.deepEqual(after.evidence.map(({ originalModelEvidence, ...record }) => record), app.before.evidence);
     assert.deepEqual(after.evidence.map(evaluationRecordFingerprint), fingerprints);
@@ -2937,18 +2958,17 @@ test("explicit original-model qualification repairs only selected legacy EOF met
     assert.deepEqual(await readFile(app.checkpointFile), checkpointBefore);
     assert.deepEqual(await readFile(indexFile), indexBefore);
     assert.doesNotMatch(JSON.stringify(after), /PRIVATE_MODEL/);
-    assert.deepEqual(await app.collector.qualifyInteractionModels(input), result);
+    assert.deepEqual(after.evidence, app.before.evidence);
     const restarted = await app.restart();
-    assert.deepEqual((await restarted.status()).interactionModelQualification, result);
-    assert.deepEqual(await restarted.qualifyInteractionModels(input), result);
+    assert.equal((await restarted.status()).interactionModelQualification, null);
+    await assert.rejects(restarted.qualifyInteractionModels(input), /only as new activity arrives/);
     assert.equal((await loadBoardState(app.context)).revision, after.revision);
-    assert.equal(interactionModelFact((await loadBoardState(app.context)).evidence[0]).value, "original-model-0");
+    assert.deepEqual((await loadBoardState(app.context)).evidence, after.evidence);
     await appendFile(app.file, JSON.stringify(event("session.info", {})) + "\n");
     await restarted.collectNow();
-    assert.equal(interactionModelFact((await loadBoardState(app.context)).evidence[0]).value, "original-model-0",
+    assert.equal(interactionModelFact((await loadBoardState(app.context)).evidence[0]).value, "Not verified (tool metadata only)",
         "Ordinary collection must not reinterpret pre-model checkpoint omissions as conflicting original metadata.");
-    await assert.rejects(restarted.qualifyInteractionModels({ ...input, scenarioIds: [app.before.evidence[1].scenarioId] }), /identity.*different scope/);
-    await assert.rejects(restarted.qualifyInteractionModels({ ...input, operationId: randomUUID() }), /Source evidence changed/);
+    await assert.rejects(restarted.qualifyInteractionModels({ ...input, operationId: randomUUID() }), /only as new activity arrives/);
     await restarted.setEnabled(false);
     await assert.rejects(restarted.qualifyInteractionModels({ ...input, operationId: randomUUID(),
         expectedSourceRevision: after.evidenceRevision }), /already be enabled/);
@@ -2970,11 +2990,7 @@ test("original-model qualification leaves all selected evidence untouched for mi
         const stateBytes = await readFile(stateFile), checkpointBytes = await readFile(app.checkpointFile);
         const input = { operationId: randomUUID(), scenarioIds: before.evidence.map(record => record.scenarioId),
             expectedSourceRevision: before.evidenceRevision };
-        const result = await app.collector.qualifyInteractionModels(input);
-        assert.equal(result.phase, "unavailable", failure);
-        assert.equal(result.applied, 0);
-        assert.equal(result.results[1].reason, failure === "missing" ? "unverified" : failure === "deleted" ? "deleted-model-dependency" : "conflicting");
-        assert.deepEqual(await app.collector.qualifyInteractionModels(input), result);
+        await assert.rejects(app.collector.qualifyInteractionModels(input), /only as new activity arrives/);
         assert.deepEqual(await readFile(stateFile), stateBytes, failure);
         assert.deepEqual(await readFile(app.checkpointFile), checkpointBytes);
         assert.deepEqual((await loadBoardState(app.context)).evidence, before.evidence);
@@ -2993,7 +3009,7 @@ test("original-model qualification rejects stale, unapproved and noneligible sco
         { ...input, source: "unapproved" },
     ]) await assert.rejects(app.collector.qualifyInteractionModels(invalid));
     app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), app.id);
-    await assert.rejects(app.collector.qualifyInteractionModels(input), /no longer eligible/);
+    await assert.rejects(app.collector.qualifyInteractionModels(input), /only as new activity arrives/);
     assert.deepEqual(await readFile(stateFile), bytes);
     const other = await installation(t), unapproved = await createCollector(other.context, { timers: false });
     other.cleanup.push(() => unapproved.close());
@@ -3005,7 +3021,12 @@ for (const scope of ["range", "all"]) test(`model qualification receipts retain 
     const stateFile = path.join(app.context.dataDir, "workiq-evidence-board-v1.state.json");
     const selected = app.before.evidence[0], input = { operationId: randomUUID(),
         scenarioIds: [selected.scenarioId], expectedSourceRevision: app.before.evidenceRevision };
-    const result = await app.collector.qualifyInteractionModels(input);
+    const result = { operationId: input.operationId, phase: "complete", requested: 1, applied: 1, results: [{ status: "recorded" }], bytesRead: 1024, error: null };
+    await updateBoardState(app.context, state => {
+        state.originalModelQualification = { ...result, version: 1, inputHash: createHash("sha256")
+            .update(JSON.stringify([input.operationId, input.scenarioIds, input.expectedSourceRevision])).digest("hex") };
+    });
+    await assert.rejects(app.collector.qualifyInteractionModels({ ...input, scenarioIds: [app.before.evidence[1].scenarioId] }), /identity.*different scope/);
     const copy = await readFile(stateFile);
     await writeFile(path.join(app.context.dataDir, "prior-state.snapshot.json"), copy);
     await writeFile(path.join(app.context.dataDir, "collector", "before-dynamic-state.json"), copy);
@@ -3070,7 +3091,7 @@ test("collector checkpoints never retain full, empty, malformed, multiline or ov
     assert.deepEqual(await readFile(file), sourceBefore);
 });
 
-test("scoped metadata qualification recovers final timing without rewinding primary cursors or retaining answer text", { timeout: 20000 }, async t => {
+test("response timing is captured once and cannot be restored by a historical request", { timeout: 20000 }, async t => {
     const app = await installation(t), id = app.session(), now = Date.now() - 5000;
     const prompt = { ...event("user.message", { content: "Synthetic timing request", messageId: "message" }), timestamp: new Date(now).toISOString() };
     const start = { ...call("timing-call"), timestamp: new Date(now + 100).toISOString() };
@@ -3092,24 +3113,18 @@ test("scoped metadata qualification recovers final timing without rewinding prim
     const primary = status.cursors.find(row => row.sessionId === id).cursor.offset;
     const sourceHash = createHash("sha256").update(await readFile(file)).digest("hex");
     const operationId = randomUUID();
-    await collector.qualifyResponseTimings({ operationId, scenarioIds: [recordId], expectedSourceRevision: before.evidenceRevision });
-    const deadline = Date.now() + 12000;
-    let afterStatus;
-    do {
-        await new Promise(resolve => setTimeout(resolve, 50));
-        afterStatus = await collector.status();
-    } while (afterStatus.responseTimingQualification.phase === "pending" && Date.now() < deadline);
-    assert.equal(afterStatus.responseTimingQualification.phase, "complete");
-    assert.equal(afterStatus.responseTimingQualification.results[0].status, "measured");
+    assert.equal(first.evidence[0].responseTiming.durationMs, 1200);
+    await assert.rejects(collector.qualifyResponseTimings({ operationId, scenarioIds: [recordId], expectedSourceRevision: before.evidenceRevision }), /only as new activity arrives/);
+    const afterStatus = await collector.status();
+    assert.equal(afterStatus.responseTimingQualification, null);
     assert.equal(afterStatus.cursors.find(row => row.sessionId === id).cursor.offset, primary);
     const final = await loadBoardState(app.context);
-    assert.equal(final.evidence[0].responseTiming.durationMs, 1200);
+    assert.deepEqual(final.evidence, before.evidence);
     assert.equal(final.personalEvaluation, undefined);
     assert.doesNotMatch(JSON.stringify(final.evidence), /PRIVATE_TIMING_ANSWER/);
     assert.equal(createHash("sha256").update(await readFile(file)).digest("hex"), sourceHash);
-    assert.equal((await collector.qualifyResponseTimings({ operationId, scenarioIds: [recordId], expectedSourceRevision: before.evidenceRevision })).phase, "complete");
     await collector.setEnabled(false);
-    await assert.rejects(collector.qualifyResponseTimings({ operationId: randomUUID(), scenarioIds: [recordId], expectedSourceRevision: final.evidenceRevision }), /already be enabled/);
+    await assert.rejects(collector.qualifyResponseTimings({ operationId: randomUUID(), scenarioIds: [recordId], expectedSourceRevision: final.evidenceRevision }), /only as new activity arrives/);
 });
 
 test("compatible metadata174 manual check collects new activity instead of unsupported-version failure", async t => {

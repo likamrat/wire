@@ -81,15 +81,27 @@ test("preview/cancel do not mutate; confirm rereads exact selected source identi
     assert.deepEqual(ids(await loadBoardState(f.context)), ["selected-A"]);
 });
 
-test("separate prompt opt-in is selected-unit-only, can follow base recollection, and is revoked by subsequent deletion", async t => {
+test("a stale saved-call correction request is refused before scanning", async t => {
+    const f = await recollectionFixture(t);
+    const before = await loadBoardState(f.context);
+    const controller = createRecollectionController(f.context);
+    await assert.rejects(controller.preview("panel", { ...scope(f), correctExisting: true }), { code: "RECOLLECTION_SAVED_CALLS_RETIRED" });
+    assert.deepEqual(await loadBoardState(f.context), before);
+});
+
+test("separate prompt opt-in cannot fill a saved unit; explicit deleted-unit recovery remains selection bound", async t => {
     const f = await recollectionFixture(t);
     await remove(f);
     const controller = createRecollectionController(f.context);
     let preview = await controller.preview("panel", scope(f));
     await controller.confirm("panel", { operationId: preview.operationId, confirmed: true });
     preview = await controller.preview("panel", { ...scope(f), restorePrompts: true });
-    assert.equal(preview.counts.promptOnly, 1);
+    assert.equal(preview.counts.promptOnly, 0);
     assert.equal(preview.counts.newRecords, 0);
+    assert.equal(preview.counts.restoredPrompts, 0);
+    assert.equal((await loadBoardState(f.context)).evidence[0].userPrompt.text, null);
+    await remove(f);
+    preview = await controller.preview("panel", { ...scope(f), restorePrompts: true });
     assert.ok(preview.counts.restoredPrompts >= 1);
     await controller.confirm("panel", { operationId: preview.operationId, confirmed: true });
     let state = await loadBoardState(f.context);
