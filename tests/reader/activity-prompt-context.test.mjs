@@ -1,15 +1,74 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { retainEvent } from "../../lib/collector.mjs";
-import { extractScenarios } from "../../lib/history.mjs";
+import { extractScenarios, HOST_DELIVERED_FOLLOW_UP } from "../../lib/history.mjs";
+import { createExportController } from "../../lib/export.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { createRequestContext } from "../../web/request-context.mjs";
 import { createTextAccess } from "../../web/text-access.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { fixture, privateFixture } from "../support/helpers.mjs";
 
 const textAccess = createTextAccess(undefined, undefined, promptAuthorship);
+
+test("retained messages distinguish a delivery into the request from the next message, without rewriting history", async t => {
+    const [, , start, end, next] = events();
+    const interactionId = "00000000-0000-4000-8000-000000000021";
+    const rows = [
+        { id: "root", type: "user.message", timestamp: "2026-10-18T12:00:00Z",
+            data: { content: "Find the agenda.", messageId: "m1", interactionId, delivery: "idle" } },
+        { id: "steer", type: "user.message", timestamp: "2026-10-18T12:00:30Z",
+            data: { content: "Just Monday.", messageId: "m2", interactionId, delivery: "steering" } },
+        { id: "request", type: "assistant.message", timestamp: "2026-10-18T12:01:00Z",
+            data: { originatingMessageId: "m2", interactionId, turnId: "turn", toolRequests: [{ toolCallId: "retrieve-call" }] } },
+        { ...start, data: { ...start.data, turnId: "turn" } }, end, next,
+    ].map(event => retainEvent(event, { credentialExclusions: 0 })).filter(Boolean);
+    const [record] = extractScenarios(rows, { sessionId: "invented-chat" }, "2026-10-18", "2026-10-19").scenarios;
+    const { context } = await privateFixture(t, [record]);
+    const state = await loadBoardState(context);
+    const { scenarios } = await currentStatePayload(context, state);
+    const selected = createRequestContext().select(scenarios, record.scenarioId);
+    assert.deepEqual(selected.messages.map(({ source }) => [source.sourceEventId, source.requestRelation]),
+        [["root", undefined], ["steer", "same-request"], ["following-prompt", "next-message"]]);
+    assert.match(scenarios[0].promptAssociation, /linked this tool call directly/);
+    const bundle = await createExportController(context).preview("context-test", undefined,
+        { formats: ["json", "html", "markdown"], recordedContext: true }, { kind: "all", revision: state.revision });
+    assert.deepEqual(bundle.snapshot.recordedContext.entries.filter(entry => entry.text).map(entry => [entry.text, entry.kind]),
+        [["Find the agenda.", "prompt"], ["Just Monday.", "follow-up"], [next.data.content, "prompt"]]);
+    for (const file of ["product-report.json", "product-report.html", "product-report.md"]) {
+        assert.ok(bundle.files[file].includes("Message in the same request"), file);
+        assert.ok(bundle.files[file].includes("Next saved message (not a confirmed follow-up)"), file);
+        if (file !== "product-report.json") assert.equal(bundle.files[file].split("Recorded follow-up / ").length - 1, 1);
+    }
+    assert.deepEqual(await loadBoardState(context), state);
+});
+
+test("older prompt copies do not turn missing or contradictory evidence into a request or a client", async t => {
+    const legacy = fixture("legacy");
+    const root = { ...legacy.userPrompt, sourceEventId: "root", sourceTimestamp: "2026-10-18T12:00:00Z" };
+    const other = { ...root, sourceEventId: "other", sourceTimestamp: "2026-10-18T12:00:01Z", association: HOST_DELIVERED_FOLLOW_UP };
+    legacy.userPrompt = root;
+    legacy.followUpPrompts = [other, { ...other, sourceEventId: "unmarked", association: undefined },
+        { ...other, sourceEventId: "earlier", sourceTimestamp: "2026-10-18T11:00:00Z" }, { ...other, sourceEventId: undefined }];
+    legacy.toolCalls[0].promptLink = { version: 1, promptEventId: "root", requestEventId: "" };
+    const disputed = fixture("disputed");
+    disputed.userPrompt = root;
+    disputed.toolCalls[0].promptLink = { version: 1, promptEventId: "root", requestEventId: "request" };
+    disputed.toolCalls[0].delegation = { version: 1, conflict: true };
+    const { context } = await privateFixture(t, [legacy, disputed,
+        { ...fixture("win"), sourceOrigin: "cli-windows" }, { ...fixture("linux"), sourceOrigin: "cli-wsl" },
+        { ...fixture("explicit"), sourceOrigin: "app", sourceHost: "copilot-app-chat" },
+        { ...fixture("other"), sourceHost: "other" }, { ...fixture("unsupported"), sourceOrigin: "other" }]);
+    const snapshot = await currentStatePayload(context);
+    const byId = new Map(snapshot.scenarios.map(record => [record.scenarioId, record]));
+    assert.deepEqual(byId.get("legacy").followUpPrompts.map(p => p.requestRelation), ["same-request", "unknown", "conflicting", "unknown"]);
+    assert.deepEqual(Object.fromEntries(snapshot.scenarios.map(record => [record.scenarioId, record.chatOrigin])),
+        { legacy: "app", disputed: "app", win: "cli-windows", linux: "cli-wsl", explicit: "app", other: null, unsupported: null });
+    assert.ok(promptAuthorship.requestLink(byId.get("legacy")).next, "an empty request ID is not a link");
+    assert.match(byId.get("disputed").promptAssociation, /disagree/);
+    assert.doesNotMatch(byId.get("disputed").promptAssociation, /linked this tool call directly/);
+});
 
 function events(content = "") {
     return [

@@ -251,10 +251,11 @@ export function createRunFacts() {
     function runReading(record) {
         const facts = keptRunFacts(record?.runFacts);
         if (!facts) return { kept: false, text: "Not kept: WIRE read this request before it kept how runs end" };
-        const ending = runEnding(facts, record?.responseTiming);
+        const timing = record.responseTiming;
+        const ending = runEnding(facts, timing?.promptEventId === record.userPrompt?.sourceEventId ? timing : null);
         const complete = facts.seenFromPrompt && !facts.gaps && facts.closedBy !== "history-gap" && facts.omittedEvents === 0;
         const ofKind = kind => facts.events.filter(event => event.kind === kind);
-        const errors = ofKind("error").map(event => ({ at: event.at, eventId: event.eventId, scope: event.scope, ...classifyError(event),
+        const errors = ofKind("error").filter(event => event.linkedToPrompt !== false).map(event => ({ at: event.at, eventId: event.eventId, scope: event.scope, ...classifyError(event),
             errorType: event.errorType ?? null, errorCode: event.errorCode ?? null, statusCode: event.statusCode ?? null,
             providerCallId: event.providerCallId ?? null, serviceRequestId: event.serviceRequestId ?? null, text: errorText(event) }));
         const warnings = ofKind("warning").map(event => ({ at: event.at, eventId: event.eventId, warningType: event.warningType ?? null,

@@ -287,13 +287,20 @@ test("an ending that later work superseded isn't the ending, and a final reply i
     const fold = createRunFold();
     fold.anchor(event("p", "user.message", { messageId: "m" }, 0));
     for (const e of [event("t1", "assistant.turn_start", { turnId: "1" }, 1),
-        retainRunEvent(event("err", "session.error", { errorType: "query", message: "Invented.", originatingMessageId: "m" }, 2)),
+        retainRunEvent(event("err", "session.error", { errorType: "query", message: "Invented.", originatingMessageId: "m",
+            serviceRequestId: "own-service", providerCallId: "own-provider" }, 2)),
         event("t2", "assistant.turn_start", { turnId: "2" }, 3),
-        retainRunEvent(event("other", "session.error", { errorType: "quota", originatingMessageId: "someone-else" }, 4))]) fold.observe(e);
+        retainRunEvent(event("other", "session.error", { errorType: "quota", originatingMessageId: "someone-else",
+            serviceRequestId: "other-service", providerCallId: "other-provider" }, 4))]) fold.observe(e);
     const record = { runFacts: fold.result().runs.get("p") };
     assert.equal(runReading(record).ending.kind, "no-end-yet", "work continued after the error, and an error for another request doesn't end this one");
     const finished = runReading({ ...record, responseTiming: { status: "measured", completedAt: at(5), completionEventId: "end" } });
-    assert.deepEqual([finished.ending.kind, finished.endedBy.actor, finished.errors.length], ["finished", "copilot", 2]);
+    assert.deepEqual([finished.ending.kind, finished.endedBy.actor], ["finished", "copilot"]);
+    assert.equal(record.runFacts.events.length, 2, "both original errors are retained");
+    assert.deepEqual(finished.errors.map(error => [error.eventId, error.serviceRequestId, error.providerCallId]),
+        [["err", "own-service", "own-provider"]], "an error naming another prompt is not this request's error");
+    assert.notEqual(runReading({ ...record, userPrompt: { sourceEventId: "p" },
+        responseTiming: { status: "measured", promptEventId: "other", completedAt: at(5) } }).ending.kind, "finished");
     fold.observe({ id: "bye", type: "session.shutdown", timestamp: at(6), data: { wireRunFact: { shutdownType: "routine" } } });
     assert.equal(runReading({ runFacts: fold.result().runs.get("p"), responseTiming: { status: "measured", completedAt: at(5), completionEventId: "end" } }).ending.kind,
         "finished", "closing Copilot after the reply isn't how the request ended");

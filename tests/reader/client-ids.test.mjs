@@ -26,6 +26,12 @@ test("an interaction's client IDs: its session ID, and each Work IQ call's model
         { toolCallId: "call-5", modelRequest: { status: "conflicting" } },
     ], "only Work IQ calls; a tool call ID is never given as a request ID");
     assert.throws(() => interactionClientIds([record], "missing"), /no recorded interaction/);
+    for (const conflict of [{ sourceSessionId: "another-chat" }, { promptEventId: "another-prompt" }, { ambiguous: true }, { conflict: true }]) {
+        const disputed = { ...record, originalModelEvidence: { ...record.originalModelEvidence, ...conflict } };
+        assert.deepEqual(interactionClientIds([disputed], record.scenarioId).calls[0].modelRequest, { status: "conflicting" });
+    }
+    const wrongCall = { ...record, toolCalls: [{ ...call(1), promptLink: { version: 1, promptEventId: "other", requestEventId: "a" } }] };
+    assert.deepEqual(interactionClientIds([wrongCall], record.scenarioId).calls[0].modelRequest, { status: "conflicting" });
 });
 
 test("the client-ID read goes through WIRE's stored records, and the default snapshot still withholds the model request ID", async t => {
