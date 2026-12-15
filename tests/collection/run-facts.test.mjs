@@ -510,7 +510,7 @@ test("each prompt keeps the model and effort of its own first model request, and
     assert.deepEqual(reading("p2").run.modelSwitches.map(change => change.text),
         ["Before this request, model switched from gpt-6.1-sol to claude-opus-5.5, effort high → medium, by you"]);
 });
-test("a model request without a recorded effort reads not recorded, a later switch stays on its own request, and an older save is filled once", async t => {
+test("a missing effort and a receipt saved without effort stay distinct across checks", async t => {
     const app = await installation(t, effortChat({ firstEffort: null, secondEffort: "high" }));
     const fresh = await settle(app);
     const record = () => fresh.byPrompt.get("p1");
@@ -524,8 +524,35 @@ test("a model request without a recorded effort reads not recorded, a later swit
     const older = await loadBoardState(app.context);
     const before = requestEffortReadings(older.evidence).get(record().scenarioId);
     assert.equal(before.calls.get("call-a").status, "not-kept");
-    assert.equal(before.calls.get("call-a").plain, "Not kept: WIRE saved this model request before it kept effort. It's added from the chat's history while it's still on this computer");
+    assert.match(before.calls.get("call-a").plain, /^Not kept:/);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     const { state } = await settle(app);
-    assert.deepEqual(state.evidence[0].usageCalls, fresh.state.evidence[0].usageCalls, "filled from history exactly as a fresh read keeps it");
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    assert.deepEqual(state.evidence, older.evidence);
+});
+
+test("a new prompt and its later completion never fill absent fields on an earlier exchange from the checkpoint", async t => {
+    const events = twoPrompts(), split = events.findIndex(e => e.id === "switch"), end = events.findIndex(e => e.id === "end-b");
+    const app = await installation(t, events.slice(0, split));
+    const fresh = await settle(app);
+    await replaceEvidence(app.context, records => ({ records: records.map(({ chatSetup, runFacts, usageBaseline, originalModelEvidence, responseTiming, ...r }) => ({
+        ...r, userPrompt: { ...r.userPrompt, authorship: undefined, authorshipVersion: undefined },
+        toolCalls: r.toolCalls.map(({ agentAttribution, copilotFacts, nextPage, ...call }) => call),
+        usageCalls: r.usageCalls.map(({ effort, answer, ...c }) => c),
+    })), importCoverage: fresh.state.importCoverage }));
+    const [saved] = (await loadBoardState(app.context)).evidence;
+    await fs.appendFile(app.file, encoded(events.slice(split, end)));
+    const pending = await settle(app);
+    const following = pending.byPrompt.get("p1").followUpPrompts;
+    assert.deepEqual(following.map(p => p.sourceEventId), ["p2"]);
+    assert.deepEqual(pending.byPrompt.get("p1"), { ...saved, followUpPrompts: following });
+    assert.equal(pending.calls.get("call-b").reportedOutcome, "unknown");
+    await app.collector.close();
+    await fs.appendFile(app.file, encoded(events.slice(end)));
+    const collector = await createCollector(app.context, { timers: false });
+    t.after(() => collector.close());
+    const closed = await settle({ ...app, collector });
+    assert.deepEqual(closed.byPrompt.get("p1"), pending.byPrompt.get("p1"));
+    assert.equal(closed.calls.get("call-b").reportedOutcome, "succeeded");
+    assert.equal(closed.byPrompt.get("p2").usageCalls[0].effort.value, "medium");
+    assert.equal(closed.byPrompt.get("p2").chatSetup.reasoningEffort, "low");
 });
