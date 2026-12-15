@@ -144,7 +144,7 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
     const [kept, older] = records();
     kept.runFacts = { version: 1, seenFromPrompt: true, gaps: false, closedBy: null, closedAt: null, lastWorkAt: "2026-09-30T12:00:12.000Z", omittedEvents: 0, events: [
         { eventId: "switch", at: "2026-09-30T12:00:00.500Z", kind: "model-switch", scope: "main", from: "invented-model-a", to: "invented-model-b", source: "model_picker" },
-        { eventId: "trim", at: "2026-09-30T12:00:07.000Z", kind: "compaction", scope: "main", trigger: "threshold", success: true, preTokens: 150000, postTokens: 40000 },
+        { eventId: "trim", at: "2026-09-30T12:00:09.500Z", kind: "compaction", scope: "main", trigger: "threshold", success: true, preTokens: 150000, postTokens: 40000 },
         { eventId: "limit", at: "2026-09-30T12:00:13.000Z", kind: "error", scope: "main", errorType: "rate_limit", errorCode: "user_model_rate_limited", statusCode: 429,
             serviceRequestId: "invented-service-request", message: { status: "recorded", text: "Invented rate limit." } },
         { eventId: "skill", at: "2026-09-30T12:00:00.800Z", kind: "skill-loaded", scope: "main", skillName: "wire-analyze", source: "plugin", trigger: "agent-invoked", pluginName: "wire" },
