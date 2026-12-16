@@ -38,7 +38,7 @@ const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the compl
 const REPLY_TURN = ANSWER_TURN.slice(LOOKUP_FIRST.length).replace(/^Once you have the evidence, return/, "Now return");
 // The WIRE agent opened the WIRE panel and hasn't replied: the panel isn't a reply, and a step the user takes there belongs in it.
 export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply: the user sees only your messages. Otherwise your next step is an ordinary message to the user "
-    + "with everything this answer gives them, including any step they take in WIRE, with no tool call in that response. For an app update, name **Update and restart** in the reply, not just its location. In autopilot, task_complete comes on the next turn "
+    + "with everything this answer gives them, including any step they take in WIRE, with no tool call in that response. For an app update, say to choose **Update and restart** only if WIRE offers an update. Opening the panel doesn't check availability. In autopilot, task_complete comes on the next turn "
     + "with one sentence that says nothing the reply doesn't.";
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;

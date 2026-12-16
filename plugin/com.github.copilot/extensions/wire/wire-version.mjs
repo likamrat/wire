@@ -35,6 +35,15 @@ export function compareVersions(a, b) {
     return 0;
 }
 
+export function agentVersionLine(installed, published) {
+    if (!installed) return null;
+    const order = compareVersions(installed, published);
+    const copy = /-test\b/i.test(installed) ? "test copy " : "";
+    return `The WIRE agent & skills in Copilot are ${copy}v${installed}; ` + (order === null ? "WIRE couldn't read the published version to compare."
+        : order > 0 ? `the published version is v${published}.` : order === 0 ? "that matches the published version."
+        : `v${published} is published, so a newer version is available.`);
+}
+
 // The published version, from a cache at most a day old, else the catalog; null when it can't be read.
 export async function publishedVersion({ fetchImpl = fetch, cacheFile = null, now = () => Date.now(), timeoutMs = 3000 } = {}) {
     let cached = null;
@@ -159,7 +168,8 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
     const published = await Promise.resolve().then(latest).catch(() => null);
     if (installed && published && compareVersions(installed, published) >= 0) {
         consent.clear(chat);
-        return { updated: false, to: installed, published, answer: `The WIRE agent & skills are already the newest version (v${installed}).` };
+        return { updated: false, to: installed, published, answer: installed === published
+            ? `The WIRE agent & skills are already the newest version (v${installed}).` : agentVersionLine(installed, published) };
     }
     const offer = Number.isInteger(turn) ? consent.get(chat) : null;
     const repliedIn = at => [].concat(answers(at) ?? []).slice(offer?.answers ?? 0);

@@ -170,6 +170,8 @@ export function calendarWeek(name, input, words, evidence) {
     }
     // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
     if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
+    if (name === "wire_collection_status" && /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")) input = { ...input, coverageAsked: true };
+    if (name === "wire_collection_status" && /\b(set ?up|install)\b/i.test(words ?? "")) input = { ...input, setupAsked: true };
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
@@ -884,7 +886,8 @@ function workIqForCalls(source, calls, log, at) {
         return { state: "recorded", finding: `${source}: the same settings were recorded at every call's start: ${groups.keys().next().value}.` };
     }
     const complete = [...groups.values()].every(group => group.state === "recorded");
-    const finding = `${source}: ${complete ? "Work IQ settings differed between calls" : "WIRE couldn't match every call to a Work IQ settings check"}.`;
+    const covered = [...groups.values()].some(group => group.state === "recorded");
+    const finding = `${source}: ${complete ? "Work IQ settings differed between calls" : `the Work IQ plugin version and address are unknown for ${covered ? "some" : "all"} calls`}.`;
     const lines = [...groups].map(([reading, group]) => `- ${group.names.join(", ")}: ${reading}.`);
     return { state: groups.size === 1 ? first.state : "mixed", finding, line: [finding, ...lines, "These settings don't identify which server handled the calls."].join("\n") };
 }
@@ -2685,6 +2688,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const at = iso => iso && !Number.isNaN(Date.parse(iso))
                     ? `${new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso))} ${zone}` : null;
                 const times = Object.fromEntries([["lastChecked", status.lastCheckedAt], ["lastNewActivity", status.lastNewDataAt], ["lastSavedCheck", status.lastCheck?.completedAt],
+                    ["windowStart", status.checkedWindow?.since], ["windowEnd", status.checkedWindow?.until],
                     ["lastFailure", status.lastFailure?.failedAt]].map(([key, iso]) => [key, at(iso)]).filter(([, value]) => value));
                 // Each checked source's Work IQ plugin, version and address, as WIRE's checks recorded them, as ready lines; the readings
                 // themselves stay out of the result.

@@ -1229,13 +1229,21 @@ const guides = {
             : `${onSchedule}; ${seen}.`);
         const link = `[Collection status](${result.wireUrl ?? ""})`;
         // The first line carries the verdict and its link, so a reply that keeps only one line still keeps both.
-        const lead = `${verdict} ${link}`;
+        const lead = `${input.setupAsked ? "WIRE is already set up. " : ""}${verdict} ${link}`;
         // WIRE's own gap line when it serves one (null: nothing to say); else the plugin's count from the last check.
         const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : null
             : check?.outcome === "partial" && coverage
             ? `${n(coverage.unavailable ?? 0)} of your ${n(coverage.eligible)} saved chats couldn't be read and ${n(coverage.limited ?? 0)} were only partly read; ${link} shows which and why.`
             : null;
-        const answerBlock = [lead, ...(unread ? ["", unread.replace(link, "Collection status")] : [])].join("\n");
+        const exclusions = Object.entries(coverage?.excluded ?? {}).filter(([, count]) => Number.isInteger(count) && count > 0)
+            .map(([reason, count]) => `${n(count)} ${reason.replaceAll("-", " ")}`).join(", ");
+        const checkDetails = input.coverageAsked && [
+            times.windowStart && times.windowEnd && `Window checked: ${times.windowStart} to ${times.windowEnd}.`,
+            times.lastSavedCheck && `Saved check: ${times.lastSavedCheck}.`,
+            exclusions && `Excluded from that check: ${exclusions}.`,
+            failure?.nextCompletedAt && `Earlier failure${times.lastFailure ? ` on ${times.lastFailure}` : ""}: ${plainFailure(failure).replace(/^Its last recorded failure: /, "")} A later check completed; that doesn't establish full coverage.`,
+        ].filter(Boolean).join(" ");
+        const answerBlock = [lead, checkDetails, unread?.replace(link, "Collection status")].filter(Boolean).join("\n\n");
         // Asked about the Work IQ plugin: each source's plugin, version and address as WIRE's checks recorded them lead the answer.
         const workIqFirst = Boolean(input.workIqAsked && result.workIqLines);
         const mustContain = [/^(Yes|No)\b/.exec(verdict)?.[1], clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
@@ -1247,8 +1255,9 @@ const guides = {
             const servers = versions.map(line => /^([^:]+): [^;]*?, MCP server \S+ at (\S+)(?: over \w+)?, (on|turned off) in Copilot's MCP settings\.?$/.exec(line));
             const shared = servers.length > 1 && servers.every(item => item && item[2] === servers[0][2]);
             const enabled = shared && servers.filter(item => item[3] === "on").map(item => item[1]);
+            const pluginOn = versions.every(line => line.includes("(plugin on)"));
             const opening = input.versionOnly ? versions.join("; ") : shared
-                ? `${servers.length === 2 ? "Both" : "All"} sources list ${servers[0][2]}, ${!enabled.length ? "disabled in all" : enabled.length === servers.length ? "enabled in all" : `enabled only in ${enabled.join(" and ")}`}.` : null;
+                ? `${pluginOn ? `The plugin is on in ${servers.length === 2 ? "both" : "all"} sources; the` : "The"} MCP server at ${servers[0][2]} is ${!enabled.length ? "disabled in all" : enabled.length === servers.length ? "enabled in all" : `enabled only in ${enabled.join(" and ")}`}.` : null;
             return { answerBlock: `${WORKIQ_HEAD}\n${lines}`, ...(opening && { opening }),
                 answer: `${opening ? "Start with `opening`. " : ""}Give only the requested settings from \`workIqLines\` for each source, not collection status or chat coverage. Include the SDK line only when asked about the SDK. ${WORKIQ_SETTINGS}` };
         }
@@ -1266,7 +1275,7 @@ const guides = {
             answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
-            reading: { interpretation: verdict, alternatives: [] },
+            reading: { interpretation: [input.setupAsked && "WIRE is already set up.", verdict, checkDetails].filter(Boolean).join(" "), alternatives: [] },
             present: "Required: answer the question first with that reading; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
             suggestions: [],

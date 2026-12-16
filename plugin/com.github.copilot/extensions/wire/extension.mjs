@@ -21,7 +21,7 @@ import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
-import { compareVersions, createVersionNotice, installedVersion, publishedVersion, updatePlugin } from "./wire-version.mjs";
+import { agentVersionLine, createVersionNotice, installedVersion, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
 import { createDeckConsent } from "./deck-consent.mjs";
@@ -166,8 +166,7 @@ const handlers = {
         let wire = await findWire();
         // The WIRE agent & skills' own version beside the published one, so a version question is answered without updating.
         const published = await publishedVersion({ cacheFile: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "version-check.json") : null }).catch(() => null);
-        const installed = installedVersion(), order = compareVersions(installed, published);
-        const agentVersion = !installed ? null : `The WIRE agent & skills in Copilot are v${installed}; ${!published || order === null ? "WIRE couldn't read the published version to compare." : order >= 0 ? `that's the newest published version (v${published}) or later.` : `v${published} is published, so a newer version is available.`}`;
+        const agentVersion = agentVersionLine(installedVersion(), published);
         const plugin = { ...(localCopy && { plugin: localCopy }), ...(agentVersion && { agentVersion }) };
         if (!wire) {
             const result = await launcher.ensure();

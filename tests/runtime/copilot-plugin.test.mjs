@@ -4864,6 +4864,9 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     // Already the newest by the published catalog: said at once, with nothing asked and nothing run.
     const same = await updatePlugin({ installed: "0.2.17", latest: async () => "0.2.17", consent: createUpdateConsent(), run: never("nothing to update") });
     assert.equal(same.answer, "The WIRE agent & skills are already the newest version (v0.2.17).");
+    const trial = await updatePlugin({ installed: "0.2.19-test.1", latest: async () => "0.2.18", consent: createUpdateConsent(), run: never("test copy") });
+    assert.match(trial.answer, /test (?:copy|version).*0\.2\.19-test\.1.*published.*0\.2\.18/i);
+    assert.doesNotMatch(trial.answer, /already the newest/);
     const unchecked = await updatePlugin({ installed: "0.2.14", latest: async () => null, consent: createUpdateConsent(), run: never("asked first") });
     assert.equal(unchecked.question, "This runs Copilot's update for the WIRE agent & skills (now v0.2.14); WIRE couldn't check which version is published. WIRE itself doesn't change. Update now?");
     // The user's own message already asks for the update and says not to ask: that is their yes, and the update runs at once.
@@ -5949,6 +5952,12 @@ test("an answer made of links closes on what was found: Search on its count of m
     const matches = [{ category: "Retained replies", title: "Plan", recorded: "Dec 3, 5:01 PM", field: "title", interactionId: "s1", evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Dec 2, 1:00 PM", field: "content", interactionId: "s2", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }];
     const status = { status: { state: "collecting-on-interval", error: true, lastFailure: { code: "X" } }, times: { lastChecked: "Dec 7, 1:58 PM Los Angeles time", lastNewActivity: "Dec 7, 1:53 PM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" };
+    const coverage = await toolResult("wire_collection_status", { coverageAsked: true }, async () => ({
+        status: { state: "collecting-on-interval", lastCheck: { coverage: { excluded: { archived: 3 } } },
+            lastFailure: { causeCodes: ["COLLECTION_SOURCE_CHANGED"], nextCompletedAt: "2026-12-07T20:20:00Z" } },
+        times: { ...status.times, windowStart: "Nov 6", windowEnd: "Dec 7", lastSavedCheck: "Dec 1", lastFailure: "Dec 6" }, wireUrl: status.wireUrl,
+    }));
+    assert.match(coverage.textResultForLlm, /Nov 6 to Dec 7.*Dec 1.*3 archived.*Dec 6.*changed.*completed/s);
     const closings = {};
     for (const [tool, input, value] of [["wire_search", { query: "atlas" }, { query: "atlas", total: 25, matches }], ["wire_collection_status", {}, status]]) {
         const result = await toolResult(tool, input, async () => value);
@@ -5959,6 +5968,9 @@ test("an answer made of links closes on what was found: Search on its count of m
         assert.deepEqual(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "[Open in WIRE](http://127.0.0.1:4000/request?record=a)" } }), { modifiedArgs: { summary: closings[tool] } }, tool);
         if (tool === "wire_search") {
             guard.assistantMessage(result.guided.listBlock, { agentId: "nested" });
+            assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All 25 matches were in two interactions." } }), undefined,
+                "a nested result doesn't establish that the parent posted the search total");
+            guard.assistantMessage(result.guided.listBlock);
             assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All 25 matches were in two interactions." } })?.modifiedArgs.summary, closings[tool]);
         }
     }
@@ -6020,7 +6032,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         const status = await toolResult("wire_collection_status", { workIqAsked: true }, () => evidence.collectionStatus());
         const sources = ["App", "Terminal"].map((label, i) => `- ${label}: Work IQ plugin demo version 1 (plugin on), MCP server demo at https://example.test/mcp over http, ${i ? "on" : "turned off"} in Copilot's MCP settings.`).join("\n");
         const shared = await toolResult("wire_collection_status", { workIqAsked: true }, () => ({ workIqLines: sources }));
-        assert.equal(shared.guided.closingSentence, "Both sources list https://example.test/mcp, enabled only in Terminal.");
+        assert.match(shared.guided.closingSentence, /plugin.*on.*both.*server.*https:\/\/example.test\/mcp.*enabled only in Terminal/i);
         const lines = status.guided.workIqLines.split("\n");
         assert.match(lines[0], /^- Copilot app: no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration/);
         assert.equal(lines[1], "- Copilot CLI in WSL: Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings. Seen at WIRE's checks from Dec 4, 8:00 AM UTC to Dec 4, 9:00 AM UTC.");
@@ -6084,6 +6096,10 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.match(message, /don't identify which server handled/i);
         assert.doesNotMatch(answer.guided.closingSentence, /version 3|https:/, "the closing must not choose one reading");
         assert.equal(answer.guided.opening, answer.guided.closingSentence);
+        assert.match(answer.guided.opening, /plugin version.*unknown for some calls/i);
+        const earlier = { ...mixed, scenarioId: "7", toolCalls: mixed.toolCalls.map(item => ({ ...item, startedAt: "2026-10-01T08:00:00Z" })) };
+        scenarios.push(earlier);
+        assert.match(await line("7"), /plugin version.*unknown for all calls.*checks started later/is);
         assert.match(answer.guided.present, /each call's start, not the prompt time/);
         mixed.toolCalls = [call("workiq-fetch", "2026-12-03T08:30:00Z"), call("workiq-fetch", "2026-12-03T10:00:00Z")];
         const changed = await line("6");
