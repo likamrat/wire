@@ -3090,7 +3090,7 @@ test("skills point to their reference pages by name through wire_reference, whic
     const save = (await readReference({ name: "save-and-consent" })).text;
     assert.match(save, /Leave out prompts and replies.*lengths.*notes.*error messages.*masking can miss/is);
     assert.match(save, /Viewing.*Report text.*copies.*notes.*Report in WIRE.*file/is);
-    assert.match(save, /Saved library.*rather than saving again/is);
+    assert.match(save, /Check save status.*original.*receipt.*Saved library.*rather than saving again/is);
     // When the app can't load WIRE's skills in a chat, a skill's own instructions are read the same way, without the skill-list frontmatter.
     assert.match((await readReference({ name: "wire-analyze" })).text, /^# WIRE Analyze\n/);
     await assert.rejects(readReference({ name: "../../etc/passwd" }), { code: "reference_not_found" });
