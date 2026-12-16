@@ -1570,8 +1570,11 @@ function halveLargest(copy) {
     if (!best) return false;
     const { holder, key } = best, value = holder[key], before = holder[`${key}LeftOut`] ?? 0;
     if (Array.isArray(value)) {
+        // A call with a problem stays before one that went well, so its failure, agent and who ended it aren't the half left out.
         const keep = Math.ceil(value.length / 2);
-        holder[key] = value.slice(0, keep);
+        const problem = item => item && typeof item === "object" && typeof item.outcome === "string" && item.outcome !== "success";
+        const kept = new Set([...value.keys()].sort((a, b) => problem(value[b]) - problem(value[a]) || a - b).slice(0, keep));
+        holder[key] = value.filter((_, at) => kept.has(at));
         holder[`${key}LeftOut`] = before + value.length - keep;
     } else {
         const lines = value.split("\n"), items = lines.map((line, at) => line.startsWith("- ") ? at : -1).filter(at => at >= 0);

@@ -1578,6 +1578,11 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.ok(data.askedAgain.endsWith(`- ${data.askedAgainLeftOut} more not listed here. Ask about a shorter period or one tool for them.`),
             "a halved list says how many it leaves out");
         assert.match(data.leftOut, /^Lists ending in a leftOut count are only their first part/);
+        // A halved list of calls keeps a failed call over ones that went well, so its failure, agent and who ended it stay.
+        const fourCalls = { reply: "Post it.", answerBlock: "x".repeat(15000), calls: Array.from({ length: 4 }, (_, n) => ({ tool: `workiq-tool-${n}`,
+            outcome: n === 3 ? "failure" : "success", ...(n === 3 && { endedBy: "Not recorded" }), note: "y".repeat(900) })) };
+        const keptCalls = resultData(fitted(fourCalls));
+        assert.deepEqual([keptCalls.calls.map(call => call.tool), keptCalls.callsLeftOut], [["workiq-tool-0", "workiq-tool-3"], 2]);
         // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
         const { createCompletionGuard: guardFor, questionFrom } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const history = [{ type: "user.message", data: { content: "" } }, { type: "user.message", data: { content: "What failed in Work IQ this week?" } }, { type: "user.message", agentId: "sub", data: { content: "User question: …" } }];
