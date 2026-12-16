@@ -122,6 +122,14 @@ rating. The same applies if a permission blocks the test or we don't send
 a required follow-up. A question we left out of the plan altogether
 doesn't count toward either measure.
 
+A question about "this card" needs the card open in the WIRE panel of the
+chat we ask in, before the first message. WIRE open in another chat or in
+a browser doesn't count. In the new chat, a person opens **WIRE** from the
+Canvas picker and opens the card. Before sending the question, we read that
+chat's panel record, `current-view\<chat's session ID>.json` in the WIRE
+plugin's data folder. It must name the chat and the card, with a time before
+the question. The panel reading in the agent's answer must show the same card.
+
 To judge whether a new build improved, compare the same questions and
 setup with the same model, effort setting, reviewers and grading rules.
 Check which tests ran in both rounds: a higher pass rate with fewer

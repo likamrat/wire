@@ -1,6 +1,6 @@
 export function createUsageReading({ firstUsageDays, tokenKinds, usageSummary, usageQuestions, usageThresholds, usageTools, modelName, addedSources }) {
 const number = new Intl.NumberFormat().format;
-const names = { freshInput: "Added, not cached", cacheRead: "Re-read", cacheWrite: "Added, written to cache" };
+const names = { freshInput: "Not cached", cacheRead: "Re-read from cache", cacheWrite: "Written to cache" };
 // Label-then-value pairs share the card's fact rhythm; no glyph separates them.
 function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "", inputNote = "", separator = "" } = {}) {
     const line = el("span", ("token-pair " + className + (separator ? " token-pair-joined" : "")).trim());
@@ -169,6 +169,8 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             if (p.reread !== null) notCounted.push(n === 1 ? `Copilot also re-read ${tokens(p.reread)} it had already processed. Those aren't counted.`
                 : `Each of its ${number(n)} model calls also re-read the conversation: ${tokens(p.reread)} in all. Those aren't counted.`);
             for (const text of notCounted) explanation.append(el("p", "", text));
+            // Work IQ results whose growth WIRE couldn't link to their call stay inside the other amounts; absent isn't zero.
+            if (p.input != null && src && tools.length && !src.tools.length) explanation.append(el("p", "", "WIRE couldn't link any of this growth to a Work IQ result, so results aren't shown separately. That doesn't mean the tools returned nothing."));
         }
         lead.append(amount("p", "usage-output usage-total", "Output", out));
         if (u.answer) {
@@ -176,6 +178,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             parts.append(amount("li", "", "Final answer", u.answer.output), amount("li", "", "Working steps", out - u.answer.output));
             lead.append(parts);
         } else if (scenario.usageUnfinished) lead.append(el("p", "", "This exchange stopped before a final answer."));
+        else lead.append(el("p", "usage-context", "WIRE can't separate final-answer tokens from working steps."));
         lead.append(explanation);
         const guide = helpLink?.("How to read token numbers");
         if (guide) lead.append(guide);

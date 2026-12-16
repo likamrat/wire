@@ -410,6 +410,10 @@ test("a selected card's added input, grouped results and output match the reader
         assert.ok(result.textResultForLlm.includes(value.toLocaleString("en-US")), `agent ${value}`);
     }
     assert.match(result.guided.tokenLines, /7,446.*618.*6,320.*workiq-fetch.*1,126.*23,120.*484.*134/s);
+    // The reader's explanation of what the input was measured from, and each unknown it states, reach the agent in the same words.
+    const explained = texts.filter(text => /^(WIRE (measured|counted|couldn.t link)|This prompt started|The first request was smaller)|can.t separate final-answer/.test(text));
+    assert.ok(explained.length, "the reader explains its baseline");
+    for (const text of explained) assert.ok(result.guided.tokenLines.includes(text.replaceAll("\u2019", "'")), `agent says: ${text}`);
     assert.equal(result.guided.tokenLines.match(/1,126/g).length, 1);
     assert.match(result.guided.closingSentence, /7,446.*618/);
     assert.ok(result.textResultForLlm.includes(card.interactionBookmark));
@@ -465,7 +469,7 @@ test("unknown input, aggregate-only output and conflicting charges never borrow 
     assert.match(grouped, /164 tokens.*setup, prompt and attached context: 90 tokens.*workiq-fetch and workiq-retrieve results: 55 tokens.*Other tools and context: 19 tokens/s);
     assert.equal(grouped.match(/55 tokens/g).length, 1);
     const warm = recordedUsage([step(1, 4020, 88, 4000)]);
-    assert.match(await lines({ usage: warm, usageSources: addedSources(warm) }), /20 tokens.*didn't re-read from cache.*4,000 tokens/s);
+    assert.match(await lines({ usage: warm, usageSources: addedSources(warm) }), /20 tokens.*didn't already have cached.*4,000 tokens/s);
     const cold = recordedUsage([{ ...step(1, 5500, 20), linkedToolStarts: ["a"] }, { ...step(2, 5560, 4), linkedToolStarts: ["b"] }, step(3, 5574, 7)], { input: 5000 });
     assert.match(await lines({ usage: cold, usageSources: addedSources(cold, starts) }),
         /550 tokens.*together: 50 tokens.*workiq-fetch results: 40 tokens.*workiq-retrieve results: 10 tokens.*Re-sent context: 5,000 tokens/s);

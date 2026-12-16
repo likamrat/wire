@@ -1001,7 +1001,11 @@ separate approval and a fresh verification.
   interaction itself. WIRE
   also reports which page is open and its cards (those in view, and the page's
   first cards for a page opened above them), so `wire_current_view` can resolve "this" or
-  "what I'm looking at", and which cards are hidden (as opaque references). The
+  "what I'm looking at", and which cards are hidden (as opaque references). Each
+  chat's latest report, with when that page and card first showed, is also kept
+  as `current-view\<session ID>.json` in the plugin's data folder
+  (`wire-current-view.mjs`), so a card can be confirmed open in a chat before
+  anything is asked there. Receipts of chats unreported for a week are removed. The
   plugin keeps the latest hidden list in its data folder for every conversation;
   its tools never list, read or quote a hidden interaction. While any card is
   hidden, every count they return covers visible activity only, with the same

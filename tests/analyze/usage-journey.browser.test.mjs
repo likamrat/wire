@@ -1117,8 +1117,8 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
         await expectTokenReading(await readerTokens(page,card),e.cardInput,e.cardOutput);
         await expect(reader.locator(".usage-headline")).toHaveText(`Input tokens ${n(e.input)} Output tokens ${n(e.output)}`);
         await expect(reader.locator(".usage-scope")).toHaveText(`Across ${e.requests} model requests recorded in this chat's log.`);
-        await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Added, not cached${e.parts[0]}`,
-            `Added, written to cache${e.parts[2]}`,`Re-read${e.parts[1]}`,`Output${n(e.output)}`,`Of which the final answer${n(e.answer)}`]);
+        await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Not cached${e.parts[0]}`,
+            `Written to cache${e.parts[2]}`,`Re-read from cache${e.parts[1]}`,`Output${n(e.output)}`,`Of which the final answer${n(e.answer)}`]);
         await expect(reader.locator(".usage-timeline .token-pair")).toHaveText(e.steps);
         await expect(reader.locator(".usage-timeline [data-answer-request] .token-pair")).toHaveText(e.steps.at(-1));
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();

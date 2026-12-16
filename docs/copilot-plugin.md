@@ -266,8 +266,9 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
   row's outcome. On a row with failed calls, it asks about all of them.
 
   <img src="images/copilot-ask-agent.png" alt="Two Analyze rows in the WIRE panel, each with Ask the WIRE agent under its outcome: one where 1 of 2 tool calls failed and one where 1 tool call completed." width="560">
-- **Say "this".** The agent reads what the WIRE panel shows: the row you have open,
+- **Say "this".** The agent reads what the WIRE panel in this chat shows: the row you have open,
   or the cards on the page as soon as the panel opens, even before you scroll.
+  WIRE open in another chat or in a browser doesn't count.
 
 To check one prompt, open its interaction in the WIRE panel and ask the
 WIRE agent: "How many tokens did this prompt add, how much came from tool

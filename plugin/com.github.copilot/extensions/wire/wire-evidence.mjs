@@ -672,9 +672,14 @@ function tokenLinesOf(scenario) {
         if (usageSources.tools.length > 1) lines.push(`Linked tool results together: ${tokens(usageSources.tools.reduce((sum, group) => sum + group.tokens, 0))}.`);
         for (const group of usageSources.tools) lines.push(`- ${group.tool} results: ${tokens(group.tokens)}.`);
         if (usageSources.other) lines.push(`- Other tools and context: ${tokens(usageSources.other)}.`);
-        if (!usageSources.tools.length) lines.push("No input growth was attributed separately to Work IQ results. That doesn't mean the tools returned nothing.");
-        if (p.basis === "cache") lines.push("The first model call's added input is the part it didn't re-read from cache.");
+        if (!usageSources.tools.length) lines.push("WIRE couldn't link any of this growth to a Work IQ result, so results aren't shown separately. That doesn't mean the tools returned nothing.");
     }
+    // What the input was measured from, in the reader's words ("How WIRE counted input").
+    if (p?.input != null) lines.push({
+        "chat-start": "This prompt started the chat, so its input includes Copilot's setup.",
+        condensed: "The first request was smaller than the one before this prompt. WIRE counted growth after that first request.",
+        cache: "WIRE counted what Copilot didn't already have cached.",
+    }[p.basis] ?? "WIRE measured growth since the last model request before this prompt.");
     if (p?.condensed?.length) lines.push("A smaller model request added nothing. The record doesn't distinguish condensed context from a separate request."
         + (p.afterSmaller ? " Some later growth may repeat earlier context." : ""));
     if (p?.reread != null) lines.push(`Re-read from cache: ${tokens(p.reread)}, not added input.`);
