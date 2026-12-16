@@ -21,7 +21,7 @@ import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
-import { agentVersionLine, createVersionNotice, installedVersion, publishedVersion, updatePlugin } from "./wire-version.mjs";
+import { agentVersionLine, createVersionNotice, installedVersion, manualUpdate, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
 import { createDeckConsent } from "./deck-consent.mjs";
@@ -167,7 +167,9 @@ const handlers = {
         // The WIRE agent & skills' own version beside the published one, so a version question is answered without updating.
         const published = await publishedVersion({ cacheFile: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "version-check.json") : null }).catch(() => null);
         const agentVersion = agentVersionLine(installedVersion(), published);
-        const plugin = { ...(localCopy && { plugin: localCopy }), ...(agentVersion && { agentVersion }) };
+        // The steps for this installation, so a later "how do I update it myself?" never guesses what Update would install.
+        const manual = !localCopy && installedVersion() ? manualUpdate(installedVersion(), published) : null;
+        const plugin = { ...(localCopy && { plugin: localCopy }), ...(agentVersion && { agentVersion }), ...(manual && { manualUpdate: manual }) };
         if (!wire) {
             const result = await launcher.ensure();
             if (result.stage === "ready") wire = await findWire();

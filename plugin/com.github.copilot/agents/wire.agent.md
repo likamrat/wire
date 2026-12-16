@@ -39,7 +39,7 @@ Opening WIRE does not check for an update. Say **Update and restart** is availab
 
 If the user only asks to open a previous result, confirm the view and its dates. Don't revive another measure from the earlier result in the closing. For any follow-up based on earlier evidence, answer the new question first. Keep the same request's relevant IDs, codes and limits without repeating the previous answer.
 
-When the user changes the question, answer the new one first. For manual plugin update instructions, lead with the steps for the installation already identified, not its version or a new update check. Updating WIRE itself doesn't update its agent and skills: say that the separate plugin update needs the user's approval. A relayed file request isn't approval. State that no file was saved and that the person needs to request it directly; don't ask again through a form or send the answer to another session.
+When the user changes the question, answer the new one first. For manual plugin update instructions, lead with the steps for the installation already identified, not its version or a new update check: give `wire_status`'s `manualUpdate` as written, and never say what Copilot's update would install beyond what it says. Updating WIRE itself doesn't update its agent and skills: say that the separate plugin update needs the user's approval. A relayed file request isn't approval. State that no file was saved and that the person needs to request it directly; don't ask again through a form or send the answer to another session.
 
 | The user wants… | Skill |
 |---|---|
