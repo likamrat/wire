@@ -557,12 +557,21 @@ test("after a restart cuts off the whole host, and after Stop WIRE, the plugin's
         try { process.kill(writer, "SIGKILL"); } catch {}
         await started[0].done;
         await eventually(() => fetch(f.url + "health").then(() => false, () => true), gone => gone);
+        // A recovery that refuses says its own reason and next step, not a generic "last time" line.
+        const index = path.join(f.store, "collector", "index.json"), kept = await readFile(index, "utf8").catch(() => null);
+        await mkdir(path.dirname(index), { recursive: true });
+        await writeFile(index, JSON.stringify({ ...(kept && JSON.parse(kept)), completionReferenceMaintenance: { phase: "pending" } }));
+        const refused = await plugin().ensure();
+        assert.equal(refused.stage, "failed", JSON.stringify(refused));
+        assert.match(refused.message, /: a saved file, sign-in or other change from before the stop is unfinished\. Nothing was changed\./);
+        await started[1].done;
+        if (kept === null) await rm(index); else await writeFile(index, kept);
         await ready();
-        assert.equal(started.length, 2);
+        assert.equal(started.length, 3);
         assert.deepEqual((await loadBoardState(context)).evidence, before.evidence, "reopening after the cutoff keeps the saved activity");
         // Stop WIRE (the shortcut passes stop; stop-quiet runs the same Stop() without a dialog), then the next question or panel open starts it again.
         await promisify(execFile)(exe, ["stop-quiet"], { env: f.env, windowsHide: true, timeout: 100000 });
-        assert.equal(await started[1].done, 0);
+        assert.equal(await started[2].done, 0);
         // The reopening went through restart recovery for the cut-off child, then closed cleanly.
         const { DatabaseSync } = await import("node:sqlite");
         const journal = new DatabaseSync(path.join(f.root, ".git", "wire-updates", "child.sqlite"), { readOnly: true });
@@ -572,7 +581,7 @@ test("after a restart cuts off the whole host, and after Stop WIRE, the plugin's
             assert.equal(rows.find(([key]) => key === "child")[1].state, "closed");
         } finally { journal.close(); }
         await ready();
-        assert.equal(started.length, 3);
+        assert.equal(started.length, 4);
         assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
     } finally {
         if (started.some(run => run.child.exitCode === null)) {
@@ -794,6 +803,20 @@ activationTest("a candidate that touches storage and fails before returning a ru
     assert.deepEqual((await f.events()).map(e => e.event), ["start", "close", "touched-store"]);
     assert.equal((await app.done).code, 1);
     await assertRefused(f.launch(), /can't confirm its data is safe to reopen/);
+});
+
+activationTest("a writer that fails while WIRE starts is reported as this start's failure, with its reason, never as last time", { timeout: 90000 }, async t => {
+    const f = await fixture(t), app = f.launch(), url = await app.ready(), port = Number(new URL(url).port);
+    await stop(app);
+    await f.commit("partial-init");
+    f.git(f.root, "pull", "--quiet", "--ff-only");
+    const failed = f.launch({ port });
+    await assertRefused(failed, /could not start/i);
+    assert.equal(failed.stderr.trim().split(/\r?\n/).at(-1), "WIRE could not start. Check the private data directory, source configuration and runtime installation.",
+        "the launcher's last line, the one WIRE.exe shows, is the writer's own reason");
+    assert.doesNotMatch(failed.stderr, /last time/);
+    // The record stays unconfirmed: the next start still checks before reopening.
+    await assertRefused(f.launch({ port }), /can't confirm its data is safe to reopen/);
 });
 
 activationTest("a default store is pinned from the first child even when the staged build selects a different default", { timeout: 90000 }, async t => {
