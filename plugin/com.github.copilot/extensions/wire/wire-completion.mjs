@@ -116,7 +116,9 @@ export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTE
 // the flags WIRE's evidence and its answer both read; nothing is kept between reads.
 const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked",
     ending: "endingAsked", timing: "timingAsked", elapsed: "elapsedAsked", entries: "entriesAsked", reasoning: "reasoningAsked",
-    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked" };
+    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked", textSize: "textSizeAsked", requestContext: "requestContextAsked",
+    resultMetadata: "resultMetadataAsked", completion: "completionAsked", replyAvailability: "replyAvailabilityAsked", modelDetails: "modelDetailsAsked",
+    usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function askedAbout(toolName, input) {
     if (toolName !== "wire_get_interaction" || !input || !("about" in input)) return input;
     const { about, ...rest } = input;

@@ -259,7 +259,7 @@
                     "asked": {
                         "type": "array",
                         "uniqueItems": true,
-                        "maxItems": 17,
+                        "maxItems": 19,
                         "items": {
                             "type": "string",
                             "enum": [
@@ -279,10 +279,12 @@
                                 "version",
                                 "effort",
                                 "experiment",
-                                "coverage"
+                                "coverage",
+                                "count",
+                                "afterLargeResult"
                             ]
                         },
-                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. link: only a link to open. timing: how long calls take. breakdown: a split by the groupBy dimension. failures: the share that failed. paging: next page or the same data fetched again. endings, endedBy, agents, changes (history trims, model switches): how requests ran. file, limits, context, copilotFailure, version, effort, experiment: Copilot's own record of the calls. coverage: whether the histories compared just before account for all calls over those dates."
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. link: only a link to open. timing: how long calls take. breakdown: a split by the groupBy dimension. failures: the share that failed. paging: next page or the same data fetched again. endings, endedBy, agents, changes (history trims, model switches): how requests ran. file, limits, context, copilotFailure, version, effort, experiment: Copilot's own record of the calls. coverage: whether the histories compared just before account for all calls over those dates. count: how many, with a paging or ending facet. afterLargeResult: fetching again after a result too large for the chat or a history trim."
                     }
                 }
             },
@@ -410,11 +412,21 @@
                                 "failure",
                                 "paging",
                                 "run",
-                                "chatErrors"
+                                "chatErrors",
+                                "textSize",
+                                "requestContext",
+                                "resultMetadata",
+                                "completion",
+                                "replyAvailability",
+                                "modelDetails",
+                                "usageDetails",
+                                "unkept",
+                                "copilotFailure",
+                                "pageMarker"
                             ]
                         },
-                        "maxItems": 14,
-                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them. Also: how it ended (ending), how long its calls took (timing) or the whole request took (elapsed), each returned entry (entries), the model's reasoning or why it called Work IQ (reasoning), why it failed (failure), next page or the same data again (paging), skills, trims and sub-agents (run), Copilot's own chat errors (chatErrors). Given, it decides which of these the answer covers."
+                        "maxItems": 24,
+                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them. Also: how it ended (ending), how long its calls took (timing) or the whole request took (elapsed), each returned entry (entries), the model's reasoning or why it called Work IQ (reasoning), why it failed (failure), next page or the same data again (paging), skills, trims and sub-agents (run), Copilot's own chat errors (chatErrors). Given, it decides which of these the answer covers. Also: the returned text's size (textSize), when or how long the prompt was, its project or chat state (requestContext), the sources, services or paths a call targeted and what was kept (resultMetadata), when each call completed (completion), whether the reply was kept and when (replyAvailability), the model behind each call (modelDetails), per-call or cached tokens (usageDetails), settings or the clock WIRE doesn't keep (unkept), the failure Copilot itself recorded (copilotFailure), whether a result pointed to a next page (pageMarker)."
                     }
                 }
             },
@@ -584,17 +596,18 @@
                     "asked": {
                         "type": "array",
                         "uniqueItems": true,
-                        "maxItems": 4,
+                        "maxItems": 5,
                         "items": {
                             "type": "string",
                             "enum": [
                                 "change",
                                 "cost",
                                 "counts",
-                                "failures"
+                                "failures",
+                                "tokenSplit"
                             ]
                         },
-                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. change: how it changed over the period. cost: a cost or price question (WIRE keeps tokens, not prices). counts: how many per period, not rates. failures: failed calls rather than successes."
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. change: how it changed over the period. cost: a cost or price question (WIRE keeps tokens, not prices). counts: how many per period, not rates. failures: failed calls rather than successes. tokenSplit: tokens split by input, output and cache."
                     }
                 }
             },
@@ -1192,14 +1205,16 @@
                     "asked": {
                         "type": "array",
                         "uniqueItems": true,
-                        "maxItems": 1,
+                        "maxItems": 3,
                         "items": {
                             "type": "string",
                             "enum": [
-                                "coverage"
+                                "coverage",
+                                "largestDecline",
+                                "largestRise"
                             ]
                         },
-                        "description": "What the user asked for; WIRE reads their wording only when this is left out. coverage: whether the histories compared just before account for all calls over those dates (compare everything with their union)."
+                        "description": "What the user asked for; WIRE reads their wording only when this is left out. coverage: whether the histories compared just before account for all calls over those dates (compare everything with their union). largestDecline, largestRise: which group fell or rose the most between the two sides."
                     }
                 }
             },
@@ -1216,17 +1231,18 @@
                     "asked": {
                         "type": "array",
                         "uniqueItems": true,
-                        "maxItems": 4,
+                        "maxItems": 5,
                         "items": {
                             "type": "string",
                             "enum": [
                                 "coverage",
                                 "setup",
                                 "workIqPlugin",
-                                "sdk"
+                                "sdk",
+                                "version"
                             ]
                         },
-                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. coverage: what WIRE missed, didn't read or excluded. setup: setting WIRE up. workIqPlugin: the Work IQ plugin's version or address. sdk: Work IQ's SDK version."
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. coverage: what WIRE missed, didn't read or excluded. setup: setting WIRE up. workIqPlugin: the Work IQ plugin's version or address. sdk: Work IQ's SDK version. version: only the Work IQ plugin's version."
                     }
                 }
             },

@@ -657,6 +657,39 @@ test("what the model declares the person asked decides the answer's parts, whate
     // Calls tried again: the short answer unless the records are declared; one failed call is said in words unless rates are declared.
     const shape = asked => { const flags = read("wire_eval_patterns", { asked }, "Which ones, and how often?"); return [flags.retrySummary, flags.incidentAsked]; };
     assert.deepEqual([shape(["retry"]), shape(["calls"]), shape(["rates"])], [[true, true], [undefined, true], [true, undefined]]);
+    // The rarer facets, on wordings the word lists missed.
+    const pair = { a: { days: 7 }, b: { days: 7 }, groupBy: "tool" };
+    for (const words of ["What fell the most between the two weeks?", "Where did reliability slip the most?", "Which tool lost the most ground?"])
+        assert.equal(read("wire_compare", { ...pair, asked: ["largestDecline"] }, words).movement, "largestDecline", words);
+    assert.equal(read("wire_compare", { ...pair, asked: ["largestRise"] }, "Which tool gained the most?").movement, "largestRise");
+    assert.equal(read("wire_compare", { ...pair, asked: [] }, "Which tool had the largest decline in success?").movement, undefined, "declared without it, no ranking");
+    assert.equal(read("wire_trends", { measures: ["tokens"], asked: ["tokenSplit"] }, "What share of tokens did Copilot write versus read?").tokenSplit, true);
+    assert.equal(read("wire_trends", { measures: ["tokens"], usageBy: "model", asked: [] }, "How many tokens?").usageBy, "model", "a usageBy the model passed stays");
+    for (const [asked, flags, words] of [[["endedBy"], { dimension: "endedBy" }, "Were requests cancelled by me or by Copilot?"],
+        [["endings", "count"], { dimension: "endings", countAsked: true }, "How many requests were cut off?"],
+        [["paging", "afterLargeResult"], { dimension: "fetch", afterAsked: true }, "Did it re-fetch once results went to a file?"]]) {
+        const got = read("wire_query", { asked }, words);
+        assert.deepEqual(Object.fromEntries(Object.keys(flags).map(key => [key, got[key]])), flags, words);
+    }
+    assert.equal(read("wire_collection_status", { asked: ["version"] }, "Tell me the Work IQ plugin release.").versionOnly, true);
+    const weekly = { splitBy: "source", bucket: "week", splitMeasure: "calls" };
+    for (const words of ["Weekly failure share by source.", "Show the success rate split by source each week.", "How did each source do per week, failure-wise?"]) {
+        assert.equal(read("wire_trends", { ...weekly, asked: [] }, words).splitMeasure, "calls", `a declared split keeps the model's measure: ${words}`);
+        assert.notEqual(read("wire_trends", weekly, words).splitMeasure, "calls", `undeclared, the words still decide: ${words}`);
+    }
+    for (const [about, flag, words] of [["pageMarker", "pageMarkerAsked", "Did the earlier result offer more pages?"], ["resultMetadata", "resultMetadataAsked", "Which paths did it ask for?"],
+        ["chatErrors", "chatErrorsAsked", "Did the chat hit an error?"], ["elapsed", "elapsedAsked", "How long until Copilot replied?"], ["failure", "failureMentioned", "Did anything go wrong?"]])
+        assert.equal(read("wire_get_interaction", { latest: true, about: [about] }, words)[flag], true, words);
+    // Source coverage: declared on the follow-up, whatever its words; declared without it, never inferred.
+    for (const words of ["Does that cover every call?", "Are all my calls in those two groups?", "Is anything outside the app and the command line?"]) {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "Compare the app with the command line." });
+        const side = origins => ({ period: { ...later, timeZone }, filters: { origins } });
+        guard.toolResult(JSON.stringify({ a: side(["app"]), b: side(["cli-windows", "cli-wsl"]) }), "wire_compare");
+        guard.userMessage({ content: words });
+        assert.ok(guard.withSourceCoverage("wire_query", { ...later, asked: ["coverage"] }).sourceCoverage, words);
+        assert.equal(guard.withSourceCoverage("wire_query", { ...later, asked: [] }).sourceCoverage, undefined, words);
+    }
 });
 
 test("one failed call reads as that call, and a question about when keeps the short answer with the times", async () => {

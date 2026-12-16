@@ -122,23 +122,35 @@ const DECLARED = {
         const copilot = ["file", "limits", "context", "copilotFailure", "version", "effort", "experiment"].filter(item => asked.has(item))
             .map(item => item === "copilotFailure" ? "failure" : item);
         return { linkOnly: asked.has("link") || undefined, about: asked.has("timing") ? "timing" : undefined, dimension: dimension === "paging" ? "fetch" : dimension,
+            countAsked: dimension && asked.has("count") || undefined, afterAsked: dimension === "paging" && asked.has("afterLargeResult") || undefined,
             breakdownOnly: asked.has("breakdown") || undefined, failedAsked: asked.has("failures") || undefined, copilotAsked: copilot.length ? copilot : undefined };
     },
-    wire_trends: asked => ({ changeAsked: asked.has("change") || undefined, costAsked: asked.has("cost") || undefined,
-        countsAsked: asked.has("counts") || undefined, failedAsked: asked.has("failures") || undefined }),
+    // A usageBy the model passed is itself what was asked: it stays.
+    wire_trends: (asked, input) => ({ changeAsked: asked.has("change") || undefined, costAsked: asked.has("cost") || undefined,
+        countsAsked: asked.has("counts") || undefined, failedAsked: asked.has("failures") || undefined, tokenSplit: asked.has("tokenSplit") || undefined,
+        usageBy: input.usageBy }),
+    wire_compare: asked => ({ movement: asked.has("largestDecline") ? "largestDecline" : asked.has("largestRise") ? "largestRise" : undefined }),
     wire_collection_status: asked => ({ coverageAsked: asked.has("coverage") || undefined, setupAsked: asked.has("setup") || undefined,
-        workIqAsked: asked.has("workIqPlugin") || asked.has("sdk") || undefined, sdkAsked: asked.has("sdk") || undefined }),
-    wire_get_interaction: asked => Object.fromEntries(Object.entries(ABOUT_FLAGS).map(([facet, flag]) => [flag, asked.has(facet) || undefined])),
+        workIqAsked: asked.has("workIqPlugin") || asked.has("sdk") || asked.has("version") || undefined, sdkAsked: asked.has("sdk") || undefined,
+        pluginAndSdk: asked.has("sdk") && asked.has("workIqPlugin") || undefined, versionOnly: asked.has("version") && !asked.has("sdk") || undefined }),
+    wire_get_interaction: asked => ({ ...Object.fromEntries(Object.entries(ABOUT_FLAGS).map(([facet, flag]) => [flag, asked.has(facet) || undefined])),
+        // A failure asked about is also one the answer mentions; a page marker is a paging question.
+        failureMentioned: asked.has("failure") || asked.has("copilotFailure") || undefined, pageAsked: asked.has("paging") || asked.has("pageMarker") || undefined }),
 };
 const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked",
     ending: "endingAsked", timing: "timingAsked", elapsed: "elapsedAsked", entries: "entriesAsked", reasoning: "reasoningAsked",
-    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked" };
+    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked", textSize: "textSizeAsked", requestContext: "requestContextAsked",
+    resultMetadata: "resultMetadataAsked", completion: "completionAsked", replyAvailability: "replyAvailabilityAsked", modelDetails: "modelDetailsAsked",
+    usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function calendarWeek(name, input, words, evidence) {
     const read = readWords(name, input, words, evidence);
     if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
-    const flags = DECLARED[name](new Set(input.asked));
+    const flags = DECLARED[name](new Set(input.asked), input);
     const kind = name === "wire_eval_patterns" && flags.retryAsked && !input.kind ? { kind: "failed" } : {};
-    const merged = { ...read, ...flags, ...kind };
+    // With a declared list, a split measure the model passed is the measure: its words no longer override it.
+    const measure = name === "wire_trends" && input.splitMeasure ? { splitMeasure: input.splitMeasure, countsAsked: input.splitMeasure === "calls" || flags.countsAsked,
+        failedAsked: ["failures", "failureRate"].includes(input.splitMeasure) || flags.failedAsked } : {};
+    const merged = { ...read, ...flags, ...kind, ...measure };
     for (const key of Object.keys(flags)) if (merged[key] === undefined) delete merged[key];
     return merged;
 }
