@@ -548,3 +548,15 @@ test("a uniquely linked pending interaction owns new calls from the same recover
     assert.deepEqual(state.evidence[0].toolCalls.map(call => call.toolCallId), ["call", "new-call"]);
     assert.equal(state.evidence[0].userPrompt.text, "Synthetic linked original");
 });
+
+test("an unlinked call whose own start recorded its agent is never said to have no agent record", () => {
+    const record = agents => ({ scenarioId: "s", workloadKind: "recorded-history", userPrompt: { sourceEventId: "p" },
+        toolCalls: agents.map((agentAttribution, n) => ({ toolCallId: `c${n}`, ...(agentAttribution ? { agentAttribution } : {}) })) });
+    const main = { version: 1, scope: "main", basis: "no-selection-recorded" };
+    const sub = { version: 1, scope: "sub-agent", basis: "sub-agent-start-not-kept" };
+    const cantSay = /before it kept whether a sub-agent made a call/;
+    assert.doesNotMatch(promptAuthorship.requestLink(record([main])).note, cantSay);
+    assert.match(promptAuthorship.requestLink(record([sub])).note, /Copilot marked this tool call as made by a sub-agent/);
+    assert.match(promptAuthorship.requestLink(record([null])).note, /WIRE saved this tool call before it kept whether a sub-agent made a call/);
+    assert.match(promptAuthorship.requestLink(record([main, null])).note, /WIRE saved 1 of the unlinked tool calls before it kept/);
+});

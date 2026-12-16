@@ -865,7 +865,7 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     assert.doesNotMatch(JSON.stringify(first.evidence), /explore-1|explore-2/, "The sub-agent's ID is not kept in saved records");
     // An older saved copy that never kept the marker stays unknown, and a copy that recorded none disagrees with the source.
     await replaceEvidence(app.context, records => ({ importCoverage: first.importCoverage, records: records.map(record => ({ ...record,
-        toolCalls: record.toolCalls.map(call => call.toolCallId === orphan.toolCallId ? (({ agentMarkerEvidence: _m, ...older }) => older)(call)
+        toolCalls: record.toolCalls.map(call => call.toolCallId === orphan.toolCallId ? (({ agentMarkerEvidence: _m, agentAttribution: _a, ...older }) => older)(call)
             : call.toolCallId === chained.toolCallId ? { ...call, agentMarkerEvidence: "source-field-absent" } : call) })) }));
     const later = prompt("Invented later typed request."), laterCall = workiq(undefined, randomUUID(), later.data.messageId);
     await appendFile(file, [later, ...laterCall.events].map(e => JSON.stringify(e) + "\n").join(""));
