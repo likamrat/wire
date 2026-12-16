@@ -2829,7 +2829,11 @@ test("the completion check never refuses and never appends: a summary stays one 
     const twice = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
         failureFacts: { failures: [{ toolCallIds: ["c-1", "c-2"], tool: "workiq-ask", kind: "service", codes: ["PolicyUnavailable"], message: "Contact support with the request ID." }] },
         calls: [{ toolCallId: "c-1", started: "Nov 9, 7:13:05 AM", failure: {} }, { toolCallId: "c-2", started: "Nov 9, 7:13:05 AM", failure: {} }] });
-    assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, Nov 9, 7:13:05 AM (2 calls)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
+    assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, Nov 9, 7:13:05 AM (2 calls at the same displayed second; this time alone can't distinguish them)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
+    const mixedTimes = guide("wire_get_interaction", {}, { ...twice,
+        failureFacts: { failures: [{ ...twice.failureFacts.failures[0], toolCallIds: ["c-1", "c-2", "c-3"] }] },
+        calls: [...twice.calls, { toolCallId: "c-3", started: "Nov 9, 7:14:00 AM", failure: {} }] });
+    assert.match(mixedTimes.parts[0].head, /7:13:05 AM \(2 calls at the same displayed second.*7:14:00 AM \(3 calls\)$/);
     assert.match(noId.parts[0].line, /\(no HTTP status or Work IQ request ID recorded\)/, "N3: that no request ID was recorded is said once, in the line");
     assert.match(noId.parts[0].nextStep, /For support, give the card's link and the time the call failed\.$/);
     assert.doesNotMatch(noId.parts[0].nextStep, /recorded/, "and not again in the step");

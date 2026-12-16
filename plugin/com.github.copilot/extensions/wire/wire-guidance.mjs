@@ -2463,8 +2463,9 @@ function failureAnswer(result, reading, suggestions, overview = false) {
             const own = (result.calls ?? []).filter(item => entry.toolCallIds?.includes(item.toolCallId));
             const times = failureTimes(own.sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))));
             const count = entry.toolCallIds?.length ?? own.length;
+            const showTotal = count > 1 && (times.length !== 1 || own.length !== count);
             const copilot = own.map(item => item.copilotFacts?.plain?.copilotFailure ?? null);
-            return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${count > 1 ? ` (${count} calls)` : ""}`,
+            return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${showTotal ? ` (${count} calls)` : ""}`,
                 recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
                 count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };
