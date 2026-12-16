@@ -267,8 +267,9 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         change: baseline && totals ? tenth(totals.successPercent - baseline.successPercent) : null,
         problems: problem && problem.eligible ? { interactions: problem.interactions ?? problem.count, of: problem.eligible,
             phrase: phrase(problem.interactions ?? problem.count, problem.eligible, "interactions") } : null,
-        // What happened after a problem, only when there was one (WIRE's phrases have no percentage when nothing failed).
-        after: problem?.interactions ? { followUp: patterns.afterProblems?.followUpInRequest ?? null, completedLater: patterns.afterProblems?.sameCallCompletedLater ?? null } : {},
+        // What happened after a problem, only when there was one (WIRE's phrases have no percentage when nothing failed). Counted over the
+        // interactions with a failed call, the same ones the problem card beside it counts, not every problem kind.
+        after: problem?.interactions ? { followUp: failedKinds.afterProblems?.followUpInRequest ?? null, completedLater: failedKinds.afterProblems?.sameCallCompletedLater ?? null } : {},
         services, tools,
         kindLabels: Object.fromEntries((patterns.byKind ?? []).map(kind => [kind.kind, kind.label])),
         // The kinds of failure, built from the same failure groups the cards list, so a card's count always equals its errors.

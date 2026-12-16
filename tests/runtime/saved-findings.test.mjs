@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { saveFindingsDeck } from "../../plugin/skills/wire-findings-deck/deck/save.mjs";
@@ -82,6 +82,38 @@ test("a direct theme copy keeps the dates that were saved even after the calenda
     assert.notEqual(copy.canvasInput.deck, first.canvasInput.deck);
     assert.match(await readFile(first.file, "utf8"), /Last month · Mar 1 to Mar 31, 2026 · Honolulu time/);
     assert.match(await readFile(copy.file, "utf8"), /layout \d+, dark.*Mar 1 to Mar 31, 2026/s);
+    // Asking again for a theme this deck is already saved in points to that file and writes nothing.
+    const files = async () => (await readdir(folder)).sort();
+    const before = await files();
+    const again = await save(3, "Can I get a dark copy too?", { theme: "dark" }, "2026-05-01T12:01:00Z");
+    assert.equal(again.saved, false);
+    assert.equal(again.answerBlock, `No new deck saved: the dark copy of this deck is already saved, at ${copy.file}. Open that file instead. To save another deck, ask for a new one.`);
+    assert.deepEqual(await files(), before);
+    const light = createDeckConsent();
+    await light.save({ input: { period: "last month" }, turn: () => 1, said: () => "Make a findings deck for last month.",
+        write: params => saveFindingsDeck(evidence, params, { directory: () => folder, now: () => new Date("2026-05-01T13:00:00Z") }) });
+    const same = await light.save({ input: { theme: "light" }, turn: () => 2, said: () => "Can I get a light version too?", write: async () => assert.fail("no second light file") });
+    assert.match(same.answerBlock, /^No new deck saved: the light copy of this deck is already saved, at .*\.html\./);
+});
+
+test("the overview's follow-up figures count the same interactions with a failed call as the problem card beside them", async t => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), "wire-glance-"));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const period = { from: "2026-04-01", to: "2026-04-30", timeZone: "UTC" };
+    // Every problem kind (failed, no result) covers 5 interactions; failed calls alone 3, as the Trends problem measure counts.
+    const after = of => ({ followUpInRequest: `${of === 3 ? "33.3% (1" : "40% (2"} of ${of} interactions)`, sameCallCompletedLater: `${of === 3 ? "0% (0" : "20% (1"} of ${of} interactions)` });
+    const evidence = {
+        queryPeriod: async ({ from }) => from === period.from ? { period, totals: { calls: 10, succeeded: 7, failed: 3 } } : { period: { ...period, from }, totals: { calls: 0 } },
+        findFailures: async () => ({ period, groups: [{ tool: "workiq-fetch", operation: "/me/messages", kind: "access", count: 3, when: "Apr 2", codes: ["Denied"], message: "Refused." }] }),
+        evalPatterns: async ({ kind }) => ({ period, patterns: [], afterProblems: after(kind === "failed" ? 3 : 5) }),
+        trendsPeriod: async () => ({ period, totals: { interactions: 10 }, measures: { problems: { overall: [{ interactions: 3, eligible: 10 }] } } }),
+    };
+    const result = await saveFindingsDeck(evidence, period, { directory: () => folder, now: () => new Date("2026-04-30T12:00:00Z") });
+    const glance = (await readFile(result.file, "utf8")).split('id="slide-2"')[1].split("</section>")[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    assert.match(glance, /\(3 of 10 interactions\)/);
+    assert.match(glance, /\(1 of 3 interactions with a problem\)/);
+    assert.match(glance, /completed in 0% \(0 of 3\)/);
+    assert.doesNotMatch(glance, /of 5\b/);
 });
 
 test("only the requested themes are saved once, with the same dates and recommendations", async () => {

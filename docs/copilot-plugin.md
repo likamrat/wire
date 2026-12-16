@@ -424,7 +424,9 @@ Ask for a findings deck directly in the chat. The agent saves an HTML file
 in `Documents\WIRE decks`. The default is a light deck for the last 30
 days. To get two files, ask for **light and dark** in the same request.
 Or ask "Can I get a light copy too?" in your next message after a dark
-deck is saved. The copy keeps the same dates and options.
+deck is saved. The copy keeps the same dates and options. Asking again for
+a theme that deck is already saved in gives you that file's location
+instead of another copy.
 
 - It covers what held up, every kind of failure, when failures clustered and
   the weakest services. **The bad** shows each error whole, as WIRE recorded
