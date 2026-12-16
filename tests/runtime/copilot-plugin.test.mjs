@@ -2714,7 +2714,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     const agentFile = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     const page = (await readReference({ name: "answer-rules" })).text;
     assert.ok(Buffer.byteLength(page) < 20 * 1024 && page.includes(SHARED_RULES));
-    for (const rule of ["One query, then stop", "A WIRE tool isn't available", "Use the same evidence in the closing", "A record keeps its kind"]) {
+    for (const rule of ["One query, then stop", "A WIRE tool isn't available", "Use the same evidence in the closing", "A record keeps its kind", "Say what was asked"]) {
         assert.ok(SHARED_RULES.includes(`**${rule}`), rule);
         assert.ok(!agentFile.includes(`**${rule}`), `the WIRE agent's instructions keep no second copy: ${rule}`);
     }
