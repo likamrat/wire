@@ -12,7 +12,7 @@ import { askPrompts, createAgentHandoff, validateAsk } from "../../plugin/com.gi
 import { createLauncher, portListening } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
-import { createCurrentView } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
+import { createCurrentView, createViewReceipts } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
 import { createHiddenCards } from "../../plugin/com.github.copilot/extensions/wire/wire-hidden.mjs";
 import { createInteropFetch, createWireFetch, isWsl } from "../../plugin/com.github.copilot/extensions/wire/wire-transport.mjs";
 
@@ -3331,6 +3331,38 @@ test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this c
     assert.equal(seen.focused.record, BOOKMARK);
     assert.match(seen.note, /open in the WIRE reader/);
     assert.deepEqual(read.at(-1), [BOOKMARK, third]);
+});
+
+test("each chat's panel leaves a receipt of the card it shows, readable before anyone asks", async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-view-receipts-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const stale = path.join(directory, "current-view", "older-chat.json");
+    await mkdir(path.dirname(stale), { recursive: true });
+    await writeFile(stale, "{}");
+    await utimes(stale, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z"));
+    let clock = Date.parse("2026-12-16T10:00:00Z");
+    const now = () => new Date(clock);
+    const view = createCurrentView({ evidence: { cards: async records => records.map(record => ({ record, problems: 0 })) },
+        findWire: async () => null, now, receipt: createViewReceipts({ directory, chat: () => "chat-a", now }) });
+    const saved = () => JSON.parse(readFileSync(path.join(directory, "current-view", "chat-a.json"), "utf8"));
+    view.update(`/request?record=${BOOKMARK}`, BOOKMARK, { cards: [BOOKMARK] });
+    assert.deepEqual(saved(), { version: 1, chat: "chat-a", view: `/request?record=${BOOKMARK}`, record: BOOKMARK, focused: BOOKMARK,
+        cards: [BOOKMARK], listed: [], since: "2026-12-16T10:00:00.000Z", at: "2026-12-16T10:00:00.000Z" });
+    assert.equal(existsSync(stale), false, "a chat not reported for a week loses its receipt");
+    // Scrolling the same card keeps when it was first shown; another card starts again.
+    clock += 5000;
+    view.update(`/request?record=${BOOKMARK}`, BOOKMARK, { cards: [] });
+    assert.deepEqual([saved().since, saved().at], ["2026-12-16T10:00:00.000Z", "2026-12-16T10:00:05.000Z"]);
+    assert.equal((await view.describe()).shownSince, "2026-12-16T10:00:00.000Z");
+    const other = BOOKMARK.replace(/.$/, "1");
+    clock += 5000;
+    view.update("/", null, { cards: [other], focused: other });
+    assert.deepEqual([saved().record, saved().focused, saved().since], [null, other, "2026-12-16T10:00:10.000Z"]);
+    // Without a chat identity or data folder nothing is written, and the answer still works.
+    const unnamed = createCurrentView({ evidence: { cards: async () => [] }, findWire: async () => null,
+        receipt: createViewReceipts({ directory, chat: () => "../escape" }) });
+    unnamed.update("/", null, {});
+    assert.deepEqual((await readdir(path.join(directory, "current-view"))).sort(), ["chat-a.json"]);
 });
 
 test("an Analyze series runs over the whole period asked, not only to the last bucket with calls", async () => {

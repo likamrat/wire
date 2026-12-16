@@ -4,7 +4,7 @@ import { DEFAULT_WIRE_PORT, probePort, wireOrigin } from "./wire-runtime.mjs";
 import { createPanelServer } from "./panel.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, WireToolError } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
-import { createCurrentView } from "./wire-current-view.mjs";
+import { createCurrentView, createViewReceipts } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createFindWire, createLauncher, localAppData, startFailure, withNextStep, wslInstalled } from "./wire-launcher.mjs";
 import { locateWire } from "./wire-locate.mjs";
@@ -109,7 +109,7 @@ async function firstRunNote() {
 const hiddenCards = createHiddenCards();
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
-const currentView = createCurrentView({ evidence, findWire, hiddenCards });
+const currentView = createCurrentView({ evidence, findWire, hiddenCards, receipt: createViewReceipts({ chat: () => session?.sessionId }) });
 const completion = createCompletionGuard();
 const deckConsent = createDeckConsent();
 // Set when this plugin runs from a local copy, which Update can't reach (wire-plugin-source.mjs).
