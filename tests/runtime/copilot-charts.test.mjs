@@ -536,18 +536,31 @@ test("asked when a past period's failed calls were tried again, each one gives i
         const result = await toolResult("wire_eval_patterns", options, () => source.evalPatterns(options));
         return { ready: result.textResultForLlm.split(DATA_MARK)[0], data: resultData(result.textResultForLlm) };
     };
-    for (const words of ["Last week, were any of my failed Work IQ calls tried again afterwards?", "When was it tried again, and did it work?"]) {
+    // A whether or how-often question keeps the short finding, even when a repeat came after the period or the question opens with
+    // a conditional "When" (the I16 wording).
+    for (const words of ["Last week, were any of my failed Work IQ calls tried again afterwards?",
+        "When a Work IQ call failed last week, how often was the same call tried again, and did it work the second time?"]) {
         const { ready, data } = await ask(words);
         assert.match(ready, /50% \(1 of 2 failed calls\) were tried again/, words);
+        assert.match(ready, /After the period:\*\* 100% \(1 of 1\) of the repeated calls were first tried again after it, read through Dec 16\./, words);
+        assert.doesNotMatch(ready, /Each failed call:|failed Dec 9|Dec 15, 9:30/, words);
+        assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
+    }
+    // Asked when: the finding, then each failed call's own repeat time and outcome, then the uncertainty.
+    for (const words of ["When was it tried again, and did it work?"]) {
+        const { ready, data } = await ask(words);
+        assert.match(ready, /50% \(1 of 2 failed calls\) were tried again[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
         assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM, after the period asked about; the first repeat completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
-        assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb/, "a later call in chat C isn't chat B's repeat");
+        assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*Any later completion/, "a later call in chat C isn't chat B's repeat");
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
     }
     // Inside a period running to today, the repeat time is given only when asked when, and with no "after the period".
     const inside = await ask("When was it tried again, and did it work?", { days: 30 });
     assert.match(inside.ready, /failed Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM; the first repeat completed\./);
     assert.doesNotMatch(inside.ready, /after the period/);
-    assert.doesNotMatch((await ask("Were any of my failed Work IQ calls tried again?", { days: 30 })).ready, /Each failed call:/);
+    for (const words of ["Were any of my failed Work IQ calls tried again?",
+        "When a Work IQ call failed in the last 30 days, how often was the same call tried again, and did it work the second time?"])
+        assert.doesNotMatch((await ask(words, { days: 30 })).ready, /Each failed call:|failed Dec 9/, words);
 });
 
 test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {

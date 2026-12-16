@@ -1485,9 +1485,11 @@ const guides = {
         if (result.afterFailedCalls) {
             const scope = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}`;
             const { finding, detail, opening } = failedCallReading(result.afterFailedCalls, scope, result.retrySummary);
-            // Asked when, or with a repeat after the period: each failed call's own repeat time and outcome, after the shares.
-            const each = (input.repeatTimesAsked || result.afterFailedCalls.afterPeriod) && repeatLines(result.afterFailedCalls);
-            return { finding, opening: each ? `${opening}\n\n${each}` : opening, reading: { interpretation: detail, alternatives: [] },
+            // Asked when it was tried again: each failed call's own repeat time and outcome, right after the finding and before its
+            // uncertainty. A how-often or whether question keeps the short finding.
+            const each = input.repeatTimesAsked && repeatLines(result.afterFailedCalls);
+            const lead = opening.split("\n\n")[0];
+            return { finding, opening: each ? [lead, each, opening.slice(lead.length).trim()].filter(Boolean).join("\n\n") : opening, reading: { interpretation: detail, alternatives: [] },
                 suggestions: [] };
         }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;

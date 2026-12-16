@@ -85,6 +85,9 @@ const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|la
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
 const ONE_INCIDENT = /\b(?:this|that|the|my|one) (?:failed )?(?:work ?iq |workiq-[\w-]+ )?(?:call|failure|operation|request)\b/i;
+// A question about when a repeat happened: "when" asking a question (when was/did …), or "what time" / "which day". Never a
+// "when" that opens a condition ("When a call failed …").
+const REPEAT_TIMES = /\bwhen (?:was|were|did|is|are|has|have|had)\b|\bwhat time\b|\bwhich (?:day|date|time)s?\b|\bon what (?:day|date)\b/i;
 const MEASURES = /\b(?:rates?|percent(?:age)?s?|shares?|proportions?|how (?:many|often|frequently)|counts?|charts?|plots?|graphs?|compar\w*|versus|vs)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const TOO_FEW_CALLS = 5;
@@ -133,8 +136,9 @@ export function calendarWeek(name, input, words, evidence) {
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b|\b(?:next matching|repeated) calls?\b|\bcalls?\b[^.?!]*\b(?:repeated|ran again|called again)\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
-    // Asked when a call was tried again: every failed call's own repeat time and outcome, even with no word about the failure itself.
-    if (name === "wire_eval_patterns" && input.retryAsked && /\b(?:when|what time|which (?:day|date)s?)\b/i.test(words ?? "")) input = { ...input, repeatTimesAsked: true, ...(!input.kind && { kind: "failed" }) };
+    // Asked when a call was tried again ("When was it tried again?", "What time…"): every failed call's own repeat time and outcome.
+    // "When" opening a condition ("When a call failed, how often…") asks how often, never for times.
+    if (name === "wire_eval_patterns" && input.retryAsked && REPEAT_TIMES.test(words ?? "")) input = { ...input, repeatTimesAsked: true, ...(!input.kind && { kind: "failed" }) };
     if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
     if (name === "wire_eval_patterns" && words && !input.kind) {
         const empty = /\bempty (?:read|result|response|answer)s?\b|\bno items\b/i.test(words);
