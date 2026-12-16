@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { addedSources, firstUsageDays, previousCall, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
+import { addedSources, firstUsageDays, previousCall, recordedUsage, usageMembers, usageSummary, usageQuestionGroups, withRecordedTrims } from "../../lib/interaction-usage.mjs";
+import { tokenLinesOf } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
 import { journalPreviousCall, modelRequestKey, previousCallAt, previousCallReading, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
@@ -589,7 +590,7 @@ test("a prompt's input is what its exchange brought into the conversation, the s
     for (const calls of [warm, cold]) {
         const p = recordedUsage(calls, { input:10000 }).prompt;
         assert.equal(p.input, 234 + 500 + 80, "Re-read or re-sent conversation, setup and Copilot's own replies aren't counted");
-        assert.deepEqual([p.first, p.work, p.own, p.condensed], [234, 580, 50, [{ from:10774, to:300 }]]);
+        assert.deepEqual([p.first, p.work, p.own, p.condensed], [234, 580, 50, [{ from:10774, to:300, after:at(2), at:at(3) }]]);
     }
     assert.equal(recordedUsage(cold, { input:10000 }).prompt.resent, 10000, "A cache miss resends what came before; that's named, not counted");
     assert.equal(recordedUsage(warm, { input:10000 }).prompt.resent, 0, "Re-read from the cache isn't sent again");
@@ -598,7 +599,7 @@ test("a prompt's input is what its exchange brought into the conversation, the s
     assert.deepEqual([unknown.input, unknown.reason, unknown.resent, unknown.work], [null, "no-call-before", 10234, 580],
         "A first call that sent everything again, with no earlier call on record, can't be separated");
     const shrunk = recordedUsage(cold, { input:50000 }).prompt;
-    assert.deepEqual([shrunk.input, shrunk.basis, shrunk.first, shrunk.resent, shrunk.condensed[0]], [580, "condensed", 0, 0, { from:50000, to:10234 }],
+    assert.deepEqual([shrunk.input, shrunk.basis, shrunk.first, shrunk.resent, shrunk.condensed[0]], [580, "condensed", 0, 0, { from:50000, to:10234, after:null, at:at(1) }],
         "A conversation condensed before the prompt adds nothing; what came in after it is counted");
     const start = recordedUsage(cold, { input:0, chatStart:true }).prompt;
     assert.deepEqual([start.input, start.basis, start.first], [10234 + 580, "chat-start", 10234],
@@ -631,6 +632,21 @@ test("a charge with no input isn't compared, and each smaller call is named on i
     assert.ok(said.includes(`2 requests were smaller than the one before each (${n(273946)} to ${n(268133)} and ${n(291723)} to ${n(285051)} tokens)`), said);
     assert.match(said, /condensed the conversation or sent separate requests, and the records don't say which\. They add nothing\. If they were separate/);
     assert.doesNotMatch(said, new RegExp(`from ${n(273946)} to ${n(285051)}`));
+    // A smaller call that Copilot's recorded history trim explains is named as that trim in the reader and the WIRE agent; the other stays open.
+    const trims = at => ({ version:1, complete:true, events:[{ eventId:"t", at, kind:"compaction", scope:"main" }] });
+    const placed = withRecordedTrims(mixed, trims("2026-12-02T00:00:04.500Z"));
+    assert.deepEqual(placed.prompt.condensed.map(c => c.trim?.at ?? null), [null, "2026-12-02T00:00:04.500Z"]);
+    assert.ok(withRecordedTrims(mixed, trims("2026-12-02T00:00:03.500Z")).prompt.condensed.every(c => !c.trim), "a trim before the larger call explains nothing");
+    assert.equal(withRecordedTrims(mixed, { version:1, complete:true, events:[{ eventId:"t", at:"2026-12-02T00:00:04.500Z", kind:"compaction", scope:"sub-agent" }] }), mixed);
+    texts.length = 0;
+    createUsageReading({ addedSources }).usageReading((tag, cls, text) => node(text), node(), { usage:placed, toolCalls:[] }, () => "4:00:04 PM", () => "");
+    const placedSaid = texts.join(" ");
+    const trimSentence = `One request was smaller than the one before it (${n(291723)} to ${n(285051)} tokens) because Copilot summarized the chat history between them. It adds nothing.`;
+    const openSentence = `Another request was smaller than the one before it (${n(273946)} to ${n(268133)} tokens): Copilot condensed the conversation or sent a separate request, and the records don't say which. It adds nothing.`;
+    assert.ok(placedSaid.includes(trimSentence) && placedSaid.includes(openSentence), placedSaid);
+    const agentSaid = tokenLinesOf({ usage:placed, toolCalls:[] });
+    assert.ok(agentSaid.includes(trimSentence) && agentSaid.includes(openSentence), agentSaid);
+    assert.match(tokenLinesOf({ usage:mixed, toolCalls:[] }), /2 requests were smaller than the one before each .*: Copilot condensed the conversation or sent separate requests, and the records don't say which\./);
     assert.equal(recordedUsage([call(1, 239297, 1), call(2, 71933, 1)], { input:200000 }).prompt.afterSmaller, 0,
         "Nothing counted after a last smaller call, so no repeat to warn about");
 });

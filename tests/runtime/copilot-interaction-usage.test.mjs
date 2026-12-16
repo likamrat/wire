@@ -426,6 +426,35 @@ test("a selected card's added input, grouped results and output match the reader
     assert.equal(calendarWeek("wire_trends", { measures: ["usage"] }, "Show input and output tokens this month.").tokenSplit, true);
 });
 
+test("a smaller model request that a recorded history trim explains is named as that trim in the reader and the agent", async t => {
+    const trimmed = fixture("trimmed"), older = fixture("older");
+    for (const record of [trimmed, older]) {
+        record.usageBaseline = { input: 8400, at: "2026-10-01T08:59:00Z" };
+        record.usageCalls = [step(1, 14720, 134, 8400), step(2, 15980, 200, 14720), { ...step(3, 2300, 90), answer: true }];
+    }
+    // Copilot recorded a successful main-chat summary between the second and third model requests; the older copy kept no run facts.
+    trimmed.runFacts = { version: 1, seenFromPrompt: true, gaps: false, closedBy: null, closedAt: null, lastWorkAt: null, omittedEvents: 0,
+        events: [{ eventId: "trim", at: "2026-10-01T09:00:02.500Z", kind: "compaction", scope: "main", success: true, preTokens: 16000, postTokens: 2200 }] };
+    const { context } = await privateFixture(t, [trimmed, older]);
+    const snapshot = await currentStatePayload(context);
+    const said = card => {
+        const texts = [], node = text => {
+            texts.push(text ?? "");
+            return { dataset: {}, classList: { add() {} }, append() {}, insertRow: () => node(), createTHead: () => node(), createTBody: () => node() };
+        };
+        createUsageReading({ addedSources }).usageReading((tag, cls, text) => node(text), node(), card, String, () => "");
+        return texts;
+    };
+    for (const [record, sentence] of [
+        [trimmed, "One request was smaller than the one before it (15,980 to 2,300 tokens) because Copilot summarized the chat history between them. It adds nothing."],
+        [older, "One request was smaller than the one before it (15,980 to 2,300 tokens): Copilot condensed the conversation or sent a separate request, and the records don't say which. It adds nothing."]]) {
+        const card = snapshot.scenarios.find(scenario => scenario.scenarioId === record.scenarioId);
+        assert.ok(said(card).includes(sentence), `reader says: ${sentence}`);
+        const result = await readCard(snapshot)(question, { record: card.interactionBookmark });
+        assert.ok(result.guided.tokenLines.split("\n").includes(sentence), `agent says the same: ${result.guided.tokenLines}`);
+    }
+});
+
 test("previousOf carries only the token topic, never the current card's amounts", async () => {
     const about = manifest.tools.find(tool => tool.name === "wire_get_interaction").parameters.properties.about;
     assert.ok(about.items.enum.includes("tokens"));

@@ -658,7 +658,7 @@ function modelUsageOf(usage, names) {
     })) };
 }
 // Use only the drawer's verified figures. A change in input is neither the size of the result text nor a charge per tool call.
-function tokenLinesOf(scenario) {
+export function tokenLinesOf(scenario) {
     const { usage, usageSources, usageGap, usageProgress, usageUnfinished } = scenario;
     if (!usage) {
         const reason = ["writing", "seen"].includes(usageProgress?.state) ? "WIRE hasn't verified the end of this response."
@@ -693,8 +693,24 @@ function tokenLinesOf(scenario) {
         condensed: "The first request was smaller than the one before this prompt. WIRE counted growth after that first request.",
         cache: "WIRE counted what Copilot didn't already have cached.",
     }[p.basis] ?? "WIRE measured growth since the last model request before this prompt.");
-    if (p?.condensed?.length) lines.push("A smaller model request added nothing. The record doesn't distinguish condensed context from a separate request."
-        + (p.afterSmaller ? " Some later growth may repeat earlier context." : ""));
+    // Each smaller request in the reader's words: one Copilot's recorded history trim explains is named as that trim; the others
+    // leave a separate request open.
+    if (p?.condensed?.length) {
+        const list = items => new Intl.ListFormat("en", { type: "conjunction" }).format([...items.slice(0, 3).map(c => `${n(c.from)} to ${n(c.to)}`),
+            ...(items.length > 3 ? [`${n(items.length - 3)} more`] : [])]);
+        const trimmed = p.condensed.filter(c => c.trim), open = p.condensed.filter(c => !c.trim);
+        if (trimmed.length) {
+            const one = trimmed.length === 1;
+            lines.push(`${one ? "One request was" : `${n(trimmed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${list(trimmed)} tokens) because Copilot ${
+                one ? `${trimmed[0].trim.kind === "truncation" ? "truncated" : "summarized"} the chat history between them` : "trimmed the chat history before each"}. ${one ? "It adds" : "They add"} nothing.`);
+        }
+        if (open.length) {
+            const one = open.length === 1;
+            lines.push(`${one ? `${trimmed.length ? "Another" : "One"} request was` : `${n(open.length)} ${trimmed.length ? "other " : ""}requests were`} smaller than the one before ${one ? "it" : "each"} (${
+                list(open)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
+                one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+        }
+    }
     if (p?.reread != null) lines.push(`Re-read from cache: ${tokens(p.reread)}, not added input.`);
     else if (p) lines.push("Re-read context: no separate count available.");
     if (p?.input != null && p.resent) lines.push(`Re-sent context: ${tokens(p.resent)}, not added input.`);

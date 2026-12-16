@@ -158,12 +158,23 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             const notCounted = [];
             if (p.input != null && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);
             if (p.condensed.length) {
-                // Each shrink on its own: joining the first one's start to the last one's end can read as growth.
-                const one = p.condensed.length === 1, steps = p.condensed.slice(0, 3).map(c => `${number(c.from)} to ${number(c.to)}`);
-                if (p.condensed.length > 3) steps.push(`${number(p.condensed.length - 3)} more`);
-                notCounted.push(`${one ? "One request was" : `${number(p.condensed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${
-                    new Intl.ListFormat("en", { type: "conjunction" }).format(steps)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
-                    one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+                // Each shrink on its own: joining the first one's start to the last one's end can read as growth. A shrink Copilot's
+                // own recorded history trim explains is named as that trim; only the others leave open a separate request.
+                const list = items => { const steps = items.slice(0, 3).map(c => `${number(c.from)} to ${number(c.to)}`);
+                    if (items.length > 3) steps.push(`${number(items.length - 3)} more`);
+                    return new Intl.ListFormat("en", { type: "conjunction" }).format(steps); };
+                const trimmed = p.condensed.filter(c => c.trim), open = p.condensed.filter(c => !c.trim);
+                if (trimmed.length) {
+                    const one = trimmed.length === 1, how = c => c.trim.kind === "truncation" ? "truncated" : "summarized";
+                    notCounted.push(`${one ? "One request was" : `${number(trimmed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${list(trimmed)} tokens) because Copilot ${
+                        one ? `${how(trimmed[0])} the chat history between them` : "trimmed the chat history before each"}. ${one ? "It adds" : "They add"} nothing.`);
+                }
+                if (open.length) {
+                    const one = open.length === 1;
+                    notCounted.push(`${one ? `${trimmed.length ? "Another" : "One"} request was` : `${number(open.length)} ${trimmed.length ? "other " : ""}requests were`} smaller than the one before ${one ? "it" : "each"} (${
+                        list(open)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
+                        one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+                }
             }
             if (p.own) notCounted.push(`Copilot's own replies, read again by its later calls: ${tokens(p.own)}. They're counted once, in Output.`);
             if (p.reread !== null) notCounted.push(n === 1 ? `Copilot also re-read ${tokens(p.reread)} it had already processed. Those aren't counted.`

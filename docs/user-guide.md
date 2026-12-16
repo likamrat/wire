@@ -589,7 +589,9 @@ fetched, its row adds **Follows**: a link to the earlier call, then one of:
 
 A second line can say that an earlier result went to a file or that Copilot
 trimmed the chat history between the linked call's end and this call's start.
-Neither tells you why Copilot asked again.
+A trim while the linked call was still running isn't counted as between them,
+and when that call's finish time is missing WIRE says it can't place the trim.
+None of these tells you why Copilot asked again.
 
 **Next page** in **Call details** says whether that call's own result pointed
 to another page. **Next page unknown** means WIRE couldn't read it, for example
@@ -663,9 +665,10 @@ it, starting from the last call before your prompt.
 - **Not counted:** the conversation each call re-reads, setup or conversation
   sent again when Copilot's cache expired, and Copilot's own replies read by
   its next call (they're in **Output**). A call smaller than the one before it
-  adds nothing: Copilot condensed the conversation or sent a separate request,
-  and the records don't say which. A call with no recorded input isn't
-  compared.
+  adds nothing. When Copilot recorded a history trim between the two, WIRE
+  names that trim. Otherwise Copilot condensed the conversation or sent a
+  separate request, and the records don't say which. A call with no recorded
+  input isn't compared.
 
 A chat's first prompt includes Copilot's setup once. WIRE shows the final
 answer separately only when it can tell which call wrote it.
