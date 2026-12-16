@@ -83,6 +83,23 @@ const codesBefore = (item, recorded) => { const text = String(recorded ?? "");
     return parts.length ? `${parts.join(", ")}, ` : ""; };
 // The same, as a sentence for a note next to WIRE's summary of the call; nothing when the source supplied no text.
 export const notKeptNote = phrase => phrase && phrase !== "no message recorded" ? `${phrase[0].toUpperCase()}${phrase.slice(1)}.` : null;
+// What one call's returned entries recorded, each with its own status: an entry's 404 or message is that entry's, never the
+// call's, and a kept entry message isn't denied by the call's own missing text.
+const ENTRY_CAP = 4;
+const entryMessage = diagnostic => diagnostic && ["recorded", "redacted"].includes(diagnostic.status) && typeof diagnostic.message === "string" ? diagnostic.message : null;
+function returnedEntries(call) {
+    const entries = Array.isArray(call?.returnedEntries) ? call.returnedEntries.filter(Boolean) : [];
+    if (!entries.length) return null;
+    const one = entry => {
+        const diagnostic = entry.diagnostic, message = entryMessage(diagnostic), code = entry.errorCode ?? diagnostic?.code;
+        return [entry.httpStatus == null ? "no HTTP status recorded" : `HTTP ${entry.httpStatus}`, code && `code ${code}`,
+            Number.isInteger(diagnostic?.httpStatus) && diagnostic.httpStatus !== entry.httpStatus && `its message says HTTP ${diagnostic.httpStatus}`,
+            message ? `"${message}"${diagnostic.status === "redacted" ? " (identifying details hidden)" : ""}` : NOT_KEPT[diagnostic?.status]].filter(Boolean).join(", ");
+    };
+    const listed = entries.slice(0, ENTRY_CAP).map(one), more = entries.length - listed.length;
+    return { text: `It returned ${entries.length === 1 ? "1 entry, with its own status" : `${entries.length} entries, each with its own status`}, not the call's: ${listed.join("; ")}${more ? `; and ${more} more` : ""}.`,
+        messageKept: entries.some(entry => entryMessage(entry.diagnostic)) };
+}
 
 // "The last N days" can also mean the previous calendar week or month; offer it when the request was a rolling 7 or 30 days.
 function calendarWeek(input, period, ask) {
@@ -203,7 +220,7 @@ const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpr
     + "End with `nextBlock` as written and no sentence of your own about it.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it means, starting from WIRE's kind of failure for it (its `kindTitle`) as given: never another reading of the error text that contradicts it, and anything further labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\", \"your prompt\" or whose side failed; when the evidence doesn't say why, say so); "
-    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`), never hedged on an identifier WIRE didn't record (no \"the request ID, if available\"); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell. A group here without its error or link is looked up (its tool and date) first; never say what a result left out.";
+    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); a returned entry's HTTP status or code belongs to that entry, never to the call (\"no call HTTP status recorded\" stays that: never \"the call got HTTP 404\"); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`), never hedged on an identifier WIRE didn't record (no \"the request ID, if available\"); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell. A group here without its error or link is looked up (its tool and date) first; never say what a result left out.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
     + "Only when the user asks about input, output or cache: give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
@@ -617,10 +634,16 @@ function copilotAnswer(input, result) {
     if (asked.has("file") && f.kept.count && sf.count && sf.meaning && !yes) parts.push(sf.meaning);
     if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${pct(item.count, sf.count)}% (${item.count} of ${sf.count})`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
-        ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`] : []),
+        ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`,
+            // A file's size is the whole result, never what stayed in the chat or how full the chat was.
+            sf.inChat ? `Those sizes are the full results in the files. The text those calls left in the chat: median ${sf.inChat.median}, largest ${sf.inChat.largest}${sf.inChat.withSize.count < sf.count ? ` (measured for ${sf.inChat.withSize.text} of them)` : ""}.`
+                : sf.inChat === null ? "Those sizes are the full results in the files; WIRE didn't measure the text those calls left in the chat."
+                : "Those sizes are the full results in the files, not text in the chat."] : []),
         ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
             ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
         yes && sf.meaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** ${unknownFiles ? `0 confirmed among ${sf.of} calls` : `none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details`}.`);
+    if (asked.has("file") && !asked.has("context") && f.kept.count && sf?.count && fl?.measured?.count) parts.push(`How full the chat was is a separate reading: median ${fl.median}, highest ${fl.highest} when a call finished`
+        + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + ".");
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
         + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + "."
         : "**How full the chat was:** Copilot recorded it for none of these calls.");
@@ -706,6 +729,18 @@ function callSequence(calls, includeEntries) {
 
 function endingLines(lines) {
     return lines?.split(/\n(?=- )/).filter(line => /^- (How it (ended|ran)|Who ended it|Copilot chat errors|Copilot warnings|Sub-agents that didn't finish):/.test(line)).join("\n");
+}
+const endingWithCalls = result => { const lines = endingLines(result.runLines); return lines && [lines, callsEndedLine(result.calls)].filter(Boolean).join("\n"); };
+// How a request ended accounts for its Work IQ calls too: none failed is said, never left for the reader to assume.
+function callsEndedLine(calls) {
+    if (!Array.isArray(calls)) return null;
+    if (!calls.length) return "- Work IQ tool calls in this request: none recorded";
+    const share = n => `${pct(n, calls.length)}% (${n} of ${calls.length})`;
+    const count = outcome => calls.filter(call => call?.outcome === outcome).length;
+    const other = { partial: "partly completed", transport: "not delivered", unknown: "with no result recorded" };
+    const rest = calls.length - count("success") - count("failure") - Object.keys(other).reduce((n, key) => n + count(key), 0);
+    return `- Work IQ tool calls in this request: ${[`${share(count("success"))} completed`, count("failure") ? `${share(count("failure"))} failed` : "none failed",
+        ...Object.entries(other).filter(([key]) => count(key)).map(([key, words]) => `${share(count(key))} ${words}`), rest && `${share(rest)} with another outcome`].filter(Boolean).join("; ")}`;
 }
 
 function failedCallReading(counts, scope) {
@@ -1230,7 +1265,7 @@ const guides = {
         const details = cardDetails(input);
         const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, details,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
-        const ending = input.endingAsked && endingLines(result.runLines);
+        const ending = input.endingAsked && endingWithCalls(result);
         const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked || ending);
         const failureContext = context && callContext(result, failed);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
@@ -2549,8 +2584,12 @@ function failureAnswer(result, reading, suggestions, overview = false) {
             const count = entry.toolCallIds?.length ?? own.length;
             const showTotal = count > 1 && (times.length !== 1 || own.length !== count);
             const copilot = own.map(item => item.copilotFacts?.plain?.copilotFailure ?? null);
+            // One call's entries are said beside it; a group's entries would mix calls, so they stay on each card.
+            const entries = own.length === 1 && count === 1 ? returnedEntries(own[0]) : null;
+            const callText = entries?.messageKept && noMessage ? noMessage.replace(/the error text/, "the call's own error text") : noMessage;
             return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${showTotal ? ` (${count} calls)` : ""}`,
-                recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
+                recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(callText, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
+                entries: entries?.text ?? null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
                 count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };
         }));
@@ -2574,12 +2613,12 @@ function failureAnswer(result, reading, suggestions, overview = false) {
         if (compact) {
             const missing = unrecordedOf(item);
             return "- " + [`**${item.head}**`, item.share?.replace(/ of failures$/, ""), item.kindTitle, item.copilotFailure,
-                recorded + (missing ? ` (${missing})` : ""), /^\d+: /.test(item.request) ? `Request ${item.request}` : item.request, item.failedAt && `Failed ${item.failedAt}`,
+                recorded + (missing ? ` (${missing})` : ""), item.entries, /^\d+: /.test(item.request) ? `Request ${item.request}` : item.request, item.failedAt && `Failed ${item.failedAt}`,
                 item.modelSplit, item.meaning, item.inRequest, item.history, briefStep(item) + supportIds(item) + (item.link ? ` [Open in WIRE](${item.link})` : "")]
                 .filter(Boolean).join(" · ");
         }
         return `- **${item.head}**${item.share ? ` · ${item.share}` : ""}${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.copilotFailure ? ` · ${item.copilotFailure}` : ""} · Recorded: ${recorded}`
-        + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
+        + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.entries ? ` · ${item.entries}` : ""}${item.request ? ` · Request: ${item.request}` : ""}${item.failedAt ? ` · Failed at ${item.failedAt}` : ""}${item.modelSplit ? ` · Each failure and its model: ${item.modelSplit}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""}${item.inRequest ? ` · ${item.inRequest}` : ""}${item.history ? ` · WIRE's history: ${item.history}` : ""}`
         + ` · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`;
     };
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
@@ -2657,7 +2696,7 @@ export function guide(tool, input, result) {
             requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts } = result;
         return { responseType, interactionId, previousOf, recorded, recordedAt, timeZone, evidenceUrl,
             requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts,
-            ...(input.endingAsked && { runEnding: result.runEnding, runLines: endingLines(result.runLines) }),
+            ...(input.endingAsked && { runEnding: result.runEnding, runLines: endingWithCalls(result) }),
             ...(input.elapsedAsked && { responseTiming, opening: elapsedLine(responseTiming) }),
             ...((input.entriesAsked || input.textSizeAsked || input.timingAsked || input.completionAsked || input.resultMetadataAsked
                 || input.modelDetailsAsked || input.usageDetailsAsked) && { calls: (result.calls ?? []).map(call => ({

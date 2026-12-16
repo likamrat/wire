@@ -4014,6 +4014,25 @@ test("a refusal WIRE kept a code for names that code, and says its text wasn't s
     assert.equal(older.parts[0].recorded, "HTTP 404; no message recorded", "a recorded status is kept, and no text is said only when none was supplied");
 });
 
+test("a failed call's line says what each returned entry recorded, apart from the call's own missing status and text", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const message = "Resource '[redacted]' does not exist or one of its queried reference-property objects are not present.";
+    const entry = { toolCallIds: ["c-1"], tool: "workiq-fetch", kind: "not-found", codes: ["Invented_NotFound"], status: null, message: null, messageStatus: "text-excluded" };
+    const call = { toolCallId: "c-1", tool: "workiq-fetch", outcome: "failure", httpStatus: null, started: "Dec 13, 6:05:13 AM", startedAt: "2026-12-13T14:05:13.895Z",
+        failure: { codes: ["Invented_NotFound"], summary: "Recorded error code Invented_NotFound; a returned entry with HTTP 404.", returnedStatuses: [404], message: null, messageStatus: "text-excluded" },
+        returnedEntries: [{ service: null, operation: null, outcome: "success", httpStatus: 200 },
+            { service: null, operation: null, outcome: "failure", httpStatus: 404, errorCode: "Invented_NotFound", diagnostic: { status: "redacted", code: "Invented_NotFound", message } }] };
+    const read = { interactionId: "s-1", request: "\"Who is my skip manager?\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=y", failureFacts: { failures: [entry] }, calls: [call] };
+    const [part] = guide("wire_get_interaction", { failureAsked: true }, read).parts;
+    assert.match(part.line, /\(no call HTTP status[^)]*recorded\).*It returned 2 entries, each with its own status, not the call's: HTTP 200; HTTP 404, code Invented_NotFound, "Resource '\[redacted\]' does not exist[^"]*" \(identifying details hidden\)/);
+    assert.equal(part.note, "The call's own error text wasn't saved.", "a kept entry message isn't denied by the call's note");
+    assert.match(guide("wire_get_interaction", { failureAsked: true }, read).present, /a returned entry's HTTP status or code belongs to that entry, never to the call/);
+    // Without entries the line and note stay as they were.
+    const bare = guide("wire_get_interaction", { failureAsked: true }, { ...read, calls: [{ ...call, returnedEntries: [] }] }).parts[0];
+    assert.doesNotMatch(bare.line, /It returned/);
+    assert.equal(bare.note, "The error text wasn't saved.");
+});
+
 test("suggested eval cases save only after the user agrees, take WIRE's facts from pattern ids and say exactly what to fix", async () => {
     const wire = await evalWire({ hidden: () => ({ refs: new Set([cardRef("s-4")]), unknown: false }), timeZone: "America/Los_Angeles" });
     const ask = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-ask", kind: "timeout" })).patterns[0];
@@ -5400,6 +5419,13 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.match(file.answerBlock, /^Copilot puts results over 20 KB/);
     assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
     assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\./);
+    assert.match(file.answerBlock, /\nThose sizes are the full results in the files, not text in the chat\.\n/);
+    assert.match(file.answerBlock, /How full the chat was is a separate reading: median 25\.6%, highest 40\.0% when a call finished\./, "chat fullness is named apart from file size");
+    const inChat = guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts,
+        savedToFile: { ...copilotFacts.savedToFile, inChat: { median: "512 bytes", largest: "2 KB", withSize: share(1, 2) } } } });
+    assert.match(inChat.answerBlock, /Those sizes are the full results in the files\. The text those calls left in the chat: median 512 bytes, largest 2 KB \(measured for 50% \(1\) of them\)\./);
+    assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts, savedToFile: { ...copilotFacts.savedToFile, inChat: null } } }).answerBlock,
+        /Those sizes are the full results in the files; WIRE didn't measure the text those calls left in the chat\./);
     assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
     const split = guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts,
         savedToFile: { ...copilotFacts.savedToFile, byTool: ["read", "list"].map(tool => ({ tool, ...share(1, 2) })) } } });
@@ -6274,6 +6300,7 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.match(guided.present, /said apart from one loaded earlier in the chat, and never tied to a particular call/);
         const ending = await toolResult("wire_get_interaction", { endingAsked: true }, async () => last);
         assert.match(ending.guided.answerBlock, /Stopped: you stopped it.*Who ended it: You.*chat errors: none recorded.*warnings: none recorded.*didn't finish: none recorded.*workiq-fetch.*\/f.*HTTP 500.*Open in WIRE/s);
+        assert.match(ending.guided.answerBlock, /didn't finish: none recorded\n- Work IQ tool calls in this request: 50% \(1 of 2\) completed; 50% \(1 of 2\) failed\n/, "the ending accounts for the request's calls");
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const combined = calendarWeek("wire_get_interaction", { interactionId: "2" }, "How did this request end, and were there any chat errors?");
         const both = await toolResult("wire_get_interaction", combined, () => evidence.getInteraction(combined));
@@ -6282,6 +6309,8 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         const partialRun = await toolResult("wire_get_interaction", { endingAsked: true }, () => evidence.getInteraction({ interactionId: "2" }));
         assert.match(partialRun.guided.answerBlock, /not a recorded cause.*Rate limited.*service-request-fixture.*Context warning.*research-helper failed/s);
         assert.doesNotMatch(partialRun.guided.answerBlock, /Skills loaded earlier|workiq-fetch/);
+        assert.match(partialRun.guided.answerBlock, /\n- Work IQ tool calls in this request: 100% \(1 of 1\) completed; none failed\n/, "no failed call is said as none, not left out");
+        assert.equal(partialRun.guided.opening, "How it ended: Interrupted: Copilot restarted the chat before this run recorded an end (WIRE's reading of the order of events Copilot recorded, not a recorded cause)");
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines, /^- How it ended: Interrupted: Copilot restarted the chat before this run recorded an end \(WIRE's reading of the order of events Copilot recorded, not a recorded cause\)\n- Who ended it: Not recorded/);
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines,
             /\n- Skills Copilot loaded for this request: None recorded for this request\n- Skills loaded earlier in this chat: wire-analyze \(plugin wire, Copilot chose it\)$/, "chat-only evidence isn't a load for this request");

@@ -105,6 +105,7 @@ export function createCopilotFacts() {
         largeResult: reading => `Large${sizeText(reading.originalBytes) ? ` (${sizeText(reading.originalBytes)})` : ""} · the AI got it as a file instead of reading it in the chat`,
         // Beside the text the call put in the chat: the original size Copilot recorded belongs to the file, never the chat.
         fileResult: reading => `the full result${sizeText(reading.originalBytes) ? ` (${sizeText(reading.originalBytes)})` : ""} went to a file`,
+        noFile: "No file recorded: Copilot recorded no file save for this call. That alone doesn't show how large its result was.",
         // One level deeper: why, and why it matters.
         whyFile: reading => `Copilot puts results over ${sizeText(reading.largeResultLimitBytes) ?? "its size limit"} in a file instead of in the chat.`,
         chatFullness: reading => Number.isSafeInteger(reading.contextTokens) && Number.isSafeInteger(reading.contextTokenLimit) && reading.contextTokenLimit > 0
@@ -139,6 +140,8 @@ export function createCopilotFacts() {
             kept: true, recorded: facts.status === "recorded",
             savedToFile: Boolean(facts.savedToFile),
             originalBytes: facts.savedToFile?.originalBytes ?? null,
+            // WIRE's own measure of the text a saved call left in the chat, beside the file's size, never the same thing.
+            inChatBytes: facts.savedToFile && Number.isSafeInteger(call.returnedTextBytes) && call.returnedTextBytes >= 0 ? call.returnedTextBytes : null,
             largeResultLimitBytes: facts.largeResultLimitBytes ?? null,
             contextTokens: facts.contextTokens ?? null,
             contextTokenLimit: facts.contextTokenLimit ?? null,
@@ -150,6 +153,8 @@ export function createCopilotFacts() {
         reading.plain = {
             largeResult: reading.savedToFile ? copilotFacts.largeResult(reading) : null,
             whyFile: reading.savedToFile ? copilotFacts.whyFile(reading) : null,
+            // Whether the result went to a file, said either way when Copilot recorded its details: "no file" is never a size.
+            file: reading.savedToFile ? copilotFacts.fileResult(reading) : reading.recorded ? copilotFacts.noFile : null,
             chatFullness: copilotFacts.chatFullness(reading),
             copilotFailure: copilotFacts.failureSentence(reading.copilotFailure),
             experimentSignal: copilotFacts.experimentSignal(reading.experimentSignal),
@@ -177,6 +182,8 @@ export function createCopilotFacts() {
         const kept = calls.filter(row => row.copilotFacts?.kept);
         const saved = kept.filter(row => row.copilotFacts.savedToFile);
         const sizes = saved.map(row => row.copilotFacts.originalBytes).filter(Number.isSafeInteger);
+        const inChat = saved.map(row => row.copilotFacts.inChatBytes).filter(Number.isSafeInteger);
+        const bytesText = n => n < 1024 ? `${n.toLocaleString("en-US")} bytes` : sizeText(n);
         const limits = [...new Set(kept.map(row => row.copilotFacts.largeResultLimitBytes).filter(Number.isSafeInteger))].sort((a, b) => a - b);
         const contextLimits = [...new Set(kept.map(row => row.copilotFacts.contextTokenLimit).filter(Number.isSafeInteger))].sort((a, b) => a - b);
         const fullness = kept.filter(row => Number.isSafeInteger(row.copilotFacts.contextTokens) && row.copilotFacts.contextTokenLimit > 0)
@@ -229,6 +236,7 @@ export function createCopilotFacts() {
                 byTool: capped([...tools].sort((a, b) => b[1] - a[1]).map(([tool, n]) => ({ tool, ...share(n, saved.length) })), others("tool", "tools", saved.length)),
                 sizes: sizes.length ? { smallest: sizeText(Math.min(...sizes)), median: sizeText(median(sizes)), largest: sizeText(Math.max(...sizes)),
                     withSize: share(sizes.length, saved.length) } : null,
+                inChat: inChat.length ? { median: bytesText(median(inChat)), largest: bytesText(Math.max(...inChat)), withSize: share(inChat.length, saved.length) } : null,
                 meaning: copilotFacts.whyFile({ largeResultLimitBytes: limits.length === 1 ? limits[0] : null }) },
             // The limits Copilot recorded on these calls: the size over which a result goes to a file, and the context window.
             limits: { largeResult: limits.map(sizeText), contextWindow: contextLimits.map(n => `${n.toLocaleString("en-US")} tokens`),

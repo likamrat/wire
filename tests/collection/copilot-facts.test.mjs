@@ -75,6 +75,10 @@ test("Copilot's call facts keep sizes, limits and failure codes, never text, and
     const reading = callFactsReading({ copilotFacts: recordedCallFacts(failed) });
     assert.equal(reading.copilotFailure.text, "Server error, during the call");
     assert.equal(reading.savedToFile, false);
+    assert.equal(reading.plain.file, "No file recorded: Copilot recorded no file save for this call. That alone doesn't show how large its result was.",
+        "not saved is said in words, never left for a reader to turn into \"it fit in the chat\"");
+    assert.equal(callFactsReading({ copilotFacts: recordedCallFacts(spilled) }).plain.file, "the full result (102 KB) went to a file");
+    assert.equal(callFactsReading({ copilotFacts: recordedCallFacts(undefined) }).plain.file, null, "nothing recorded says nothing about a file");
     assert.deepEqual(callFactsReading({}), { kept: false });
     assert.deepEqual(chatSetupReading({}), { kept: false, effort: "Starting effort not kept" });
 });
@@ -235,6 +239,16 @@ test("a period's reading names each list's five largest entries and counts the r
     assert.deepEqual(facts.savedToFile.byTool.at(-1), { tool: "3 other tools", count: 3, of: 8, text: "37.5% (3)" });
     assert.deepEqual(facts.chats.effortByModel.at(-1), { model: "3 other models", interactions: 3, notKept: { count: 0, of: 3, text: "0% (0)" },
         effort: [{ label: "High effort", count: 3, of: 3, text: "100% (3)" }] });
+});
+
+test("a period's saved results keep the file's size apart from the text those calls left in the chat", () => {
+    const saved = callFactsReading({ returnedTextBytes: 512, copilotFacts: recordedCallFacts(spilled) });
+    assert.equal(saved.inChatBytes, 512);
+    assert.equal(callFactsReading({ returnedTextBytes: 512, copilotFacts: recordedCallFacts(failed) }).inChatBytes, null, "only a saved call's text in chat is read as beside a file");
+    const row = (n, facts) => ({ toolCallId: `call-${n}`, scenarioId: "chat", tool: "workiq-fetch", outcome: "success", copilotFacts: facts });
+    const facts = summarizeCopilotFacts([row(1, saved), row(2, callFactsReading({ copilotFacts: recordedCallFacts(spilled) })), row(3, callFactsReading({ returnedTextBytes: 4000, copilotFacts: recordedCallFacts(failed) }))]).savedToFile;
+    assert.deepEqual([facts.sizes.largest, facts.inChat.median, facts.inChat.largest, facts.inChat.withSize.text], ["102 KB", "512 bytes", "512 bytes", "50% (1)"]);
+    assert.equal(summarizeCopilotFacts([row(2, callFactsReading({ copilotFacts: recordedCallFacts(spilled) }))]).savedToFile.inChat, null, "unmeasured is not zero");
 });
 
 test("a completion larger than one page gives its facts on first collection only", async t => {
