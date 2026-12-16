@@ -215,7 +215,7 @@ test("a main-chat trim between two fetches of the same operation is a sequence; 
     const rows = [...fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(25) }]) })].map(([toolCallId, fetchPattern]) => ({ scenarioId: "s", toolCallId, fetchPattern }));
     const trimSummary = summarizeFetchPatterns(rows).afterHistoryTrim;
     assert.deepEqual([trimSummary.calls.text, trimSummary.timingUnknown.text, trimSummary.duringEarlierCall.text], ["0% (0)", "50% (1)", "0% (0)"]);
-    assert.match(fetchLinesOf({ ...summarizeFetchPatterns(rows) }), /for 50% \(1\) of 2 such repeats Copilot trimmed after the earlier call started, but that call's completion time wasn't recorded/);
+    assert.match(fetchLinesOf({ ...summarizeFetchPatterns(rows) }), /for 50% \(1 of 2 such repeats\) Copilot trimmed after the earlier call started, but that call's completion time wasn't recorded/);
 });
 
 test("a main-chat compaction recorded between two fetches of the same data is shown in order, through collection", async t => {
