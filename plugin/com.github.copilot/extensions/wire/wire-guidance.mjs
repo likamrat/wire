@@ -760,7 +760,7 @@ function repeatLines({ each, eachMore }) {
     const later = item => item.firstRepeat === "completed" ? "" : item.laterCompleted === true ? ", and a later repeat completed"
         : item.laterCompleted === false ? ", and no later repeat completed" : ", and whether a later repeat completed is unknown";
     const lines = each.map(item => `- ${[item.tool, item.operation].filter(Boolean).join(" ")}, failed ${item.failedAt ?? "at a time WIRE didn't record"}: `
-        + (item.tried === "yes" ? `tried again ${item.repeatedAt ? `on ${item.repeatedAt}` : "at a time WIRE didn't record"}${item.afterPeriod ? ", after the period asked about" : ""}; ${first[item.firstRepeat]}${later(item)}.`
+        + (item.tried === "yes" ? `tried again ${item.repeatedAt ? `on ${item.repeatedAt}` : "at a time WIRE didn't record"}${item.after ? ` (${item.after} later)` : ""}${item.afterPeriod ? ", after the period asked about" : ""}; ${first[item.firstRepeat]}${later(item)}.`
             : item.tried === "no" ? "not tried again in that chat." : "WIRE can't tell whether it was tried again.")
         + (item.evidenceUrl ? ` [Open in WIRE](${item.evidenceUrl})` : ""));
     return ["**Each failed call:**", ...lines, ...(eachMore ? [`- ${eachMore} more failed call${eachMore === 1 ? "" : "s"}: ask about one tool or day to list them.`] : [])].join("\n");
@@ -1487,7 +1487,7 @@ const guides = {
             const { finding, detail, opening } = failedCallReading(result.afterFailedCalls, scope, result.retrySummary);
             // Asked when it was tried again: each failed call's own repeat time and outcome, right after the finding and before its
             // uncertainty. A how-often or whether question keeps the short finding.
-            const each = input.repeatTimesAsked && repeatLines(result.afterFailedCalls);
+            const each = input.repeatTimes === true && repeatLines(result.afterFailedCalls);
             const lead = opening.split("\n\n")[0];
             return { finding, opening: each ? [lead, each, opening.slice(lead.length).trim()].filter(Boolean).join("\n\n") : opening, reading: { interpretation: detail, alternatives: [] },
                 suggestions: [] };

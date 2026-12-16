@@ -20,6 +20,12 @@ const MAX_DETAILS = 5;
 const MAX_ROWS = 5;
 // Failed calls listed one by one with when each was tried again; the rest are counted.
 const EACH_CAP = 10;
+// How long after a failure its first repeat started, in whole units: "45 s", "12 min", "3 h 5 min", "5 days 23 h".
+function gapText(gap) {
+    if (!Number.isFinite(gap) || gap < 0) return null;
+    const s = Math.round(gap / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return s < 60 ? `${s} s` : m < 60 ? `${m} min` : h < 48 ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${d} days${h % 24 ? ` ${h % 24} h` : ""}`;
+}
 // The save offer an eval answer ends with, word for word, so it reads the same in every chat and the completion check can find it.
 export const SAVE_OFFER_LINE = "To keep these cases, say \"Save the eval cases\" and I'll write them to a Markdown file in Documents\\WIRE eval cases. Nothing is saved in WIRE.";
 // The words a chart or a list shows for each kind of problem, instead of WIRE's internal keys.
@@ -344,10 +350,11 @@ function callTotals(outcomes) {
 
 // One failed call's later activity in the user's words: "tried again" is any later call to the same tool and operation in that chat,
 // even after the period asked about, which is then said with its date.
-function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, firstRepeat }) {
+function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, firstRepeat }, dated = false) {
     if (matchUnknown) return "WIRE can't tell whether it was tried again: the chat, operation or timing it needs to match calls is missing or unclear.";
     if (!repeated) return "Not tried again: WIRE recorded no later call to the same tool and operation in this chat.";
-    const tried = firstRepeat?.afterPeriod && firstRepeat.started ? `Tried again on ${firstRepeat.started}, after the period asked about` : "Tried again";
+    // Its date when asked when, or when it came after the period asked about.
+    const tried = firstRepeat?.started && (dated || firstRepeat.afterPeriod) ? `Tried again on ${firstRepeat.started}${firstRepeat.afterPeriod ? ", after the period asked about" : ""}` : "Tried again";
     if (firstCompleted) return `${tried}, and the first repeat completed.`;
     const first = firstFailed ? `${tried}; the first repeat failed` : `${tried}; the first repeat's outcome wasn't recorded`;
     if (!firstFailed && completionUnknown && !completed) return `${first}.`;
@@ -535,7 +542,7 @@ const patternInScope = (pattern, { tool, service, kind, qualityAsked, followUpAs
     && matchesKind(pattern, kind);
 
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, retry, retrySummary, incidentAsked, requestRetryAsked, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
+export function evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes = false, retry, retrySummary, incidentAsked, requestRetryAsked, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
     const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && matchesKind(item, kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
@@ -593,7 +600,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         return { ...base, afterFailedCalls, incident: {
             tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
             ...call.failure, failedAt: call.started, request: analysis.request(call),
-            evidenceUrl: call.evidenceUrl, later: singleOutcome(afterFailedCalls),
+            evidenceUrl: call.evidenceUrl, later: singleOutcome(afterFailedCalls, repeatTimes),
         } };
     }
     const byPattern = perCall && Map.groupBy(perCall, item => item.id);
@@ -604,7 +611,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         .map(({ item: { call }, outcome: { repeated, completed, first, firstRepeat } }) => ({
             tool: call.tool, operation: call.operation ?? null, failedAt: call.started ?? null,
             tried: repeated === true ? "yes" : repeated === false ? "no" : "unknown",
-            ...(repeated === true && firstRepeat && { repeatedAt: firstRepeat.started, afterPeriod: firstRepeat.afterPeriod }),
+            ...(repeated === true && firstRepeat && { repeatedAt: firstRepeat.started, afterPeriod: firstRepeat.afterPeriod,
+                ...(gapText(ms(firstRepeat.startedAt) - ms(call.startedAt)) && { after: gapText(ms(firstRepeat.startedAt) - ms(call.startedAt)) }) }),
             firstRepeat: repeated !== true ? null : first === true ? "completed" : first === false ? "failed" : "unknown",
             laterCompleted: completed, ...(call.evidenceUrl && { evidenceUrl: call.evidenceUrl }) }));
     const totalsOf = outcomes => ({ ...callTotals(outcomes), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }),

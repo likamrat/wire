@@ -1269,6 +1269,10 @@
                     "authors": {
                         "type": "boolean",
                         "description": "true only when the user asks about prompts an agent wrote compared with their own: adds byAuthor (each side's success rate and the gap) and agentWritten (patterns from agent-written prompts). Leave it out otherwise."
+                    },
+                    "repeatTimes": {
+                        "type": "boolean",
+                        "description": "true only when the user asks when failed calls were tried again: the times, dates, days or how long after each failure the repeats happened, in any wording (\"when were they tried again?\", \"the timestamps of each retry\", \"if so, when?\"). Adds each failed call with when it failed, when it was first tried again and how that went. Leave it out for how often, whether, or a usual pattern (\"When a call failed, how often…\", \"When is a failed call usually tried again?\")."
                     }
                 }
             },
