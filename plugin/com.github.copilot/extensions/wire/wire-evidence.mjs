@@ -749,7 +749,8 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
 // its count, and what it's out of. Order only, never a cause; "can't tell" is never a loop, and unavailable is never "no next page".
 export function fetchLinesOf(summary) {
     if (!summary?.calls) return null;
-    const of = (share, unit) => share?.text ? `${share.text} of ${share.of.toLocaleString("en-US")} ${unit}` : null;
+    // The standard share phrase, "0% (0 of 3 calls)": a count outside its parentheses reads as a different figure and gets reworded.
+    const of = (share, unit) => share?.text ? share.text.replace(/\)$/, ` of ${share.of.toLocaleString("en-US")} ${unit})`) : null;
     const { nextPage: page = {}, repeats = {}, afterLargeResult: large = {}, afterHistoryTrim: trim = {} } = summary;
     const coverage = [[page.present, "pointed to another page"], [page.absent, "had no next page link"],
         [page.unavailable, "had unreadable page information"], [page.noResult, "had no result to check"]];

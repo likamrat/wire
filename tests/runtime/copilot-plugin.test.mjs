@@ -5410,6 +5410,10 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     const why = guide("wire_get_interaction", { reasoningAsked: true }, { ...card, callIntentions: "A call without one had none recorded, or ran before saving started." });
     assert.match(why.opening, /no call description available/i);
     assert.doesNotMatch(why.opening, /before saving started|had none recorded/);
+    // Asked for the reasoning, the answer is ready and short: the limit, the calls in order, the request and its link, then one closing sentence.
+    assert.ok(why.answerBlock.startsWith(why.opening), why.answerBlock);
+    assert.match(why.answerBlock, /What Copilot did, in order:\*\*\n- workiq-retrieve · Dec 3, 9:01:02 AM · failed.*Find the report.*Open in WIRE/s);
+    assert.equal(why.finding, closingOf("wire_get_interaction", why, { reasoningAsked: true }), "the closing sentence is the posted limit, once");
     const atFailure = calendarWeek("wire_get_interaction", {}, "What Work IQ version was active when that call failed?");
     assert.ok(guide("wire_get_interaction", atFailure, card).failureContext);
     assert.match(guided.present, /write `copilotNotes` as written/);
@@ -5639,6 +5643,9 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     assert.equal(closingOf("wire_save_findings_deck", { slideTitles: ["Your week", "Reliability: All 12 Work IQ tool calls succeeded"] }), "Your findings deck: All 12 Work IQ tool calls succeeded.");
     assert.match(closingOf("wire_query", { period, say: { phrases: { overall: "90% (9 of 10) succeeded" } }, answerBlock: "Overall, 90% (9 of 10) succeeded",
         fetchLines: "- Next-page marker, of the results WIRE could read for one: present in 25% (2)\n- Calls repeating an operation an earlier call in the same request already fetched: 40% (4) of 10 Work IQ tool calls" }, { dimension: "fetch" }), /^Calls repeating an operation/);
+    // With no repeat at all, the "can't tell" line is the finding WIRE closes on, not the model's own summary.
+    assert.match(closingOf("wire_query", { period, answerBlock: "WIRE can't tell", fetchLines: "- WIRE can't tell whether a fetch was the next page or fetched the same data again. It linked 0% (0 of 3 calls) to an earlier fetch in the same request." },
+        { dimension: "fetch" }), /^WIRE can't tell whether a fetch.*0% \(0 of 3 calls\)/);
     const share = (count, of) => ({ count, of, text: `${Math.round(count / of * 1000) / 10}% (${count})` });
     const fileAnswer = guide("wire_query", { days: 7, copilotAsked: ["file"] }, { period, copilotFacts: { version: 2, calls: 10, kept: share(8, 10), notKept: share(2, 10), notRecorded: share(3, 8), savedToFile: share(2, 8) } });
     assert.match(closingOf("wire_query", fileAnswer, { copilotAsked: ["file"] }), /Saved to a file instead of shown in the chat: at least 25% \(2\)/);
@@ -6423,8 +6430,8 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
     try {
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs, unknown: false }) });
         const result = await evidence.queryPeriod({ days: 7 });
-        assert.match(result.fetchLines.split("\n")[0], /25% \(2 of 8\) pointed to another page.*50% \(4 of 8\) had no next page link.*25% \(2 of 8\) had unreadable.*12\.5% \(1 of 8\).*included in unreadable.*20% \(2\) of 10/);
-        assert.equal(result.fetchLines.split("\n")[1], "- Calls repeating an operation an earlier call in the same request already fetched: 40% (4) of 10 Work IQ tool calls, in 2 interactions. Of those repeats: the next page 25% (1), fetched again 50% (2), can't tell 25% (1)");
+        assert.match(result.fetchLines.split("\n")[0], /25% \(2 of 8\) pointed to another page.*50% \(4 of 8\) had no next page link.*25% \(2 of 8\) had unreadable.*12\.5% \(1 of 8\).*included in unreadable.*20% \(2 of 10/);
+        assert.equal(result.fetchLines.split("\n")[1], "- Calls repeating an operation an earlier call in the same request already fetched: 40% (4 of 10 Work IQ tool calls), in 2 interactions. Of those repeats: the next page 25% (1), fetched again 50% (2), can't tell 25% (1)");
         assert.match(result.fetchLines, /\n- WIRE shows the order|\n- A repeat is a later call/);
         assert.equal(result.runFactLines.split("\n").slice(0, 3).join("\n"), ["- Requests with how they ran kept: 80% (4) of 5; not kept for 20% (1)",
             "- How they ended, of those 4: Finished 75% (3), Interrupted (WIRE's reading of the order of events) 25% (1)",
@@ -6433,6 +6440,8 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         assert.match(guide("wire_query", { days: 7 }, result).present, /answer with `fetchLines` as written.*"can't tell" is never a loop.*answer with `runFactLines` as written/);
         // A paging question is charted on its repeats, out of the 4 repeated calls, never as the default breakdown by tool.
         const paging = guide("wire_query", { days: 7, dimension: "fetch" }, result), pagingChart = JSON.parse(/```chart\n(.*)\n```/s.exec(paging.chartBlock)[1]);
+        assert.deepEqual([Boolean(paging.fetchLines), paging.copilotFacts, paging.runFacts, paging.runFactLines], [true, undefined, undefined, undefined],
+            "a paging answer carries its own evidence only, so the data doesn't outweigh the ready answer");
         assert.deepEqual([pagingChart.field_display_names.n, pagingChart.data.values, paging.shareBlock], ["Share of 4 repeated Work IQ tool calls (%)",
             [{ k: "The next page", n: 25 }, { k: "Fetched again", n: 50 }, { k: "Can't tell", n: 25 }], undefined]);
         assert.equal(pagingChart.chart_spec.title, "The next page: 25% (1 of 4) of repeated calls; fetched again 50% (2 of 4); can't tell 25% (1 of 4)");

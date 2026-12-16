@@ -1293,11 +1293,18 @@ const guides = {
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
             : input.reasoningAsked ? [REASONING_LINE, result.callIntentions && !result.calls?.some(call => call.copilotIntention) && "WIRE has no call description available for this request."].filter(Boolean).join(" ")
             : input.workIqAsked && !input.unkeptAsked ? result.workIq?.finding ?? result.workIq?.line : null);
+        // Asked for the model's reasoning: a short ready answer, the limit first, then what Copilot did in order and where to see it.
+        const skills = input.reasoningAsked && result.runLines?.split("\n").filter(line => /^- Skills /.test(line)).join("\n");
+        const reasoningBlock = input.reasoningAsked && !ending && !chatErrors && !ids && [opening,
+            result.calls?.length && `**What Copilot did, in order:**\n${callSequence(result.calls, input.entriesAsked)}`, skills,
+            failureContext || [result.request && `**Request:** ${result.request}`, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join(" · ")]
+            .filter(Boolean).join("\n\n");
         return {
             focused,
             ...(opening && { opening }),
             ...(failureContext && { failureContext }),
             ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls, input.entriesAsked) }),
+            ...(reasoningBlock && { answerBlock: reasoningBlock }),
             ...(focused && (ending || chatErrors || ids) && { answerBlock: [ending || chatErrors || ids,
                 ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), card,
                 failureContext || (result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`)].filter(Boolean).join("\n\n") }),
@@ -1316,7 +1323,8 @@ const guides = {
                 result.experimentLines && "Required: give `experimentLines` as written, a shared reading once: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
                 result.effortLines && !input.modelDetailsAsked && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 result.previousOf && `This is the visible Work IQ request just before the one read earlier, looked for ${result.previousOf.scope === "same chat" ? "in that request's own chat only" : `across all chats${result.previousOf.sameChat === true ? " (it is in the same chat)" : result.previousOf.sameChat === false ? " (it is in a different chat)" : " (WIRE didn't record whether it is the same chat)"}`}: say so in a few words with its time, then answer the same question about it.`,
-                input.reasoningAsked && "Lead with the reasoning limit and any recorded call purpose. Use the relevant steps from `callLines` and skills from `runLines`. Include entry details only if asked, never as the call's status. A missing time cannot establish order. Don't infer intent.",
+                reasoningBlock ? "Post `answerBlock` as written and stop: it already has the reasoning limit, the calls in order, the skills and the request with its link. Add no other detail, no reading of intent and no second summary."
+                    : input.reasoningAsked && "Lead with the reasoning limit and any recorded call purpose. Use the relevant steps from `callLines` and skills from `runLines`. Include entry details only if asked, never as the call's status. A missing time cannot establish order. Don't infer intent.",
                 RUN_FACTS].filter(Boolean).join(" "),
             ...(input.reasoningAsked && { reasoningLine: REASONING_LINE }),
             suggestions: focused ? [] : take([
@@ -1744,7 +1752,7 @@ export function closingOf(tool, out, input = {}) {
         const lines = String((input.dimension === "fetch" ? out.fetchLines : out.runFactLines) ?? "").split("\n").filter(line => HAS_FIGURE.test(line));
         // Fetching again after a large result or a trim: both of those lines, which answer it together.
         if (input.dimension === "fetch" && input.afterAsked) return null;
-        const want = { fetch: /repeating an operation/i, endings: /\bend/i, endedBy: /\bwho\b|ended by/i, changes: /trim|switch/i, agents: /agent/i }[input.dimension];
+        const want = { fetch: /repeating an operation|can't tell whether a fetch/i, endings: /\bend/i, endedBy: /\bwho\b|ended by/i, changes: /trim|switch/i, agents: /agent/i }[input.dimension];
         if (input.dimension === "changes") return null;
         return lines.find(line => want?.test(line)) ?? null;
     })();
@@ -2891,7 +2899,7 @@ export function guide(tool, input, result) {
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer, ...(extra.finding && { finding: extra.finding }) }),
-        ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }), ...(extra.reasoningLine && { reasoningLine: extra.reasoningLine }),
+        ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }), ...(extra.reasoningLine && { reasoningLine: extra.reasoningLine, ...(extra.answerBlock && { finding: extra.reasoningLine }) }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(opening && { opening }), ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
@@ -2913,6 +2921,12 @@ export function guide(tool, input, result) {
     if (scopedDeck) {
         const support = out.answerBlock ?? [say?.phrases?.overall && `Overall, ${say.phrases.overall}.`, out.reading?.interpretation].filter(Boolean).join(" ");
         out.answerBlock = [DECK_SCOPE, support].filter(Boolean).join(" ");
+    }
+    // A question about one recorded dimension (paging, endings, agents) carries only that dimension's evidence: the other readings
+    // ran to several KB beside a three-line ready answer, and the reply then summarized the data and dropped the answer's link and shares.
+    if (tool === "wire_query" && input?.dimension && typeof out.answerBlock === "string") {
+        const keep = input.dimension === "fetch" ? ["fetchPatterns", "fetchLines"] : ["runFacts", "runFactLines"];
+        for (const key of ["copilotFacts", "fetchPatterns", "fetchLines", "runFacts", "runFactLines"]) if (!keep.includes(key)) delete out[key];
     }
     return out;
 }
