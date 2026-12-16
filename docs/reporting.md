@@ -504,17 +504,20 @@ reading position. Page controls are below the saved rows: use Previous and
 Next, or enter a page and choose **Go to page**. Enter submits the same page
 choice; an out-of-range number doesn't change the page.
 
-If Save is unconfirmed, choose **Check save status** beside the warning
-first. It checks the original save receipt. If you're still unsure, look
-for the copy in **Saved library** rather than saving again. A missing
-receipt isn't proof that nothing was written.
+If your report doesn't appear, check what WIRE says about the save:
 
-If the report was saved but WIRE can't open it right away, WIRE tries
-again for a few seconds, then says the report was saved and offers
-**Check save status**. That check only
-reads your saved reports: it shows the saved report, or says it's still saved
-and asks you to check again in a moment. It never calls a saved report
-unconfirmed.
+- **No confirmation.** Don't save again. Choose **Check save status** beside
+  the warning to check the original receipt. Look for the copy in **Saved
+  library**. Even if the library is empty and the receipt is missing, the
+  files may already exist. Check the status again later.
+- **Save not sent.** If WIRE explicitly says **No report was saved**, read
+  the current activity and prepare a new preview.
+- **Saved, but not yet visible.** WIRE tries to open the report for a few
+  seconds. If it still can't show it, choose **Check save status** again
+  in a moment. This checks for the saved copy without saving again.
+- **This saved report is no longer available.** WIRE confirmed the save,
+  but the copy is no longer in the library. Its downloads are gone. Choose
+  **Start a new report** if you need another copy.
 
 Review files before sharing them outside WIRE. Local saving isn't permission to
 publish, and pattern masking can't recognize every confidential detail.
