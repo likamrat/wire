@@ -134,7 +134,9 @@ response models and prompt authors. **Filters** narrows all of them.
 
 Choosing a row again, or removing its chip, removes that filter. Rows combine,
 so **Agent prompts** with **Tool failed** shows agent interactions that had a
-failed call. In the list, interactions are grouped under their day, newest
+failed call. With **Tool failed** chosen, the tools chart below becomes
+**Failed Work IQ tool calls** and still lists tools that were used without a
+failure, at **0% (0)**. In the list, interactions are grouped under their day, newest
 first, and each row shows its time.
 
 On a long page, a round arrow appears as you scroll: **Go to bottom** while you

@@ -33,6 +33,8 @@ export const percentageChartStyles = `
 .percentage-label[href]:hover {background:var(--hover);color:var(--ink)}
 .percentage-label[href]:active {background:var(--pill-pressed);color:var(--ink)}
 .percentage-label:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+/* A tool used without a failure while only failed calls are shown: the same row in quiet ink, nothing to open. */
+.percentage-row-clear .percentage-label {color:var(--muted)}
 .percentage-value {display:flex;align-items:baseline;justify-content:flex-end;flex-wrap:wrap;gap:0 .35em;font-size:var(--type-small);line-height:1.4;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:end;font-variant-numeric:tabular-nums}
 .percentage-value>* {min-width:0;max-width:100%}
 .percentage-value span {color:var(--muted)}

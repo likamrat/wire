@@ -292,6 +292,26 @@ test("Why calls failed keeps a used tool that never failed as an empty row, afte
     }
 });
 
+test("showing only failed calls keeps tools that never failed as empty rows in Work IQ tool calls", { timeout: 30000 }, async t => {
+    const { page, runtime } = await setup(t);
+    await page.goto(new URL("/?result=failure", runtime.url).href);
+    await ready(page);
+    const card = page.locator('#percentageCharts [data-breakdown="tools"]');
+    await expect(card.locator("h3")).toHaveText("Failed Work IQ tool calls");
+    const rows = await card.locator(".percentage-tool-list > li").evaluateAll(items => items.map(item => ({
+        tool: item.querySelector(".percentage-label").textContent, clear: item.classList.contains("percentage-row-clear"),
+        value: item.querySelector(".percentage-value").textContent.trim(), link: item.querySelector(".percentage-label").hasAttribute("href"),
+        drawn: item.querySelector(".percentage-bar").getBoundingClientRect().width, label: item.querySelector(".percentage-label").getAttribute("aria-label") })));
+    assert.deepEqual(rows.filter(row => row.clear).map(row => row.tool).sort(), ["workiq-ask", "workiq-get_schema"], JSON.stringify(rows));
+    assert.ok(rows.filter(row => !row.clear).length && rows.findIndex(row => row.clear) > rows.findLastIndex(row => !row.clear), "failed tools come first");
+    for (const row of rows.filter(row => row.clear)) {
+        assert.equal(row.value, "0% (0)");
+        assert.equal(row.link, false, "an empty row opens nothing");
+        assert.equal(row.drawn, 0, "no paint for zero");
+        assert.match(row.label, /: no failed calls in its 1 call\.$/);
+    }
+});
+
 test("a tool's quick view opens in place with every reason and code uncut, in shares of all failed calls", { timeout: 60000 }, async t => {
     const { page } = await setup(t);
     const item = page.locator("#analyzeFigures .analyze-figure-tool-item").first(), summary = item.locator("summary");
