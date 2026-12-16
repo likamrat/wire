@@ -41,7 +41,7 @@ Comparing values inside one period ("Mail vs Calendar"): group by `workload` in 
 
 - `totals` count the whole filtered population; `groups` can overlap. Never add groups up to make a total.
 - Pass on a `caveats` entry only when it changes how the numbers read, in plain words.
-- Empty results: say which filters produced nothing. If that's surprising, `wire-collection` explains whether WIRE has the data.
+- Empty results: say which filters and dates produced nothing. No recorded calls alone doesn't establish that collection covered the period. Keep any scoped gap note. For a coverage question, use `wire-collection`; don't substitute today's check for historical coverage.
 - "What did Work IQ find in my email" (or files, chats, meetings): WIRE keeps Work IQ's calls and outcomes, never what they returned. Say so in one line (Work IQ in Copilot has that content), then WIRE's calls to that service as recorded activity; never say the mailbox held nothing or Work IQ found nothing. Never give an app note (no account connected) as the reason.
 
 ## 4. Analyze when the question asks for it

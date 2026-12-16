@@ -962,6 +962,7 @@ function tokensOf(population, members, origin, context) {
 function promptSizesOf(members, calls, origin, context, period) {
     const sized = members.filter(scenario => scenario.promptSize?.state === "measured" && Number.isFinite(scenario.promptSize.characters));
     if (!sized.length) return null;
+    const automatic = members.filter(scenario => scenario.promptSize?.state === "automatic").length;
     const failed = new Set([...calls.filter(row => row.outcome === "failure").map(row => row.scenarioId),
         ...members.filter(scenario => scenario.toolCalls?.some(call => call.toolSucceeded === false)).map(scenario => scenario.scenarioId)]);
     const median = list => { const values = list.map(scenario => scenario.promptSize.characters).sort((a, b) => a - b), mid = values.length / 2;
@@ -970,7 +971,7 @@ function promptSizesOf(members, calls, origin, context, period) {
     const side = list => ({ interactions: list.length, medianCharacters: median(list) });
     const authorOf = scenario => ({ user: "you", agent: "agents" })[own(scenario)[0]?.promptAuthor] ?? "author not recorded";
     return {
-        measured: sized.length, of: members.length, unit: "characters",
+        measured: sized.length, of: members.length, automatic, unmeasured: members.length - sized.length - automatic, unit: "characters",
         // Each author's median over the whole period, the same way as the halves (two middle values averaged), so the figures agree.
         byAuthor: Object.fromEntries(["you", "agents"].map(author => [author, side(sized.filter(scenario => authorOf(scenario) === author))]).filter(([, value]) => value.interactions)),
         largest: [...sized].sort((a, b) => b.promptSize.characters - a.promptSize.characters).slice(0, 5).map(scenario => ({
@@ -1195,6 +1196,13 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
+function failureTimes(calls) {
+    const times = [...new Set(calls.map(call => call.started).filter(Boolean))];
+    if (times.length === 1 && calls.length > 1 && calls.every(call => call.started))
+        return [`${times[0]} (${calls.length} calls at the same displayed second; this time alone can't distinguish them)`];
+    return times;
+}
+
 function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const groups = new Map();
     for (const call of calls) {
@@ -1238,7 +1246,7 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
                 .map(call => `${call.started ?? "time not recorded"}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
                 + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: days(day(earliest), day(group.latest)) }),
             // When the calls themselves failed, for a few calls behind one model: never the request's time, which is when it was asked.
-            ...(!(byModel?.size > 1) && each.length <= 4 && each.some(call => call.started) && { failedAt: [...new Set(each.sort((p, q) => p.at.localeCompare(q.at)).map(call => call.started).filter(Boolean))].join(", ") }) }));
+            ...(!(byModel?.size > 1) && each.length <= 4 && each.some(call => call.started) && { failedAt: failureTimes(each.sort((p, q) => p.at.localeCompare(q.at))).join(", ") }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -1378,13 +1386,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
-    function whyFailed(data, session, hidden, filters) {
+    function whyFailed(data, session, hidden, filters, versions = false) {
         const snapshot = { data, context: session.context, origin: session.origin };
         const failed = calls(snapshot).filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
         if (!failed.length) return {};
         // A usage answer names why its failures happened: the largest groups (up to seven) in full, each with what was asked (who
         // wrote it, the model and the chat), the rest in brief with the same facts, then WIRE's list of them all.
-        const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) })),
+        const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) }), false, versions),
             data, session.origin, 7, { hiding: anyHidden() });
         // Smaller groups in brief while they fit (a usage answer stays short); any left are counted with WIRE's link to them all.
         let room = 1024;
@@ -1602,7 +1610,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 attribution: counted.attribution ?? null,
                 ...(!hiding && copilotAsked?.length === 1 && copilotAsked[0] === "version" && analytics.copilotFacts?.chats
                     && merged.outcomes?.length === 1 && merged.outcomes[0] === "failure"
-                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged) }),
+                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged, true) }),
                 ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding }),
                 ...withheld(hiding),
                 wireView: views.analyze(merged), wireUrl: `${session.origin}${views.analyze(merged)}`,
@@ -1692,7 +1700,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // (`requestAgain`) by its own words only, so a failure list gives each request's author, model and chat once. Separate requests
     // always stay whole. A group whose calls came from several requests (same tool, operation and reason) never takes one request's
     // line: it names each request, earliest first, with that request's own failure times, Work IQ request IDs and card.
-    function requestsOnce(snapshot, groups, overview = false) {
+    function requestsOnce(snapshot, groups, overview = false, versions = false) {
+        const requestLine = call => {
+            const line = requestFor(snapshot, call);
+            if (!versions || !line) return line;
+            const scenario = snapshot.data.scenarios.find(item => item.scenarioId === call.interactionId);
+            return `${line} · Copilot at chat start: ${setupOf(scenario?.chatSetup).version}`;
+        };
         const named = new Map(), byTime = (a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""));
         const shared = new Set(), seen = new Set();
         for (const group of groups) for (const id of new Set(group.members.map(call => call.interactionId))) {
@@ -1729,10 +1743,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const inlineModels = !brief && group.modelSplit;
                 const lineOf = calls => {
                     const times = inlineModels ? calls.map(call => `${call.started ?? "time not recorded"} (${call.model ?? "model not recorded"})`)
-                        : [...new Set(calls.map(call => call.started).filter(Boolean))];
+                        : failureTimes(calls);
                     const ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
                     const link = calls.find(call => call.evidenceUrl)?.evidenceUrl;
-                    const last = calls.at(-1), request = requestFor(snapshot, last);
+                    const last = calls.at(-1), request = requestLine(last);
                     return `${reference(last, request) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
                         + `${ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : ""}${link ? ` [Open in WIRE](${link})` : ""}`;
                 };
@@ -1758,7 +1772,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             }
             // No exact call: no request, never one found by tool, operation and time.
             const latest = own.at(-1);
-            const request = latest ? requestFor(snapshot, latest) : null;
+            const request = latest ? requestLine(latest) : null;
             if (!request) return group;
             const line = reference(latest, request);
             return compact ? { ...group, request: line } : { ...group, request, ...(line !== request && { requestAgain: line }) };
@@ -2269,7 +2283,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                     ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
-                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged)),
+                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged, copilotAsked?.includes("version"))),
                 };
             });
         },

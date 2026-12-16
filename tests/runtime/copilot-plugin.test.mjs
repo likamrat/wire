@@ -3338,6 +3338,18 @@ test("a link made before a WIRE sign-in still opens its interaction, continuing 
     }
 });
 
+test("prompt-size answers distinguish an automatic continuation from a missing measurement", async () => {
+    const wire = await fakeWire({ extra: { "s-1": { promptSize: { state: "measured", characters: 0, typed: false } },
+        "s-2": { promptSize: { state: "automatic" } }, "s-3": { promptSize: { state: "unavailable" } } },
+        trends: { revision: 7, totals: { calls: 3, interactions: 3 }, days: [], members: ["s-1", "s-2", "s-3"].map(scenarioId => ({ scenarioId })) } });
+    try {
+        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const input = { days: 14, measures: ["prompt-size"] };
+        const result = await toolResult("wire_trends", input, () => wire.evidence.trends(input));
+        assert.match(result.guided.answerBlock, /0 characters.*1 of 3.*automatic.*1 of 3.*not measured/s);
+    } finally { await wire.close(); }
+});
+
 test("WIRE agent token answers give the period's input and output, grouped totals and the largest prompts", async () => {
     const usage = (fresh, cacheRead, cacheWrite, output) => ({ tokens: { freshInput: fresh, cacheRead, cacheWrite, output }, total: fresh + cacheRead + cacheWrite + output });
     const wire = await fakeWire({
@@ -5329,6 +5341,7 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     const split = guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts,
         savedToFile: { ...copilotFacts.savedToFile, byTool: ["read", "list"].map(tool => ({ tool, ...share(1, 2) })) } } });
     assert.deepEqual(JSON.parse(split.chartBlock.split("\n")[1]).data.values, [{ k: "read", n: 1 }, { k: "list", n: 1 }]);
+    assert.match(split.answerBlock, /read: 50% \(1 of 2\).*list: 50% \(1 of 2\)/s);
     const incomplete = guide("wire_query", { copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts, notRecorded: share(3, 8),
         savedToFile: { ...copilotFacts.savedToFile, byTool: ["read", "list"].map(tool => ({ tool, ...share(1, 2) })) } } });
     assert.match(incomplete.answerBlock, /at least 25% \(2\).*8 calls/i);
@@ -5729,9 +5742,23 @@ test("a failure list names each request's author, model and chat once, keeps sep
         data.analytics.responseModels = { models: [{ id: "m-1", count: 4, success: 0, failure: 4 }] };
         data.analytics.copilotFacts = { chats: { count: 1, kept: { count: 1 }, notKept: { count: 0 }, copilotVersions: [{ label: "2.3.4", text: "100% (1)" }] } };
         const joint = { days: 7, groupBy: "model", filters: { outcomes: ["failure"] }, copilotAsked: ["version"] };
+        data.scenarios[0].chatSetup = { copilotVersion: "2.3.4" };
+        data.scenarios[1].chatSetup = { copilotVersion: "2.3.5" };
+        data.scenarios[0].sourceSessionId = "chat-1";
+        data.scenarios[1].sourceSessionId = "chat-2";
+        rows[3].sourceSessionId = "chat-2";
+        data.analytics.copilotFacts.chats = { count: 2, kept: { count: 2 }, notKept: { count: 0 },
+            copilotVersions: ["2.3.4", "2.3.5"].map(label => ({ label, count: 1, of: 2, text: "50% (1)" })) };
         const joined = await toolResult("wire_query", joint, () => evidence.queryPeriod(joint));
         assert.match(joined.textResultForLlm.split("\n\n")[1], /^Claude Opus 5\.5: 100% \(4 of 4\) of failed calls/);
         assert.match(joined.guided.closingSentence, /Claude Opus 5\.5.*Copilot version at chat start.*2\.3\.4/);
+        assert.match(joined.guided.answerBlock, /2\.3\.4: 50% \(1 of 2\)/);
+        assert.match(joined.guided.answerBlock, /workiq-search[^\n]*Copilot at chat start: 2\.3\.5/);
+        assert.match(joined.guided.answerBlock, /workiq-retrieve[^\n]*Copilot at chat start: 2\.3\.4/);
+        rows[1] = { ...rows[0], toolCallId: "a2", startedAt: "2026-12-03T10:00:00.123Z" };
+        data.scenarios[0].toolCalls[1] = call("a2", "No permission to access it.", 403);
+        const grouped = await evidence.findFailures({ days: 7 });
+        assert.match(grouped.groups.find(item => item.count === 2).failedAt, /10:00:00 AM.*same displayed second/i);
         for (const line of ["No permission to access it.", "Internal error.", "Not found.", "Too many requests."])
             assert.ok(joined.guided.answerBlock.includes(line));
     } finally { await server.close(); }

@@ -588,7 +588,7 @@ function copilotAnswer(input, result) {
         lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens${lim.recorded?.text ? `, recorded on ${lim.recorded.text} of the calls with Copilot's details` : ""}.` : "**Context window:** Copilot recorded none for these calls."].join("\n"));
     if (asked.has("file") && f.kept.count && sf.count && sf.meaning && !yes) parts.push(sf.meaning);
     if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
-        ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${item.text} of them`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
+        ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${pct(item.count, sf.count)}% (${item.count} of ${sf.count})`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
         ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`] : []),
         ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
             ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
@@ -603,7 +603,8 @@ function copilotAnswer(input, result) {
     const chatsLine = what => `**${what} at chat start**, of the ${plural(ch.kept.count, "chat")} whose setup WIRE kept${ch.notKept.count ? ` (WIRE read ${plural(ch.notKept.count, "more chat")} before it kept their setup)` : ""}:`;
     if ((asked.has("version") || asked.has("effort")) && !ch.kept.count) parts.push(`WIRE read all ${plural(ch.count, "chat")} before it kept their setup, so it has no Copilot version or effort for them.`);
     else {
-        if (asked.has("version")) parts.push([chatsLine("Copilot version"), ...ch.copilotVersions.map(item => `- ${item.label}: ${item.text}`)].join("\n"));
+        if (asked.has("version")) parts.push([chatsLine("Copilot version"), ...ch.copilotVersions.map(item =>
+            `- ${item.label}: ${Number.isInteger(item.count) && item.of ? `${pct(item.count, item.of)}% (${item.count} of ${item.of})` : item.text}`)].join("\n"));
         if (asked.has("effort")) parts.push([chatsLine("Effort setting"), ...ch.effort.map(item => `- ${item.label}: ${item.text}`),
             ...(ch.effortByModel?.length ? ["By model:", ...ch.effortByModel.map(item => `- ${item.model} (${plural(item.interactions, "interaction")}): ${[...item.effort.map(e => `${e.label} ${e.text}`), item.notKept.count ? `setup not kept ${item.notKept.text}` : null].filter(Boolean).join(", ")}`)] : [])].join("\n"));
     }
@@ -817,7 +818,7 @@ const guides = {
             const why = failureLines(result.failures);
             const versions = result.copilotFacts?.chats?.copilotVersions ?? [];
             const version = versions.length ? `Copilot at chat start: ${versions.map(item => item.label).join(", ")}.` : "No chat version available.";
-            const link = versions.length > 1 ? "These are totals by version, not a mapping from each failed call to its chat version." : null;
+            const link = versions.length > 1 && !why?.includes("Copilot at chat start:") ? "These are totals by version, not a mapping from each failed call to its chat version." : null;
             const block = [model ? `${model}. ${version} ${answer.answerBlock}` : answer.answerBlock, link, why].filter(Boolean).join("\n\n");
             return { ...answer, answerBlock: block, ...(model && { finding: [model, answer.finding].filter(Boolean).join("; ") }) };
         }
@@ -1067,7 +1068,10 @@ const guides = {
         const missingModel = modelRows[0]?.missing ?? 0, eligible = modelRows[0]?.eligible ?? 0;
         const modelLines = modelRows.length ? [...modelRows.map(value => `- ${value.label}: ${pct(value.count, value.eligible)}% (${value.count} of ${value.eligible} interactions)`),
             ...(missingModel ? [`- Model not recorded: ${pct(missingModel, eligible)}% (${missingModel} of ${eligible} interactions)`] : [])].join("\n") : null;
-        const lines = [usageLines, largestLines, modelLines].filter(Boolean).join("\n\n") || null;
+        const sizes = result.promptSizes;
+        const excluded = largest.length && [sizes.automatic && `${pct(sizes.automatic, sizes.of)}% (${sizes.automatic} of ${sizes.of}) were automatic continuations with no new message`,
+            sizes.unmeasured && `${pct(sizes.unmeasured, sizes.of)}% (${sizes.unmeasured} of ${sizes.of}) had prompt sizes that were not measured in full`].filter(Boolean).join("; ");
+        const lines = [usageLines, largestLines, excluded && `${excluded}.`, modelLines].filter(Boolean).join("\n\n") || null;
         // Calls per day in words: the busiest day, the stretches with none, then every day (a run of days without calls as one line).
         const rhythm = rhythmDays(result);
         const dayLines = rhythm && periodCounts(rhythm.days.map(day => ({ ...day, from: day.date, to: day.date })), "day", rhythm.yearly,
