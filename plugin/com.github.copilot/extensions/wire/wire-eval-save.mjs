@@ -63,10 +63,10 @@ export function createEvalSave() {
             if (!named && scopes.length > 1) return { refusal: refusal("source.filters", `which read these cases came from: ${scopes.map(scope => JSON.stringify(scope)).join(" or ")}`, "Nothing was saved: these cases match more than one read in this chat (with different filters). Pass source.filters with the read they came from ({} for the unfiltered one) and save again.") };
             const scope = named ? scopes.find(entry => sameFilters(entry, named)) : scopes[0];
             if (!scope) return { refusal: refusal("source.filters", `one of the filters these cases were read with: ${scopes.map(scope => JSON.stringify(scope)).join(" or ")}`, "Nothing was saved: the filters named don't match a read these cases came from. Name the read's own filters, or none for the unfiltered read.") };
-            if (Object.keys(scope).length && cases.cases.some(item => !item?.evidence?.patternIds?.length)) {
+            const followUpAsked = backing.findLast(read => sameFilters(read.filters, scope)).followUpAsked;
+            if ((followUpAsked || Object.keys(scope).length) && cases.cases.some(item => !item?.evidence?.patternIds?.length)) {
                 return { refusal: refusal("evidence.patternIds", "a pattern from the filtered read for each case", "Nothing was saved: a request can contain calls outside the selected filters. Cite the matching patterns for each case.") };
             }
-            const followUpAsked = backing.findLast(read => sameFilters(read.filters, scope)).followUpAsked;
             return { scope: followUpAsked ? { ...scope, followUpAsked: true } : scope };
         },
     };

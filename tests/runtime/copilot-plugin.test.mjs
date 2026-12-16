@@ -4206,6 +4206,15 @@ test("an eval-case file is written only on the user's own proof in this turn, sc
     const followed = createEvalSave();
     followed.read({ kind: "failed", followUpAsked: true }, { period, patterns: [{ id: "P2" }] });
     assert.deepEqual(followed.check({ cases: doc(["P2"]), own: direct }), { scope: { kind: "failed", followUpAsked: true } });
+    const linked = doc(["P2"]);
+    linked.cases.push({ id: "C2", evidence: { interactions: [{ interactionId: "unrelated" }] } });
+    for (const input of [{ followUpAsked: true }, { qualityAsked: true }, {}]) {
+        const source = createEvalSave();
+        source.read(input, { period, patterns: [{ id: "P2" }] });
+        const decision = source.check({ cases: linked, own: direct });
+        if (input.followUpAsked || input.qualityAsked) assert.equal(decision.refusal?.problems[0].field, "evidence.patternIds");
+        else assert.deepEqual(decision, { scope: {} });
+    }
     // Their yes to the agent's ask_user question about saving these cases, read through the completion guard's own events, is proof
     // too; an unfiltered read is a supported, unfiltered scope.
     const { createCompletionGuard: guardFor } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
