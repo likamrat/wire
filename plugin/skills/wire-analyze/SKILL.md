@@ -34,7 +34,7 @@ Comparing values inside one period ("Mail vs Calendar"): group by `workload` in 
 
 - `repeats`: calls that asked for an operation an earlier call in the same request already fetched. Each is `nextPage` (paging: the earlier result pointed to another page and this call asked for it), `fetchedAgain` (the same operation again, not a next page) or `unclear` (WIRE can't tell, because the earlier call's page information wasn't available). Unclear is too little evidence, never a loop and never paging.
 - `afterLargeResult` and `afterHistoryTrim`: repeats that came after a result saved to a file, or after Copilot trimmed the chat history. They give the order things happened in, never the cause. When `afterHistoryTrim.trimsKept` doesn't cover every repeat, say WIRE didn't keep trims for the rest, never that none happened.
-- `nextPage`: how many calls' page information WIRE kept (`kept`, `notKept`) and what it showed (`present`, `absent`, `unavailable`, `savedToFile`). A call WIRE saved before it kept page information is not kept, never "no next page".
+- `nextPage`: separate a link to another page (`present`), no link (`absent`), unreadable page information (`unavailable`, including `savedToFile`) and no result to check (`noResult`). Older readings may leave some calls unclassified. Don't count them as absent, as missing results or as evidence of a loop. `notKept` is outside that breakdown.
 - Each figure's `text` is WIRE's share, percentage first with the count in parentheses: quote it as given with what it's out of (all calls, kept calls or repeats). Say the result's `meaning` once, in plain words, when you name a kind of repeat.
 
 ## 3. Read WIRE's answer exactly

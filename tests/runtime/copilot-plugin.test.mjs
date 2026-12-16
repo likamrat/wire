@@ -5563,9 +5563,9 @@ test("a closing sentence answers the question's own subject: a period's failures
     const refetch = calendarWeek("wire_query", { days: 30 }, "In the past 30 days, once a big result was put in a file or the chat history got trimmed, did Copilot then fetch that same Work IQ data again?", evidence);
     const refetched = guide("wire_query", refetch, { period: week, totals: { calls: 10, succeeded: 10, failed: 0 }, fetchPatterns: fetches, fetchLines: fetchLinesOf(fetches),
         copilotFacts: { version: 2, calls: 10, kept: share(10, 10), notKept: share(0, 10), notRecorded: share(0, 10), savedToFile: share(1, 10) } });
-    assert.match(refetched.answerBlock, /^Of 4 repeats[^:\n]*: 0% \(0\) after a large result and 0% \(0\) after a history trim[^.\n]*partial[^.\n]*\. Work IQ activity/);
+    assert.match(refetched.answerBlock, /^Excluding known next pages, 0% \(0\) of 4 repeats.*saved to a file.*0% \(0\) followed a history trim.*partial.*\. Work IQ activity/);
     assert.doesNotMatch(refetched.answerBlock, /saved to a file instead|kept Copilot's details/i);
-    assert.equal(closingOf("wire_query", refetched, refetch), "Of 4 repeats excluding known next pages: 0% (0) after a large result and 0% (0) after a history trim, with partial trim records for 75% (3).");
+    assert.equal(closingOf("wire_query", refetched, refetch), "Excluding known next pages, 0% (0) of 4 repeats followed a result too large for chat and saved to a file; 0% (0) followed a history trim, with partial trim records for 75% (3).");
     assert.match(runFactLinesOf({ interactions: 3, kept: share(3, 3), agents: { calls: 7, kept: share(6, 7), byAgent: [{ label: "Main agent", text: "100% (6)" }] } }),
         /- Agents behind the Work IQ calls, of the 6 with an agent kept: Main agent 100% \(6\); no agent kept for 14\.3% \(1\) of the 7 calls, so which agent made it isn't known$/);
     // Failures split by tool across weeks: the whole period's failed share and the week that failed most, never one tool's rate.
@@ -5622,7 +5622,7 @@ test("a closing sentence answers the question's own subject: a period's failures
     const ended = guide("wire_query", endings, { period: { from: "2026-10-02", to: "2026-10-02", timeZone: "UTC" }, totals: { calls: 13, succeeded: 9, failed: 4 }, groupBy: "workload",
         groups: [{ label: "Files", calls: 8, succeeded: 6, failed: 2 }, { label: "Mail", calls: 5, succeeded: 3, failed: 2 }], runFacts: ran, runFactLines: runFactLinesOf(ran),
         failures: { groups: [{ tool: "tool-a", kind: "service", count: 4, message: "Invented service error." }] } });
-    assert.match(ended.answerBlock, /How they ended, of those 3: Finished 33\.3% \(1\)/);
+    assert.match(ended.answerBlock, /How they ended, for 3 requests: Finished 33\.3% \(1\)/);
     assert.match(ended.answerBlock, /^How they ended[^\n]+Work IQ activity/);
     assert.doesNotMatch(ended.answerBlock, /Why calls failed|Files|went worst|Overall|requests with how/i);
     const changes = { ...ran, readWhole: share(2, 3), trimmed: share(0, 2), modelSwitched: share(0, 2) };
@@ -6196,7 +6196,7 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
     try {
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs, unknown: false }) });
         const result = await evidence.queryPeriod({ days: 7 });
-        assert.equal(result.fetchLines.split("\n")[0], "- Next-page marker: present in 25% (2), absent in 50% (4), not readable in 25% (2) (saved to a file: 12.5% (1)); not kept for 20% (2) of 10 Work IQ tool calls");
+        assert.match(result.fetchLines.split("\n")[0], /25% \(2 of 8\) pointed to another page.*50% \(4 of 8\) had no next page link.*25% \(2 of 8\) had unreadable.*12\.5% \(1 of 8\).*included in unreadable.*20% \(2\) of 10/);
         assert.equal(result.fetchLines.split("\n")[1], "- Calls repeating an operation an earlier call in the same request already fetched: 40% (4) of 10 Work IQ tool calls, in 2 interactions. Of those repeats: the next page 25% (1), fetched again 50% (2), can't tell 25% (1)");
         assert.match(result.fetchLines, /\n- WIRE shows the order|\n- A repeat is a later call/);
         assert.equal(result.runFactLines.split("\n").slice(0, 3).join("\n"), ["- Requests with how they ran kept: 80% (4) of 5; not kept for 20% (1)",
@@ -6217,15 +6217,24 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         const agents = guide("wire_query", { dimension: "agents" }, { ...result, runFacts: { ...runFacts,
             agents: { ...runFacts.agents, byAgent: [{ label: "Main agent", ...share(10, 10) }] } } });
         assert.deepEqual(JSON.parse(agents.chartBlock.split("\n")[1]).data.values, [{ k: "Main agent", n: 100 }]);
+        assert.match(agents.answerBlock, /100% \(10 of 10\).*None came from a sub-agent/);
         assert.deepEqual(afterChart.data.values, [{ k: "After a large result", n: 66.7 }, { k: "After a history trim", n: 33.3 }]);
         assert.match(afterChart.field_display_names.n, /3 repeat/);
         assert.match(afterChart.chart_spec.subtitle, /overlap.*order/i);
         data.analytics.fetchPatterns = { ...fetchPatterns, repeats: { calls: share(0, 10), interactions: 0 } };
         const unknown = guide("wire_query", { days: 7, dimension: "fetch" }, await evidence.queryPeriod({ days: 7 }));
         assert.match(unknown.answerBlock.split("\n")[0], /can't tell.*next page/);
-        const empty = JSON.parse(unknown.chartBlock.split("\n")[1]);
-        assert.deepEqual(empty.data.values, [{ k: "Linked repeats", n: 0 }]);
-        assert.match(empty.chart_spec.title, /0 of 10/);
+        assert.doesNotMatch(unknown.answerBlock, /marker|A repeat is a later call/i);
+        assert.ok(!unknown.chartBlock, "a single zero bar doesn't compare paging with refetches");
+        data.analytics.fetchPatterns.calls = 3;
+        data.analytics.fetchPatterns.repeats.calls = share(0, 3);
+        data.analytics.fetchPatterns.nextPage = { kept: share(3, 3), notKept: share(0, 3), present: share(0, 3),
+            absent: share(0, 3), unavailable: share(2, 3), noResult: share(1, 3), savedToFile: share(0, 3) };
+        const readPages = async () => guide("wire_query", { days: 7, dimension: "fetch" }, await evidence.queryPeriod({ days: 7 })).answerBlock;
+        assert.match(await readPages(), /66\.7% \(2 of 3\).*33\.3% \(1 of 3\).*no result/i);
+        delete data.analytics.fetchPatterns.nextPage.noResult;
+        assert.match(await readPages(), /33\.3% \(1 of 3\).*not classified/i);
+        assert.doesNotMatch(await readPages(), /had no result/);
         data.analytics.fetchPatterns = fetchPatterns;
         row.copilotFacts = { kept: true, savedToFile: true };
         data.analytics.copilotFacts = { calls: 1, kept: share(1, 1), notKept: share(0, 1), notRecorded: share(0, 1), savedToFile: { ...share(1, 1), byTool: [] } };

@@ -150,7 +150,7 @@ function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }
         const gap = trim.trimsPartial?.count ? `, with partial trim records for ${trim.trimsPartial.text}` : trim.trimsKept?.count < large.of ? ", with incomplete trim records" : "";
         const unclear = fetchPatterns.afterLargeResult.unclear;
         const pages = unclear && large.count ? ` (${pct(unclear, large.count)}% (${unclear} of ${large.count}) unclear whether next pages)` : "";
-        return `Of ${large.of} repeat${large.of === 1 ? "" : "s"} excluding known next pages: ${large.text} after a large result${pages} and ${trim.calls.text} after a history trim${gap}.`;
+        return `Excluding known next pages, ${large.text} of ${large.of} repeats followed a result too large for chat and saved to a file${pages}; ${trim.calls.text} followed a history trim${gap}.`;
     }
     if (dimension === "changes" && runFacts?.trimmed && runFacts.modelSwitched?.of) {
         const { trimmed, modelSwitched, readWhole, notKept } = runFacts;
@@ -167,10 +167,21 @@ function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }
     return null;
 }
 function dimensionLines({ dimension, afterAsked }, result) {
-    if (dimension === "fetch") return result.fetchLines?.split("\n").filter(line => !afterAsked || !line.startsWith("- Next-page marker")).join("\n");
+    if (dimension === "fetch") {
+        if (!result.fetchLines) return null;
+        if (afterAsked && result.fetchPatterns?.afterLargeResult?.calls?.of) return "These events can overlap. WIRE shows the order, not the reason.";
+        return result.fetchLines.split("\n").filter(line => line !== `- ${result.fetchPatterns?.meaning}` && !line.startsWith("- After ")).join("\n");
+    }
     const lines = String(result.runFactLines ?? "").split("\n").filter(Boolean), want = DIMENSION_LINE[dimension];
     const own = want ? lines.filter(line => want.test(line)) : [];
     if (!own.length) return null;
+    if (dimension === "endings") own[0] = own[0].replace(/of those ([\d,]+):/, "for $1 requests:");
+    if (dimension === "agents") {
+        const agents = result.runFacts?.agents;
+        if (agents?.calls && agents.kept?.count === agents.calls && agents.byAgent?.length === 1 && agents.byAgent[0].label === "Main agent")
+            return `The main agent made every recorded call: 100% (${agents.calls} of ${agents.calls}). None came from a sub-agent.`;
+    }
+    if (!/[.!?]$/.test(own[0])) own[0] += ".";
     if (dimension !== "agents" && result.runFacts?.notKept?.count) own.push(`- Run history wasn't kept for ${result.runFacts.notKept.text} of ${result.runFacts.interactions} requests.`);
     if (dimension === "endings" && own.some(line => /no end recorded/i.test(line))) own.push("- A missing ending doesn't tell us whether the request finished or stopped.");
     return own.join("\n");
@@ -2106,9 +2117,6 @@ function askedDimension(tool, input, result) {
                 subtitle: "Events can overlap; WIRE shows the order, not the reason" });
         }
         if (!s?.nextPage?.kept?.count) return null;
-        if (repeats?.calls?.count === 0 && repeats.calls.of) return bars({ rows: [{ k: "Linked repeats", count: 0 }], of: repeats.calls.of,
-            category: "Recorded link", unit: "Work IQ tool calls", title: `Linked repeats: ${of(0, repeats.calls.of)} Work IQ tool calls`,
-            subtitle: "Unlinked calls may still have fetched another page or the same data" });
         if (!whole) return null;
         const rows = [["The next page", repeats.nextPage], ["Fetched again", repeats.fetchedAgain], ["Can't tell", repeats.unclear]].map(([k, share]) => ({ k, count: share?.count ?? 0 }));
         return bars({ rows, of: whole, category: "What WIRE could tell", unit: "repeated Work IQ tool calls",

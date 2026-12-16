@@ -8,7 +8,7 @@ import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { buildActivityAnalytics, buildActivitySelection } from "../../lib/activity-analytics.mjs";
-import { recordedNextPage, fetchPatternReadings } from "../../web/fetch-patterns.mjs";
+import { recordedNextPage, fetchPatternReadings, summarizeFetchPatterns } from "../../web/fetch-patterns.mjs";
 import { callFactsReading } from "../../web/copilot-facts.mjs";
 
 const sourceId = "55555555-5555-4555-8555-555555555555";
@@ -32,6 +32,17 @@ test("a next-page marker is kept as present, absent or unavailable, never the li
         { version: 1, status: "unavailable", reason: "partly-structured" });
     assert.deepEqual(recordedNextPage({ success: false, error: { message: "Invented." } }), { version: 1, status: "unavailable", reason: "no-result" });
     assert.doesNotMatch(JSON.stringify(recordedNextPage(ok({ content: page(true) }))), /INVENTED|skiptoken|graph\.microsoft/);
+});
+
+test("page coverage counts a missing result separately from unreadable pages, absent links and old records", () => {
+    const next = [recordedNextPage({ success: false }), recordedNextPage({ success: true, result: { content: "text" } }),
+        recordedNextPage({ success: true, result: { content: page(false) } }), { status: "not-kept" }];
+    const summary = summarizeFetchPatterns(next.map((nextPage, i) => ({ toolCallId: `c${i}`, fetchPattern: { version: 1, nextPage } })));
+    assert.deepEqual(summary.nextPage.noResult, { count: 1, of: 3, text: "33.3% (1)" });
+    assert.equal(summary.nextPage.unavailable.count, 1);
+    assert.equal(summary.nextPage.absent.count, 1);
+    assert.equal(summary.nextPage.notKept.count, 1);
+    assert.equal(summary.repeats.calls.count, 0);
 });
 
 function chat() {

@@ -720,10 +720,19 @@ export function fetchLinesOf(summary) {
     if (!summary?.calls) return null;
     const of = (share, unit) => share?.text ? `${share.text} of ${share.of.toLocaleString("en-US")} ${unit}` : null;
     const { nextPage: page = {}, repeats = {}, afterLargeResult: large = {}, afterHistoryTrim: trim = {} } = summary;
+    const coverage = [[page.present, "pointed to another page"], [page.absent, "had no next page link"],
+        [page.unavailable, "had unreadable page information"], [page.noResult, "had no result to check"]];
+    const kept = page.kept?.count;
+    const share = count => `${Math.round(count / kept * 1000) / 10}% (${count} of ${kept})`;
+    const parts = coverage.filter(([value]) => value?.count).map(([value, meaning]) => `${share(value.count)} ${meaning}`);
+    const other = kept - coverage.reduce((sum, [value]) => sum + (value?.count ?? 0), 0);
+    if (other > 0) parts.push(`${share(other)} were not classified`);
+    if (page.savedToFile?.count) parts.push(`${share(page.savedToFile.count)} were saved to files (included in unreadable)`);
+    if (page.notKept?.count) parts.push(`page information wasn't kept for ${of(page.notKept, "Work IQ tool calls")}`);
     return [
-        repeats.calls?.count === 0 && "- WIRE found no linked repeats. It can't tell whether an unlinked fetch was the next page or fetched the same data again.",
-        page.kept?.of && `- Next-page marker: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
-        repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
+        repeats.calls?.count === 0 && `- WIRE can't tell whether a fetch was the next page or fetched the same data again. It linked ${of(repeats.calls, "calls")} to an earlier fetch in the same request.`,
+        parts.length && `- Page information: ${parts.join("; ")}.`,
+        repeats.calls?.count && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
             + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
         large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`
             + (large.unclear ? `; ${large.unclear} may have been next pages` : ""),

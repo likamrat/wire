@@ -214,6 +214,7 @@ export function createFetchPatterns() {
             nextPage: { kept: share(known.length, calls.length), notKept: share(calls.length - known.length, calls.length),
                 present: share(status("present").length, known.length), absent: share(status("absent").length, known.length),
                 unavailable: share(unavailable.length, known.length),
+                noResult: share(status("unavailable").filter(row => row.fetchPattern.nextPage.reason === "no-result").length, known.length),
                 savedToFile: share(unavailable.filter(row => row.fetchPattern.nextPage.reason === "saved-to-file").length, known.length) },
             repeats: { calls: share(repeats.length, calls.length), interactions: interactions(repeats),
                 nextPage: share(kind("next-page").length, repeats.length), fetchedAgain: share(fetchedAgain.length, repeats.length),
