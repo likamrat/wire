@@ -92,6 +92,26 @@ test("Prompt size on Trends and Compare counts a prompt whose sender WIRE couldn
     assert.doesNotMatch(await compare.innerText(), thirdSender);
 });
 
+test("Compare's Prompt size says a period had no prompts from an author instead of reporting a failed measurement", { timeout: 90000 }, async t => {
+    // Oct 13-14 (Selected) has only Human prompts; Oct 11-12 (Baseline) has both senders.
+    const records = promptWidgetRecords().slice(0, 12).map((record, index) => ({ ...record,
+        userPrompt: { ...record.userPrompt, status: "full", text: `Invented prompt ${index + 1} for planning.`,
+            authorship: index < 6 || index % 2 === 0 ? { actor: "user", basis: "source-user" } : { actor: "agent", basis: "source-agent" } } }));
+    const cleanups = [], app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, reply: false });
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
+    await page.clock.setFixedTime(new Date("2026-10-14T18:00:00Z"));
+    await page.goto(new URL("/compare?aFrom=2026-10-11&aTo=2026-10-12&bFrom=2026-10-13&bTo=2026-10-14", app.runtime.url).href);
+    const table = page.locator(".compare-prompt-size").getByRole("table", { name: "Median size of retained original prompts" });
+    const agent = table.getByRole("row").filter({ hasText: /^Agent/ });
+    await expect(agent).toContainText("(3 of 3 measured)");
+    await expect(agent).toContainText("No agent prompts");
+    await expect(agent).not.toContainText("Not measured");
+    await expect(agent.locator("td").last()).toHaveText("—");
+    await expect(table.getByRole("row").filter({ hasText: /^Human/ })).toContainText("(6 of 6 measured)");
+});
+
 test("chat status distinguishes new collection from a saved sender gap on the card and in the reader", { timeout: 90000 }, async t => {
     // Three invented copies an older rule couldn't read: one chat is archived in Copilot, one was deleted from it, one is active.
     const copy = (id, chat) => ({ ...fixture(id), sourceSessionId: chat, capturedAt: "2026-10-06T12:00:00.000Z",

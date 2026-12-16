@@ -1298,8 +1298,10 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             const section = panel("Prompt size", "compare-prompt-size");
             const rows = [["user", "Human"], ["agent", "Agent"]].map(([actor, label]) => {
                 const sides = [a.promptSizes[actor], b.promptSizes[actor]];
-                return [label, ...sides.map(s => `${s.measured ? counted(s.bytes.median, "byte") : "Not measured"} (${number(s.measured)} of ${number(s.eligible)} measured)`),
-                    sides.every(s => s.measured) ? `${signed(sides[1].bytes.median - sides[0].bytes.median)} bytes` : "Not comparable"];
+                // A period without any prompt from this author has nothing to measure; say so instead of "Not measured (0 of 0)".
+                return [label, ...sides.map(s => !s.eligible ? `No ${label.toLowerCase()} prompts`
+                    : `${s.measured ? counted(s.bytes.median, "byte") : "Not measured"} (${number(s.measured)} of ${number(s.eligible)} measured)`),
+                    sides.every(s => s.measured) ? `${signed(sides[1].bytes.median - sides[0].bytes.median)} bytes` : sides.some(s => !s.eligible) ? "—" : "Not comparable"];
             });
             section.append(periodReadings("Median size of retained original prompts", ["Prompt author", "Baseline", "Selected", "Change"], rows));
             // Prompts WIRE couldn't read a sender for are in neither row; say how many rather than letting the totals shrink.
