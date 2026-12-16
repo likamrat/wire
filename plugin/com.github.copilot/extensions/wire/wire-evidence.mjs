@@ -756,7 +756,10 @@ export function fetchLinesOf(summary) {
             + (large.unclear ? `; ${large.unclear} may have been next pages` : ""),
         trim.calls?.of && `- After Copilot trimmed the chat history: ${of(trim.calls, "repeats excluding known next pages")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
             // A trim record WIRE read only in part can hide a trim, so none recorded there doesn't rule one out.
-            + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : ""),
+            + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : "")
+            // A trim WIRE can't place between the linked calls is said apart, never counted as between them or as none.
+            + (trim.timingUnknown?.count ? `; for ${of(trim.timingUnknown, "such repeats")} Copilot trimmed after the earlier call started, but that call's completion time wasn't recorded, so WIRE can't tell whether the trim came between them` : "")
+            + (trim.duringEarlierCall?.count ? `; for ${of(trim.duringEarlierCall, "such repeats")} Copilot trimmed while the earlier call was still running, which isn't counted as between them` : ""),
         summary.meaning && `- ${summary.meaning}`,
     ].filter(Boolean).join("\n");
 }

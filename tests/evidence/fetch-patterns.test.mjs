@@ -10,6 +10,7 @@ import { currentStatePayload } from "../../lib/server.mjs";
 import { buildActivityAnalytics, buildActivitySelection } from "../../lib/activity-analytics.mjs";
 import { recordedNextPage, fetchPatternReadings, summarizeFetchPatterns } from "../../web/fetch-patterns.mjs";
 import { callFactsReading } from "../../web/copilot-facts.mjs";
+import { fetchLinesOf } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 
 const sourceId = "55555555-5555-4555-8555-555555555555";
 const LINK = "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=INVENTED-PAGE-TOKEN";
@@ -188,6 +189,10 @@ test("a main-chat trim between two fetches of the same operation is a sequence; 
     assert.match(fetchPatternReadings(record, { historyTrims: trims([main]) }).get("again").plain.sequence, /trimmed the chat history \(compaction\)/);
     assert.equal(repeat({ historyTrims: trims([{ ...main, scope: "sub-agent" }]) }).afterHistoryTrim, null);
     assert.equal(repeat({ historyTrims: trims([{ ...main, at: at(1) }]) }).afterHistoryTrim, null, "a trim before the earlier call finished isn't between them");
+    assert.deepEqual(repeat({ historyTrims: trims([{ ...main, at: at(1) }]) }).historyTrimTiming, { at: at(1), kind: "compaction", reason: "during-earlier-call" });
+    assert.match(fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(1) }]) }).get("again").plain.sequence,
+        /while the earlier call was still running, so the trim isn't counted as between the two calls\. WIRE shows the order/);
+    assert.equal(repeat({ historyTrims: trims([main]) }).historyTrimTiming, null, "a genuine trim between them is not also unplaced");
     assert.equal(repeat({ historyTrims: trims([], false) }).historyTrims, "partial");
     assert.equal(repeat({ historyTrims: trims([]) }).historyTrims, "complete");
     assert.equal(repeat({ historyTrims: () => null }).historyTrims, "not-kept");
@@ -196,11 +201,21 @@ test("a main-chat trim between two fetches of the same operation is a sequence; 
     const third = fetchPatternReadings(record, { historyTrims: trims([main]) }).get("third");
     assert.equal(third.repeat.of, "again");
     assert.equal(third.repeat.afterHistoryTrim, null, "the trim predates both linked calls");
+    assert.equal(third.repeat.historyTrimTiming, null, "a trim before the earlier call started belongs to neither");
     const lastTrim = at => fetchPatternReadings(record, { historyTrims: trims([{ ...main, at }]) }).get("third").repeat.afterHistoryTrim;
+    const lastTiming = at => fetchPatternReadings(record, { historyTrims: trims([{ ...main, at }]) }).get("third").repeat.historyTrimTiming;
     assert.equal(lastTrim(at(21)), null, "the trim was during the linked call");
+    assert.equal(lastTiming(at(21)).reason, "during-earlier-call");
     assert.equal(lastTrim(at(25)).at, at(25));
     record.toolCalls[1].completedAt = null;
     assert.equal(lastTrim(at(25)), null, "the linked call's completion time is missing");
+    assert.equal(lastTiming(at(25)).reason, "completion-unknown", "an unknown completion is said as unknown, never as no trim");
+    assert.match(fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(25) }]) }).get("third").plain.sequence,
+        /completion time wasn't recorded, so WIRE can't tell whether the trim came between the two calls/);
+    const rows = [...fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(25) }]) })].map(([toolCallId, fetchPattern]) => ({ scenarioId: "s", toolCallId, fetchPattern }));
+    const trimSummary = summarizeFetchPatterns(rows).afterHistoryTrim;
+    assert.deepEqual([trimSummary.calls.text, trimSummary.timingUnknown.text, trimSummary.duringEarlierCall.text], ["0% (0)", "50% (1)", "0% (0)"]);
+    assert.match(fetchLinesOf({ ...summarizeFetchPatterns(rows) }), /for 50% \(1\) of 2 such repeats Copilot trimmed after the earlier call started, but that call's completion time wasn't recorded/);
 });
 
 test("a main-chat compaction recorded between two fetches of the same data is shown in order, through collection", async t => {

@@ -166,7 +166,8 @@ function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }
     if (dimension === "fetch" && afterAsked) {
         const large = fetchPatterns?.afterLargeResult?.calls, trim = fetchPatterns?.afterHistoryTrim;
         if (!large?.of || large.of !== trim?.calls?.of || !large.text || !trim.calls.text) return null;
-        const gap = trim.trimsPartial?.count ? `, with partial trim records for ${trim.trimsPartial.text}` : trim.trimsKept?.count < large.of ? ", with incomplete trim records" : "";
+        const gap = (trim.trimsPartial?.count ? `, with partial trim records for ${trim.trimsPartial.text}` : trim.trimsKept?.count < large.of ? ", with incomplete trim records" : "")
+            + (trim.timingUnknown?.count ? `; for ${trim.timingUnknown.text} WIRE can't tell whether a trim came between the calls, because the earlier call's completion time wasn't recorded` : "");
         const unclear = fetchPatterns.afterLargeResult.unclear;
         const pages = unclear && large.count ? ` (${pct(unclear, large.count)}% (${unclear} of ${large.count}) unclear whether next pages)` : "";
         return `Excluding known next pages, ${large.text} of ${large.of} repeats followed a result too large for chat and saved to a file${pages}; ${trim.calls.text} followed a history trim${gap}.`;
