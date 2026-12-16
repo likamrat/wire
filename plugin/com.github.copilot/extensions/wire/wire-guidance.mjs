@@ -755,7 +755,7 @@ const RESULT_FACTS = "Use responseTiming only for elapsed time from the prompt t
 function cardDetails(input) {
     return [
         (input.elapsedAsked || input.textSizeAsked || input.entriesAsked) && RESULT_FACTS,
-        input.requestContextAsked && "Use requestContext for the prompt. Partial sizes are lower bounds. Only promptRecordedAt dates the prompt. Keep the card clock and call link separate.",
+        input.requestContextAsked && "Use requestContext for the prompt; its author says who sent it, as written. Partial sizes are lower bounds. Only promptRecordedAt dates the prompt. Keep the card clock and call link separate.",
         input.completionAsked && "Separate the call's end, recorded completion event, reported outcome and execution success from how the request ended. A missing reference doesn't prove the call never finished.",
         input.replyAvailabilityAsked && "Use replyAvailability. An elapsed time doesn't prove a saved reply or its timestamp.",
         (input.entriesAsked || input.resultMetadataAsked) && "Give supplied and retained counts separately. Keep conflicting statuses and exclusions. Requested targets or sources don't prove which services ran or identify entries by position. directlyObserved refers only to direct HTTP observation.",

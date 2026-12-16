@@ -152,6 +152,7 @@ test("request context separates measured text, the card clock and the chat's sta
     assert.equal(sent.requestContext.cardTimeSource, "first timed call");
     assert.equal(sent.requestContext.project, "associated");
     assert.match(sent.requestContext.association, /does not establish/);
+    assert.equal(sent.requestContext.author, "author not recorded", "A question about the prompt's time still says who sent it");
     assert.doesNotMatch(result.textResultForLlm, /éa|local-project|test-project|system-source/);
     snapshot.scenarios[0].userPrompt.sourceTimestamp = "2026-10-01T10:00:01Z";
     snapshot.scenarios[0].chatState = "archived";
@@ -159,6 +160,8 @@ test("request context separates measured text, the card clock and the chat's sta
     assert.equal(again.promptRecordedAt, "2026-10-01T10:00:01Z");
     assert.equal(again.cardTimeSource, "prompt");
     assert.equal(again.chatState, "archived");
+    for (const row of snapshot.analytics.calls) row.promptAuthor = "agent";
+    assert.equal((await read("Was this prompt sent by me or by an agent?")).guided.requestContext.author, "written by an agent");
     snapshot.scenarios[0].promptSize = { state: "unavailable", notice: "private text" };
     const absent = await read("How many characters did the prompt contain?");
     assert.equal(absent.guided.requestContext.promptSize.characters, null);
