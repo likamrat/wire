@@ -1481,6 +1481,7 @@ export const trendsStyles = `
 .trends-head-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;gap:var(--space-xs);max-width:100%;min-width:0;margin-inline-start:auto}
 .trends-head-actions>*{flex:none}
 .trends-landing>.trends-plot{margin-block-end:calc(-1 * var(--space-md))}
+.trends-landing>.trends-plot:has(+.trends-visible-days:not([hidden])){margin-block-end:0}
 .trends-landing .trends-index-scope{margin-block:.5em 1em}.trends-guide{max-width:65ch;padding:1rem 1.25rem;background:var(--paper);border:1px solid var(--surface-edge);border-radius:var(--radius)}
 .trends-guide details{border-bottom:1px solid var(--surface-divider)}.trends-guide details:last-child{border:0}.trends-guide summary{padding-block:.75em;cursor:pointer}.trends-guide p{margin:0 0 1em}
 .trends-toolbar,.trends-detail-bar,.trends-heading,.trends-inspection-heading,.trends-dialog-heading,.trends-dialog-actions,.trends-restrictions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
