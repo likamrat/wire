@@ -520,6 +520,68 @@ test("test mode resumes the selected writer after a crash and keeps scoped remov
     assert.deepEqual((await loadBoardState(context)).evidence, before.evidence.filter(r => r.scenarioId === "unselected"));
 });
 
+// The Copilot panel and the WIRE agent both start WIRE through the plugin's launcher.ensure(); the Start WIRE shortcut runs the
+// same WIRE.exe Start() without start-quiet. Only Windows' WMI detachment is replaced, so the start keeps the disposable environment.
+test("after a restart cuts off the whole host, and after Stop WIRE, the plugin's start reopens the same Windows host", { skip: process.platform !== "win32", timeout: 180000 }, async t => {
+    const { createFindWire, createLauncher } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const { locateWire } = await import("../../plugin/com.github.copilot/extensions/wire/wire-locate.mjs");
+    const f = await settledRelease(t), context = { dataDir: f.store };
+    const version = "1.0.2-test.1", stamp = await stampTest(f, "plugin-test-v1.0.2", version, { realStore: true });
+    const home = await installTestHost(f, version, stamp), host = f.git(f.origin, "rev-parse", `${stamp}^`);
+    await replaceEvidence(context, () => ({ records: [interaction("kept")], importCoverage: null }));
+    const before = await loadBoardState(context);
+    const appData = async () => ({ windows: f.env.LOCALAPPDATA, local: f.env.LOCALAPPDATA });
+    const noWsl = async () => { throw Error("no WSL in this fixture"); };
+    const where = () => locateWire({ env: { WIRE_PORT: String(f.port) }, appData, wsl: false, exec: noWsl });
+    const started = [];
+    const launch = async commandLine => {
+        const [, exe, rest] = /^"([^"]+)"\s*(.*)$/.exec(commandLine);
+        const child = spawn(exe, rest ? rest.split(" ") : [], { cwd: f.root, env: f.env, windowsHide: true, stdio: "ignore" });
+        started.push({ commandLine, child, done: new Promise(resolve => child.once("exit", resolve)) });
+    };
+    const plugin = () => createLauncher({ port: f.port, appData, launch, locate: where, wsl: async () => false, warn: () => {},
+        relink: async () => ({ alreadyCorrect: true }), findWire: createFindWire({ where, fetchImpl: fetch, appData }) });
+    const exe = path.join(home, "WIRE.exe");
+    const ready = async () => {
+        const result = await plugin().ensure();
+        assert.equal(result.stage, "ready", JSON.stringify(result));
+        assert.equal(result.url, f.url);
+        assert.equal((await (await fetch(f.url + "health")).json()).build, host);
+        assert.equal(started.at(-1).commandLine, `"${exe}" start-quiet`, "the plugin starts the enrolled host quietly, never another launcher");
+    };
+    try {
+        await ready();
+        // A restart: WIRE.exe, its launcher and the writer all vanish at once. Nothing records a clean close.
+        const writer = JSON.parse(await readFile(path.join(f.store, "collector.lock"), "utf8")).pid;
+        await promisify(execFile)("taskkill.exe", ["/PID", String(started[0].child.pid), "/T", "/F"], { windowsHide: true }).catch(() => {});
+        try { process.kill(writer, "SIGKILL"); } catch {}
+        await started[0].done;
+        await eventually(() => fetch(f.url + "health").then(() => false, () => true), gone => gone);
+        await ready();
+        assert.equal(started.length, 2);
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence, "reopening after the cutoff keeps the saved activity");
+        // Stop WIRE (the shortcut passes stop; stop-quiet runs the same Stop() without a dialog), then the next question or panel open starts it again.
+        await promisify(execFile)(exe, ["stop-quiet"], { env: f.env, windowsHide: true, timeout: 100000 });
+        assert.equal(await started[1].done, 0);
+        // The reopening went through restart recovery for the cut-off child, then closed cleanly.
+        const { DatabaseSync } = await import("node:sqlite");
+        const journal = new DatabaseSync(path.join(f.root, ".git", "wire-updates", "child.sqlite"), { readOnly: true });
+        try {
+            const rows = journal.prepare("SELECT key, value FROM kv").all().map(row => [row.key, JSON.parse(row.value)]);
+            assert.equal(rows.filter(([key]) => key.startsWith("interrupted:")).length, 1, JSON.stringify(rows));
+            assert.equal(rows.find(([key]) => key === "child")[1].state, "closed");
+        } finally { journal.close(); }
+        await ready();
+        assert.equal(started.length, 3);
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    } finally {
+        if (started.some(run => run.child.exitCode === null)) {
+            await promisify(execFile)(exe, ["stop-quiet"], { env: f.env, windowsHide: true, timeout: 100000 }).catch(() => {});
+            for (const run of started) if (run.child.exitCode === null) run.child.kill();
+            await Promise.all(started.map(run => run.done));
+        }
+    }
+});
 activationTest("a development operator starts only the selected official main tip after the original clean stop", { timeout: 300000 }, async t => {
     const native = process.platform === "win32";
     const f = await fixture(t, undefined, false, true), occupied = f.store + "-occupied";
