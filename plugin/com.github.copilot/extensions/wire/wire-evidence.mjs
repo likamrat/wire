@@ -238,7 +238,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && (words || input.splitMeasure)) {
         const rate = /\b(rates?|percent(?:age)?s?|how often|proportion|share)\b/i.test(words ?? "");
         const failures = input.failedAsked || /\bproblems?\b/i.test(words ?? "");
-        const volume = /\b(activity|traffic|volume|calls|counts?|break\w*|split)\b/i.test(words ?? "");
+        const volume = /\b(activity|traffic|volume|calls|counts?)\b/i.test(words ?? "");
         const measure = failures ? (rate ? "failureRate" : "failures")
             : rate && /\b(success\w*|succeed\w*)\b/i.test(words) ? "successRate" : input.splitMeasure ?? (volume && !rate ? "calls" : null);
         input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };

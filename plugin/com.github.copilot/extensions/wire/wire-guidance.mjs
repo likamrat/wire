@@ -2051,6 +2051,7 @@ function rhythmBlock(input, result) {
         title: `${total} Work IQ tool calls; busiest ${top.label}: ${pct(top.calls, total)}% (${top.calls} of ${total})`,
         subtitle: `Work IQ tool calls per day${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${days.at(-1).label.endsWith("(so far)") ? "; the last day isn't complete" : ""}` });
 }
+const afterUnit = input => input.kind === "failed" ? "interactions with a failed call" : "interactions with a problem";
 function afterBlock(input, result) {
     const after = { ...result.afterProblems, ...result.confirmedAfter }, minutes = /within (\d+) min/.exec(result.definitions?.afterProblems ?? "")?.[1];
     const parsed = Object.fromEntries(Object.entries(after).map(([key, phrase]) => [key, /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String(phrase ?? ""))]).filter(([, match]) => match));
@@ -2060,11 +2061,12 @@ function afterBlock(input, result) {
     if (rows.length < 2 || !rows.some(row => row.count)) return null;
     const again = rows.find(row => row.k === names.sameCallLater), wrote = rows.find(row => row.k === names.followUpInRequest);
     if (!again) return null;
+    const unit = afterUnit(input);
     const spec = { data: { values: rows.map(({ k, n }) => ({ k, n })) }, semantic_types: { k: "Category", n: "Percentage" },
-        field_display_names: { k: "After the problem", n: "Share of interactions with a problem (%)" },
+        field_display_names: { k: "Later activity", n: `Share of ${unit} (%)` },
         chart_spec: { chartType: "Bar Chart",
-            title: `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} interactions with a problem)${wrote && wrote !== again ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
-            subtitle: `What happened after a Work IQ problem, as shares of the interactions that had one${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit ? `. ${result.repeatLimit}` : ""}`,
+            title: `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} ${unit})${wrote && wrote !== again ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
+            subtitle: `Later activity as shares of ${unit}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit ? `. ${result.repeatLimit}` : ""}`,
             encodings: { y: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
@@ -2109,7 +2111,7 @@ function askedDimension(tool, input, result) {
         const again = read("sameCallLater"), done = read("sameCallCompletedLater");
         if (!again || !done || !Number(again[2])) return null;
         const whole = Number(again[3]), rows = [{ k: "Same tool and operation called again later", count: Number(again[2]) }, { k: "A later call to it completed", count: Number(done[2]) }];
-        const unit = input.kind === "failed" ? "interactions with a failed call" : "interactions with a problem";
+        const unit = afterUnit(input);
         return bars({ rows, of: whole, category: "After the problem", unit,
             title: `${result.confirmedAfter ? "Confirmed matches only: called" : "Called"} again later in ${of(rows[0].count, whole)} ${unit}; a later call completed in ${of(rows[1].count, whole)}`,
             subtitle: `${input.countAsked ? "Count" : "Percentage"} of ${unit} followed by another call in the same chat; WIRE records the order, not that a later call was a retry${result.repeatLimit ? `. ${result.repeatLimit}` : ""}` });
@@ -2340,7 +2342,7 @@ const VARIANTS = {
         + " For how long calls take, draw instead a Grouped Bar Chart of each group's typical and slowest-5% time in seconds, slowest first, in chart-format's shape, and write times as `typical`/`slowest5Percent`.",
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
     wire_eval_patterns: result => " These are problem calls only: never chart or state a success rate for them."
-        + (result.askedAgainBlock ? " For a question about requests asked again or called again after a problem, paste askedAgainBlock instead, as written: its bars are shares of the interactions with a problem." : " For a question about requests asked again, chart afterProblems' measures instead."),
+        + (result.askedAgainBlock ? " For later activity, paste askedAgainBlock instead, keeping its interaction population as written." : " For a question about requests asked again, chart afterProblems' measures instead."),
 };
 
 // By WIRE's failure kind: one concrete next step. A message that gives its own advice is followed instead, and a service error

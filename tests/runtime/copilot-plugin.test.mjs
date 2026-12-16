@@ -3726,6 +3726,11 @@ test("later activity keeps the requested failure population and only offers case
         const follow = read("Which failures did I follow up on? Suggest test cases.");
         const list = await toolResult("wire_eval_patterns", follow, () => wire.evidence.evalPatterns(follow));
         assert.match(list.guided.opening, /33.3% \(1 of 3 interactions\)/);
+        const posted = JSON.parse(list.textResultForLlm);
+        const alt = JSON.parse(posted.askedAgainBlock.split("\n")[1]);
+        for (const label of [alt.chart_spec.title, alt.chart_spec.subtitle, alt.field_display_names.n])
+            assert.match(label, /interactions with a failed call/i);
+        assert.deepEqual(alt.data.values.map(row => row.n), [33.3, 33.3, 33.3, 33.3]);
         assert.match(list.guided.askedAgain, /quarterly planning/);
         assert.deepEqual(list.guided.patterns, [], "one request qualifies but its whole pattern does not");
         assert.equal(list.guided.saveOffer, undefined);

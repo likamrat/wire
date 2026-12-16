@@ -105,7 +105,7 @@ test("later calls and later completions both use all interactions with a problem
 
 test("weekly activity by source keeps successful-only sources and quiet weeks, unlike a failure split", async () => {
     const split = { days: 30, splitBy: "source", bucket: "week" };
-    const input = calendarWeek("wire_trends", split, "Break that down by source each week.");
+    const input = calendarWeek("wire_trends", split, "Break all my calls down by source each week.");
     const { data, chart_spec, field_display_names, answer } = await chartOf("wire_trends", input, () => evidence.trends(input));
     assert.equal(field_display_names.n, "Work IQ tool calls");
     assert.deepEqual(data.values.filter(row => row.n).map(row => [row.s, row.n]), [["Copilot app", 4], ["Copilot CLI in WSL", 1]]);
@@ -119,10 +119,12 @@ test("weekly activity by source keeps successful-only sources and quiet weeks, u
     const followUp = calendarWeek("wire_trends", { ...split, splitMeasure: "failures" }, "And week by week?");
     const same = await chartOf("wire_trends", followUp, () => evidence.trends(followUp));
     assert.deepEqual(same.data.values, failed.data.values);
-    const unclear = calendarWeek("wire_trends", split, "And week by week?");
-    const checked = await toolResult("wire_trends", unclear, () => evidence.trends(unclear));
-    assert.match(checked.guided.answerBlock, /Which measure/);
-    assert.ok(!checked.guided.chartBlock);
+    for (const words of ["And week by week?", "Break it down weekly", "Split by where I used Copilot"]) {
+        const unclear = calendarWeek("wire_trends", split, words);
+        const checked = await toolResult("wire_trends", unclear, () => evidence.trends(unclear));
+        assert.match(checked.guided.answerBlock, /Which measure/);
+        assert.ok(!checked.guided.chartBlock);
+    }
     const rate = calendarWeek("wire_trends", split, "How did the success rate vary each week by source?");
     const rates = await chartOf("wire_trends", rate, () => evidence.trends(rate));
     assert.equal(rates.semantic_types.n, "Percentage");
