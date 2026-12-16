@@ -2335,6 +2335,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         "rates come ready-made, percentage first; one call is too few for a change in points");
     assert.match(compared.present, /no change in points and no sentence about causes/, "too few calls: no gap to report or explain");
     const authors = guide("wire_compare", {}, { a: { ...compared.a, filters: { promptAuthors: ["user"] } }, b: { ...compared.b, filters: { promptAuthors: ["agent"] } } });
+    assert.match(authors.answerBlock, /Too little data to judge.*31\.6 percentage points higher/s);
+    assert.doesNotMatch(authors.present, /no change in points/);
     const rateChart = JSON.parse(authors.chartBlock.split("\n")[1]);
     assert.equal(rateChart.semantic_types.n, "Percentage");
     assert.deepEqual(rateChart.data.values, [{ k: "Your prompts", n: 68.4 }, { k: "Agent prompts", n: 100 }]);
@@ -5204,6 +5206,7 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
         + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 2 of 4 calls)", "a code only some calls recorded says how many");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
     const overview = guide("wire_find_failures", { overviewAsked: true }, result);
+    assert.match(overview.whereLine, /not each tool's failure rate/);
     assert.deepEqual(JSON.parse(overview.chartBlock.split("\n")[1]).data.values.map(row => row.n), [4, 4, 2]);
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
@@ -5873,6 +5876,7 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         const focus = calendarWeek("wire_compare", { groupBy: "tool" }, "Rank tools by their largest decline in success.");
         const ranked = (await toolResult("wire_compare", focus, () => result)).guided;
         assert.ok(ranked.answerBlock.startsWith(largestDecline.groups[0].line));
+        assert.match(ranked.answerBlock, /too few calls/i);
         assert.match(ranked.closingSentence, /^k: down 100 percentage points/);
         assert.deepEqual(JSON.parse(ranked.chartBlock.split("\n")[1]).data.values.map(row => row.n), [100, 0]);
         const noDrop = (await toolResult("wire_compare", focus, () => ({ ...result, groupChange: { ...result.groupChange, largestDecline: null } }))).guided;

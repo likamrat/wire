@@ -219,7 +219,7 @@ const ATTRIBUTION = "A call counts under the model that answered its interaction
 const MODEL_RESULTS = "Required: the reading line already says which model a call counts under and that this isn't why: say it once there, never again after the list. "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Add once that it isn't answer quality.";
-const SAMPLE = "Give the counts; don't call a sample small, unstable or unreliable unless the user asks. ";
+const SAMPLE = "Give the counts and any small-sample warning WIRE supplies. ";
 // Calls whose result Copilot handed over as a file, in WIRE's drawer words: part of an answer about that request.
 const COPILOT_NOTES = "Required: write `copilotNotes` as written, after the failure lines: WIRE's words for the calls whose result Copilot handed the AI as a file.";
 const NO_CHART = "No chart for this answer: say nothing about a chart, never that or why there isn't one (\"no breakdown to chart\", \"no chart because…\").";
@@ -730,12 +730,13 @@ function movementAnswer(input, { a, b, groupChange: change }) {
     const rank = change?.status === "complete" ? match ?? (change.compared === 1 ? other : null) : null;
     const groups = rank?.groups ?? [];
     const tie = rank?.tied > 1 ? `${rank.tied} groups tied${rank.moreTied ? `; ${rank.moreTied} more not shown` : ""}.` : null;
+    const thin = groups.some(g => Math.min(g.a.calls, g.b.calls) < TOO_FEW);
     const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ")
         : groups.length ? `Only one group was comparable, and its success rate ${down ? "rose" : "fell"} instead: ${groups[0].line}.` : none;
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
     const chart = groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side), n: (i ? g.b : g.a).successPercent }))),
         "Percentage", "Success rate (%)", "Period", match ? `${rank.tied > 1 ? `${rank.tied} groups tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none, reading) : null;
-    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${groups.length && !a.openDay && !b.openDay ? scope : reading}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
+    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${groups.length && !a.openDay && !b.openDay ? scope : reading}${thin ? " Too few calls in at least one period to judge reliability." : ""}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
@@ -851,7 +852,7 @@ const guides = {
         const other = result.visibleOnly ? null : result.otherGroup;
         const worst = groupLines && allFailed && !failuresOnly && !other ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
         // It joins the overall sentence in the ready answer, which every reply copies.
-        const standout = worst && rate(worst) < okAll / whole ? `${worst.label} went worst: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded.` : null;
+        const standout = worst && rate(worst) < okAll / whole ? `${worst.label}${worst.calls < TOO_FEW ? "" : " went worst"}: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded.${worst.calls < TOO_FEW ? " Too few calls to judge reliability." : ""}` : null;
         // Every group's call times in words, slowest first, for a question about how long calls take: the chart isn't the only place they are.
         const timed = groups.filter(group => group.typical).sort((p, q) => (q.medianMs ?? 0) - (p.medianMs ?? 0));
         const timeLines = timed.length ? timed.map(group => `- ${group.label}: typical ${group.typical}, slowest 5% ${group.slowest5Percent} (${group.calls} call${group.calls === 1 ? "" : "s"})`).join("\n") : null;
@@ -902,7 +903,7 @@ const guides = {
             ...(askedLine && { askedLine }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
-            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
+            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: `${timeLines}\nThe slowest 5% figure is a threshold, not the longest individual call.` } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result, input)} Last 7 days, ${range(period)}:`
                 : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
@@ -1144,7 +1145,8 @@ const guides = {
         const thin = tooFew([[name(a, "side A"), a], [name(b, "side B"), b]]);
         const dates = comparisonDates(a, b);
         return {
-            present: `${thin ? NO_VERDICT : COMPARISON} ${SIDES}`,
+            present: `${thin ? a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length
+                ? "Lead with the sample limit. Give the observed percentage-point difference, not a verdict about the authors." : NO_VERDICT : COMPARISON} ${SIDES}`,
             groupLines: [[name(a, "side A"), a], [name(b, "side B"), b]].map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
             ...(thin && { standout: thin }),
             reading: { interpretation: `${name(a, "side A")} (${dates(a)}) against ${name(b, "side B")} (${dates(b)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
@@ -2633,9 +2635,9 @@ export function guide(tool, input, result) {
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
     const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${coded} of ${count} calls` : ""}` : ""})`;
     const whereLine = !failed || week ? null : byTool.some(item => item.reasons?.length) && (byTool.length > 1 || byTool[0].reasons.length > 1)
-        ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls):`,
+        ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}):`,
             // The main reasons across every tool first, each with its share, so no reason is named without one.
-            `- Main reasons: ${reasonsByCount(byTool).slice(0, 5).map(([title, count]) => `${title} ${shareOf(count)}`).join(", ")}`,
+            `- Main reasons: ${reasonsByCount(byTool).map(([title, count]) => `${title} ${shareOf(count)}`).join(", ")}`,
             "By tool:",
             ...byTool.map(item => `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${reason.title} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}`)].join("\n")
         : byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
@@ -2782,7 +2784,7 @@ function rates(result) {
     if (!lines.length) return null;
     const pair = [[result.baseline, result.later], [result.a, result.b]].find(([x, y]) => x?.totals?.calls && y?.totals?.calls && Number.isFinite(x.totals.succeeded) && Number.isFinite(y.totals.succeeded));
     // A period comparison can state its observed change even when the sample cannot support a verdict.
-    if (pair && (result.baseline || pair.every(side => side.totals.calls >= TOO_FEW))) {
+    if (pair && (result.baseline || pair.every(side => side.filters?.promptAuthors?.length) || pair.every(side => side.totals.calls >= TOO_FEW))) {
         const [x, y] = pair.map(side => side.totals.successPercent ?? Math.round(side.totals.succeeded / side.totals.calls * 1000) / 10);
         const points = Math.round((y - x) * 10) / 10;
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));
