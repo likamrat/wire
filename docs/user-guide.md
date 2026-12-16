@@ -614,8 +614,10 @@ token type and model request** for the full counts, including what Copilot
 read again. The period total in Analyze includes those repeated reads for
 all matching interactions with a verified count.
 
-In the Copilot panel, leave the interaction open and ask the
+In the WIRE panel of the Copilot chat you're asking in, leave the interaction
+open and ask the
 [WIRE agent](copilot-plugin.md#ask-the-wire-agent) for its token breakdown.
+WIRE open in another chat or in a browser doesn't count.
 Look for **Input added** and **Copilot output** in the answer. Ask about
 the preceding request in the same chat to see its own counts.
 
