@@ -1148,10 +1148,18 @@ const guides = {
         const tool = worse.filters?.tools?.[0];
         const thin = tooFew([[name(a, "side A"), a], [name(b, "side B"), b]]);
         const dates = comparisonDates(a, b);
+        const measurable = [a, b].every(side => side.totals?.calls > 0 && Number.isFinite(side.totals.succeeded));
+        const sides = [[name(a, "side A"), a], [name(b, "side B"), b]];
+        const counts = !measurable && sides.every(([, side]) => Number.isSafeInteger(side.totals?.calls))
+            && sides.some(([, side]) => side.totals.calls > 0);
         return {
-            present: `${thin ? a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length
+            noChart: !measurable && !counts,
+            ...(counts && { chartBlock: block({ rows: sides.map(([k, side]) => ({ k, n: side.totals.calls })), category: "Group",
+                measure: "Work IQ tool calls", order: sides.map(([k]) => k), stacked: false, title: "Not enough data to compare success rates",
+                subtitle: `Work IQ tool calls, ${dates(a)}${dates(a) !== dates(b) ? ` and ${dates(b)}` : ""}, ${timeZoneName(a.period.timeZone)}` }) }),
+            present: !measurable ? "No difference or verdict is available. Give only the recorded counts and any measured rate, with both links." : `${thin ? a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length
                 ? "Lead with the sample limit. Give the observed percentage-point difference, not a verdict about the authors." : NO_VERDICT : COMPARISON} ${SIDES}`,
-            groupLines: [[name(a, "side A"), a], [name(b, "side B"), b]].map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
+            groupLines: sides.map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
             ...(thin && { standout: thin }),
             reading: { interpretation: `${name(a, "side A")} (${dates(a)}) against ${name(b, "side B")} (${dates(b)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
                 alternatives: [] },

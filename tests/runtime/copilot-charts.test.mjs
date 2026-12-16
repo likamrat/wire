@@ -92,6 +92,15 @@ test("prompt authors keep distinct success denominators and distinct links on th
     assert.match(answer, /so far|not complete|isn't complete/);
     assert.match(answer, /Your prompts, Nov 16 to Dec 15 in WIRE\].*from=2026-11-16&to=2026-12-15&authors=user/);
     assert.match(answer, /Agent prompts, Nov 16 to Dec 15 in WIRE\].*from=2026-11-16&to=2026-12-15&authors=agent/);
+    const measured = await evidence.compareScopes(input);
+    const empty = await toolResult("wire_compare", input, () => ({ ...measured,
+        a: { ...measured.a, totals: { calls: 0, succeeded: 0, failed: 0 } } }));
+    assert.match(empty.textResultForLlm, /no Work IQ tool calls for Your prompts/);
+    assert.doesNotMatch(empty.textResultForLlm, /give the observed percentage-point difference|0 of 0|percentage points (higher|lower)|difference in percentage points/i);
+    const counts = JSON.parse(empty.guided.chartBlock.split("\n")[1]);
+    assert.equal(counts.semantic_types.n, "Count");
+    assert.deepEqual(counts.data.values.map(row => row.n), [0, 1]);
+    assert.match(answer, /14.3 percentage points higher/);
 });
 
 test("later calls and later completions both use all interactions with a problem", async () => {
