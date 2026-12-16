@@ -85,27 +85,17 @@ export const HANDED_OVER = " Copilot handed you this question with a note of its
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
-// Copilot handed the question to the WIRE agent: hidden context for Copilot's own turn, never shown to the user. The app shows the
-// WIRE agent's message in the conversation, so it is the answer: posting it again would show the user the same answer twice.
-export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again or re-list it. "
-    + "Your one sentence (your message, or in autopilot task_complete's summary, with no message) is that answer's main finding with its figure: never empty or \"Done.\", never a pointer to the answer and never the answer re-listed. "
-    + "An answer with no finding of that kind (what WIRE can do, with prompts to try) gets one short sentence that neither repeats its opening line nor re-lists what it covers. ";
-// WIRE's first setup started under the WIRE agent (wire-setup-flow.mjs TOOL_SETUP.started, the one setup line). The WIRE agent
-// opens the WIRE panel and tells the user that line itself: then Copilot adds nothing, and in autopilot its closing summary is the
-// line's first sentence. Only a raw hand-back that told the user nothing (an empty reply, or a note written to Copilot) gets the
-// line from Copilot, once, after opening the panel.
+// A nested message doesn't establish that the parent chat displayed the answer or drew its chart.
+export const HANDED_BACK = "Post the WIRE agent's full answer once as your ordinary reply, including every chart block and link, in this same chat. "
+    + "Use no tool in that response. Never send it to another session or substitute a completion summary. Keep follow-up advice here too. ";
+// Only a raw setup hand-back needs the parent to open the panel. Both paths need the same ordinary reply.
 export const SETTING_UP = /WIRE is being set up on this computer/;
 const SETUP_FIRST = String(TOOL_SETUP.started).split(/(?<=[.!?])\s/)[0];
-// Outside autopilot Copilot ends its turn with no text (any line of its own is a second setup line); in autopilot, its closing summary.
-export const SETUP_TOLD = "The WIRE agent has already told the user that WIRE is being set up and opened the WIRE panel. Write no text at all: your response is empty, with no tool call, and nothing else is opened or run.";
-export const SETUP_TOLD_AUTOPILOT = "The WIRE agent has already told the user that WIRE is being set up and opened the WIRE panel: write no message of your own and open nothing. "
-    + `Call task_complete with exactly this summary: "${SETUP_FIRST}"`;
 export const SETUP_TURN = `Now reply to the user with exactly this line and nothing else, with no tool call in that response: "${TOOL_SETUP.started}" In autopilot, task_complete's summary is exactly: "${SETUP_FIRST}"`;
 export const SETUP_HANDED = "The WIRE agent's note was written to you, not the user, who hasn't been told anything yet: never pass it on. If open_canvas is one of your tools, first open the WIRE panel: open_canvas with canvasId \"wire\" and instanceId \"wire\", with no text in that response. " + SETUP_TURN;
 // A note that speaks of "the user" or tells its reader to act was written to Copilot, not the user.
 const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
-// For a WIRE agent that answered without a message of its own: then Copilot posts the answer it got back, as written.
-export const HANDED_CHART = "The WIRE agent sent no message the user can see, so post its answer as your reply, whole and character for character, with no sentence of your own:";
+export const HANDED_CHART = "Post the WIRE agent's answer in this chat as an ordinary reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
     + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
 
@@ -159,8 +149,6 @@ export function createCompletionGuard() {
     const answerLog = new Map();
     // This turn's ask_user questions with their answers, so a yes is read against the question it answered.
     let confirmed = [];
-    // Whether the user's question runs in autopilot (the app's user message says so).
-    let autopilot = false;
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -194,7 +182,6 @@ export function createCompletionGuard() {
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
-            if (data?.agentMode) autopilot = data.agentMode === "autopilot";
             if (data && !String(data.content ?? "").trim()) return;
             // The follow-up the plugin's stop hook sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
@@ -207,11 +194,9 @@ export function createCompletionGuard() {
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
         },
-        // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
-        // post it again, and the closing summary adds nothing it already said.
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
-            if (event?.agentId) handedText = content.trim();
+            if (event?.agentId) { handedText = content.trim(); return; }
             replies += "\n" + content;
             pending = null;
         },
@@ -295,12 +280,10 @@ export function createCompletionGuard() {
                 // Only request a display for a file not attempted yet. Never repeat a save or retry a refused open.
                 pending = unopened.size ? DECK_TURN : REPLY_TURN;
             }
-            // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
+            // A handoff belongs to this turn even if the parent ran no WIRE tools itself.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) { wireTurn = true; owed = false; }
-            // The WIRE agent's lookup started WIRE's first setup: when the agent told the user (the one setup line), Copilot adds
-            // nothing; a raw hand-back that told the user nothing gets the line from Copilot once, after opening the panel.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type }) && SETTING_UP.test(`${handedText}\n${toolResult?.textResultForLlm ?? ""}`)) {
-                if (SETTING_UP.test(handedText) && !TO_COPILOT.test(handedText)) return { additionalContext: autopilot ? SETUP_TOLD_AUTOPILOT : SETUP_TOLD };
+                if (SETTING_UP.test(handedText) && !TO_COPILOT.test(handedText)) return { additionalContext: SETUP_TURN };
                 pending = SETUP_TURN;
                 return { additionalContext: SETUP_HANDED };
             }

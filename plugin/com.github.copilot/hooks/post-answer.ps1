@@ -33,20 +33,20 @@ try {
         # The current turn's events, newest first, back to the question the user typed.
         for ($i = $lines.Count - 1; $i -ge 0; $i--) {
             $line = $lines[$i]
-            if ($line -notmatch '^\{"type":"(user\.message|assistant\.message|tool\.execution_start)"') { continue }
+            if ($line -notmatch '"type":"(user\.message|assistant\.message|tool\.execution_start)"') { continue }
             try { $event = $line | ConvertFrom-Json } catch { continue }
-            $main = -not $event.agentId
+            if ($event.agentId) { continue }
             $data = $event.data
-            if ($event.type -eq 'user.message' -and $main) {
+            if ($event.type -eq 'user.message') {
                 $content = ([string]$data.content).Trim()
                 if ($content -and -not $data.isAutopilotContinuation -and $content -ne $file.unposted -and -not [regex]::IsMatch($content, $file.notTyped)) { break }
             } elseif ($event.type -eq 'assistant.message') {
                 if (([string]$data.content).Trim()) { $visible = $true }
-            } else {
+            } elseif ($event.type -eq 'tool.execution_start') {
                 $name = [string]$data.toolName
                 # A WIRE tool, or a question handed to the WIRE agent ("wire", "wire:wire").
                 if ($name -match '^wire_' -or ($name -eq 'task' -and [string]$data.arguments.agent_type -match '(^|:)wire$')) { $wire = $true }
-                if ($main -and $name -match '^(edit|create|write|apply_patch|str_replace\w*|powershell|bash|shell|write_\w+)$') { $changed = $true }
+                if ($name -match '^(edit|create|write|apply_patch|str_replace\w*|powershell|bash|shell|write_\w+)$') { $changed = $true }
             }
         }
         if (($wire -or $selected -eq $true) -and -not $visible -and -not $changed) {

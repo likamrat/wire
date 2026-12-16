@@ -2529,8 +2529,11 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.deepEqual(await stop("again", [asked, lookup, completed], { stop_hook_active: true }), {}, "never twice");
         assert.deepEqual(await stop("replied", [asked, lookup, ev("assistant.message", { content: "No failures." }), completed, ev("user.message", { content: "", isAutopilotContinuation: true })]), {},
             "an answer already in the chat is never asked for again, after autopilot's own nudge too");
-        assert.deepEqual(await stop("handed", [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire" } }), ev("assistant.message", { content: "WIRE's answer." }, { agentId: "a1" }), completed]), {},
-            "the WIRE agent's message is shown in the chat");
+        const handed = [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire" } }),
+            ev("assistant.message", { content: "WIRE's answer." }, { agentId: "a1" })];
+        assert.deepEqual(await stop("handed", [...handed, completed]), block, "a nested answer is not an ordinary reply");
+        assert.deepEqual(await stop("posted", [...handed, ev("assistant.message", { content: "WIRE's answer." }), completed]), {});
+        assert.deepEqual(await stop("unrelated-nested", [asked, ev("tool.execution_start", { toolName: "wire_query" }, { agentId: "another" }), completed]), {});
         assert.deepEqual(await stop("edited", [asked, lookup, ev("tool.execution_start", { toolName: "edit" }), completed]), {}, "a task's summary may stand alone");
         assert.deepEqual(await stop("earlier-wire", [ev("user.message", { content: "First question" }), lookup, ev("assistant.message", { content: "First answer." }), asked, completed]), {},
             "only the current question's turn counts");
@@ -2713,21 +2716,20 @@ test("the completion check never refuses and never appends: a summary stays one 
     guard.toolResult(JSON.stringify(share));
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
     assert.equal(complete("Done."), undefined, "with no closing sentence, a sign-off stays as written");
-    // Copilot handed the question to the WIRE agent: its message, chart and all, is shown in the conversation, so it is the answer.
-    // Copilot's closing summary adds nothing it already said, and no second copy of its chart.
+    // A nested answer isn't evidence that the chat posted its chart.
     const handover = createCompletionGuard();
     handover.userMessage({ content: "Where do most failures come from?" });
     const top = '```chart\n{"data":{"values":[{"k":"workiq-ask · MCP error 1004","n":3},{"k":"workiq-fetch · HTTP 404","n":2}]},"field_display_names":{"k":"Tool · reason","n":"Failed Work IQ tool calls"},"chart_spec":{"chartType":"Bar Chart","title":"13.6% (3 of 22) of failures: workiq-ask · MCP error 1004"}}\n```';
     handover.assistantMessage(`Reading this as failed calls…\n\n${top}`, { agentId: "wire-sub-agent" });
-    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "13.6% (3 of 22) of failures were workiq-ask timeouts." } }), undefined, "the WIRE agent's own message drew the chart");
-    // Copilot's turn after the handover: don't post the answer again; task_complete gets the one-line finding, said to "you", percentage first.
+    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "13.6% (3 of 22) of failures were workiq-ask timeouts." } }), undefined);
     const { HANDED_BACK, HANDED_TURN, HANDED_CHART } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const back = createCompletionGuard();
     back.userMessage({ content: "Where do most failures come from?" });
     back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
-    assert.equal(hint.additionalContext, HANDED_BACK + HANDED_TURN, "the WIRE agent's answer is shown once: Copilot doesn't repeat it");
-    assert.match(HANDED_BACK, /already shown to the user.*Don't post it again or re-list it.*main finding with its figure: never empty or "Done.", never a pointer/);
+    assert.equal(hint.additionalContext, HANDED_BACK + HANDED_TURN);
+    assert.match(HANDED_BACK, /ordinary reply.*chart.*same chat/i);
+    assert.doesNotMatch(HANDED_BACK, /already shown|with no message/);
     assert.match(HANDED_TURN, /^Run no other tool about the answer: a file a WIRE tool reports as saved .* never check, open or list it with a shell, file or other tool\./, "a saved path is trusted, never checked with a shell");
     // A WIRE agent that sent no visible message: Copilot posts what came back, as written.
     const unseen = createCompletionGuard();
@@ -2736,19 +2738,17 @@ test("the completion check never refuses and never appends: a summary stays one 
         `${HANDED_CHART}\n\nThe full answer…\n\n${top}\n\n${HANDED_TURN}`);
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
     // WIRE's first setup started under the WIRE agent: the one setup line reaches the user once.
-    const { SETUP_HANDED, SETUP_TURN, SETUP_TOLD } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { SETUP_HANDED, SETUP_TURN } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { TOOL_SETUP } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup-flow.mjs");
     const told = createCompletionGuard(); told.userMessage({ content: "Did any of my Work IQ calls fail today?" });
     told.assistantMessage("WIRE is being set up on this computer; the first setup takes a few minutes. You can follow it in the WIRE panel beside the chat, where you can also choose WSL instead. Ask again once WIRE shows there.", { agentId: "wire-sub-agent" });
-    assert.equal(told.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "WIRE is being set up on this computer; …" } }).additionalContext, SETUP_TOLD,
-        "the WIRE agent told the user: Copilot adds no line and opens nothing");
-    assert.match(SETUP_TOLD, /Write no text at all/);
-    const { SETUP_TOLD_AUTOPILOT } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    assert.equal(told.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "WIRE is being set up on this computer; …" } }).additionalContext, SETUP_TURN,
+        "post the setup line without reopening the panel");
     const toldAuto = createCompletionGuard(); toldAuto.userMessage({ content: "Did any of my Work IQ calls fail today?", agentMode: "autopilot" });
     toldAuto.assistantMessage("WIRE is being set up on this computer; the first setup takes a few minutes. You can follow it in the WIRE panel beside the chat.", { agentId: "wire-sub-agent" });
-    assert.equal(toldAuto.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_TOLD_AUTOPILOT,
+    assert.equal(toldAuto.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_TURN,
         "in autopilot the closing summary is the line's first sentence");
-    assert.ok(SETUP_TOLD_AUTOPILOT.endsWith(`"${TOOL_SETUP.started.split(/(?<=[.!?])\s/)[0]}"`));
+    assert.ok(SETUP_TURN.endsWith(`"${TOOL_SETUP.started.split(/(?<=[.!?])\s/)[0]}"`));
     const raw = createCompletionGuard(); raw.userMessage({ content: "Did any of my Work IQ calls fail today?" });
     raw.assistantMessage("WIRE is being set up on this computer now; the first setup takes a few minutes. Open the WIRE canvas so the user can follow it, then ask again.", { agentId: "wire-sub-agent" });
     assert.equal(raw.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_HANDED, "a note written to Copilot isn't passed on");

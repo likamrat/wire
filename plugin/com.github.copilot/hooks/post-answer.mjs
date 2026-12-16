@@ -32,13 +32,12 @@ export function unanswered(lines) {
         if (event?.type === "user.message" && main) {
             const content = String(data.content ?? "").trim();
             if (content && !data.isAutopilotContinuation && content !== unposted && !new RegExp(notTyped).test(content)) break;
-        } else if (event?.type === "assistant.message") {
-            // A sub-agent's message (the WIRE agent's, handed a question) is shown in the chat too.
+        } else if (main && event?.type === "assistant.message") {
             if (String(data.content ?? "").trim()) visible = true;
-        } else if (event?.type === "tool.execution_start") {
+        } else if (main && event?.type === "tool.execution_start") {
             const name = String(data.toolName ?? "");
             if (/^wire_/.test(name) || (name === "task" && WIRE_AGENT.test(String(data.arguments?.agent_type ?? "")))) wire = true;
-            if (main && CHANGES.test(name)) changed = true;
+            if (CHANGES.test(name)) changed = true;
         }
     }
     return (wire || selected === true) && !visible && !changed;
