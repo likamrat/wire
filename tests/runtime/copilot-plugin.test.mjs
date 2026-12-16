@@ -2480,14 +2480,14 @@ test("a requested view link is the reply, not an instruction to open a panel or 
 test("a focused WIRE answer keeps its own response turn even when a reference finishes last", async () => {
     const { createCompletionGuard, POST_FIRST } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const guard = createCompletionGuard();
-    // The WIRE agent's own chat: its rules are in its instructions, so only the posting nudges are checked here.
+    // The WIRE agent's own chat, each turn announced by the prompt hook (which carries WIRE's answer rules): only the posting nudges are checked here.
     guard.agentHistory([{ type: "subagent.selected", data: { agentName: "wire:wire" } }]);
     const after = (toolName, body) => guard.postToolUse({ toolName, toolResult: { textResultForLlm: JSON.stringify(body) } });
     for (const [tool, shape] of [
         ["wire_search", { listMark: "Replies" }], ["wire_collection_status", { verdict: "Yes" }],
         ["wire_find_failures", { parts: [{ recorded: "Example error" }] }], ["wire_query", { shareBlock: "a share chart" }],
     ]) {
-        guard.userMessage({ content: "A new question" });
+        guard.userPrompt({ prompt: "A new question" }); guard.userMessage({ content: "A new question" });
         const answer = after(tool, { reply: "Write the answer.", ...shape });
         assert.match(answer.additionalContext, /no tool calls/i, tool);
         assert.deepEqual(after("wire_reference", { text: "Reference" }), answer);
@@ -2614,7 +2614,7 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     assert.equal(summaryOnly.words(), "Did any of my Work IQ calls fail this month?", "the follow-up continues the same question");
     // A result with nothing ready yet (an empty period, before the next lookup) gets no progress line to the user.
     const { NO_PROGRESS } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
-    const quiet = createCompletionGuard(); quiet.agentHistory([{ type: "subagent.selected", data: { agentName: "wire:wire" } }]); quiet.userMessage({ content: "What failed this week?" });
+    const quiet = createCompletionGuard(); quiet.agentHistory([{ type: "subagent.selected", data: { agentName: "wire:wire" } }]); quiet.userPrompt({ prompt: "What failed this week?" }); quiet.userMessage({ content: "What failed this week?" });
     assert.deepEqual(quiet.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ totals: { calls: 0 } }) } }), { additionalContext: NO_PROGRESS });
     assert.match(NO_PROGRESS, /^Send the user nothing until you have the whole answer: no message about what you found so far or will check next/);
     assert.match(NO_PROGRESS, /send the whole answer as an ordinary message with no tool call in that response \(in autopilot, task_complete comes on the next turn\)/,
@@ -2648,7 +2648,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
     // A result that hands over an answer gets hidden guidance to post it as a message first; others get none.
-    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, SEARCH_ROUTE, WORKIQ_ROUTE, NO_PROGRESS: SILENT, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, SHARED_RULES, SEARCH_ROUTE, WORKIQ_ROUTE, NO_PROGRESS: SILENT, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     // The user's own turn says where a WIRE answer goes, in WIRE conversations only. Replayed in the app's recorded shapes: the
     // chat's agent picked before the plugin joined is only in the history; a sub-agent's selection carries its agentId; a
     // question Copilot hands to WIRE is a sub-agent turn whose hook input names agentType.
@@ -2707,9 +2707,23 @@ test("the completion check never refuses and never appends: a summary stays one 
     chat.userMessage({ content: "How did my Work IQ calls go this week?" });
     assert.ok(chat.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: "{}" } }).additionalContext.startsWith(ANSWER_IN_REPLY), "a turn no prompt hook saw");
     assert.equal(chat.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: "{}" } }).additionalContext, SILENT, "once");
+    // The WIRE agent picked: its instructions point to WIRE's shared answer rules, which a turn no prompt hook saw gets at its first WIRE step, once.
+    // One source for the rules both paths follow: the shared page, which the WIRE agent's instructions point to and every
+    // delivery of WIRE's answer guidance carries, to the WIRE agent (picked, or handed a question) and to a chat answering without it.
+    const { readReference } = await import("../../plugin/com.github.copilot/extensions/wire/wire-reference.mjs");
+    const agentFile = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    const page = (await readReference({ name: "answer-rules" })).text;
+    assert.ok(Buffer.byteLength(page) < 20 * 1024 && page.includes(SHARED_RULES));
+    for (const rule of ["One query, then stop", "A WIRE tool isn't available", "Use the same evidence in the closing", "A record keeps its kind"]) {
+        assert.ok(SHARED_RULES.includes(`**${rule}`), rule);
+        assert.ok(!agentFile.includes(`**${rule}`), `the WIRE agent's instructions keep no second copy: ${rule}`);
+    }
+    assert.match(agentFile, /WIRE's shared answer rules:.*`wire_reference` \(`answer-rules`\)/);
+    assert.ok(ANSWER_IN_REPLY.endsWith(SHARED_RULES), "every delivery of the answer guidance carries them");
     ({ chat } = await replay([picked]));
     chat.userMessage({ content: "How did my Work IQ calls go this week?" });
-    assert.equal(chat.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: "{}" } }).additionalContext, SILENT, "the WIRE agent has these rules in its own instructions");
+    assert.equal(chat.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: "{}" } }).additionalContext, `${SHARED_RULES}\n\n${SILENT}`, "the shared rules, not the rest of the guidance the agent already has");
+    assert.equal(chat.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: "{}" } }).additionalContext, SILENT, "once");
     // The WIRE agent picked: opening the WIRE panel with no reply yet says the reply comes next; another chat's panel or a posted reply gets nothing.
     const { PANEL_REPLY } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const canvas = { toolName: "open_canvas", toolArgs: { canvasId: "wire", instanceId: "wire" }, toolResult: { textResultForLlm: "{}" } };
@@ -2803,7 +2817,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     // and a closing that restates without adding.
     const rules = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(rules, /name both as possibilities and say the evidence doesn't tell them apart: never pick one, and never add a second reason of your own/);
-    assert.match(rules, /later match need not be the next action.*order alone doesn't establish intent, retry, recovery, answer quality or cause/i);
+    assert.match(SHARED_RULES, /later match need not be the next action.*order alone doesn't establish intent, retry, recovery, answer quality or cause/i, "from the shared rules page");
     assert.doesNotMatch(rules, /a later call or message is what came next/);
     assert.match(rules, /it may restate the reply's finding, never add a claim, figure, reason, step or advice of its own/);
     // Optional charts (collection status, one request) never hold completion.
@@ -5119,7 +5133,7 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     const { createCompletionGuard, PROMPTS_REPLY } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const guard = createCompletionGuard();
     guard.agentHistory([{ type: "subagent.selected", data: { agentName: "wire:wire" } }]);
-    guard.userMessage({ content: "What can you do?" });
+    guard.userPrompt({ prompt: "What can you do?" }); guard.userMessage({ content: "What can you do?" });
     assert.deepEqual(guard.postToolUse({ toolName: "wire_suggest_prompts", toolResult: { textResultForLlm: JSON.stringify(mine) } }), { additionalContext: PROMPTS_REPLY });
     assert.match(PROMPTS_REPLY, /`capabilitiesBlock` as written.*then its `promptsBlock` as written, last.*no tool call/);
     // What WIRE can and can't do comes with the result, from the WIRE agent's own list, so a chat answering without that agent shows the same.

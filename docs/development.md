@@ -1022,7 +1022,10 @@ separate approval and a fresh verification.
   HTML in `Documents\WIRE decks`. Both also check the user's
   [request to save](copilot-plugin.md#what-it-asks-first).
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
-  for the rules every answer follows.
+  for the rules every answer follows. The few it shares with a chat answering with
+  WIRE's tools without it live once in the `answer-rules` reference
+  (`skills/wire-visualize/references/answer-rules.md`). The agent points to that
+  page, and the extension's answer guidance carries it to both.
 - One skill per area under `skills/`, each with its own `references/`. A new skill
   needs a line in `scripts/build-plugin-skills-table.mjs`; run that script to
   update the [plugin guide's skills table](copilot-plugin.md#skills). Keep each

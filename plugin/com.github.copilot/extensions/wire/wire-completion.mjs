@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { isWireAgent } from "./wire-handoff.mjs";
 import { ANSWER_LEAD, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
@@ -56,6 +57,10 @@ export const UNPOSTED = routesFile.unposted;
 // same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
 // A file a WIRE tool says it saved is saved: checking it with a shell or file tool shows the user a step outside WIRE and can ask for permission.
 export const SAVED_TRUSTED = "A file a WIRE tool reports as saved (its full path in the result or the WIRE agent's answer) is saved: give that path as written and never check, open or list it with a shell, file or other tool.";
+// The answer rules the WIRE agent and a chat answering with WIRE's tools share, from one page (wire_reference `answer-rules`): the
+// WIRE agent's instructions point to it, and every delivery of ANSWER_IN_REPLY carries it.
+export const SHARED_RULES = readFileSync(new URL("../../../skills/wire-visualize/references/answer-rules.md", import.meta.url), "utf8")
+    .replaceAll("\r\n", "\n").replace(/^# [^\n]*\n+/, "").trim();
 export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: send no message before the answer (no working note, plan, step of paging or reading such as \"Need page 2\" or \"Reading more\", or a scoping line on how you read a date such as \"Last month = <month>.\": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently; the answer's reading line says it). when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
     + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
     + "however short the question. Send it with no tool call in the same response. Only a question asked as yes or no starts with the block's Yes or No; any other question (what, how much, which, show, write) never opens with Yes, No or \"No:\", but with what was asked for. Every link the block has stays a link in the reply. "
@@ -63,7 +68,7 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
     + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, no line about what wasn't applied, filtered, checked or compared (never \"WIRE didn't compare this with…\"), nothing about a chart you don't draw, and each caveat said once; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
     + "For follow-up advice, keep each relevant Work IQ failure's own action, conditions, support ID and evidence link. Address the person directly. A count of calls is not a count of requests. "
     + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
-    + SAVED_TRUSTED;
+    + SAVED_TRUSTED + "\n\n" + SHARED_RULES;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
 // their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
 // The same routes the plugin's prompt hook adds to a chat's first question (plugin/com.github.copilot/hooks/routes.json), so both read alike.
@@ -155,7 +160,9 @@ export function createCompletionGuard() {
     // A turn whose prompt didn't carry WIRE's answer guidance: a later question in a no-agent chat that used WIRE, a first question
     // no route matched, another session's turn, or one the extension joined after its prompt (the extension starts on its first
     // tool request, after a chat's first prompt). The guidance is owed to the turn's first WIRE step, if any, before the answer.
-    let owed = false, heard = false;
+    // `rulesOwed`: the WIRE agent picked for the chat has its own instructions, which point to WIRE's shared answer rules: a turn of
+    // its whose prompt didn't carry them (the extension joined after it, another session's turn) gets them at its first WIRE step.
+    let owed = false, rulesOwed = false, heard = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
     let skillsTried = new Set(), skillsPointed = new Set();
     // The user's turns, counted, and each recent turn's ask_user answers: an update runs only on the user's own reply to its offer.
@@ -179,20 +186,20 @@ export function createCompletionGuard() {
         // The user's turn in a WIRE conversation carries the answer's shape (ANSWER_IN_REPLY); other chats get nothing.
         // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
         userPrompt(input = {}) {
-            // The WIRE agent's own turn: it has WIRE's rules in its instructions, and this turn's steps are its own.
+            // The WIRE agent handed a question: its instructions point to WIRE's shared answer rules, which this guidance carries.
             if (input.agentType) {
                 if (!isWireAgent({ name: input.agentType })) return undefined;
-                owed = false;
+                owed = rulesOwed = false;
                 return { additionalContext: ANSWER_IN_REPLY + HANDED_OVER };
             }
-            owed = false;
+            owed = rulesOwed = false;
             heard = true;
             const prompt = String(input.prompt ?? "");
             const advice = selected && saveAdvice && prompt.trim() && prompt.trim() !== UNPOSTED
                 && !input.isAutopilotContinuation && !prompt.startsWith("You have not yet marked the task as complete");
             // Another session's turn gets no routing note; WIRE's answer guidance waits for its first WIRE step.
             if (NOT_TYPED.test(prompt)) {
-                if (RELAY.test(prompt) && !selected) owed = true;
+                if (RELAY.test(prompt)) { if (selected) rulesOwed = true; else owed = true; }
                 return advice && RELAY.test(prompt) ? { additionalContext: SAVE_DECISION } : undefined;
             }
             const first = !prompted;
@@ -215,7 +222,7 @@ export function createCompletionGuard() {
             // The follow-up the plugin's stop hook sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
             // A turn no prompt hook saw (the extension joined after its prompt) owes WIRE's answer guidance to its first WIRE step.
-            if (!heard && !selected) owed = true;
+            if (!heard) { if (selected) rulesOwed = true; else owed = true; }
             heard = false;
             skillsTried = new Set(); skillsPointed = new Set();
             turn++;
@@ -375,8 +382,8 @@ export function createCompletionGuard() {
                 return { additionalContext: `If open_canvas is available, show each remaining saved deck once before replying, using canvasId "wire", instanceId "wire-deck" and these inputs in turn: ${[...unopened].map(deck => JSON.stringify({ deck })).join(", ")}. Never save again. Give each full saved path in the reply, not these inputs.` };
             // A later question in a no-agent chat gets WIRE's answer guidance here, at its first WIRE step, once.
             // Only a WIRE step (a WIRE tool or skill) owes it: opening the WIRE panel isn't an answer from WIRE's tools.
-            const lead = owed && wireStep ? `${ANSWER_IN_REPLY} ` : "";
-            if (wireStep) owed = false;
+            const lead = !wireStep ? "" : owed ? `${ANSWER_IN_REPLY} ` : rulesOwed ? `${SHARED_RULES}\n\n` : "";
+            if (wireStep) owed = rulesOwed = false;
             if (toolName === "wire_reference" && saveAdvice && !pending) return { additionalContext: `${lead}${NO_PROGRESS}\n${SAVE_DECISION}` };
             // The WIRE agent's own answer can be the WIRE panel and a line about it (open a view, update WIRE): no WIRE result asks for
             // that line, so opening the panel with no reply yet says the reply comes next.
