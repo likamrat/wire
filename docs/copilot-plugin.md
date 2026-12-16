@@ -354,17 +354,25 @@ still collects to narrow the results.
   or "this month" has almost no calls, the answer gives that period first, then
   the last 7 days for context. A period that crosses January 1 or lasts a year or more names its
   years, such as Dec 15, 2025 to Jan 15, 2026.
-- **Failures.** For each kind of failure you get what was asked (who wrote it,
-  the model, its recorded effort or a gap, and the chat), when its calls failed, the recorded error word for
-  word with its code and status (or why WIRE has no text for it), the Work IQ
-  request IDs WIRE kept, how the other calls in that request went, a next step
-  and a link to it in WIRE. Calls with the same status but a different
-  recorded error are separate kinds. When several failures come from one
-  request, the list names its author, model and chat once; each later line
-  says it's the same request and keeps its own error and status. A kind seen in
-  several requests names each one, earliest first, with its own failure times,
-  request IDs and link. Ask for a request ID, code, status or failure time and
-  the answer opens with it.
+- **Failures.** In **Where they failed**, a tool's share is its portion of
+  all failed calls. Its failure rate is the portion of its own calls that
+  failed. A busy tool can account for most failures even with a low failure rate.
+  Look for the exact error or why the text is missing, the code and status,
+  how the other calls went and what to do next. Different errors stay
+  separate even if they share a status.
+- **Failure times.** Each request has its own times, Work IQ request IDs
+  and link. The list gives the prompt excerpt, author, model, effort and
+  chat once per request when available. If two calls show the same second
+  and a third shows a later time, that's still three calls. Check the
+  operations and request IDs when the time alone can't tell them apart.
+- **Copilot version.** Ask which version Copilot recorded when the chat
+  started. Version totals count chats whose setup WIRE kept. To check
+  a particular failure, look for the version beside its request. The
+  version installed today can't fill a gap in an older chat.
+- **Prompt size.** The agent compares complete character counts. An automatic
+  continuation has no new message. A prompt WIRE couldn't measure in full
+  also stays out of the median. Neither counts as a zero-character message.
+  If no prompt was fully measured, there's no median or size ranking.
 - **Effort.** Ask about a prompt's first model request and any changes
   that followed, or which model and effort were linked to each tool call.
   The model that wrote the reply may differ from the one that requested
@@ -386,8 +394,12 @@ still collects to narrow the results.
 - **Search.** The agent gives the number of matches, even if it lists
   only the first few. It marks shortened quotes with "…". If some items
   couldn't be searched, the count covers only the items WIRE could read.
-- **Comparisons.** A side with fewer than 5 calls is too little data to judge,
-  so the answer gives no verdict.
+- **Comparisons.** With no calls on one side, compare counts only. That
+  side has no success rate, so there's no difference in percentage points.
+  If both sides have measured rates but either has fewer than 5 calls,
+  the difference describes those calls, not which side is more reliable.
+- **Timing.** The slowest 5% figure is a threshold, not the duration of
+  the longest call.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
   tokens.
 - **Next questions.** Check the dates and filters before comparing a
