@@ -38,17 +38,19 @@ Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 ## 3. Read the result
 
-For a follow-up checking whether the compared histories cover all calls, use one `wire_query` with the same explicit dates and no source filter. `sourceCoverage` checks each recorded call against the groups in one read. Use its finding, source chart and coverage note instead of comparing success rates. Keep other and unknown histories separate. Equal totals alone don't prove coverage or complete collection.
+**Source coverage:** Immediately after a `wire_compare` with the same dates and time zone on both sides and only `origins` filters, the user may ask whether those histories account for all recorded calls. Use one unfiltered `wire_query` for tool calls with the same explicit dates or the period now requested. Preserve any new constraints. If the period needs clarification, ask before comparing.
 
-See the `reading-comparisons` reference (`wire_reference`). Key rules:
+For this check, give the returned `sourceCoverage` finding and any unread-chat warning. Include its `chartBlock` when supplied. Keep other histories separate from unknown ones. If membership is incomplete, give the dated limitation, not a zero. Without a history breakdown, equal totals don't prove coverage. Don't give success rates or repeat the earlier comparison.
+
+For a two-sided comparison, see the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 - Under about 20 calls on either side, say so once, each side percentage first with its count ("66.7% (2 of 3)").
 - Keep WIRE's difference line when supplied and both dated WIRE links. A difference in percentage points describes the recorded calls, not which side is more reliable. When one side had no calls, it has no rate: give the counts and the other side's rate, not a difference or a verdict.
 - For a change in ranking, use a fresh `wire_compare` of the same periods and filters with the requested `groupBy`. Use its group change finding and chart instead of the overall comparison. Give both rates and the change for the named groups, including ties. Never rank from the ten listed alone or treat an absent group as zero. See the reference's "Which group got worse (or better) the most".
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 
-## Show it: always a chart
+## Chart the measured comparison
 
-Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may link after the chart.
+Every measured two-sided comparison needs a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may link after the chart. A source coverage check uses the separate rule above.
 
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.

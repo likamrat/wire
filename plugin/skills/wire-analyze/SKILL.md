@@ -21,7 +21,9 @@ Load `wire-visualize` in the same step as this skill, before the first WIRE call
 
 Translate the question into **one** `wire_query` with WIRE's own filters. Don't call once per value and add results yourself: WIRE de-duplicates calls, and a sum of groups can be wrong.
 
-To check whether a previous history split covers all calls, use the same explicit dates without filtering by origin. Use `sourceCoverage` and its chart instead of success rates. Without a breakdown by history, equal totals alone can't establish membership.
+**Do the compared histories cover all recorded calls?** This check applies immediately after a `wire_compare` where both sides used the same dates and time zone and filtered only by `origins`. Use one unfiltered `wire_query` for tool calls, without a time bucket. Keep the explicit dates unless the user changes the period. Don't drop other requested filters to get this check.
+
+Use the returned `sourceCoverage` finding and keep any unread-chat warning. Include its `chartBlock` when supplied. If WIRE can't match the full call list to the total, give the dated limitation. Only an explicit empty result means no visible calls. Without a history breakdown, don't infer coverage from equal totals or substitute success rates.
 
 1. Period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
 2. Only the filters the user implied. Vocabulary: the `filters` reference (`wire_reference`).
@@ -43,16 +45,16 @@ Comparing values inside one period ("Mail vs Calendar"): group by `workload` in 
 
 - `totals` count the whole filtered population; `groups` can overlap. Never add groups up to make a total.
 - Pass on a `caveats` entry only when it changes how the numbers read, in plain words.
-- Empty results: say which filters and dates produced nothing. No recorded calls alone doesn't establish that collection covered the period. Keep any scoped gap note. For a coverage question, use `wire-collection`; don't substitute today's check for historical coverage.
+- Empty results: say which filters and dates produced nothing. No recorded calls alone doesn't establish that collection covered the period. Keep any scoped gap note. For collection status, use `wire-collection`; don't substitute today's check for historical coverage.
 - "What did Work IQ find in my email" (or files, chats, meetings): WIRE keeps Work IQ's calls and outcomes, never what they returned. Say so in one line (Work IQ in Copilot has that content), then WIRE's calls to that service as recorded activity; never say the mailbox held nothing or Work IQ found nothing. Never give an app note (no account connected) as the reason.
 
 ## 4. Analyze when the question asks for it
 
 If the user wants an explanation, not just numbers, look for what matters: concentrations, outliers, tools or services that behave differently. Test an idea with one more targeted query before stating it, and label your interpretation as yours. Don't run exploratory queries the question didn't call for.
 
-## Show it: always a chart
+## Chart the measured result
 
-Every answer from this skill includes a chart; only a single number or a single category (a chart would be one bar) goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page, for opening the panel only: link it with `wireUrl`, never show the path.
+Every measured breakdown needs a chart. For source coverage, use only the supplied chart; never draw one from a limitation or an empty result. For other measurements, draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), except for a single number or category. Put it in the chat before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page, for opening the panel only: link it with `wireUrl`, never show the path.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 

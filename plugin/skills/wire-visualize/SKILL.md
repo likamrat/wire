@@ -1,6 +1,6 @@
 ---
 name: wire-visualize
-description: WIRE Visualize. Load it in the same step as any other WIRE skill whose answer has numbers, counts, rates or a chart (analyze, trends, compare, failures, reports, eval cases), since it says how every WIRE answer with numbers is shown, always with a chart. Also when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
+description: WIRE Visualize. Load it in the same step as any other WIRE skill whose answer has numbers, counts, rates or a chart (analyze, trends, compare, failures, reports, eval cases). It explains how to present the figures and chart every measured breakdown. Also when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
 ---
 
 # WIRE Visualize
@@ -9,21 +9,22 @@ description: WIRE Visualize. Load it in the same step as any other WIRE skill wh
 
 How every WIRE answer is presented, whichever skill found the numbers. It adds no WIRE reads of its own.
 
-Every WIRE answer has these parts, in this order (wording in the `answer-patterns` reference (`wire_reference`)). When a result hands you a ready answer, it already has them: your reply is that answer, whole and as written, every line, figure, link and recorded text, the note on chats not fully read with its counts, and the next prompts, whichever agent you are.
+Present measured results in this order (wording in the `answer-patterns` reference (`wire_reference`)). When a result hands you a ready answer, your reply is that answer, whole and as written, every line, figure, link and recorded text, the note on chats not fully read with its counts, and the next prompts, whichever agent you are.
 
 1. **Finding and scope together:** answer the current question on the first line with the dates, time zone and any other reading. Use the supplied opening once, without a separate scope line.
 2. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone. A comparison word ("most", "fewest", "best", "led", "largest") only restates a WIRE figure of the same measure for every group compared, true of all of them; otherwise leave the sentence out. One kind of problem's share is never a group's total.
-3. **A chart** (below). Always.
+3. **A chart** for measured results, as specified below.
 4. **Explanation and evidence links:** a limit only when it changes how the answer reads or what to do. A result's instructions to you (`present`, `chart`, `answer`, how groups may overlap) and its group descriptions aren't part of the answer: describe a group only when it's a fallback such as Unknown or the user asks what it means.
 5. **Next:** the result's `nextBlock` as written, with no lead-in of your own.
 6. **Update note:** the result's `updateNote`, when it has one, whole and as written with its command block, at the end, once in the conversation. When the user's next message asks to update or is a short yes to the note's offer, call `wire_update` and follow its `next` when it has one (it asks them before anything changes); otherwise reply with its `answer`, whole and as written, with its command block, and nothing of your own. A no, an unclear reply or a request for the steps is never a yes: give the note's steps, with no `wire_update` call.
 
-## Always include a chart
+## Chart measured results
 
 Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number or a single category (a chart would be one bar), the result is empty, or it's about one interaction or a search result; then the answer says nothing about a chart, never why one isn't drawn. Each caveat (that WIRE didn't record why, that counts may be low) is said once.
 
 - **A result with `chartBlock` (or `shareBlock` for a share of the whole):** paste it as written; it already follows every rule below. Otherwise, **a result with `chart`:** draw that chart exactly as it says.
-- **No `chart`:** pick one from the shape of the data with the `chart-recipes` reference (`wire_reference`).
+- **Source coverage:** always include the supplied breakdown chart. A dated limitation is not a measured result. If WIRE can't establish membership or explicitly reports no visible calls, keep that finding and any unread-chat warning without a chart. Missing membership is not zero.
+- **No `chart` for another measured breakdown:** pick one from the shape of the data with the `chart-recipes` reference (`wire_reference`).
 - **Where to draw it:** in your reply message, the one with the answer, before you end the turn. Never only in a completion summary (`task_complete` in autopilot): that summary is exactly one sentence, the answer's takeaway (the result's `closingSentence` when it has one), with nothing after it, and doesn't replace the reply. In a chat that draws fenced `chart` blocks (the GitHub Copilot app), write one block in exactly the format in the `chart-format` reference (`wire_reference`): `data.values`, `semantic_types` and `chart_spec`. No other chart format (no Vega-Lite, no `type`/`series` objects). In a chat that can't (the Copilot CLI), write a Markdown table of the same rows, at most 8.
 - **Claim only what you drew:** "the chart above", "I included a chart" or "with a donut" only when that block is in your reply. Check before you finish; if it's missing, draw it. Describe the chart actually drawn (bars are bars; a stacked bar adds its parts), only when that helps read it. These rules are how you build the answer, not part of it: never tell the user which ones you followed or what you avoided ("I didn't add tools together", "every series is kept").
 - **The WIRE view is a link.** Draw the chart in the chat, then link the matching view (`wireUrl`). Open the WIRE panel (`open_canvas`, canvasId `wire`, input `{ "view": "<wireView>" }`) only when the user asks to open or see it in WIRE, once. The panel is never "the chart".
