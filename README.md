@@ -204,6 +204,7 @@ usage. Open either period's count to see the calls it includes. See
 - [Read Trends and inspect supporting calls](docs/user-guide.md#trends)
 - [Create and read reports](docs/reporting.md)
 - [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
+- [How we evaluate the WIRE agent](docs/evaluations.md)
 - [Develop and troubleshoot](docs/development.md)
 - [Documentation index](docs/README.md)
 

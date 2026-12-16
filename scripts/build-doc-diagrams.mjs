@@ -345,17 +345,37 @@ const JOURNEY = [
 const journeyDesc = "Two paths through a WIRE instance. Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, the server reads the approved Copilot app and CLI history read-only and commits the new calls, results and cursors to WIRE's evidence and state, and the browser UI then updates the view. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server over local HTTP, the server reads only what WIRE kept, and the result comes back to you. Reading leaves evidence and state unchanged.";
 
 function journey(theme, narrow) {
-    const id = `wire-journey${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
+    return twoPaths(theme, narrow, "wire-journey", "Refresh and opening a view", journeyDesc, JOURNEY);
+}
+
+function evaluations(theme, narrow) {
+    const desc = "An independent reviewer checks the follow-up against the first call the agent listed. If the reply explains a different call, we trace the error, fix it and repeat the exchange in a new chat. We keep both ratings.";
+    return twoPaths(theme, narrow, "wire-evaluations", "Checking an answer and a fix", desc, [
+        { glyph: "messages-square", title: "Check the answer", labels: [null, null], rows: [
+            ["message-circle", "New chat", ["Ask about last week's errors"]],
+            ["message-circle-reply", "Follow-up", ["Ask why the first one failed"]],
+            ["scale", "Independent review", ["Match the reply to that call"]],
+        ] },
+        { glyph: "wrench", title: "If the reply names the wrong call", labels: [null, null], rows: [
+            ["file-search", "Find the mismatch", ["Check the record, tool and reply"]],
+            ["wrench", "Fix the cause", ["Correct how the call is chosen"]],
+            ["refresh-cw", "Repeat in a new chat", ["Keep both ratings"]],
+        ] },
+    ]);
+}
+
+function twoPaths(theme, narrow, slug, title, desc, paths) {
+    const id = `${slug}${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
     const RH = 64, AG = 48, W = narrow ? 460 : 982;
-    const h = 60 + JOURNEY[0].rows.length * RH + (JOURNEY[0].rows.length - 1) * AG + 24;
+    const h = 60 + paths[0].rows.length * RH + (paths[0].rows.length - 1) * AG + 24;
     const panels = narrow
         ? [{ x: 28, y: 16, w: W - 44, h }, { x: 28, y: 16 + h + 28, w: W - 44, h }]
         : [{ x: 32, y: 24, w: 443, h }, { x: 507, y: 24, w: 443, h }];
     const H = panels[1].y + h + (narrow ? 16 : 24);
     // One column start for every row in both paths.
-    const span = k.span(...JOURNEY.flatMap(path => path.rows));
+    const span = k.span(...paths.flatMap(path => path.rows));
     const body = [k.background(W, H)];
-    JOURNEY.forEach((path, p) => {
+    paths.forEach((path, p) => {
         const panel = panels[p], rx = panel.x + 24, rw = panel.w - 48, cx = panel.x + panel.w / 2;
         const ry = path.rows.map((_, i) => panel.y + 60 + i * (RH + AG));
         // A neutral outline: you sit outside the WIRE instance, so the wire rim would wrongly enclose you.
@@ -366,7 +386,7 @@ function journey(theme, narrow) {
                 + (label ? k.label(cx + 14, ry[i] + RH + AG / 2 + 4.5, label, "start") : "")));
     });
     aligned(id, panels[0], panels[1], null, narrow);
-    return shell(id, W, H, "Refresh and opening a view", journeyDesc, k, body);
+    return shell(id, W, H, title, desc, k, body);
 }
 // The plugin's parts as the plugin guide names them. Refresh these labels when the plugin changes.
 const PLUGIN = {
@@ -576,6 +596,8 @@ const render = () => ["light", "dark"].flatMap(theme => {
         [`wire-runtime-narrow${suffix}.svg`, runtime(theme, true)],
         [`wire-journey${suffix}.svg`, journey(theme, false)],
         [`wire-journey-narrow${suffix}.svg`, journey(theme, true)],
+        [`wire-evaluations${suffix}.svg`, evaluations(theme, false)],
+        [`wire-evaluations-narrow${suffix}.svg`, evaluations(theme, true)],
         [`wire-plugin${suffix}.svg`, plugin(theme, false)],
         [`wire-plugin-narrow${suffix}.svg`, plugin(theme, true)],
         [`wire-storage${suffix}.svg`, storage(theme, false)],

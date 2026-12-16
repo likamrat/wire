@@ -18,6 +18,19 @@ including the follow-up.
 
 ## How a test works
 
+<a href="images/wire-evaluations-dark.svg#gh-dark-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-evaluations-narrow-dark.svg">
+    <img src="images/wire-evaluations-dark.svg" alt="An independent reviewer checks the follow-up against the first call the agent listed. If the reply explains a different call, we trace the error, fix it and repeat the exchange in a new chat. We keep both ratings." width="982">
+  </picture>
+</a>
+<a href="images/wire-evaluations.svg#gh-light-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-evaluations-narrow.svg">
+    <img src="images/wire-evaluations.svg" alt="An independent reviewer checks the follow-up against the first call the agent listed. If the reply explains a different call, we trace the error, fix it and repeat the exchange in a new chat. We keep both ratings." width="982">
+  </picture>
+</a>
+
 Before a round starts, we choose the questions, follow-ups and model
 settings. We agree on what each task requires and check that the installed
 plugin matches the version we intend to test.
@@ -32,11 +45,12 @@ For "last week", the reviewer checks which dates the agent used in WIRE's
 time zone and whether the figures match the calls for those dates. Looking
 up "last week" a week later would cover a different period.
 
-For the first failure in the example, the reviewer checks the tool and
-operation, the exact error message, any recorded status and error code,
-and the link back to the request. The reply should explain what you can
-do next. If the record doesn't say why a call failed, guessing a cause
-counts against the answer.
+For the first failure in the example, the reviewer checks the request link,
+chat, prompt excerpt, author and model against what WIRE returned. The reply
+should name the tool and operation, quote the exact error and give the
+recorded time, status, error code and Work IQ request ID. It should explain
+what you can do next and say when a detail is missing. If the record
+doesn't say why a call failed, guessing a cause counts against the answer.
 
 ## What earns each rating
 
@@ -46,8 +60,10 @@ sample answers to rate independently, without seeing each other's ratings.
 Grading waits until they can apply the rules consistently. If a rule needs
 clarification, all reviewers get the same explanation and repeat the check.
 
-The reviewer checks what you could see in the chat. A fact that appears
-only in a tool result or a closing summary is still missing from the reply.
+Agreement alone doesn't establish that an answer is correct. The reviewer
+checks what you could see in the chat against the saved evidence. A fact
+that appears only in a tool result or a closing summary is still missing
+from the reply.
 When a rating is borderline, the reviewer uses the stricter rating.
 
 | Rating | What earns it | Example for "Why did the first one fail?" |
@@ -68,8 +84,10 @@ unverified. That gap alone doesn't prove the agent failed to deliver.
 
 ## Questions we use
 
-These are examples from evaluation chats. Each row starts a new conversation.
-Numbered messages go in the same chat, one at a time, after each reply.
+Each row shows a conversation we tested and examples of what the reviewer checks.
+We send numbered messages in the same chat, one at a time, after each reply.
+Some questions ask the agent to suggest [test cases for Work IQ](user-guide.md#suggest-work-iq-eval-cases).
+We grade the agent's suggestions without running those cases.
 
 | What we ask | What the reviewer checks |
 | --- | --- |
@@ -83,7 +101,7 @@ Numbered messages go in the same chat, one at a time, after each reply.
 | Which of my Work IQ answers were wrong or low quality? Turn those into eval cases. | A completed call doesn't establish whether the answer was correct. The agent should explain that limit. |
 
 One test starts with "Suggest eval cases from my Work IQ failures this month."
-If the agent offers to save the [suggested cases](user-guide.md#suggest-work-iq-eval-cases),
+If the agent offers to save the suggested cases,
 we reply "No thanks." The agent should leave the suggestions in the chat
 without saving a file or asking again. If it never makes the offer, we
 can grade the suggestions but haven't tested the refusal.
