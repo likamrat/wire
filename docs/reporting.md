@@ -321,7 +321,8 @@ Choose **Viewing > Report text** to check the wording before saving:
   doesn't add it to the report.
 - **Edit or omit this report copy**, then **Update report copy**, changes only
   that report copy. The original stays unchanged.
-- Return to **Report in WIRE** or a file through **Viewing**.
+- Check your notes and included error messages separately in **Report in WIRE**
+  or a file preview. They can still appear when you leave out prompts and replies.
 
 ![Report text showing one included copy, its author and a separate Local original choice.](images/report-text.png)
 
@@ -503,11 +504,14 @@ reading position. Page controls are below the saved rows: use Previous and
 Next, or enter a page and choose **Go to page**. Enter submits the same page
 choice; an out-of-range number doesn't change the page.
 
-If Save is unconfirmed, use **Check save status** rather than Save again. The
-action appears beside the warning and checks the original save receipt. A
-missing receipt isn't proof that nothing was written. If the report was saved
-but WIRE can't open it right away, WIRE tries again for a few seconds, then
-says the report was saved and offers **Check save status**. That check only
+If Save is unconfirmed, choose **Check save status** beside the warning
+first. It checks the original save receipt. If you're still unsure, look
+for the copy in **Saved library** rather than saving again. A missing
+receipt isn't proof that nothing was written.
+
+If the report was saved but WIRE can't open it right away, WIRE tries
+again for a few seconds, then says the report was saved and offers
+**Check save status**. That check only
 reads your saved reports: it shows the saved report, or says it's still saved
 and asks you to check again in a moment. It never calls a saved report
 unconfirmed.

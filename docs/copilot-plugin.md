@@ -164,9 +164,9 @@ Updating the plugin changes the WIRE agent and skills, not WIRE itself.
 - **If the agent offers a plugin update**, reply "update it" or "yes" as your
   next message to accept. Saying no, asking for instructions or asking
   another question doesn't start the update.
-- **To request an update**, say "Update the WIRE agent." The agent checks
-  the published version and tells you if you already have the newest one.
-  Otherwise, choose **Yes, update** or **No**. If the version check fails,
+- **To request an update**, say "Update the WIRE agent." The agent compares
+  your installed plugin with the published version. If a newer version
+  is available, choose **Yes, update** or **No**. If the version check fails,
   you can still choose to run Copilot's update. An explicit request to
   update without asking again skips the question.
 - An automatic check can reuse a result for up to a day. Older WIRE
@@ -176,8 +176,9 @@ Updating the plugin changes the WIRE agent and skills, not WIRE itself.
   An open chat keeps the agent and skills it started with. If the update
   fails or the version doesn't change, check the agent's message before
   trying the command it gives you.
-- **If WIRE is older than the plugin**, open WIRE and choose
-  [Settings > General > Update and restart](user-guide.md#update-wire).
+- **To update WIRE itself**, go to [Settings > General](user-guide.md#update-wire)
+  and choose **Check for updates**. Opening the panel doesn't check for a
+  release. Choose **Update and restart** if WIRE offers one.
 
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
 running on Windows.
@@ -369,10 +370,15 @@ still collects to narrow the results.
   The model that wrote the reply may differ from the one that requested
   the tool. Neither the reply model nor the chat's starting effort fills a
   missing link. Counts by effort cover model requests and can be partial.
-- **Work IQ server.** Ask which plugin version and address WIRE recorded
-  for a request. The agent matches each Work IQ call's start time to
-  settings checks for the app or CLI that recorded the chat. If settings
-  changed between calls, the answer groups calls with the same settings.
+- **Collection.** Ask which dates WIRE checked and how many chats it
+  skipped or read only in part. A completed check doesn't mean WIRE read
+  every chat. Compare the date of the saved check with the current gaps
+  in [Collection status](user-guide.md#collection-status).
+- **Work IQ settings.** The plugin and each server have separate switches
+  in Copilot. Ask which were on for the app or CLI, or which plugin version
+  and address WIRE recorded for a request. The agent matches each call's
+  start time to settings checks for the app or CLI that recorded the chat.
+  If settings changed, the answer groups calls with the same settings.
   A missing start time or a gap between checks leaves that call unmatched.
   The prompt time can't fill the gap. A configured address doesn't prove
   Copilot reached it or identify which server handled the call.
@@ -455,8 +461,11 @@ eval cases directly in that chat. For eval cases, you can also accept the
 agent's confirmation question about saving them. A request relayed from
 another chat isn't approval.
 
-To save a report, choose **Save report** in WIRE. The agent can't change
-settings or sources, retry calls or start collection.
+Only you can save a report. In WIRE, [review the report text](reporting.md#report-text-and-privacy)
+and each file preview before choosing **Save report**. If you don't get
+confirmation, use [Check save status](reporting.md#find-a-saved-report)
+instead of saving again. The agent can't change settings or sources,
+retry calls or start collection.
 
 Only a permitted prompt read gives the sender and recorded reason for each
 message. A record of Copilot delivering a message doesn't identify who
