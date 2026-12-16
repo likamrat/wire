@@ -167,6 +167,17 @@ test("stable time layout keeps zero and undated meanings with native horizontal 
     await expect(page.locator("#activityCount")).toHaveText("5");
     await expect(page.locator("#chartFooter")).toContainText("1 undated record.");
     await expect(page.locator(".time-zero .dimensional-count")).toHaveText("0 calls");
+    // A day without calls rests its "0 calls" on the baseline, below the first gridline label, not floating mid-chart.
+    const zero = await page.evaluate(() => {
+        const base = document.querySelector(".flat-time-plot .time-chart").getBoundingClientRect().bottom;
+        const label = document.querySelector(".time-zero .dimensional-count"), range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect(), ticks = [...document.querySelectorAll(".activity-count-axis span")]
+            .filter(tick => tick.textContent !== "0").map(tick => tick.getBoundingClientRect().bottom);
+        return { gap: base - text.bottom, clearOfTicks: ticks.every(bottom => text.top >= bottom) };
+    });
+    assert.ok(zero.gap >= 0 && zero.gap <= 8, `zero label sits on the baseline: ${JSON.stringify(zero)}`);
+    assert.ok(zero.clearOfTicks, `zero label stays below every gridline label above zero: ${JSON.stringify(zero)}`);
     await expect(page.locator(".flat-time-column")).toHaveCount(2);
     assert.equal(await page.locator(".flat-time-column").evaluateAll(nodes => nodes.reduce((total, node) => total + Number(node.dataset.total), 0)), 4);
     const scroll = page.locator(".flat-time-scroll");

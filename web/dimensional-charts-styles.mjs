@@ -104,6 +104,10 @@ ${screenOnlyStyles}
 .flat-time-plot .time-zero[href] {height:8px}
 .flat-time-plot .time-zero[href] .dimensional-count {bottom:100%}
 .time-zero[href] .dimensional-count {pointer-events:auto;color:var(--accent)}
+/* A day without calls has no column, so its "0" rests on the baseline in quiet type, below the first gridline label:
+   it never reads as a value floating mid-chart or joins the axis label beside the first day. */
+.flat-time-plot .time-zero .dimensional-count,.flat-time-plot .time-zero[href] .dimensional-count {bottom:0;align-items:flex-end;padding-block:0 4px;color:var(--muted);font-weight:var(--weight-regular)}
+.flat-time-plot .time-zero[href]:hover .dimensional-count {color:var(--ink)}
 .time-zero[href]:focus-visible .dimensional-count {outline:2px solid var(--focus)}
 .time-segment-link {position:absolute;left:50%;transform:translateX(-50%)}
 .time-segment-link:focus-visible {outline:2px solid var(--focus);outline-offset:1px;z-index:1}
