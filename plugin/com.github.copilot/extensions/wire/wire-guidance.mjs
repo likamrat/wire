@@ -378,7 +378,8 @@ export function forAgent(tool, full, input = {}) {
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
-        if (guided.afterFailedCalls) return { ...summary, present: "Give opening, chartBlock when supplied, then retryLines with their evidence links. These counts are per failed call. Pattern severity and follow-up messages describe requests, not the next call. Don't infer intent or a target's outcome." };
+        if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
+            present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
         if (!guided.patterns?.length && guided.ranking) return { ...summary,
             present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." };
         return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." };
@@ -424,12 +425,14 @@ export const shownIn = (block, text) => typeof block === "string" && typeof text
 export function answerText(guided) {
     if (!guided?.reply) return null;
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
-    const blocks = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
+    const later = guided.afterFailedCalls && guided.opening;
+    const blocks = [later, guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : []),
+        later && guided.retryLines].filter(Boolean);
     if (!blocks.length) return null;
     // The ready answer is whole on its own, whichever agent posts it: the overall rate and then the reading line when no block opens
     // with them (the finding first), then the note on chats not fully read (with its counts) and the next prompts, each said once.
     const said = text => typeof text === "string" && text && blocks.some(block => block.includes(text));
-    const opening = !guided.answerBlock && !guided.listBlock && typeof guided.reading?.interpretation === "string"
+    const opening = !later && !guided.answerBlock && !guided.listBlock && typeof guided.reading?.interpretation === "string"
         ? [guided.say?.phrases?.overall && !said(guided.say.phrases.overall) && `Overall, ${guided.say.phrases.overall}.`, guided.reading.interpretation].filter(Boolean).join(" ") : null;
     // The view's link, named by its dates, unless a link to those dates is already in the answer.
     const viewed = /^\[Open (.+) in WIRE\]/.exec(guided.wireLink ?? "")?.[1];
@@ -441,7 +444,7 @@ export function answerText(guided) {
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply" && key !== "closingSentence")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && shownIn(guided.answerBlock, value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (later && ["opening", "retryLines"].includes(key)) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && shownIn(guided.answerBlock, value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     // The closing sentence ends the result, one line with nothing after it, so it can't run on into the answer or the data.
     const closingLine = typeof guided.closingSentence === "string" ? `\n\n${CLOSING_MARK} ${guided.closingSentence}` : "";
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}${closingLine}`;
@@ -681,14 +684,14 @@ function endingLines(lines) {
     return lines?.split(/\n(?=- )/).filter(line => /^- (How it (ended|ran)|Who ended it|Copilot chat errors|Copilot warnings|Sub-agents that didn't finish):/.test(line)).join("\n");
 }
 
-function failedCallReading(counts) {
+function failedCallReading(counts, scope) {
     const { failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed } = counts;
     const share = (n, of = failed, unit = "") => `${pct(n, of)}% (${n} of ${of}${unit})`;
     const known = firstCompleted + firstFailed;
     const first = known ? `the first later match completed in ${share(firstCompleted, known)} of the matches with a known first outcome`
         : repeated ? "the first later match's outcome is unknown" : null;
-    const finding = matchUnknown === failed ? "WIRE couldn't tell whether any failed call had a later match in this period."
-        : [`Within this period, ${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")} had a confirmed later match in the same chat`,
+    const finding = matchUnknown === failed ? `${scope}: WIRE couldn't tell whether any failed call had a later match.`
+        : [`${scope}: ${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")} had a confirmed later match in the same chat`,
             completionUnknown && !completed ? "no later completion was confirmed" : `for ${completionUnknown ? "at least " : ""}${share(completed)} a later match completed`,
             first].filter(Boolean).join("; ") + ".";
     const limits = [
@@ -696,7 +699,7 @@ function failedCallReading(counts) {
         completionUnknown && `Whether there was a later completion is unknown for ${share(completionUnknown)}.`,
         known && repeated > known && `The first outcome is unknown for ${share(repeated - known, repeated)} of the confirmed repeats.`,
         (matchUnknown || completionUnknown || repeated > known) && "Missing or tied times, missing chat or operation details, or unrecorded outcomes can leave gaps.",
-        "Matches use visible call starts for the same tool and operation, not proven retries. A completed call doesn't prove the requested item succeeded.",
+        "A match is a later visible call to the same tool and operation, not necessarily the next action or an intentional retry. A completed call doesn't prove the requested item succeeded.",
     ].filter(Boolean);
     return { finding, detail: limits.join(" ") };
 }
@@ -1380,8 +1383,9 @@ const guides = {
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
         const after = { ...result.afterProblems, ...result.confirmedAfter };
         if (result.afterFailedCalls) {
-            const { finding, detail } = failedCallReading(result.afterFailedCalls);
-            return { finding, reading: { interpretation: `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}. ${detail}`, alternatives: [] },
+            const scope = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}`;
+            const { finding, detail } = failedCallReading(result.afterFailedCalls, scope);
+            return { finding, reading: { interpretation: detail, alternatives: [] },
                 suggestions: [] };
         }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;

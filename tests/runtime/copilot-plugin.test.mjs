@@ -3735,7 +3735,7 @@ test("an eval case from a request Work IQ blocked on purpose keeps the block and
 
 test("later activity keeps the requested failure population and only offers cases backed by human follow-ups", async () => {
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { toolResult, resultData, DATA_MARK, CLOSING_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const wire = await evalWire();
     try {
         const read = words => calendarWeek("wire_eval_patterns", { days: 7 }, words);
@@ -3743,13 +3743,15 @@ test("later activity keeps the requested failure population and only offers case
         assert.equal(broad.afterProblems.sameCallCompletedLater, "20% (1 of 5 interactions)");
         const failures = read("After failures, was the same call tried again?");
         const retry = await toolResult("wire_eval_patterns", failures, () => wire.evidence.evalPatterns(failures));
-        const reply = JSON.parse(retry.textResultForLlm);
-        assert.match(reply.opening, /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*later.*completed/i);
-        assert.match(reply.opening, /first later.*100% \(1 of 1\).*unknown.*1 of 2/is);
-        assert.match(reply.closingSentence, /50% \(2 of 4 failed calls\).*25% \(1 of 4\)/);
-        assert.doesNotMatch(reply.closingSentence, /interaction|retry succeeded/);
-        assert.match(reply.chartBlock, /failed calls/);
-        assert.equal(new URL(reply.wireView, wire.origin).searchParams.get("result"), "failure");
+        const [ready, data] = retry.textResultForLlm.split(DATA_MARK);
+        const closing = data.split(CLOSING_MARK)[1];
+        const [opening, chart] = ready.split("```chart");
+        assert.match(opening, /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*later.*completed/i);
+        assert.match(opening, /first later.*100% \(1 of 1\).*unknown.*1 of 2/is);
+        assert.match(closing, /50% \(2 of 4 failed calls\).*25% \(1 of 4\)/);
+        assert.doesNotMatch(closing, /interaction|retry succeeded/);
+        assert.match(chart.split("```")[0], /failed calls/);
+        assert.equal(new URL(resultData(retry.textResultForLlm).wireView, wire.origin).searchParams.get("result"), "failure");
         const timeouts = await wire.evidence.evalPatterns({ days: 7, kind: "timeout" });
         assert.deepEqual(retry.guided.patterns.map(row => row.id), timeouts.patterns.map(row => row.id));
         const follow = read("Which failures did I follow up on? Suggest test cases.");

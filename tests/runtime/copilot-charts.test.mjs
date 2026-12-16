@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
-import { resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { ANSWER_LEAD, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 
 const timeZone = "America/Los_Angeles";
 const baseline = { from: "2026-12-02", to: "2026-12-08" };
@@ -140,6 +140,14 @@ test("each failed call has its own next outcome within the visible period, even 
         });
         const result = await toolResult("wire_eval_patterns", options, () => source.evalPatterns(options));
         assert.equal(result.resultType, "success");
+        if (result.guided?.afterFailedCalls) {
+            const { opening, chartBlock, retryLines, closingSentence } = result.guided;
+            const [ready] = result.textResultForLlm.split(DATA_MARK);
+            assert.ok(ready.startsWith(ANSWER_LEAD), "a measured follow-up is a ready answer, not case discovery");
+            assert.ok(ready.includes([opening, chartBlock, retryLines].filter(Boolean).join("\n\n")));
+            assert.ok(result.textResultForLlm.endsWith(closingSentence));
+            return { ...resultData(result.textResultForLlm), opening, chartBlock, retryLines, closingSentence };
+        }
         return resultData(result.textResultForLlm);
     };
     const shared = [row("y", 2, "failure", "/other"), done, first];
@@ -171,6 +179,9 @@ test("each failed call has its own next outcome within the visible period, even 
     const rows = [first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
         row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })];
     const five = await read(rows);
+    assert.match(five.opening, /^Nov 16 to Dec 15 \(so far\), Los Angeles time.*40% \(2 of 5 failed calls\)/);
+    assert.match(five.opening, /not necessarily the next.*retr/i);
+    assert.doesNotMatch(five.opening + five.retryLines, /were tried again|attempt worked|came next/i);
     assert.match(five.closingSentence, /40% \(2 of 5 failed calls\).*40% \(2 of 5\).*50% \(1 of 2\)/);
     assert.match(five.opening, /first later match completed in 50% \(1 of 2\).*known/i);
     assert.doesNotMatch(five.chartBlock, /first|50%|20%/i);
