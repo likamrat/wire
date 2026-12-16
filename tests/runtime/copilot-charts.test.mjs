@@ -249,6 +249,18 @@ test("weekly failure counts retain measured zero groups without filling a grid o
     assert.match(zero.chart_spec.title, /no .*failed/i);
     assert.doesNotMatch(zero.chart_spec.title, /0 of 0|NaN/);
     assert.ok(zero.data.values.every(row => row.n === 0));
+    for (const failed of [0, 1]) {
+        const [a, b] = base.buckets;
+        const split = await read([
+            { label: "read", calls: 2, points: [{ bucket: a.from, calls: 2, failed }] },
+            { label: "Other", calls: 5, points: [{ bucket: a.from, calls: 2, failed: 1 - failed }, { bucket: b.from, calls: 3, failed: 0 }] },
+        ]);
+        assert.match(split.answer, /14\.3% \(1 of 7 Work IQ tool calls\) failed/);
+        assert.ok(split.chart_spec.title.startsWith(`${failed ? "read" : "Other"}: 100% (1 of 1)`));
+        assert.deepEqual(JSON.parse(split.chart_spec.encodings.color.sortBy), ["read", "Other"]);
+        assert.deepEqual(split.data.values.filter(row => row.k === b.label), [{ k: b.label, s: "Other", n: 0 }]);
+        assert.match(split.chart_spec.subtitle, /no calls/i);
+    }
 });
 
 test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {

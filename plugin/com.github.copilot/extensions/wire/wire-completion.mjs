@@ -77,6 +77,7 @@ const NOT_TYPED = new RegExp(routesFile.notTyped);
 // and notifications are appended to typed turns too, so only a relay envelope at the start marks one.
 const LEADING_STAMP = /^\s*<current_datetime>[^<]*<\/current_datetime>\s*/;
 export const RELAY = new RegExp(routesFile.relayed);
+const SAVE_DECISION = "Only if asked about an uncertain WIRE report Save: advice only, no access or write. Do not save again. Check save status checks the original receipt; Saved library can locate the copy. Pending or missing receipt plus empty library still means unknown: files may exist. Recheck status. Only an explicit Save not sent with no report saved allows a new preview. Otherwise omit this guidance.";
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
@@ -135,6 +136,8 @@ export function createCompletionGuard() {
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
     let closing = null, proof = null;
+    // A report follow-up may use the previous reference without calling another tool.
+    let saveAdvice = false;
     const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
@@ -167,10 +170,13 @@ export function createCompletionGuard() {
         userPrompt(input = {}) {
             if (input.agentType) return isWireAgent({ name: input.agentType }) ? { additionalContext: ANSWER_IN_REPLY + HANDED_OVER } : undefined;
             owed = false;
-            if (NOT_TYPED.test(String(input.prompt ?? ""))) return undefined;
+            const prompt = String(input.prompt ?? "");
+            const advice = selected && saveAdvice && prompt.trim() && prompt.trim() !== UNPOSTED
+                && !input.isAutopilotContinuation && !prompt.startsWith("You have not yet marked the task as complete");
+            if (NOT_TYPED.test(prompt)) return advice && RELAY.test(prompt) ? { additionalContext: SAVE_DECISION } : undefined;
             const first = !prompted;
             prompted = true;
-            if (selected) return { additionalContext: ANSWER_IN_REPLY };
+            if (selected) return { additionalContext: advice ? `${ANSWER_IN_REPLY}\n${SAVE_DECISION}` : ANSWER_IN_REPLY };
             // With no agent picked, a later question in a chat that used WIRE may have nothing to do with it: WIRE's answer guidance
             // waits for the turn's first WIRE step (postToolUse), so a turn WIRE takes no part in gets none.
             if (used) { owed = true; return undefined; }
@@ -187,6 +193,8 @@ export function createCompletionGuard() {
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
             skillsTried = new Set(); skillsPointed = new Set();
             turn++;
+            // The prompt hook precedes this event. Only an actual new turn retires the previous advice.
+            saveAdvice = false;
             answerLog.delete(turn - 2);
             confirmed = [];
             looked = wireTurn = false; pending = closing = proof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
@@ -230,6 +238,7 @@ export function createCompletionGuard() {
             if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
+                if (toolName === "wire_reference" && result?.name === "save-and-consent" && result.text) saveAdvice = true;
                 if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) proof = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
@@ -299,6 +308,7 @@ export function createCompletionGuard() {
             // A later question in a no-agent chat gets WIRE's answer guidance here, at its first WIRE step, once.
             const lead = owed ? `${ANSWER_IN_REPLY} ` : "";
             owed = false;
+            if (toolName === "wire_reference" && saveAdvice && !pending) return { additionalContext: `${lead}${NO_PROGRESS}\n${SAVE_DECISION}` };
             // The WIRE agent's own answer can be the WIRE panel and a line about it (open a view, update WIRE): no WIRE result asks for
             // that line, so opening the panel with no reply yet says the reply comes next.
             const note = pending ?? (wireStep && !replies.trim() ? NO_PROGRESS : wireCanvas && selected && !replies.trim() ? PANEL_REPLY : null);

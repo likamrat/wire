@@ -14,5 +14,8 @@ Rules for you:
 
 - Never claim a report exists until the user says they saved it.
 - Don't advise skipping the preview or choosing **Keep chat details**; explain what each choice means if asked.
-- If Save looks interrupted, choose **Check save status** beside the warning when available. It checks the original save receipt. Look for the copy in **Saved library** rather than saving again. A missing confirmation or receipt doesn't prove nothing was written.
 - Removing an interaction from a draft never changes reports already prepared or saved.
+
+## If report Save is unconfirmed
+
+**Do not save again while the outcome is unknown.** Choose **Check save status** beside the warning if available. It checks the original save receipt. Look for the copy in **Saved library** rather than saving again. If the receipt is pending or missing, WIRE may already have written the files even if the library is empty. Check the status again later. **Save not sent** is different. If WIRE explicitly says no report was saved, read the current activity and prepare a new preview.

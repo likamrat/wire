@@ -1188,7 +1188,9 @@ const guides = {
                 ? "Lead with the sample limit. Give the observed percentage-point difference, not a verdict about the authors." : NO_VERDICT : COMPARISON} ${SIDES}`,
             groupLines: sides.map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
             ...(thin && { standout: thin }),
-            reading: { interpretation: `${name(a, "side A")} (${dates(a)}) against ${name(b, "side B")} (${dates(b)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
+            reading: { interpretation: !thin && measurable && dates(a) === dates(b)
+                ? `Work IQ tool calls, ${dates(a)}, ${timeZoneName(a.period.timeZone)}.`
+                : `${name(a, "side A")} (${dates(a)}) against ${name(b, "side B")} (${dates(b)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
                 alternatives: [] },
             suggestions: take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
@@ -2029,10 +2031,15 @@ function splitCallsBlock(input, result) {
     if (!ranked.length) return null;
     const count = (series, bucket) => series.points.find(point => point.bucket === bucket.from)?.[measure] ?? 0;
     const perBucket = result.buckets.map(bucket => ({ ...bucket, count: ranked.reduce((sum, series) => sum + count(series, bucket), 0) }));
-    const peak = [...perBucket].sort((p, q) => q.count - p.count)[0], top = ranked[0];
+    const peak = [...perBucket].sort((p, q) => q.count - p.count)[0];
+    const top = ranked.reduce((best, series) => size(series) > size(best) ? series : best);
+    const quiet = [];
     const rows = perBucket.flatMap(bucket => {
         const shown = ranked.filter(series => count(series, bucket) || zeros.get(series) === bucket.from);
-        return (shown.length ? shown : [top]).map(series => ({ k: bucket.label, s: series.label, n: count(series, bucket) }));
+        if (shown.length) return shown.map(series => ({ k: bucket.label, s: series.label, n: count(series, bucket) }));
+        const active = ranked.find(series => series.points.some(point => point.bucket === bucket.from && point.calls > 0));
+        if (!active) quiet.push(bucket.label);
+        return [{ k: bucket.label, s: (active ?? top).label, n: 0 }];
     });
     const unit = volume ? "Work IQ tool calls" : "Failed Work IQ tool calls";
     const category = { tool: "Tool", service: "Service", operation: "Operation", source: "Source" }[result.splitBy] ?? "Series";
@@ -2041,9 +2048,10 @@ function splitCallsBlock(input, result) {
         chart_spec: { chartType: "Stacked Bar Chart",
             title: total ? `${top.label}: ${pct(size(top), total)}% (${size(top)} of ${total}) of ${volume ? "calls" : "failed calls"}; across all ${result.splitBy}s, ${peak.label}: ${pct(peak.count, total)}% (${peak.count} of ${total})`
                 : "No recorded Work IQ calls failed",
-            subtitle: `${unit} by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`,
+            subtitle: `${unit} by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`
+                + (!volume && quiet.length ? `; no calls: ${quiet.join(", ")}` : ""),
             encodings: { x: { field: "k", sortBy: JSON.stringify(perBucket.map(bucket => bucket.label)) }, y: { field: "n" }, color: { field: "s", sortBy: JSON.stringify(ranked.map(series => series.label)) } },
-            ...(perBucket.length <= 10 && !zeros.size && { chartProperties: { showValueLabels: true } }) } };
+            ...(perBucket.length <= 10 && { chartProperties: { showValueLabels: true } }) } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
 // What happened after a problem, each measure as its share of the interactions with one (percentage first, never bare counts), with
@@ -2691,11 +2699,13 @@ export function guide(tool, input, result) {
         // The finding leads (no activity, with its dates); the reading line follows it.
         ? [`WIRE recorded no Work IQ activity ${result.period.from === result.period.to ? `on ${label(result.period.from)}` : `between ${spanEnds(result.period.from, result.period.to).join(" and ")}`}, so there's nothing to count${tool === "wire_find_failures" ? " or explain" : ""} for it.`, extra.reading?.interpretation, next].filter(Boolean).join("\n\n") : null;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
+    const change = ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`;
+    const leadChange = tool === "wire_compare" && !extra.standout && change;
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines || (tool === "wire_query" && result.asked)) ? {
         // A question about one recorded dimension (fetching again, endings, trims and switches, agents) leads with that dimension's lines.
-        block: [extra.reading?.interpretation, extra.askedLine, tool === "wire_query" && !extra.countsOnly && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`,
+        block: [extra.reading?.interpretation, leadChange, extra.askedLine, tool === "wire_query" && !extra.countsOnly && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, !leadChange && change,
             // A comparison of two groups of calls (authors, tools, models) measures how the calls ended, never whether answers were right.
             tool === "wire_compare" && NOT_QUALITY, tool === "wire_query" && extra.countsOnly && input?.countsAsked && say?.phrases?.overall && `Overall, ${say.phrases.overall}.`,
             extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),

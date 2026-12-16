@@ -2765,7 +2765,8 @@ test("the completion check never refuses and never appends: a summary stays one 
     // and a closing that restates without adding.
     const rules = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(rules, /name both as possibilities and say the evidence doesn't tell them apart: never pick one, and never add a second reason of your own/);
-    assert.match(rules, /a later call or message is what came next, never a confirmed retry, recovery or sign of a wrong answer/);
+    assert.match(rules, /later match need not be the next action.*order alone doesn't establish intent, retry, recovery, answer quality or cause/i);
+    assert.doesNotMatch(rules, /a later call or message is what came next/);
     assert.match(rules, /it may restate the reply's finding, never add a claim, figure, reason, step or advice of its own/);
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
@@ -3100,6 +3101,50 @@ test("skills point to their reference pages by name through wire_reference, whic
     // When the app can't load WIRE's skills in a chat, a skill's own instructions are read the same way, without the skill-list frontmatter.
     assert.match((await readReference({ name: "wire-analyze" })).text, /^# WIRE Analyze\n/);
     await assert.rejects(readReference({ name: "../../etc/passwd" }), { code: "reference_not_found" });
+});
+
+test("an interrupted report save keeps its recovery answer on a tool-free follow-up, not a new save instruction", async () => {
+    const { readReference } = await import("../../plugin/com.github.copilot/extensions/wire/wire-reference.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard, ANSWER_IN_REPLY, UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const ref = { name: "save-and-consent" };
+    const result = await toolResult("wire_reference", ref, () => readReference(ref));
+    const check = context => {
+        assert.match(context, /only if asked.*uncertain.*advice only.*do not save again.*Check save status.*original.*receipt.*Saved library.*pending.*missing.*files.*Save not sent.*new preview.*otherwise omit/i);
+        assert.doesNotMatch(context, /before (?:trying to )?sav(?:e|ing) again|give this advice as written/i);
+    };
+    const start = selected => {
+        const chat = createCompletionGuard();
+        if (selected) chat.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+        chat.userMessage({ content: "Can I omit the chat text in a report?" });
+        chat.toolResult(JSON.stringify(result.guided), "wire_reference");
+        check(chat.postToolUse({ toolName: "wire_reference", toolResult: result }).additionalContext);
+        chat.assistantMessage("Choose Leave out prompts and replies.");
+        return chat;
+    };
+    const relay = "<cross_session_message>\nfrom_session_id: example\n</cross_session_message>\n\n";
+    check(start(true).userPrompt({ prompt: `${relay}The confirmation never arrived. Should I save it again?` })?.additionalContext);
+    for (const prefix of [relay, ""]) {
+        const chat = start(true);
+        for (const prompt of ["", UNPOSTED, "You have not yet marked the task as complete using the task_complete tool.", "<system_reminder>Check save status</system_reminder>"]) {
+            assert.doesNotMatch(chat.userPrompt({ prompt })?.additionalContext ?? "", /original receipt/i);
+            chat.userMessage({ content: prompt === UNPOSTED ? prompt : "", isAutopilotContinuation: true });
+        }
+        const content = "Neither check found my copy. What now?";
+        const prompt = `${prefix}${content}\n\n<system_notification>example</system_notification>`;
+        const followUp = chat.userPrompt({ prompt })?.additionalContext;
+        check(followUp);
+        chat.userMessage({ content, transformedContent: `<current_datetime>now</current_datetime>\n${prompt}` });
+        assert.equal(chat.own(), prefix ? prompt : content, "a relay still carries no write authority");
+        assert.equal(chat.userPrompt({ prompt: "Save again?" }).additionalContext, ANSWER_IN_REPLY);
+        for (const words of ["Is it safe to repeat the save?", "I can't see it. Can I try again?", "Show failures in my saved report.", "Find the lunch receipt."]) {
+            const next = start(true);
+            assert.equal(next.userPrompt({ prompt: prefix + words })?.additionalContext, followUp, "same conditional context, no keyword-selected reply");
+            next.userMessage({ content: words });
+            assert.equal(next.userPrompt({ prompt: "No confirmation?" }).additionalContext, ANSWER_IN_REPLY);
+        }
+        assert.equal(start(false).userPrompt({ prompt: `${prefix}No confirmation?` }), undefined);
+    }
 });
 
 test("every plugin agent and skill has frontmatter a real YAML parser reads, so Copilot can load it", async () => {
@@ -5535,7 +5580,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
         wireUrl: `http://127.0.0.1:4000/analyze?from=2026-11-12&to=2026-12-11&tool=${tool}` });
     const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: side("workiq-ask", 30, 20, "workiq-ask"), b: side("workiq-retrieve", 32, 30, "workiq-retrieve") });
     assert.match(compared.answerBlock, /workiq-ask: 66\.7% \(20 of 30\) succeeded[^\n]* · \[Open workiq-ask, Nov 12 to Dec 11 in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/analyze\?from=2026-11-12&to=2026-12-11&tool=workiq-ask\)/);
-    assert.match(compared.answerBlock, /\n\nSuccess rate, workiq-retrieve against workiq-ask: 27\.1 percentage points higher \(93\.8% against 66\.7%\)\./);
+    assert.match(compared.answerBlock, /^Success rate, workiq-retrieve against workiq-ask: 27\.1 percentage points higher \(93\.8% against 66\.7%\)\..*Nov 12 to Dec 11/);
     assert.equal(closingOf("wire_compare", compared), "Success rate, workiq-retrieve against workiq-ask: 27.1 percentage points higher (93.8% against 66.7%).");
     // Too few calls on a side: the closing sentence says so, with no verdict.
     const thin = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: side("workiq-ask", 3, 2, "workiq-ask"), b: side("workiq-retrieve", 32, 30, "workiq-retrieve") });
