@@ -2,6 +2,8 @@
 // activity (their most-used tool, the tool that failed most); prompts for recorded activity in general when WIRE is running but
 // busy, slow or hiding activity; generic ones only when WIRE isn't running or has no activity. Every prompt is one the WIRE agent
 // answers. Never starts or sets up WIRE: a capability question isn't a reason to.
+import { readFileSync } from "node:fs";
+
 const GENERIC = [
     "Did any of my Work IQ calls fail this week?",
     "Which Work IQ tools did I use most last week?",
@@ -19,6 +21,24 @@ const ACTIVE = [
 const TOOL = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
 const WAIT_MS = 8000, RETRY_MS = 1000;
 const UNREAD = Symbol("unread");
+
+// What WIRE can and can't do, as the WIRE agent's own instructions list it: one text for the WIRE agent and for any chat that
+// answers with WIRE's tools without it.
+export function capabilitiesFrom(agent) {
+    const section = /^## "What can you do\?"\n([\s\S]*?)(?=^## )/m.exec(String(agent ?? "").replaceAll("\r\n", "\n"))?.[1] ?? "";
+    const lines = section.split("\n"), start = lines.findIndex(line => line.startsWith("I answer questions"));
+    if (start < 0) return null;
+    const list = [];
+    for (const line of lines.slice(start + 1)) {
+        if (line.startsWith("- ")) list.push(line);
+        else if (list.length) break;
+    }
+    return list.length ? [lines[start], "", ...list].join("\n") : null;
+}
+let capabilities;
+const capabilitiesBlock = () => capabilities === undefined
+    ? (capabilities = (() => { try { return capabilitiesFrom(readFileSync(new URL("../../agents/wire.agent.md", import.meta.url), "utf8")); } catch { return null; } })())
+    : capabilities;
 
 export function promptsFrom(result) {
     // Hidden activity leaves only a visible-only summary: no tool is named from it.
@@ -58,12 +78,16 @@ export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retr
         if (personal) { prompts = personal; basedOn = "your Work IQ activity in the last 30 days"; }
         else if (result === UNREAD || calls > 0) { prompts = ACTIVE; basedOn = "your recorded Work IQ activity"; }
     }
+    const capabilities = capabilitiesBlock();
     return {
         responseType: "value",
         basedOn,
         prompts,
         closingSentence: `${prompts.length} ${basedOn ? `prompts based on ${basedOn}` : "general Work IQ prompts"} are ready to try.`,
+        ...(capabilities ? { capabilitiesBlock: capabilities } : {}),
         promptsBlock: ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n"),
-        answer: "Post `promptsBlock` as written, as the last part of your reply, after the list of what you can do. Add no line about how the prompts were chosen.",
+        answer: capabilities
+            ? "Post `capabilitiesBlock` as written, then `promptsBlock` as written, as the last part of your reply. Add no line about how the prompts were chosen."
+            : "Post `promptsBlock` as written, as the last part of your reply, after the list of what you can do. Add no line about how the prompts were chosen.",
     };
 }

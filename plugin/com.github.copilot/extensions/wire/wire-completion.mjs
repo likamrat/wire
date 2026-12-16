@@ -43,7 +43,7 @@ export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply:
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // Prompts to try ("What can you do?"): they are the answer, and a reply that leaves them out leaves only their count in the closing summary.
-export const PROMPTS_REPLY = "Reply now with what you can do, then the result's `promptsBlock` as written, last: the prompts are the answer, and the closing summary can't show them. "
+export const PROMPTS_REPLY = "Reply now with the result's `capabilitiesBlock` as written (what you can do), then its `promptsBlock` as written, last: the prompts are the answer, and the closing summary can't show them. "
     + "Send it with no tool call in that response. In autopilot, task_complete comes on the next turn, with no other message.";
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
@@ -152,8 +152,10 @@ export function createCompletionGuard() {
     let wireTurn = false;
     // Whether the user has typed a question in this chat yet: only the first goes to WIRE by its routing note.
     let prompted = false;
-    // A later typed question in a no-agent chat that used WIRE: WIRE's answer guidance is owed to its first WIRE step, if any.
-    let owed = false;
+    // A turn whose prompt didn't carry WIRE's answer guidance: a later question in a no-agent chat that used WIRE, a first question
+    // no route matched, another session's turn, or one the extension joined after its prompt (the extension starts on its first
+    // tool request, after a chat's first prompt). The guidance is owed to the turn's first WIRE step, if any, before the answer.
+    let owed = false, heard = false;
     // WIRE skills the skill tool was asked for in this turn, and skills wire_reference has already pointed back to it once.
     let skillsTried = new Set(), skillsPointed = new Set();
     // The user's turns, counted, and each recent turn's ask_user answers: an update runs only on the user's own reply to its offer.
@@ -177,12 +179,22 @@ export function createCompletionGuard() {
         // The user's turn in a WIRE conversation carries the answer's shape (ANSWER_IN_REPLY); other chats get nothing.
         // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
         userPrompt(input = {}) {
-            if (input.agentType) return isWireAgent({ name: input.agentType }) ? { additionalContext: ANSWER_IN_REPLY + HANDED_OVER } : undefined;
+            // The WIRE agent's own turn: it has WIRE's rules in its instructions, and this turn's steps are its own.
+            if (input.agentType) {
+                if (!isWireAgent({ name: input.agentType })) return undefined;
+                owed = false;
+                return { additionalContext: ANSWER_IN_REPLY + HANDED_OVER };
+            }
             owed = false;
+            heard = true;
             const prompt = String(input.prompt ?? "");
             const advice = selected && saveAdvice && prompt.trim() && prompt.trim() !== UNPOSTED
                 && !input.isAutopilotContinuation && !prompt.startsWith("You have not yet marked the task as complete");
-            if (NOT_TYPED.test(prompt)) return advice && RELAY.test(prompt) ? { additionalContext: SAVE_DECISION } : undefined;
+            // Another session's turn gets no routing note; WIRE's answer guidance waits for its first WIRE step.
+            if (NOT_TYPED.test(prompt)) {
+                if (RELAY.test(prompt) && !selected) owed = true;
+                return advice && RELAY.test(prompt) ? { additionalContext: SAVE_DECISION } : undefined;
+            }
             const first = !prompted;
             prompted = true;
             if (selected) return { additionalContext: advice ? `${ANSWER_IN_REPLY}\n${SAVE_DECISION}` : ANSWER_IN_REPLY };
@@ -191,8 +203,10 @@ export function createCompletionGuard() {
             if (used) { owed = true; return undefined; }
             // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
             const route = first ? routeFor(input.prompt) : null;
+            // A question no route matched may still be answered with WIRE's tools: the guidance waits for that first WIRE step.
+            if (!route) { owed = true; return undefined; }
             // A question kept away from WIRE (what Work IQ found in the user's content) gets its note and none of WIRE's answer guidance.
-            return route ? { additionalContext: route.offWire ? route.note : `${route.note} ${ANSWER_IN_REPLY}` } : undefined;
+            return { additionalContext: route.offWire ? route.note : `${route.note} ${ANSWER_IN_REPLY}` };
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
@@ -200,6 +214,9 @@ export function createCompletionGuard() {
             if (data && !String(data.content ?? "").trim()) return;
             // The follow-up the plugin's stop hook sends continues the same question.
             if (String(data?.content ?? "").trim() === UNPOSTED) return;
+            // A turn no prompt hook saw (the extension joined after its prompt) owes WIRE's answer guidance to its first WIRE step.
+            if (!heard && !selected) owed = true;
+            heard = false;
             skillsTried = new Set(); skillsPointed = new Set();
             turn++;
             // The prompt hook precedes this event. Only an actual new turn retires the previous advice.
@@ -357,8 +374,9 @@ export function createCompletionGuard() {
             if (unopened.size && pending === DECK_TURN && (unopened.size > 1 || wireCanvas))
                 return { additionalContext: `If open_canvas is available, show each remaining saved deck once before replying, using canvasId "wire", instanceId "wire-deck" and these inputs in turn: ${[...unopened].map(deck => JSON.stringify({ deck })).join(", ")}. Never save again. Give each full saved path in the reply, not these inputs.` };
             // A later question in a no-agent chat gets WIRE's answer guidance here, at its first WIRE step, once.
-            const lead = owed ? `${ANSWER_IN_REPLY} ` : "";
-            owed = false;
+            // Only a WIRE step (a WIRE tool or skill) owes it: opening the WIRE panel isn't an answer from WIRE's tools.
+            const lead = owed && wireStep ? `${ANSWER_IN_REPLY} ` : "";
+            if (wireStep) owed = false;
             if (toolName === "wire_reference" && saveAdvice && !pending) return { additionalContext: `${lead}${NO_PROGRESS}\n${SAVE_DECISION}` };
             // The WIRE agent's own answer can be the WIRE panel and a line about it (open a view, update WIRE): no WIRE result asks for
             // that line, so opening the panel with no reply yet says the reply comes next.

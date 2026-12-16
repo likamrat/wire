@@ -1046,7 +1046,10 @@ with text. The WIRE agent's answer inside its task call, the completion note and
 a message sent to another session aren't. Each question is reported as shown
 once, shown without a WIRE result's ready text (such as the prompts to try),
 shown more than once, sent only to another session, only inside the task result,
-only in the completion note, or no reply. The script exits 1 when a question in a
+only in the completion note, or no reply. It also says who answered: the WIRE
+agent handed the question (`handoff`), the WIRE agent picked for the chat
+(`selected`), or the chat's own model with WIRE's tools (`direct`, with whether
+WIRE's answer rules reached it before the reply). The script exits 1 when a question in a
 chat WIRE took part in isn't shown once. In the Copilot app, the plugin's stop
 hook (`com.github.copilot/hooks/post-answer.*`) continues a turn with no reply
 once, so the answer gets posted.

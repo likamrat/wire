@@ -31,4 +31,15 @@ test("a saved chat record shows which WIRE answers reached the chat as one ordin
         line("tool.execution_complete", { toolCallId: "c1", result: { content: `${JSON.stringify({ promptsBlock })}\n\nSend the user nothing until you have the whole answer.` } })];
     assert.deepEqual(verdicts([...prompts, reply("I answer questions about your Work IQ activity.")]), [["incomplete", false]]);
     assert.deepEqual(verdicts([...prompts, reply(`I answer questions about your Work IQ activity.\n\n${promptsBlock}`)]), [["once", true]]);
+    // Who answered: the WIRE agent handed the question (or a follow-up to it), the chat's own model with WIRE's tools, or the WIRE
+    // agent picked for the chat; and for a direct answer, whether WIRE's answer rules reached it before the reply.
+    const paths = events => displayTurns(events.join("\n")).map(turn => [turn.path, turn.guided]);
+    const rules = "About answers from WIRE's tools in this chat: send no message before the answer.";
+    const toolStep = (id, name, args = {}) => line("tool.execution_start", { toolName: name, toolCallId: id, arguments: args });
+    assert.deepEqual(paths([asked("Why?"), toolStep("t1", "task", { agent_type: "wire:wire", name: "wire" }), reply(answer),
+        asked("And then?"), toolStep("t2", "write_agent", { agent_id: "wire" }), reply("Not yet.")]), [["handoff", false], ["handoff", false]]);
+    assert.deepEqual(paths([asked("Why?"), toolStep("t1", "wire_find_failures"), line("hook.end", { hookType: "postToolUse", output: { additionalContext: rules } }), reply(answer)]), [["direct", true]]);
+    assert.deepEqual(paths([asked("Why?"), toolStep("t1", "wire_find_failures"), reply(answer), line("hook.end", { hookType: "userPromptSubmitted", output: { additionalContext: rules } }),
+        line("user.message", { content: "", isAutopilotContinuation: true })]), [["direct", false]], "rules that arrive only after the reply don't count");
+    assert.deepEqual(paths([line("subagent.selected", { agentName: "wire:wire" }), asked("Why?"), toolStep("t1", "wire_find_failures"), reply(answer)]), [["selected", false]]);
 });

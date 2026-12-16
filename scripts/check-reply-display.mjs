@@ -17,6 +17,8 @@ const NOT_TYPED = new RegExp(routes.notTyped);
 const RELAYED = new RegExp(routes.relayed);
 const LEADING_STAMP = /^\s*<current_datetime>[^<]*<\/current_datetime>\s*/;
 const WIRE_AGENT = /(^|:)wire$/i;
+// The opening of WIRE's shared answer rules (wire-completion.mjs ANSWER_IN_REPLY), however they reached the chat.
+const ANSWER_RULES = "About answers from WIRE's tools in this chat";
 
 // Two replies show the same answer when one's opening (its first 160 characters, whitespace and emphasis ignored) opens the other.
 const opening = text => String(text).replace(/[*_`>#]/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
@@ -57,8 +59,8 @@ const posted = (ready, replies) => {
 
 export function displayTurns(text) {
     const turns = [];
-    let turn = null, wireChat = false, selected = false, continuation = null;
-    const tools = new Map();
+    let turn = null, wireChat = false, selected = false, continuation = null, prompted = false;
+    const tools = new Map(), agents = new Set();
     for (const line of String(text).split("\n")) {
         if (!line.trim()) continue;
         let event;
@@ -68,15 +70,22 @@ export function displayTurns(text) {
             selected = event.type === "subagent.selected" && WIRE_AGENT.test(String(data.agentName ?? ""));
         // The stop hook's follow-up is the reason its own block gave, whichever plugin version wrote it.
         if (main && event.type === "hook.end" && data.hookType === "agentStop" && data.output?.decision === "block") continuation = String(data.output.reason ?? "").trim();
+        // A prompt hook's context belongs to the user message that follows it.
+        if (main && event.type === "hook.end" && data.hookType === "userPromptSubmitted") prompted = String(data.output?.additionalContext ?? "").includes(ANSWER_RULES);
         if (event.type === "user.message" && main) {
             const content = String(data.content ?? "").trim();
             const resumed = content && (content === continuation || content === routes.unposted);
             // Autopilot's own nudge, the stop hook's follow-up and system messages continue the question being answered.
             if (content && !data.isAutopilotContinuation && !resumed && !NOT_TYPED.test(content)) {
                 turn = { question: content, relayed: RELAYED.test(String(data.transformedContent ?? "").replace(LEADING_STAMP, "")),
-                    replies: [], nested: 0, side: [], ready: [], summary: null, wire: false, selectedWire: selected, continued: 0, subagentStopsBlocked: 0 };
+                    replies: [], nested: 0, side: [], ready: [], summary: null, wire: false, selectedWire: selected, handed: false, direct: false, guided: prompted,
+                    continued: 0, subagentStopsBlocked: 0 };
                 turns.push(turn);
-            } else if (turn && resumed) turn.continued++;
+            } else if (turn) {
+                if (resumed) turn.continued++;
+                if (prompted && !turn.replies.length) turn.guided = true;
+            }
+            prompted = false;
             continue;
         }
         if (!turn) continue;
@@ -84,21 +93,29 @@ export function displayTurns(text) {
             if (main) turn.replies.push({ id: event.id, text: String(data.content) });
             else turn.nested++;
         } else if (event.type === "tool.execution_start") {
-            const name = String(data.toolName ?? "");
+            const name = String(data.toolName ?? ""), args = data.arguments ?? {};
             tools.set(data.toolCallId, name);
-            if (/^wire_/.test(name) || (name === "task" && WIRE_AGENT.test(String(data.arguments?.agent_type ?? "")))) turn.wire = true;
-            if (main && name === "send_session_message") turn.side.push(String(data.arguments?.session_id ?? ""));
+            if (/^wire_/.test(name) || (name === "task" && WIRE_AGENT.test(String(args.agent_type ?? "")))) turn.wire = true;
+            if (main && name === "send_session_message") turn.side.push(String(args.session_id ?? ""));
+            // Handed to the WIRE agent (a task, or a follow-up to the one this chat started), or answered with WIRE's own tools or skills.
+            if (main && name === "task" && WIRE_AGENT.test(String(args.agent_type ?? ""))) { turn.handed = true; if (args.name) agents.add(String(args.name)); }
+            if (main && name === "write_agent" && agents.has(String(args.agent_id ?? ""))) turn.handed = turn.wire = true;
+            if (main && (/^wire_/.test(name) || (name === "skill" && /^wire-/.test(String(args.skill ?? ""))))) turn.direct = true;
         } else if (event.type === "tool.execution_complete" && /^wire_/.test(tools.get(data.toolCallId) ?? "")) {
             for (const ready of readyText(data.result?.content)) turn.ready.push({ tool: tools.get(data.toolCallId), ...ready });
+            if (main && !turn.replies.length && String(data.result?.content ?? "").includes(ANSWER_RULES)) turn.guided = true;
         } else if (event.type === "session.task_complete" && main) {
             turn.summary = String(data.summary ?? "") || turn.summary;
         } else if (event.type === "hook.end" && data.hookType === "agentStop" && !main && data.output?.decision === "block") {
             turn.subagentStopsBlocked++;
+        } else if (event.type === "hook.end" && main && !turn.replies.length && data.hookType !== "userPromptSubmitted" && String(data.output?.additionalContext ?? "").includes(ANSWER_RULES)) {
+            turn.guided = true;
         }
     }
     for (const item of turns) {
         wireChat ||= item.wire || item.selectedWire;
         item.wireChat = wireChat;
+        item.path = item.selectedWire ? "selected" : item.handed ? "handoff" : item.direct ? "direct" : "none";
         const shown = item.replies;
         item.missing = shown.length ? item.ready.filter(ready => !posted(ready.text, shown)).map(ready => `${ready.tool} ${ready.key}`) : [];
         item.verdict = shown.length
@@ -125,8 +142,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     else for (const { file, turns } of report) {
         console.log(file);
         for (const item of turns) {
-            const where = [item.relayed && "relayed", item.wire ? "WIRE" : item.wireChat ? "WIRE chat" : "not WIRE", item.subagentStopsBlocked && `sub-agent stop blocked ×${item.subagentStopsBlocked}`,
-                item.missing.length && `missing ${item.missing.join(", ")}`].filter(Boolean).join(", ");
+            const where = [item.relayed && "relayed", item.wire ? "WIRE" : item.wireChat ? "WIRE chat" : "not WIRE", item.path !== "none" && `${item.path}${item.path === "direct" ? item.guided ? ", answer rules before reply" : ", no answer rules before reply" : ""}`,
+                item.subagentStopsBlocked && `sub-agent stop blocked ×${item.subagentStopsBlocked}`, item.missing.length && `missing ${item.missing.join(", ")}`].filter(Boolean).join(", ");
             console.log(`  ${item.passes ? "ok  " : "MISS"} ${VERDICTS[item.verdict]} (${item.replies.length} ordinary, ${item.nested} nested, ${item.side.length} sent elsewhere; ${where}): ${item.question.slice(0, 80)}`);
         }
     }
