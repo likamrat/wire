@@ -4,8 +4,11 @@ What the user does in WIRE's **Reports** page once the draft is ready:
 
 1. In **Drafts**, choose the draft by name, then **Prepare preview**. WIRE freezes the interactions as they are now.
 2. In **Formats**, choose one or more formats ([report-formats.md](report-formats.md) explains each).
-3. Pick how chat text appears: **Leave out prompts and replies**, **Mask detected details** (the default) or **Keep chat details**. Masking can miss names or sensitive wording, so suggest a quick read of the preview.
-4. Choose **Save report**. Only the user can do this. WIRE writes the files on this computer.
+3. Choose **Leave out prompts and replies** to remove the words, including follow-ups and tool questions. Prompt lengths remain. Your notes and any selected error messages remain with detected personal details masked. Masking can miss names and sensitive wording.
+4. Check **Viewing > Report text** for included copies of chat text. Check your notes separately in **Report in WIRE** or a file preview. Review each format before sharing.
+5. Choose **Save report**. Only the user can do this. WIRE writes the files on this computer.
+
+**Mask detected details** is the default: it keeps masked wording. **Keep chat details** keeps recorded wording and asks for confirmation for that save and those formats. Don't promise that any choice removes every sensitive detail.
 
 Rules for you:
 

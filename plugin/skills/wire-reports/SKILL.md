@@ -18,6 +18,8 @@ Two kinds of report:
 
 ## 1. Agree on what goes in
 
+For advice on saving or privacy, read the `save-and-consent` reference (`wire_reference`) and answer without changing a draft. Explain what stays, where to inspect it and the limits of masking. A missing confirmation isn't permission to save again.
+
 Use the interactions already found in the conversation, or find them with one call through the matching skill (`wire-diagnostic`, `wire-analyze`, `wire-search`). Show the list you intend to include: tool, operation, outcome and date, a few rows. Say how many there are.
 
 ## 2. Ask only what the user hasn't said

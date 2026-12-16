@@ -6,7 +6,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 
 1. A title line and two or three sentences: what was examined, the period, the time zone by WIRE's name for it (its ID goes only in the JSON).
    When the report is "by" something (model, tool, service, prompt author), call `wire_query` with that `groupBy` for the same period first, and open the report with its summary: its `groupLines` (or `say` phrases) as written, percentage first, and its `chartBlock` pasted as written, before the findings.
-2. One short Markdown section per finding, for people.
+2. One short Markdown section per finding, for people. Explain each limitation once alongside that finding. Don't restate missing text or repeat the same caution in a separate limitations section.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
 4. When the failures result has `partsReading` (the period asked had almost no calls), its `parts` are the last 7 days: they are the report's findings, never an empty report. `partsReading` is the report's reading line: write it once, as written, before the report, with no reading line of your own.
 5. Put any offer of a WIRE draft before the JSON. End the reply at the closing fence; no suggested questions or other text after the handoff.

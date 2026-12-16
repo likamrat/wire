@@ -43,6 +43,8 @@ Prompt text is private. Work from outcome evidence: tool, operation, service, re
 
 ## 4. Write the cases
 
+If the user declines a save, confirm only that you didn't save this file. Don't make claims about other files or folder contents.
+
 Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`); its example is one case to copy. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Pattern ids stay in tool calls and the JSON: the prose names a pattern by its tool and kind (its `label`), never "P3". Don't label cases as new or already known.
 
 Lead with the requested finding and period together: the selected cases in evidence order for a ranking, the save receipt for a saved file, otherwise the relevant finding from the summary. `caseId` identifies a case, not its rank. Keep it with its evidence in the opening, details and JSON even when grouped differently. For a combined case use the first contributing pattern's case ID. After the highlights and chart, give:
