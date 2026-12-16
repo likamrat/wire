@@ -944,12 +944,17 @@ case describes the kind of request, never your own words.
    The Markdown file goes in **Documents > WIRE eval cases**, with the
    cases as JSON at the end.
 
+Ask for failures to focus on failed calls. Problems also include
+incomplete or undelivered calls, empty read results and calls with no
+recorded result. An empty read returned nothing. A missing result leaves
+WIRE unable to tell what came back.
+
 For each pattern, WIRE counts each request once by prompt author, even if
 several calls failed. If the records disagree about who wrote the prompt,
 the author stays unknown.
 
 Ask how often the same tool and operation ran again in the chat after the
-first failure. The chart counts requests with a problem, not individual
+first failure. The chart counts requests with a failed call, not individual
 calls. It shows how many had another matching call and how many had a
 later match that completed. Missing operation names can hide more matches.
 WIRE charts only the matches it can confirm. If missing names prevent
@@ -957,6 +962,12 @@ it from confirming any, it leaves out the chart rather than showing zero.
 
 The next call may have failed even if a later one completed. Neither another
 call nor a follow-up from you proves you tried again or that the answer was wrong.
+
+If you ask for cases where you wrote again, every request in a pattern
+must have a message from you after the problem in that same request.
+You can still see matching requests even if no whole pattern qualifies
+for a case. Before saving that selection, WIRE checks that each case
+has a matching pattern.
 See [Use WIRE in GitHub Copilot](copilot-plugin.md).
 
 ## Find saved text

@@ -257,12 +257,10 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 - **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
   In the CLI, run `/agent` and choose **WIRE**.
-- **Or just ask.** With no agent picked, the first question you type in a chat
-  goes to WIRE first when it's about your Work IQ calls, requests or failures
-  ("my Work IQ calls"), or asks where you've seen a phrase you put in quotes.
-  The plugin adds a short routing note to Copilot's copy of that question only;
-  you see your question as you typed it. Later and unrelated questions are left
-  alone.
+- **Or just ask.** If you haven't picked an agent, start a chat with a
+  question about your recorded Work IQ activity or ask where you've seen
+  a phrase in quotes. Only Copilot's copy of the first message gets a note
+  asking it to use WIRE. You see your question as you typed it.
 - **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
   row's outcome. On a row with failed calls, it asks about all of them.
 
@@ -332,14 +330,23 @@ When recorded, the agent can explain limits on result content and the
 source description. A source description is separate from Copilot's note
 about why it made the call.
 
-For a period, answers open with the finding and its date range together,
-give WIRE's numbers percentage first, and include a chart when they count
-across many interactions. The chart measures what you asked about, such as failures,
-paging or how requests ended over a period, and is left out when WIRE didn't
-keep that fact. For the same dates, its counts match WIRE's pages, including
-activity from chats WIRE no longer collects; ask for chats WIRE still collects
-to narrow them.
+For a period, check the dates beside the finding. The figures include
+recorded activity from chats WIRE no longer collects. Ask for chats WIRE
+still collects to narrow the results.
 
+- **Weekly trends.** Ask for call counts, failed calls, success rate or
+  failure rate by tool, service, operation or chat history. Each rate uses
+  that group's own calls. A tool can handle a small share of all calls
+  and succeed on every one of its calls.
+  A week with no calls for that tool has a count of zero and no rate to plot.
+  If you change the grouping, name the measure you want to keep.
+- **Paging.** Ask how often results pointed to another page. WIRE separates
+  results with and without a next-page link from calls where it couldn't
+  read the page information or had no result to check. The unreadable count
+  already includes results WIRE couldn't check because Copilot saved them
+  to files. Older calls with no saved page information fall outside this
+  breakdown. An unclassified call doesn't mean there was no next page.
+  See [Next page or fetched again](user-guide.md#next-page-or-fetched-again).
 - **Dates.** Dates you name are answered as asked, even with no activity. For
   "last week" or "last month", the answer names the reading it used and the
   other one, such as the calendar month or the last 30 days. When "this week"
@@ -356,8 +363,7 @@ to narrow them.
   says it's the same request and keeps its own error and status. A kind seen in
   several requests names each one, earliest first, with its own failure times,
   request IDs and link. Ask for a request ID, code, status or failure time and
-  the answer opens with it. Over weeks or months, failures read as each
-  period's failure rate, or as counts when you ask how many.
+  the answer opens with it.
 - **Effort.** Ask about a prompt's first model request and any changes
   that followed, or which model and effort were linked to each tool call.
   The model that wrote the reply may differ from the one that requested
@@ -378,7 +384,8 @@ to narrow them.
   so the answer gives no verdict.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
   tokens.
-- **Next questions** keep your question's filter, period and breakdown.
+- **Next questions.** Check the dates and filters before comparing a
+  follow-up with the first answer.
 
 If WIRE's tools aren't loaded in a chat, the agent says how to turn them on
 instead of answering from chat history.
