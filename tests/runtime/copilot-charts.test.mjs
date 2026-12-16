@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
 import { ANSWER_LEAD, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
@@ -492,6 +493,13 @@ test("a past period's failed call repeated after the period ends counts as tried
     assert.deepEqual([rate.data.afterFailedCalls.failed, rate.data.afterFailedCalls.repeated, rate.data.afterFailedCalls.afterPeriod, rate.data.afterFailedCalls.completed], [1, 1, 1, 1],
         "the period keeps its one failed call; the later read only shows it was tried again");
     assert.match(rate.ready, /After the period:\*\* 100% \(1 of 1\) of the repeated calls were first tried again after it, read through Dec 16\./);
+    assert.match(rate.ready, /tried again, meaning a later call to the same tool and operation in that chat, in the period or after it through Dec 16/);
+    const subtitle = JSON.parse(rate.ready.split("```chart\n")[1].split("\n```")[0]).chart_spec.subtitle;
+    assert.match(subtitle, /same chat and period or after it through Dec 16, same tool and operation/);
+    // The skill that guides these answers says the same span, never only "the chat and period".
+    const skill = await readFile(new URL("../../plugin/skills/wire-evals/SKILL.md", import.meta.url), "utf8");
+    assert.doesNotMatch(skill, /in the chat and period/);
+    assert.match(skill, /in the period, or after it through `readThrough`/);
     // A later call in another chat, or a hidden one, still isn't a repeat.
     afterRows = [row("done", "s1", "10", "success", { sourceSessionId: "other" })];
     assert.match((await ask(question)).ready, /Not tried again: WIRE recorded no later call/);

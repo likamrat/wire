@@ -764,7 +764,7 @@ function failedCallReading(counts, scope, compact) {
     }
     const match = `${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")}`;
     const done = `${completionUnknown ? "at least " : ""}${share(completed)}`;
-    const lead = `${scope}: ${match} ${failed === 1 && !matchUnknown ? "was" : "were"} tried again, meaning a later call to the same tool and operation in that chat`;
+    const lead = `${scope}: ${match} ${failed === 1 && !matchUnknown ? "was" : "were"} tried again, meaning a later call to the same tool and operation in that chat${counts.readThrough ? `, in the period or after it through ${label(counts.readThrough)}` : ""}`;
     const eventual = completionUnknown && !completed ? "no later completion was confirmed" : `for ${done} a later match completed`;
     const first = known ? `the first later match completed in ${share(firstCompleted, known)} of the matches with a known first outcome`
         : repeated ? "the first later match's outcome is unknown" : null;
@@ -2270,13 +2270,13 @@ function askedDimension(tool, input, result) {
     if (tool === "wire_eval_patterns") {
         if (!input.retryAsked || result.details || !result.overall) return undefined;
         if (result.afterFailedCalls) {
-            const { failed, repeated, completed, matchUnknown, completionUnknown } = result.afterFailedCalls;
+            const { failed, repeated, completed, matchUnknown, completionUnknown, readThrough } = result.afterFailedCalls;
             if (matchUnknown === failed || completionUnknown === failed) return null;
             const rows = [{ k: "Confirmed later match", count: repeated }, { k: "Confirmed later completion", count: completed }];
             const unit = failed === 1 ? "failed call" : "failed calls";
             return bars({ rows, of: failed, category: "Later activity", unit,
                 title: `Confirmed later match for ${of(repeated, failed)} ${unit}; confirmed later completion for ${of(completed, failed)}`,
-                subtitle: "Overlapping shares of all failed calls; visible starts in the same chat and period, same tool and operation"
+                subtitle: `Overlapping shares of all failed calls; visible starts in the same chat and period${readThrough ? ` or after it through ${label(readThrough)}` : ""}, same tool and operation`
                     + (matchUnknown || completionUnknown ? ". Incomplete evidence; confirmed matches only" : "") });
         }
         const read = key => /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String((result.confirmedAfter ?? result.afterProblems)?.[key] ?? ""));
