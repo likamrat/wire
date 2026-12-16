@@ -953,18 +953,30 @@ For each pattern, WIRE counts each request once by prompt author, even if
 several calls failed. If the records disagree about who wrote the prompt,
 the author stays unknown.
 
-Ask how often the same tool and operation ran again in the chat after the
-first failure. The chart counts requests with a failed call, not individual
-calls. It shows how many had another matching call and how many had a
-later match that completed. Missing operation names can hide more matches.
-WIRE charts only the matches it can confirm. If missing names prevent
-it from confirming any, it leaves out the chart rather than showing zero.
+When you ask what happened after a failure, say whether to count failed
+calls or requests. If two calls in one request failed and only one ran
+again, that's 50% (1 of 2) of the failed calls but 100% (1 of 1) of the
+affected requests.
 
-The next call may have failed even if a later one completed. Neither another
-call nor a follow-up from you proves you tried again or that the answer was wrong.
+For each failed call, WIRE looks for later calls to the same tool and
+operation in the same chat. Only visible calls that started within the
+dates you asked about count. Both chart bars use all the failed calls
+you asked about. One shows the share with a later match. The other shows
+the share with a later match that completed. Don't add the two shares.
+
+The first match can fail even if a later one completes. The reply gives
+the first match's completion rate separately, using only known first
+outcomes. Missing chat or operation details, tied or missing start times
+and unrecorded outcomes can leave gaps. With incomplete evidence, the
+chart shows only confirmed matches. If WIRE can't tell whether any call
+matched or whether any match completed, it leaves out the chart.
+
+A later call doesn't prove anyone intended to retry. A completed call can
+still return an error for one item.
 
 If you ask for cases where you wrote again, every request in a pattern
 must have a message from you after the problem in that same request.
+That message alone doesn't mean the answer was wrong.
 You can still see matching requests even if no whole pattern qualifies
 for a case. Before saving that selection, WIRE checks that each case
 has a matching pattern.
