@@ -84,7 +84,6 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
-const ONE_INCIDENT = /\b(?:this|that|the|my|one) (?:failed )?(?:work ?iq |workiq-[\w-]+ )?(?:call|failure|operation|request)\b/i;
 const MEASURES = /\b(?:rates?|percent(?:age)?s?|shares?|proportions?|how (?:many|often|frequently)|counts?|charts?|plots?|graphs?|compar\w*|versus|vs)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const TOO_FEW_CALLS = 5;
@@ -103,7 +102,47 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
     ["changes", /\btrim(s|med|ming)?\b|\bcompact(ed|ion|ing)?\b|\bswitch(es|ed|ing)?\b[^.?]*\bmodels?\b|\bmodel switch/i],
     ["endedBy", /\bwho (ended|stopped|cancell?ed)\b/i],
     ["endings", /\bend\s*\?*\s*$|\bended\b|\bstopped\b(?!\s+working)/i]];
+// What the model says the person asked for (a tool's `asked`, or `about` for one request), in WIRE's own facet names. When it is
+// given, it decides these parts of the answer, whatever words the question used; WIRE reads the words only when it isn't.
+const DECLARED = {
+    wire_eval_patterns: asked => {
+        const retry = asked.has("retry") || asked.has("calls") || asked.has("rates");
+        return { retryAsked: retry || undefined, followUpAsked: asked.has("followUp") || undefined, qualityAsked: asked.has("quality") || undefined,
+            requestRetryAsked: asked.has("requests") || undefined, clarifyRetryUnit: undefined,
+            retrySummary: retry && !asked.has("calls") || undefined, incidentAsked: retry && !asked.has("rates") || undefined };
+    },
+    wire_find_failures: asked => {
+        const values = ["requestId", "code", "time"].filter(value => asked.has(value));
+        return { overviewAsked: asked.has("overview") || undefined, reportAsked: asked.has("report") || undefined, errorsAsked: asked.has("errors") || undefined,
+            valueAsked: values.length ? values : undefined, supportId: values.length === 1 && values[0] === "requestId" || undefined,
+            failureScope: asked.has("one") ? "one" : asked.has("list") ? "period" : undefined };
+    },
+    wire_query: asked => {
+        const dimension = ["paging", "endings", "endedBy", "agents", "changes"].find(item => asked.has(item));
+        const copilot = ["file", "limits", "context", "copilotFailure", "version", "effort", "experiment"].filter(item => asked.has(item))
+            .map(item => item === "copilotFailure" ? "failure" : item);
+        return { linkOnly: asked.has("link") || undefined, about: asked.has("timing") ? "timing" : undefined, dimension: dimension === "paging" ? "fetch" : dimension,
+            breakdownOnly: asked.has("breakdown") || undefined, failedAsked: asked.has("failures") || undefined, copilotAsked: copilot.length ? copilot : undefined };
+    },
+    wire_trends: asked => ({ changeAsked: asked.has("change") || undefined, costAsked: asked.has("cost") || undefined,
+        countsAsked: asked.has("counts") || undefined, failedAsked: asked.has("failures") || undefined }),
+    wire_collection_status: asked => ({ coverageAsked: asked.has("coverage") || undefined, setupAsked: asked.has("setup") || undefined,
+        workIqAsked: asked.has("workIqPlugin") || asked.has("sdk") || undefined, sdkAsked: asked.has("sdk") || undefined }),
+    wire_get_interaction: asked => Object.fromEntries(Object.entries(ABOUT_FLAGS).map(([facet, flag]) => [flag, asked.has(facet) || undefined])),
+};
+const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked",
+    ending: "endingAsked", timing: "timingAsked", elapsed: "elapsedAsked", entries: "entriesAsked", reasoning: "reasoningAsked",
+    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked" };
 export function calendarWeek(name, input, words, evidence) {
+    const read = readWords(name, input, words, evidence);
+    if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
+    const flags = DECLARED[name](new Set(input.asked));
+    const kind = name === "wire_eval_patterns" && flags.retryAsked && !input.kind ? { kind: "failed" } : {};
+    const merged = { ...read, ...flags, ...kind };
+    for (const key of Object.keys(flags)) if (merged[key] === undefined) delete merged[key];
+    return merged;
+}
+function readWords(name, input, words, evidence) {
     if (name === "wire_save_findings_deck" && /\b(power\s?point|pptx?)\b/i.test(words ?? "")) return { ...input, powerPointAsked: true };
     if (name === "wire_compare" && input.groupBy && /\b(tools?|services?|operations?|groups?|models?)\b/i.test(words ?? "")) {
         const down = /\b(worse|declin\w*|drop\w*|fell|decreas\w*)\b/i.test(words), up = /\b(better|improv\w*|rose|increas\w*)\b/i.test(words);
@@ -150,11 +189,12 @@ export function calendarWeek(name, input, words, evidence) {
         && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
     if (name === "wire_eval_patterns" && input.retryAsked && input.kind === "failed" && !input.followUpAsked && !input.qualityAsked) {
         const detail = /\b(?:which|list|details?|diagnos\w*|why|reasons?|errors?|status(?:es)?|codes?|ids?|messages?|examples?|breakdown|evals?|cases?|(?:by|per) (?:tool|operation|request))\b/i;
-        const specific = ONE_INCIDENT.test(words);
-        if (!input.details && !input.authors) {
-            if (specific && !MEASURES.test(words) && !/\b(?:evals?|cases?)\b/i.test(words)) input = { ...input, incidentAsked: true };
-            else if (!specific && !detail.test(words) && !/\b(?:each|every) (?:failed )?(?:call|failure|request)\b/i.test(words)) input = { ...input, retrySummary: true };
-        }
+        // The short answer is the default. One failed call in scope is said in words (evalSummary checks the count, not the wording),
+        // unless rates or a chart were asked for; a list of the calls replaces the summary only when the words ask for records.
+        // Asked when each one was tried again, "each" asks for the times, which the short answer lists; it isn't a request for the failure records.
+        const summary = !detail.test(words ?? "") && (input.repeatTimes === true || !/\b(?:each|every) (?:failed )?(?:call|failure|request)\b/i.test(words ?? ""));
+        // One failed call in scope is said in words, its records included (evalSummary checks the count), unless rates or a chart were asked.
+        if (!input.details && !input.authors) input = { ...input, ...(summary && { retrySummary: true }), ...(!MEASURES.test(words ?? "") && { incidentAsked: true }) };
     }
     if (name === "wire_eval_patterns" && input.retryAsked && !input.followUpAsked && !input.qualityAsked && /\b(requests?(?! ids?\b)|interactions?|prompts?)\b/i.test(words ?? "")) {
         // A request can contain failed calls, and calls can be counted within a request. Use the noun
@@ -273,7 +313,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_find_failures" && words) {
         const unkept = /\bsettings?\b|\bconfigur\w*|\bconfig\b|\bclocks?\b/i.test(words);
         const period = /\bhow many\b|\b(calls|requests|failures|errors|problems|issues)\b|\breports?\b|\blist\b|\bany\b/i.test(words);
-        const one = /\b(my|the|that|this|a|one)\s+(work ?iq\s+)?(request|call|prompt|failure|error)\b(?!s)|\bthe (first|second|last|latest) one\b|\bdid it fail\b/i.test(words);
+        const one = /\b(my|the|that|this|a|one)\s+(work ?iq\s+|[\w-]+\s+)?(request|call|prompt|failure|error)\b(?!s)|\bthe (first|second|last|latest) one\b|\bdid it fail\b/i.test(words);
         if (unkept) input = { ...input, unkeptAsked: true };
         else if (period || one) input = { ...input, failureScope: period ? "period" : "one" };
     }
@@ -288,9 +328,6 @@ export function calendarWeek(name, input, words, evidence) {
         /\b(at )?what time\b|\bexact time\b|\bwhen exactly\b/i.test(words ?? "") && "time"].filter(Boolean) : [];
     if (values.length) input = { ...input, valueAsked: values };
     if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
-    if (name === "wire_find_failures" && !values.length && !input.unkeptAsked && !input.reportAsked && !input.overviewAsked
-        && input.failureScope !== "period" && !MEASURES.test(words) && ONE_INCIDENT.test(words) && /\b(?:why|cause|reason|diagnos\w*)\b/i.test(words))
-        input = { ...input, incidentAsked: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
     if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
     if (!WEEK_TOOLS.has(name)) return input;

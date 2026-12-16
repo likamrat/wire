@@ -114,12 +114,15 @@ export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTE
 // A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the
 // same, so the follow-up is read for effort, IDs, the Work IQ plugin or an experiment without repeating those words. It becomes
 // the flags WIRE's evidence and its answer both read; nothing is kept between reads.
-const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked" };
+const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked",
+    ending: "endingAsked", timing: "timingAsked", elapsed: "elapsedAsked", entries: "entriesAsked", reasoning: "reasoningAsked",
+    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked" };
 export function askedAbout(toolName, input) {
     if (toolName !== "wire_get_interaction" || !input || !("about" in input)) return input;
     const { about, ...rest } = input;
     const flags = (Array.isArray(about) ? about : []).filter(item => Object.hasOwn(ABOUT, item)).map(item => [ABOUT[item], true]);
-    return { ...rest, ...Object.fromEntries(flags) };
+    // The topics as given stay with the input, unlisted, so the read decides from them rather than the wording.
+    return Object.defineProperty({ ...rest, ...Object.fromEntries(flags) }, "asked", { value: Array.isArray(about) ? about : [], enumerable: false });
 }
 
 // Follows which agent answers in this chat: live selection events, and the history the chat had before the plugin joined.
@@ -257,8 +260,11 @@ export function createCompletionGuard() {
         withSourceCoverage(toolName, input) {
             if (compared?.turn !== turn - 1 || !["wire_query", "wire_compare"].includes(toolName)) return input;
             const prior = compared.scope;
-            if (!/\b(?:histories|sources|origins|surfaces|(?:these|those|both|the two) groups)\s+(?:together\s+)?(?:account for|cover|include|add up to|represent)\b.*\b(?:all|every|everything|total|whole)\b/i.test(question)
-                || /\b(?:fail\w*|success\w*|rates?|errors?|requests?|interactions?|chats?)\b/i.test(question)) return input;
+            // The model says so with asked: ["coverage"]; only without any asked list are the words read for it.
+            const declared = Array.isArray(input.asked) ? input.asked.includes("coverage") : null;
+            if (declared === false) return input;
+            if (declared === null && (!/\b(?:histories|sources|origins|surfaces|(?:these|those|both|the two) groups)\s+(?:together\s+)?(?:account for|cover|include|add up to|represent)\b.*\b(?:all|every|everything|total|whole)\b/i.test(question)
+                || /\b(?:fail\w*|success\w*|rates?|errors?|requests?|interactions?|chats?)\b/i.test(question))) return input;
             const whole = side => side && !Object.keys(side.filters ?? {}).length;
             const union = side => side && Object.keys(side.filters ?? {}).length === 1 && Array.isArray(side.filters.origins)
                 && side.filters.origins.length === prior.origins.length && prior.origins.every(key => side.filters.origins.includes(key));
@@ -275,12 +281,12 @@ export function createCompletionGuard() {
             const period = windows.length > 1 ? null : windows.length ? { days: windows[0] } : { from, to };
             return { ...input, sourceCoverage: { origins: prior.origins, timeZone: prior.timeZone, period } };
         },
-        // A split over time that names no measure and points back ("those same dates") keeps the measure of the answer it follows,
+        // A split over time whose words name no measure keeps the measure of the answer it follows,
         // not a measure from an earlier turn: after a check of which histories hold the calls, that is call volume.
         withPriorMeasure(toolName, input) {
             if (SIDE.has(toolName) || !/^wire_/.test(toolName ?? "")) return input;
             const split = toolName === "wire_trends" && input.splitBy && input.splitBy !== "outcome";
-            if (split && measured?.turn === turn - 1 && measured.measure && !MEASURE_WORDS.test(question) && /\b(?:those|these|same|that|them)\b/i.test(question)) {
+            if (split && measured?.turn === turn - 1 && measured.measure && !MEASURE_WORDS.test(question)) {
                 const measure = measured.measure;
                 input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };
             }

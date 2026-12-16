@@ -269,7 +269,8 @@ test("later calls and later completions both use all interactions with a problem
 });
 
 test("each failed call has its own next outcome within the visible period, even when a request or operation repeats", async () => {
-    const input = calendarWeek("wire_eval_patterns", { days: 30 }, "Which failed calls were repeated, and did the next matching call complete?");
+    // Declared as a rates question, so these single-call cases check the measure itself; one call asked about in words is the incident test below.
+    const input = calendarWeek("wire_eval_patterns", { days: 30, asked: ["calls", "rates"] }, "Which failed calls were repeated, and did the next matching call complete?");
     const row = (id, minute, outcome, path = "/items", extra = {}) => ({ scenarioId: "a", sourceSessionId: "one", toolCallId: id,
         tool: "workiq-fetch", endpoint: { path }, startedAt: minute == null ? null : `2026-12-11T10:0${minute}:00Z`, outcome, ...extra });
     const first = row("x", 1, "failure"), second = row("y", 2, "failure"), done = row("z", 3, "success");
@@ -422,7 +423,9 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     assert.match(summary, /underlying failed calls.*http:\/\/wire\.invalid\/analyze\?from=2026-12-09&to=2026-12-15&tool=workiq-fetch&result=failure/);
     assert.doesNotMatch(full, /RegistryBusy|conveyor inventory|Equipment checks|Work IQ request ID|00000000-0000|Recorded:|read details for the selected/);
     assert.deepEqual(JSON.parse(summary.split("```chart\n")[1].split("\n```")[0]).data.values.map(row => row.n), [66.7, 66.7]);
-    for (const words of [`${ask} Include the error codes and request IDs.`, "Which failed calls were repeated?", "Was this failed call tried again?"]) {
+    // Several failed calls and no request for their records: the short answer, whatever the words point at.
+    assert.match((await read("Was this failed call tried again?")).split(DATA_MARK)[0], /were tried again.*underlying failed calls/s);
+    for (const words of [`${ask} Include the error codes and request IDs.`, "Which failed calls were repeated?", "List the failures that were retried.", "Show me each retried failure with its error."]) {
         const ready = (await read(words)).split(DATA_MARK)[0];
         assert.match(ready, /workiq-fetch.*\/register.*HTTP 503/s);
         assert.ok(ready.includes(reason) && ready.includes("RegistryBusy") && ready.includes("00000000-0000-4000-8000-000000000001"));
@@ -627,6 +630,66 @@ test("weekly failure counts retain measured zero groups without filling a grid o
     }
 });
 
+test("what the model declares the person asked decides the answer's parts, whatever the wording", () => {
+    const evidence = { thisWeek: () => ({ from: "2026-12-14", to: "2026-12-16" }) };
+    const read = (tool, input, words) => calendarWeek(tool, askedAbout(tool, { days: 30, ...input }), words, evidence);
+    // Wordings the old word lists missed, each declared as the tool's description says.
+    for (const [tool, asked, flag, value, wordings] of [
+        ["wire_query", ["endings"], "dimension", "endings", ["Did my requests finish or stop?", "Were any requests cut off?", "Did any chats get interrupted?"]],
+        ["wire_query", ["timing"], "about", "timing", ["How quick are Work IQ calls?", "Are my calls taking a while?"]],
+        ["wire_find_failures", ["report"], "reportAsked", true, ["Prepare a ticket-ready summary of failures.", "Summarize the failures so I can file them."]],
+        ["wire_find_failures", ["requestId"], "supportId", true, ["Give me the support ID.", "What ID should I give support?"]],
+        ["wire_find_failures", ["code"], "valueAsked", ["code"], ["What status did the call get?", "Was it a 404 or a 500?"]],
+        ["wire_trends", ["change"], "changeAsked", true, ["Has it gotten worse over time?"]],
+        ["wire_collection_status", ["coverage"], "coverageAsked", true, ["Is anything not collected?"]],
+        ["wire_eval_patterns", ["followUp"], "followUpAsked", true, ["After errors, did I write another message?", "Did I have to repeat myself after a failure?"]],
+        ["wire_eval_patterns", ["retry"], "retryAsked", true, ["When a call failed, did Copilot call it again?", "Did failures get a second attempt?"]],
+    ]) for (const words of wordings) {
+        assert.deepEqual(read(tool, { asked }, words)[flag], value, `${tool} ${asked}: ${words}`);
+        assert.equal(read(tool, { asked: [] }, words)[flag], undefined, `declared without it, the words don't add it: ${words}`);
+    }
+    for (const [about, flag, wordings] of [["reasoning", "reasoningAsked", ["Why did it choose Work IQ?", "What made Copilot call that tool?", "Explain why Copilot used Work IQ there."]],
+        ["failure", "failureAsked", ["What broke in my last request?", "Explain the error in that request."]], ["ending", "endingAsked", ["Did it complete or was it cut off?"]]])
+        for (const words of wordings) {
+            assert.equal(read("wire_get_interaction", { latest: true, about: [about] }, words)[flag], true, words);
+            assert.equal(read("wire_get_interaction", { latest: true, about: ["ids"] }, words)[flag], undefined, words);
+        }
+    // Calls tried again: the short answer unless the records are declared; one failed call is said in words unless rates are declared.
+    const shape = asked => { const flags = read("wire_eval_patterns", { asked }, "Which ones, and how often?"); return [flags.retrySummary, flags.incidentAsked]; };
+    assert.deepEqual([shape(["retry"]), shape(["calls"]), shape(["rates"])], [[true, true], [undefined, true], [true, undefined]]);
+});
+
+test("one failed call reads as that call, and a question about when keeps the short answer with the times", async () => {
+    const reason = "The plan store is busy.";
+    const call = (i, tool, outcome, minute) => ({ scenarioId: "s", sourceSessionId: "c", toolCallId: `t${i}`, tool, endpoint: { path: "/plans" }, outcome,
+        startedAt: `2026-12-11T10:${minute}:00Z`, ...(outcome === "failure" && { status: 503, failureReading: { status: 503, codes: ["PlanBusy"], message: reason, requestId: `id-${i}` } }) });
+    let rows = [];
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
+            ? { revision: 1, scenarios: [{ scenarioId: "s", sourceSessionId: "c", interactionBookmark: `interaction-bookmark-v2-${"e".repeat(32)}`, userPrompt: { text: "Check the plans." }, toolCalls: rows.map(({ toolCallId }) => ({ toolCallId })) }],
+                analytics: { calls: rows, totals: totals(rows.length, rows.filter(row => row.outcome === "success").length) } } : {}) });
+    const ready = async (tool, words, input = {}) => {
+        const options = calendarWeek(tool, { ...later, tool: "workiq-fetch", ...input }, words, source);
+        const result = await toolResult(tool, options, () => tool === "wire_find_failures" ? source.findFailures(options) : source.evalPatterns(options));
+        return result.textResultForLlm;
+    };
+    rows = [call(0, "workiq-fetch", "failure", "00"), call(1, "workiq-fetch", "success", "05")];
+    for (const words of ["Was the failed workiq-fetch call tried again?", "After my fetch call failed, did it try again?", "Did Copilot retry that failure?",
+        "Was the failed call retried, and did it work?", "The fetch call that failed on Dec 11, was it tried again? Give its error and ID."]) {
+        const text = (await ready("wire_eval_patterns", words)).split(DATA_MARK)[0];
+        assert.match(text, /\*\*Tried again, and the first repeat completed\.\*\*.*What failed:\*\* workiq-fetch \/plans \(.*HTTP 503, code PlanBusy\).*The plan store is busy.*id-0/s, words);
+        assert.doesNotMatch(text, /```chart|1 of 1/, words);
+    }
+    for (const words of ["Why did the workiq-fetch call fail?", "What went wrong with my fetch call?", "Why did it fail?", "Explain the failure.", "What caused the error?"]) {
+        const sent = resultData(await ready("wire_find_failures", words, { asked: ["one"] }));
+        assert.match(sent.parts[0].line, /^\*\*workiq-fetch \/plans failed \(HTTP 503, code PlanBusy\)\.\*\*.*The plan store is busy.*id-0/s, words);
+    }
+    rows = [call(0, "workiq-fetch", "failure", "00"), call(1, "workiq-fetch", "failure", "02"), call(2, "workiq-fetch", "success", "05")];
+    const times = (await ready("wire_eval_patterns", "How long after each failure was the same call tried again?", { repeatTimes: true })).split(DATA_MARK)[0];
+    assert.match(times, /were tried again.*\*\*Each failed call:\*\*.*failed Dec 11, 2:00:00 AM.*Unknown|were tried again.*\*\*Each failed call:\*\*.*failed Dec 11, 2:00:00 AM/s);
+    assert.doesNotMatch(times, /PlanBusy|The plan store is busy|Work IQ request ID/, "times, not a failure log");
+});
+
 test("a failure list keeps tools that were used but never failed as empty rows", async () => {
     const rows = [["workiq-fetch", "failure", 503], ["workiq-fetch", "failure", 404], ["workiq-ask", "failure", 504], ["workiq-search_paths", "success"], ["workiq-search_paths", "success"]]
         .map(([tool, outcome, status], i) => ({ scenarioId: `s${i}`, sourceSessionId: "c", toolCallId: `t${i}`, tool, endpoint: tool === "workiq-fetch" ? { path: `/p${i}` } : null,
@@ -663,7 +726,11 @@ test("a weekly follow-up keeps the measure of the answer it follows, not an earl
     assert.deepEqual([after(true, same).splitMeasure, after(true, same).countsAsked], ["calls", true]);
     assert.equal(after(false, same).splitMeasure, "successRate", "right after a comparison of success, the weekly split keeps success");
     assert.equal(after(true, "Can you show those same dates week by week as success rates, split by source?").splitMeasure, "successRate");
-    assert.equal(after(true, "Show week by week, split by where I used Copilot.").splitMeasure, "successRate", "a new question without a pointer back is left as asked");
+    // Whatever the wording, a split that names no measure keeps the previous answer's; naming one decides it.
+    for (const words of ["Show week by week, split by where I used Copilot.", "Now weekly, by source.", "Show it per week by history.", "And by week, per origin?", "Same thing, but weekly and split by app vs command line."])
+        assert.equal(after(true, words).splitMeasure, "calls", words);
+    for (const [words, measure] of [["Weekly failure rate by source.", "failureRate"], ["Show the success rate per week by source.", "successRate"]])
+        assert.equal(after(true, words).splitMeasure, measure, words);
 });
 
 test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {

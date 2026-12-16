@@ -255,6 +255,34 @@
                         "minimum": 1,
                         "maximum": 100,
                         "description": "Maximum groups."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 17,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "link",
+                                "timing",
+                                "breakdown",
+                                "failures",
+                                "paging",
+                                "endings",
+                                "endedBy",
+                                "agents",
+                                "changes",
+                                "file",
+                                "limits",
+                                "context",
+                                "copilotFailure",
+                                "version",
+                                "effort",
+                                "experiment",
+                                "coverage"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. link: only a link to open. timing: how long calls take. breakdown: a split by the groupBy dimension. failures: the share that failed. paging: next page or the same data fetched again. endings, endedBy, agents, changes (history trims, model switches): how requests ran. file, limits, context, copilotFailure, version, effort, experiment: Copilot's own record of the calls. coverage: whether the histories compared just before account for all calls over those dates."
                     }
                 }
             },
@@ -309,6 +337,25 @@
                         "minimum": 1,
                         "maximum": 50,
                         "description": "Which part of a busy period's failure groups to return (default 1). A result with pages.next has more groups: ask again with the same input and that page."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 8,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "one",
+                                "list",
+                                "overview",
+                                "report",
+                                "requestId",
+                                "code",
+                                "time",
+                                "errors"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. one: why one failure happened. list: the period's failures. overview: the main reasons. report: a report or handoff for filing. requestId, code, time: that recorded value of a failure. errors: the user said errors or problems (WIRE names the other reading)."
                     }
                 }
             },
@@ -347,9 +394,27 @@
                     },
                     "about": {
                         "type": "array",
-                        "items": { "type": "string", "enum": ["effort", "ids", "workIqPlugin", "experiment", "tokens"] },
-                        "maxItems": 5,
-                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them."
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "effort",
+                                "ids",
+                                "workIqPlugin",
+                                "experiment",
+                                "tokens",
+                                "ending",
+                                "timing",
+                                "elapsed",
+                                "entries",
+                                "reasoning",
+                                "failure",
+                                "paging",
+                                "run",
+                                "chatErrors"
+                            ]
+                        },
+                        "maxItems": 14,
+                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them. Also: how it ended (ending), how long its calls took (timing) or the whole request took (elapsed), each returned entry (entries), the model's reasoning or why it called Work IQ (reasoning), why it failed (failure), next page or the same data again (paging), skills, trims and sub-agents (run), Copilot's own chat errors (chatErrors). Given, it decides which of these the answer covers."
                     }
                 }
             },
@@ -492,7 +557,12 @@
                         "description": "Split the trend into one series per value (the 8 busiest plus Other): calls, failed calls and interactions per bucket. For example failures by tool, or services by outcome (combine with filters). Without splitBy, WIRE's built-in measures are returned. Prompt authors and models are measures, not splits."
                     },
                     "splitMeasure": {
-                        "enum": ["calls", "failures", "successRate", "failureRate"],
+                        "enum": [
+                            "calls",
+                            "failures",
+                            "successRate",
+                            "failureRate"
+                        ],
                         "description": "For a split by tool, service, operation or source, keep the requested measure. On a follow-up changing only the time interval or grouping, pass the prior measure explicitly."
                     },
                     "bucket": {
@@ -510,6 +580,21 @@
                             "tool"
                         ],
                         "description": "With the usage measure: tokens per model, per prompt author, or per Work IQ tool among interactions of 30,000 tokens or more (a tool's figure is the whole interactions that used it, so tools overlap)."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 4,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "change",
+                                "cost",
+                                "counts",
+                                "failures"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. change: how it changed over the period. cost: a cost or price question (WIRE keeps tokens, not prices). counts: how many per period, not rates. failures: failed calls rather than successes."
                     }
                 }
             },
@@ -1103,6 +1188,18 @@
                             "endpoint"
                         ],
                         "description": "How to break each side down. Default: tool."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 1,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "coverage"
+                            ]
+                        },
+                        "description": "What the user asked for; WIRE reads their wording only when this is left out. coverage: whether the histories compared just before account for all calls over those dates (compare everything with their union)."
                     }
                 }
             },
@@ -1115,7 +1212,23 @@
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 4,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "coverage",
+                                "setup",
+                                "workIqPlugin",
+                                "sdk"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. coverage: what WIRE missed, didn't read or excluded. setup: setting WIRE up. workIqPlugin: the Work IQ plugin's version or address. sdk: Work IQ's SDK version."
+                    }
+                }
             },
             "skipPermission": true
         },
@@ -1273,6 +1386,23 @@
                     "repeatTimes": {
                         "type": "boolean",
                         "description": "true only when the user asks when failed calls were tried again: the times, dates, days or how long after each failure the repeats happened, in any wording (\"when were they tried again?\", \"the timestamps of each retry\", \"if so, when?\"). Adds each failed call with when it failed, when it was first tried again and how that went. Leave it out for how often, whether, or a usual pattern (\"When a call failed, how often…\", \"When is a failed call usually tried again?\")."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 6,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "retry",
+                                "calls",
+                                "rates",
+                                "followUp",
+                                "requests",
+                                "quality"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. retry: how often failed calls were tried again (a short answer; one failed call in scope is said in words). calls: which calls, with each one's error, status, codes, times and links. rates: keep the shares and chart even for one call. followUp: requests where the user wrote again. requests: count requests, not calls. quality: answers that looked wrong."
                     }
                 }
             },

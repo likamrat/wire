@@ -401,7 +401,7 @@ export function forAgent(tool, full, input = {}) {
     if (lined.failureLines && lined.chartRequired && lined.chartBlock && lined.chart?.startsWith(PASTE))
         lined.chart = `Paste the chart above verbatim in the reply.${lined.chart.slice(PASTE.length)}`;
     const guided = nextOnce(full?.failureLines ? lined : full);
-    if (guided?.incidentAnswer) return guided;
+    if (guided?.incidentAnswer && tool !== "wire_find_failures") return guided;
     // A link to open later is itself the deliverable, not a panel action or an analysis.
     if (tool === "wire_query" && input.linkOnly && guided?.wireLink && guided.answerBlock?.startsWith(guided.wireLink)) {
         const { responseType, answerBlock, hidden, unreadChats, updateNote } = guided;
@@ -2743,7 +2743,7 @@ function coverageAnswer(result) {
             title: `${share(matched)} of ${result.hidden ? "visible" : "recorded"} calls match the compared histories`, subtitle: `Work IQ tool calls by history, ${scope}` }) };
 }
 
-function incidentAnswer(result, item) {
+function incidentAnswer(result, item, input = {}) {
     const operation = [item.tool, item.operation].filter(Boolean).join(" ");
     const recorded = item.message ?? item.summary ?? item.noMessage ?? missingText(item.messageStatus);
     const status = [item.kindTitle, item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
@@ -2768,6 +2768,8 @@ function incidentAnswer(result, item) {
         `**Next step:** ${action}${item.limit ? ` ${item.limit}` : ""}`,
         supportIds({ ...item, recorded }).trim(),
         request && `**Request:** ${request}`,
+        // Asked for the period's failures, a list of one keeps the period's rate, after the failure it explains.
+        !later && input.failureScope === "period" && result.totals?.calls > 1 && `It was the only failed call: ${pct(1, result.totals.calls)}% (1 of ${result.totals.calls} ${result.filters?.tool ? `${result.filters.tool} calls` : "Work IQ tool calls"}) failed, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}.`,
         result.hidden && "Some activity is hidden. This covers visible calls only.",
     ].filter(Boolean).join("\n\n");
     return { responseType: "value", incidentAnswer: true, answerBlock, finding: item.later ? `${failed} at ${when}. ${item.later}` : finding, reply: REPLY_FIRST,
@@ -2777,13 +2779,16 @@ function incidentAnswer(result, item) {
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
-    if (responseType === "value" && input?.incidentAsked) {
-        if (tool === "wire_eval_patterns" && result.incident) return incidentAnswer(result, result.incident);
-        if (tool === "wire_find_failures" && result.totals?.failed === 1 && !result.pages && !result.lastSevenDays && !result.asked
-            && result.groups?.length === 1 && result.groups[0].evidenceUrl) {
-            const [group] = result.groups;
-            return incidentAnswer(result, { ...group, limit: group.limit ?? result.kinds?.[group.kind] });
-        }
+    if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
+    // Asked about one failure (asked: ["one"], or worded so), with one failed call in scope, the answer is that call, unless a field, a report,
+    // an overview or details were asked for.
+    if (responseType === "value" && tool === "wire_find_failures" && input?.failureScope === "one" && result.totals?.failed === 1 && !result.pages && !result.lastSevenDays && !result.asked
+        && !input?.valueAsked && !input?.reportAsked && !input?.overviewAsked && !input?.unkeptAsked && !input?.details
+        && result.groups?.length === 1 && result.groups[0].evidenceUrl) {
+        const [group] = result.groups;
+        // A failure list reaches the agent as parts to write from (a finished answer there gets summarized): this one's whole answer is its one part.
+        const answer = incidentAnswer(result, { ...group, limit: group.limit ?? result.kinds?.[group.kind] }, input);
+        return { ...answer, parts: [{ line: answer.answerBlock }], answer: "Required: post the one entry in `parts` as its `line`, written whole, as the whole answer." };
     }
     if (responseType === "value" && result.sourceCoverage) return coverageAnswer(result);
     if (tool === "wire_compare" && result.a && result.b) result = namedComparison(result);
