@@ -233,8 +233,14 @@ export function calendarWeek(name, input, words, evidence) {
     // Failures over time asked for (not successes): a trend by result is read and charted as each period's failure rate.
     // Asked how many (a count, not a rate): each period's calls by result, counted, with the failed ones named.
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
-    if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && words && !input.failedAsked
-        && !/\b(fail\w*|errors?|problems?)\b/i.test(words)) input = { ...input, countsAsked: true };
+    if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && (words || input.splitMeasure)) {
+        const rate = /\b(rates?|percent(?:age)?s?|how often|proportion|share)\b/i.test(words ?? "");
+        const failures = input.failedAsked || /\bproblems?\b/i.test(words ?? "");
+        const volume = /\b(activity|traffic|volume|calls|counts?|break\w*|split)\b/i.test(words ?? "");
+        const measure = failures ? (rate ? "failureRate" : "failures")
+            : rate && /\b(success\w*|succeed\w*)\b/i.test(words) ? "successRate" : input.splitMeasure ?? (volume && !rate ? "calls" : null);
+        input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };
+    }
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
     // Whether a failures question is about one failure (a singular request or call) or the period's failures (a count, a plural list or

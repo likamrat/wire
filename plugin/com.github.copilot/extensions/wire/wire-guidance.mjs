@@ -908,6 +908,28 @@ const guides = {
     wire_trends(input, result) {
         const period = result.period;
         if (result.series) {
+            if (result.splitBy !== "outcome" && input.splitMeasure === null)
+                return { noChart: true, answerBlock: `Which measure should I show for ${range(period)}: calls, failures, success rate or failure rate?` };
+            if (result.splitBy !== "outcome" && ["successRate", "failureRate"].includes(input.splitMeasure) && result.series.length) {
+                const success = input.splitMeasure === "successRate", key = success ? "succeeded" : "failed";
+                const label = success ? "Success rate" : "Failure rate";
+                const rows = [], lines = [];
+                for (const bucket of result.buckets) {
+                    const labels = result.series.map(series => {
+                        const point = series.points.find(item => item.bucket === bucket.from);
+                        if (!point?.calls) return `${series.label}: no calls`;
+                        if (!Number.isSafeInteger(point[key])) return `${series.label}: rate unknown`;
+                        const n = pct(point[key], point.calls);
+                        rows.push({ k: bucket.label, series: series.label, n });
+                        return `${series.label}: ${n}% (${point[key]} of ${point.calls})`;
+                    });
+                    lines.push(`- ${bucket.label}: ${labels.join("; ")}`);
+                }
+                const title = `${label} by ${result.splitBy} per ${result.bucket}`;
+                const subtitle = `Percentage of each group's own calls, ${chartRange(result)}, ${timeZoneName(period.timeZone)}; periods without a rate omitted`;
+                return { answerBlock: `${title}, ${chartRange(result)}, ${timeZoneName(period.timeZone)}.\n${lines.join("\n")}`,
+                    ...(rows.length ? { chartBlock: groupedBlock(rows, "Percentage", `${label} (%)`, result.splitBy, title, subtitle) } : { noChart: true }) };
+            }
             const busiest = result.series.find(series => series.label !== "Other");
             const failing = [...result.series].filter(series => series.label !== "Other")
                 .sort((x, y) => y.points.reduce((s, p) => s + p.failed, 0) - x.points.reduce((s, p) => s + p.failed, 0))[0];
@@ -1643,7 +1665,8 @@ export function closingOf(tool, out, input = {}) {
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
             ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
-        wire_trends: () => out.finding ?? tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
+        wire_trends: () => input.splitMeasure === null || input.splitMeasure?.endsWith("Rate") ? NONE
+            : out.finding ?? tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
@@ -1922,8 +1945,7 @@ function donutBlock(result) {
             encodings: { size: { field: "n" }, color: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) } }, chartProperties: { innerRadius: 50, showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
-// Failed calls per bucket, one stacked colour per series, with every bucket kept in order: its title states the finding (the series
-// with most failures and the worst bucket), and its subtitle names only what it counts.
+// The same split can count all calls or just failed calls. Keep every time bucket in order.
 function splitCallsBlock(input, result) {
     const volume = input.countsAsked && !input.failedAsked, measure = volume ? "calls" : "failed";
     const size = series => series.points.reduce((sum, point) => sum + (point[measure] ?? 0), 0);

@@ -37,6 +37,8 @@ Request only the measures the question needs; several are fine. Without `measure
 
 When the user wants a trend broken down ("failures by tool over the weeks", "each service by day", "outcomes per week", "how each surface changed"), use one `wire_trends` call with `splitBy` and `bucket`:
 
+For a split other than outcome, pass `splitMeasure`: `calls`, `failures`, `successRate` or `failureRate`. When only the interval changes, carry forward the measure, dates and filters. A group's share of calls isn't its success rate. If the earlier measure isn't clear, clarify it rather than changing the question. If a new read has a different total, name the change; don't reconcile across reads.
+
 | The user says… | `splitBy` | Add |
 |---|---|---|
 | by tool, per tool | `tool` | |

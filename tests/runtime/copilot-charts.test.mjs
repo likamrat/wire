@@ -116,6 +116,19 @@ test("weekly activity by source keeps successful-only sources and quiet weeks, u
     const failed = await chartOf("wire_trends", failures, () => evidence.trends(failures));
     assert.equal(failed.field_display_names.n, "Failed Work IQ tool calls");
     assert.deepEqual(failed.data.values.filter(row => row.n).map(row => row.n), [3]);
+    const followUp = calendarWeek("wire_trends", { ...split, splitMeasure: "failures" }, "And week by week?");
+    const same = await chartOf("wire_trends", followUp, () => evidence.trends(followUp));
+    assert.deepEqual(same.data.values, failed.data.values);
+    const unclear = calendarWeek("wire_trends", split, "And week by week?");
+    const checked = await toolResult("wire_trends", unclear, () => evidence.trends(unclear));
+    assert.match(checked.guided.answerBlock, /Which measure/);
+    assert.ok(!checked.guided.chartBlock);
+    const rate = calendarWeek("wire_trends", split, "How did the success rate vary each week by source?");
+    const rates = await chartOf("wire_trends", rate, () => evidence.trends(rate));
+    assert.equal(rates.semantic_types.n, "Percentage");
+    assert.deepEqual(rates.data.values.map(row => [row.series, row.n]), [["Copilot app", 25], ["Copilot CLI in WSL", 100]]);
+    assert.match(rates.answer, /25% \(1 of 4\).*100% \(1 of 1\)/s);
+    assert.doesNotMatch(rates.answer, /0 of 0/);
 });
 
 test("failed calls by prompt size compare measured interactions on either side of the median", async () => {
