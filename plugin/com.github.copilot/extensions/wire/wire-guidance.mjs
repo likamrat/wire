@@ -416,7 +416,7 @@ export function forAgent(tool, full, input = {}) {
                 chartBlock, chartRequired, hidden, wireView, wireLink, unreadChats, closingSentence, updateNote } = guided;
             return { responseType, period, filters, afterFailedCalls, afterProblems, confirmedAfter, repeatLimit, answerBlock: opening,
                 chartBlock, chartRequired, hidden, wireView, wireLink, unreadChats, closingSentence, updateNote, reply: REPLY_FIRST,
-                present: "Give only this frequency finding, its limits, supplied chart and evidence link. Don't add a failure list or suggest cases." };
+                present: "Give only this frequency finding, with each failed call's repeat line when it lists them, its limits, supplied chart and evidence link. Don't add a diagnosis or suggest cases." };
         }
         const { reply: _reply, problemLine: _line, ...summary } = guided;
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
@@ -751,6 +751,19 @@ function callsEndedLine(calls) {
     const rest = calls.length - count("success") - count("failure") - Object.keys(other).reduce((n, key) => n + count(key), 0);
     return `- Work IQ tool calls in this request: ${[`${share(count("success"))} completed`, count("failure") ? `${share(count("failure"))} failed` : "none failed",
         ...Object.entries(other).filter(([key]) => count(key)).map(([key, words]) => `${share(count(key))} ${words}`), rest && `${share(rest)} with another outcome`].filter(Boolean).join("; ")}`;
+}
+
+// Each failed call, when it was first tried again (later call to the same tool and operation in its chat) and how that went.
+function repeatLines({ each, eachMore }) {
+    if (!each?.length) return null;
+    const first = { completed: "the first repeat completed", failed: "the first repeat failed", unknown: "the first repeat's outcome wasn't recorded" };
+    const later = item => item.firstRepeat === "completed" ? "" : item.laterCompleted === true ? ", and a later repeat completed"
+        : item.laterCompleted === false ? ", and no later repeat completed" : ", and whether a later repeat completed is unknown";
+    const lines = each.map(item => `- ${[item.tool, item.operation].filter(Boolean).join(" ")}, failed ${item.failedAt ?? "at a time WIRE didn't record"}: `
+        + (item.tried === "yes" ? `tried again ${item.repeatedAt ? `on ${item.repeatedAt}` : "at a time WIRE didn't record"}${item.afterPeriod ? ", after the period asked about" : ""}; ${first[item.firstRepeat]}${later(item)}.`
+            : item.tried === "no" ? "not tried again in that chat." : "WIRE can't tell whether it was tried again.")
+        + (item.evidenceUrl ? ` [Open in WIRE](${item.evidenceUrl})` : ""));
+    return ["**Each failed call:**", ...lines, ...(eachMore ? [`- ${eachMore} more failed call${eachMore === 1 ? "" : "s"}: ask about one tool or day to list them.`] : [])].join("\n");
 }
 
 function failedCallReading(counts, scope, compact) {
@@ -1472,7 +1485,9 @@ const guides = {
         if (result.afterFailedCalls) {
             const scope = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}`;
             const { finding, detail, opening } = failedCallReading(result.afterFailedCalls, scope, result.retrySummary);
-            return { finding, opening, reading: { interpretation: detail, alternatives: [] },
+            // Asked when, or with a repeat after the period: each failed call's own repeat time and outcome, after the shares.
+            const each = (input.repeatTimesAsked || result.afterFailedCalls.afterPeriod) && repeatLines(result.afterFailedCalls);
+            return { finding, opening: each ? `${opening}\n\n${each}` : opening, reading: { interpretation: detail, alternatives: [] },
                 suggestions: [] };
         }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;

@@ -18,6 +18,8 @@ const SEVERITIES = ["high", "medium", "low"];
 const GRADERS = ["code", "model", "human"];
 const MAX_DETAILS = 5;
 const MAX_ROWS = 5;
+// Failed calls listed one by one with when each was tried again; the rest are counted.
+const EACH_CAP = 10;
 // The save offer an eval answer ends with, word for word, so it reads the same in every chat and the completion check can find it.
 export const SAVE_OFFER_LINE = "To keep these cases, say \"Save the eval cases\" and I'll write them to a Markdown file in Documents\\WIRE eval cases. Nothing is saved in WIRE.";
 // The words a chart or a list shows for each kind of problem, instead of WIRE's internal keys.
@@ -595,6 +597,18 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         } };
     }
     const byPattern = perCall && Map.groupBy(perCall, item => item.id);
+    // Each failed call with when it was first tried again and how that went, so "when was it tried again?" has every call's own
+    // date and outcome, whatever the number of failed calls. The period's counts come from callTotals, never from this list.
+    const eachCall = perCall && items.map((item, i) => ({ item, outcome: perCall[i] }))
+        .sort((a, b) => String(a.item.call.startedAt ?? "").localeCompare(String(b.item.call.startedAt ?? "")))
+        .map(({ item: { call }, outcome: { repeated, completed, first, firstRepeat } }) => ({
+            tool: call.tool, operation: call.operation ?? null, failedAt: call.started ?? null,
+            tried: repeated === true ? "yes" : repeated === false ? "no" : "unknown",
+            ...(repeated === true && firstRepeat && { repeatedAt: firstRepeat.started, afterPeriod: firstRepeat.afterPeriod }),
+            firstRepeat: repeated !== true ? null : first === true ? "completed" : first === false ? "failed" : "unknown",
+            laterCompleted: completed, ...(call.evidenceUrl && { evidenceUrl: call.evidenceUrl }) }));
+    const totalsOf = outcomes => ({ ...callTotals(outcomes), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }),
+        ...(eachCall?.length && { each: eachCall.slice(0, EACH_CAP), ...(eachCall.length > EACH_CAP && { eachMore: eachCall.length - EACH_CAP }) }) });
     // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
     const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
     const unknown = after.sameCallLater.unresolved;
@@ -626,7 +640,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             : "No confirmed follow-up from you in the same request after the problem." }
             : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, problemLine: `${problemLine}.`, ...(ranked.length && { saveOffer: SAVE_OFFER_LINE }), mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
-        ...(perCall ? { afterFailedCalls: { ...callTotals(perCall), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }) } } : {
+        ...(perCall ? { afterFailedCalls: totalsOf(perCall) } : {
             afterProblems: Object.fromEntries(Object.entries(after).filter(([, value]) => !value.unresolved).map(([name, value]) => [name, value.phrase])),
         }),
         ...(!perCall && unknown && {

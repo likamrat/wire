@@ -133,6 +133,8 @@ export function calendarWeek(name, input, words, evidence) {
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
     if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b|\b(?:next matching|repeated) calls?\b|\bcalls?\b[^.?!]*\b(?:repeated|ran again|called again)\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    // Asked when a call was tried again: every failed call's own repeat time and outcome, even with no word about the failure itself.
+    if (name === "wire_eval_patterns" && input.retryAsked && /\b(?:when|what time|which (?:day|date)s?)\b/i.test(words ?? "")) input = { ...input, repeatTimesAsked: true, ...(!input.kind && { kind: "failed" }) };
     if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
     if (name === "wire_eval_patterns" && words && !input.kind) {
         const empty = /\bempty (?:read|result|response|answer)s?\b|\bno items\b/i.test(words);
