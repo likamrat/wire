@@ -2549,6 +2549,25 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.deepEqual(await stop("selected-replied", [chose("subagent.selected", "wire:wire"), asked, ev("assistant.message", { content: "Open Word's options." }), completed]), {});
         assert.deepEqual(await stop("deselected", [chose("subagent.selected", "wire:wire"), chose("subagent.deselected", "wire:wire"), asked, completed]), {}, "no agent selected now: not WIRE's turn");
         assert.deepEqual(await stop("other-selected", [chose("subagent.selected", "explore"), asked, completed]), {});
+        // A follow-up another session sent arrives with its envelope in the model's copy, which asks for the reply by
+        // send_session_message: in a chat WIRE answered, a reply sent only there never reaches this chat, so it's asked for once.
+        const relay = content => ev("user.message", { content, transformedContent: `<current_datetime>2026-12-16T08:51:14-08:00</current_datetime>\n\n<cross_session_message>\nfrom_session_id: s-coordinator\n</cross_session_message>\n\n${content}` });
+        const handedFirst = [ev("user.message", { content: "Why do my Work IQ calls keep failing?" }), ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire", name: "wire" } }),
+            ev("assistant.message", { content: "WIRE's answer." })];
+        const sentBack = ev("tool.execution_start", { toolName: "send_session_message", arguments: { session_id: "s-coordinator" } });
+        const followUp = "Should I file a bug about this?";
+        assert.deepEqual(await stop("relayed-sent-back", [...handedFirst, relay(followUp), sentBack, completed]), block, "a reply sent only to the other session is posted here too");
+        assert.deepEqual(await stop("relayed-posted", [...handedFirst, relay(followUp), ev("assistant.message", { content: "Not yet." }), sentBack, completed]), {});
+        assert.deepEqual(await stop("relayed-no-wire", [asked, ev("assistant.message", { content: "Merge keeps history." }), relay(followUp), sentBack, completed]), {}, "never in a chat WIRE took no part in");
+        assert.deepEqual(await stop("typed-sent", [...handedFirst, ev("user.message", { content: followUp }), sentBack, completed]), {}, "a typed question's message elsewhere is the user's own choice");
+        // A follow-up the chat sent to the WIRE agent it started earlier (write_agent by the task's name) is WIRE's turn, not a change.
+        const resume = name => ev("tool.execution_start", { toolName: "write_agent", arguments: { agent_id: name, message: followUp } });
+        const nestedReply = ev("assistant.message", { content: "Not yet." }, { agentId: "a1" });
+        assert.deepEqual(await stop("resumed-nested", [...handedFirst, relay(followUp), resume("wire"), nestedReply, completed]), block, "a resumed WIRE agent's nested answer is not a reply");
+        assert.deepEqual(await stop("resumed-other", [...handedFirst, ev("user.message", { content: followUp }), resume("explore"), nestedReply, completed]), {});
+        // The WIRE agent's own stop: its answer goes back to the chat as the task's result, and only the chat's stop decides.
+        assert.deepEqual(await stop("sub-agent", [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire" } })],
+            { agentId: "a1", agentType: "wire:wire", parentAgentId: "s-root" }), {}, "a sub-agent's stop is never held");
     } finally {
         await rm(transcripts, { recursive: true, force: true });
     }
@@ -5065,6 +5084,15 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     const slow = await suggestPrompts({ running: async () => ({}), evidence: { query: () => new Promise(() => {}) }, waitMs: 10, retryMs: 1 });
     assert.deepEqual([slow.prompts[0], slow.basedOn], [active, "your recorded Work IQ activity"]);
     assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: { totals: { calls: 2 } } }) })).prompts[0], active);
+    // The prompts are the answer: right after the result, the reply is asked for with them in it, never "send nothing yet", which
+    // left only their count in the closing summary.
+    const { createCompletionGuard, PROMPTS_REPLY } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "What can you do?" });
+    assert.deepEqual(guard.postToolUse({ toolName: "wire_suggest_prompts", toolResult: { textResultForLlm: JSON.stringify(mine) } }), { additionalContext: PROMPTS_REPLY });
+    assert.match(PROMPTS_REPLY, /`promptsBlock` as written, last.*no tool call/);
+    guard.assistantMessage(`I answer questions about your recorded Work IQ activity.\n\n${mine.promptsBlock}`);
+    assert.equal(guard.postToolUse({ toolName: "wire_reference", toolResult: { textResultForLlm: "{}" } }), undefined);
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /call `wire_suggest_prompts` once and call no other tool\. Reply with this list as written, then the result's `promptsBlock` as written, last/);
     // In autopilot the closing summary is shown after the list: it never repeats the list's opening line.

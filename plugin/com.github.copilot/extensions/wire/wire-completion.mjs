@@ -42,6 +42,9 @@ export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply:
     + "with one sentence that says nothing the reply doesn't.";
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
+// Prompts to try ("What can you do?"): they are the answer, and a reply that leaves them out leaves only their count in the closing summary.
+export const PROMPTS_REPLY = "Reply now with what you can do, then the result's `promptsBlock` as written, last: the prompts are the answer, and the closing summary can't show them. "
+    + "Send it with no tool call in that response. In autopilot, task_complete comes on the next turn, with no other message.";
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's line: copy each one into the reply whole, exactly as given, one bullet per line, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
     + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, when the calls failed, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included.";
@@ -299,6 +302,7 @@ export function createCompletionGuard() {
                 if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
                 else if (toolName === "wire_query" && sent?.linkReply)
                     pending = "Reply now with `linkReply` intact, including the clickable Markdown link. Do not open a panel or announce an opening. Include any unreadChats and updateNote. End the message without a tool call; a closing summary cannot deliver the link.";
+                else if (sent?.promptsBlock) pending = PROMPTS_REPLY;
                 else if (toolName === "wire_update" && sent?.reply && sent.answer && !sent.question) pending = sent.reply;
                 else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.

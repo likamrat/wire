@@ -1038,6 +1038,18 @@ separate approval and a fresh verification.
 
 To try the checkout's plugin, load it for one CLI run without installing it:
 `$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
+
+To check whether a WIRE answer reached a chat as one ordinary reply, run
+`node scripts/check-reply-display.mjs <events.jsonl>` on a saved chat record
+(add `--json` for every field). The reply is the chat's own assistant message
+with text. The WIRE agent's answer inside its task call, the completion note and
+a message sent to another session aren't. Each question is reported as shown
+once, shown without a WIRE result's ready text (such as the prompts to try),
+shown more than once, sent only to another session, only inside the task result,
+only in the completion note, or no reply. The script exits 1 when a question in a
+chat WIRE took part in isn't shown once. In the Copilot app, the plugin's stop
+hook (`com.github.copilot/hooks/post-answer.*`) continues a turn with no reply
+once, so the answer gets posted.
 Never install the plugin from a folder (this checkout's `plugin` folder or a
 test build): that local copy has no marketplace, so the Copilot app's
 **Update** can't replace it and the user stays on its version. If one was
