@@ -2017,21 +2017,33 @@ function splitCallsBlock(input, result) {
     const volume = input.countsAsked && !input.failedAsked, measure = volume ? "calls" : "failed";
     const size = series => series.points.reduce((sum, point) => sum + (point[measure] ?? 0), 0);
     const total = result.series.reduce((sum, series) => sum + size(series), 0);
-    if (!total) return null;
-    const ranked = [...result.series].filter(size).sort((p, q) => (p.label === "Other") - (q.label === "Other") || size(q) - size(p));
+    // Keep each measured all-zero series once, in a bucket where it actually had calls.
+    const zeros = new Map();
+    for (const series of result.series) {
+        if (size(series)) continue;
+        const observed = series.points.find(point => point.calls > 0 && point[measure] === 0);
+        if (observed) zeros.set(series, observed.bucket);
+    }
+    const ranked = result.series.filter(series => size(series) || zeros.has(series))
+        .sort((p, q) => (p.label === "Other") - (q.label === "Other") || size(q) - size(p));
+    if (!ranked.length) return null;
     const count = (series, bucket) => series.points.find(point => point.bucket === bucket.from)?.[measure] ?? 0;
     const perBucket = result.buckets.map(bucket => ({ ...bucket, count: ranked.reduce((sum, series) => sum + count(series, bucket), 0) }));
     const peak = [...perBucket].sort((p, q) => q.count - p.count)[0], top = ranked[0];
-    const rows = perBucket.flatMap(bucket => ranked.map(series => ({ k: bucket.label, s: series.label, n: count(series, bucket) })));
+    const rows = perBucket.flatMap(bucket => {
+        const shown = ranked.filter(series => count(series, bucket) || zeros.get(series) === bucket.from);
+        return (shown.length ? shown : [top]).map(series => ({ k: bucket.label, s: series.label, n: count(series, bucket) }));
+    });
     const unit = volume ? "Work IQ tool calls" : "Failed Work IQ tool calls";
     const category = { tool: "Tool", service: "Service", operation: "Operation", source: "Source" }[result.splitBy] ?? "Series";
-    const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", s: "Category", n: "Count" },
+    const spec = { data: { values: rows }, semantic_types: { k: "Category", s: "Category", n: "Count" },
         field_display_names: { k: bucketName(result.bucket), s: category, n: unit },
         chart_spec: { chartType: "Stacked Bar Chart",
-            title: `${top.label}: ${pct(size(top), total)}% (${size(top)} of ${total}) of ${volume ? "calls" : "failed calls"}; most in ${peak.label}: ${pct(peak.count, total)}% (${peak.count} of ${total})`,
+            title: total ? `${top.label}: ${pct(size(top), total)}% (${size(top)} of ${total}) of ${volume ? "calls" : "failed calls"}; across all ${result.splitBy}s, ${peak.label}: ${pct(peak.count, total)}% (${peak.count} of ${total})`
+                : "No recorded Work IQ calls failed",
             subtitle: `${unit} by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`,
             encodings: { x: { field: "k", sortBy: JSON.stringify(perBucket.map(bucket => bucket.label)) }, y: { field: "n" }, color: { field: "s", sortBy: JSON.stringify(ranked.map(series => series.label)) } },
-            ...(perBucket.length <= 10 && { chartProperties: { showValueLabels: true } }) } };
+            ...(perBucket.length <= 10 && !zeros.size && { chartProperties: { showValueLabels: true } }) } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
 // What happened after a problem, each measure as its share of the interactions with one (percentage first, never bare counts), with

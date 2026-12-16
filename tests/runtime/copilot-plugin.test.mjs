@@ -2201,7 +2201,7 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         const failuresChart = JSON.parse(/```chart\n(.*)\n```/s.exec(weeklyGuided.chartBlock)[1]);
         assert.deepEqual(JSON.parse(failuresChart.chart_spec.encodings.x.sortBy), weekly.buckets.map(item => item.label));
         assert.equal(failuresChart.data.values.reduce((sum, row) => sum + row.n, 0), weekly.series.reduce((sum, series) => sum + series.points.reduce((s, p) => s + p.failed, 0), 0), "every failed call is drawn once");
-        assert.match(failuresChart.chart_spec.title, /^[\w-]+: \d+(\.\d)?% \(\d+ of \d+\) of failed calls; most in .+: \d+(\.\d)?% \(\d+ of \d+\)$/);
+        assert.match(failuresChart.chart_spec.title, /^[\w-]+: \d+(\.\d)?% \(\d+ of \d+\) of failed calls; across all tools, .+: \d+(\.\d)?% \(\d+ of \d+\)$/);
         assert.doesNotMatch(JSON.stringify(failuresChart), /filter/i);
         // The text covers every series the chart shows, each with its failure rate percentage first, then every week.
         const lines = weeklyGuided;

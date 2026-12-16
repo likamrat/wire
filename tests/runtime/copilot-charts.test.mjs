@@ -231,7 +231,27 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.equal(requestOnly.afterProblems.sameCallLater, "100% (1 of 1 interaction)");
 });
 
-test("weekly activity by source keeps successful-only sources and quiet weeks, unlike a failure split", async () => {
+test("weekly failure counts retain measured zero groups without filling a grid of quiet weeks", async () => {
+    const input = calendarWeek("wire_trends", { days: 30, splitBy: "tool", bucket: "week" }, "Show weekly failures by tool.");
+    const base = await evidence.trends(input);
+    const series = ["read", "list", "find", "Other"].map((label, index) => ({
+        label, calls: 6, points: [{ bucket: base.buckets[index].from, calls: 6, failed: index < 2 ? 2 : 0 }],
+    }));
+    const read = group => chartOf("wire_trends", input, () => ({ ...base, series: group }));
+    const { data, chart_spec, answer } = await read(series);
+    assert.deepEqual([...new Set(data.values.map(row => row.s))].sort(), ["Other", "find", "list", "read"]);
+    assert.deepEqual(JSON.parse(chart_spec.encodings.color.sortBy), ["read", "list", "find", "Other"]);
+    assert.deepEqual(base.buckets.map(bucket => data.values.filter(row => row.k === bucket.label).reduce((sum, row) => sum + row.n, 0)), [2, 2, 0, 0, 0]);
+    assert.deepEqual([...new Set(data.values.map(row => row.k))], base.buckets.map(bucket => bucket.label));
+    assert.equal(data.values.length, 5, "one observed zero can also hold the position of its week");
+    assert.match(answer, /find: 0% \(0 of 6.*Other: 0% \(0 of 6/s);
+    const zero = await read(series.slice(2));
+    assert.match(zero.chart_spec.title, /no .*failed/i);
+    assert.doesNotMatch(zero.chart_spec.title, /0 of 0|NaN/);
+    assert.ok(zero.data.values.every(row => row.n === 0));
+});
+
+test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {
     const split = { days: 30, splitBy: "source", bucket: "week" };
     const input = calendarWeek("wire_trends", split, "Break all my calls down by source each week.");
     const { data, chart_spec, field_display_names, answer } = await chartOf("wire_trends", input, () => evidence.trends(input));
@@ -239,11 +259,13 @@ test("weekly activity by source keeps successful-only sources and quiet weeks, u
     assert.deepEqual(data.values.filter(row => row.n).map(row => [row.s, row.n]), [["Copilot app", 4], ["Copilot CLI in WSL", 1]]);
     assert.equal(new Set(data.values.map(row => row.k)).size, 5);
     assert.match(chart_spec.subtitle, /Nov 16 to Dec 15.*Los Angeles/);
+    assert.match(chart_spec.title, /across all sources.*100% \(5 of 5\)/i);
     assert.match(answer, /80% \(4 of 5\).*20% \(1 of 5\)/s);
     const failures = calendarWeek("wire_trends", split, "Show weekly failures by source.");
     const failed = await chartOf("wire_trends", failures, () => evidence.trends(failures));
     assert.equal(failed.field_display_names.n, "Failed Work IQ tool calls");
     assert.deepEqual(failed.data.values.filter(row => row.n).map(row => row.n), [3]);
+    assert.deepEqual(failed.data.values.filter(row => row.s === "Copilot CLI in WSL"), [{ k: "Dec 7–13", s: "Copilot CLI in WSL", n: 0 }]);
     const followUp = calendarWeek("wire_trends", { ...split, splitMeasure: "failures" }, "And week by week?");
     const same = await chartOf("wire_trends", followUp, () => evidence.trends(followUp));
     assert.deepEqual(same.data.values, failed.data.values);
