@@ -5015,6 +5015,21 @@ test("a call made again after a problem is counted from the first problem, so th
     assert.equal(evalSummary(analysis, { kind: "access" }).afterProblems.sameCallLater, "0% (0 of 1 interaction)", "nothing after the last call");
 });
 
+test("pattern details count each request once per author, without guessing conflicting authors", async () => {
+    const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    const scenarios = ["first", "second", "third"].map(scenarioId => ({ scenarioId, sourceSessionId: scenarioId,
+        toolCalls: [{ toolCallId: "a" }, { toolCallId: "b" }] }));
+    const rows = scenarios.flatMap(({ scenarioId }) => ["a", "b"].map(toolCallId => ({
+        scenarioId, toolCallId, promptAuthor: scenarioId === "first" || scenarioId === "third" && toolCallId === "a" ? "user" : "agent",
+    })));
+    const calls = rows.map(({ scenarioId, toolCallId }) => ({ interactionId: scenarioId, toolCallId, tool: "workiq-ask",
+        outcome: "failure", startedAt: "2026-12-01T15:01:00Z" }));
+    const analysis = evalAnalysis({ snapshot: { scenarios, analytics: { calls: rows } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+    const [detail] = evalSummary(analysis, { details: ["P1"] }).details;
+    assert.deepEqual([detail.calls, detail.interactions], [6, 3]);
+    assert.deepEqual({ ...detail.promptAuthors }, { user: 1, agent: 1, unknown: 1 });
+});
+
 test("answers say each fact once: requests asked again name their own words and share their common facts once; links name their dates; nothing failed is one line", async t => {
     const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
     const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
@@ -5094,6 +5109,19 @@ test("called again for a failed call reads WIRE's own fact for that failure; oth
     assert.equal(partial.afterProblems.sameCallCompletedLater, undefined);
     assert.match(partial.retryLines, /at least one later call to the same operation completed.*path is missing/i);
     assert.equal(partial.patterns[0].severity, "medium");
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const uncertain = evalAnalysis({ snapshot: { scenarios: [failed, { ...empty, sourceSessionId: "chat-2" }], analytics: { calls: [] } },
+        calls: [fetch, ...calls], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+    const result = await toolResult("wire_eval_patterns", { retryAsked: true }, async () => ({
+        period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, ...evalSummary(uncertain, { retry: true }),
+    }));
+    const answer = resultData(result.textResultForLlm);
+    assert.match(answer.opening, /confirmed.*50% \(1 of 2 interactions\).*50% \(1 of 2 interactions\).*Dec 1 to Dec 3/i);
+    assert.match(answer.repeatLimit, /missing|didn't record/);
+    const chart = JSON.parse(answer.chartBlock.split("\n")[1]);
+    assert.deepEqual(chart.data.values.map(row => row.n), [50, 50]);
+    assert.match(chart.chart_spec.title, /confirmed/i);
+    assert.match(chart.chart_spec.subtitle, /missing|unknown/i);
     for (const operation of [null, "/other"]) {
         const unknown = evalAnalysis({ snapshot: { scenarios: [empty], analytics: { calls: [] } },
             calls: [{ ...calls[0], operation: null }, { ...calls[1], operation }], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
@@ -5102,6 +5130,10 @@ test("called again for a failed call reads WIRE's own fact for that failure; oth
         assert.equal(summary.afterProblems.sameCallCompletedLater, undefined);
         assert.match(summary.retryLines, /can't tell.*same operation/);
         assert.doesNotMatch(summary.patterns[0].severityWhy, /no later call|wasn't called again/);
+        const unknownReply = await toolResult("wire_eval_patterns", { retryAsked: true }, async () => ({ period: answer.period, ...summary }));
+        assert.doesNotMatch(unknownReply.guided.opening, /0%/);
+        assert.match(unknownReply.guided.opening, /can't tell/);
+        assert.ok(!unknownReply.guided.chartBlock);
     }
 });
 test("a failures answer leads with WIRE's own tool-by-reason summary, every share of the same failed calls", async () => {

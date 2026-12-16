@@ -23,11 +23,13 @@ Call `wire_eval_patterns` once for the period meant (default: the last 30 days).
 | Timeouts, including replies too long or slow for the MCP connection (for example MCP error 1004 "Work IQ took too long to respond", or -32001) | kind `timeout` (and `unavailable` when the connector proxy was unavailable), with `mcpErrors` |
 | Calls with no recorded result | kind `no-result` |
 | Partial or undelivered calls | kinds `partial` and `transport` |
-| Requests the user retried or reworded after a problem | `afterProblems` |
-| Calls that completed but whose answer looked empty or wrong | kinds `recorded-empty`, `explicit-null` and `zero-results` for read results Work IQ returned empty; a wrong answer can only be inferred (see `limits`) |
+| Later messages or calls after a problem | `afterProblems` counts requests, not calls. When operation names are missing, use `confirmedAfter` with `repeatLimit`: confirmed matches only, not an exact rate. A later completion needn't be the second call or an intentional retry. |
+| Calls that completed but whose answer looked empty or wrong | kinds `recorded-empty`, `explicit-null` and `zero-results` for empty reads. WIRE can't judge whether an answer was wrong. |
 
 Call the tools silently. Pass `details` with the ids of the patterns you'll build cases from (up to 5) for their times, durations, every recorded error, what happened afterwards and evidence links. When `morePatterns` is present, `kind` or `tool` lists the rest; pattern ids stay the same. Don't use other tools' counts for the same calls.
 ## 2. Pick the candidates
+
+In each pattern, `promptAuthors` counts distinct requests. Several calls can belong to one request. Keep its author unknown when the records disagree.
 
 WIRE ranks every pattern by how strongly its counts support a case (`strength` and `why`); `morePatterns` sums up the rest. Build from the strongest and write the result's `ranking` line as written; add nothing else about how the cases were chosen or what they leave out. When the question is about requests the user asked again, give each case only its afterward words ("you wrote again in the same request"), not its share phrase, which would read as a follow-up rate. One case per behaviour worth testing, not one per call. Patterns with the same `recordedAs` on different tools (for example MCP error 1004 on two tools) can share a case when their severity and what happened afterwards match too; patterns recorded differently never do, even when WIRE gives them the same kind, and a case never joins patterns with different severities or outcomes under one rating. Prefer patterns that recur across interactions or chats, block the task, or were followed by the user writing again. A single unexplained call is a weak candidate: say so, or leave it out.
 

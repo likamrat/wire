@@ -229,15 +229,20 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
         const services = Object.entries(tally(own.map(call => call.serviceReading?.label ?? call.service ?? "Unknown"))).sort((a, b) => b[1] - a[1]);
         const outcomes = afterward(own);
+        const authors = new Map();
+        for (const { call, author } of group) {
+            const previous = authors.get(call.interactionId);
+            authors.set(call.interactionId, previous && previous !== author ? "unknown" : author);
+        }
         return {
             id: `P${index + 1}`, problemClass, kind, kindLabel: kindLabel(kind), ...(group[0].recordedAs && { recordedAs: group[0].recordedAs }), tool, operation: own[0].operation ?? null,
             service: serviceOf(services[0][0]), services: services.map(([name]) => name),
-            calls: own.length, interactions: new Set(own.map(call => call.interactionId)).size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
+            calls: own.length, interactions: authors.size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
             share: { calls: own.length, of, unit: `${tool} calls`, phrase: phraseOf(own.length, of, `${tool} call`) },
             when: starts.length ? days(day(starts[0]), day(starts.at(-1))) : null,
             first: starts[0] ? local(starts[0]) : null, last: starts.length ? local(starts.at(-1)) : null, lastAt: starts.at(-1) ?? null,
             ...(durations.length && { typical: duration(median(durations)), longest: duration(Math.max(...durations)) }),
-            promptAuthors: tally(group.map(item => item.author)),
+            promptAuthors: tally([...authors.values()]),
             mcpErrors: [...new Set(group.map(item => item.mcpError).filter(Boolean))],
             recorded: reasons,
             afterward: afterwardText(outcomes),
@@ -465,7 +470,11 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, problemLine: `${problemLine}.`, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).filter(([, value]) => !value.unresolved).map(([name, value]) => [name, value.phrase])),
-        ...(unknown && { repeatLimit: "Some later calls lack an operation match because a path is missing. WIRE can't give an exact repeat or completion rate." }),
+        ...(unknown && {
+            ...(after.sameCallLater.interactions && { confirmedAfter: { sameCallLater: after.sameCallLater.phrase, sameCallCompletedLater: after.sameCallCompletedLater.phrase } }),
+            repeatLimit: after.sameCallLater.interactions ? "Some calls are missing the operation name, so more matches are possible."
+                : "WIRE can't tell whether the same operation ran again or completed because some calls are missing the operation name.",
+        }),
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
         // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
         ...(retry && items.length && { retryLines: ranked.slice(0, 8).map(pattern => {

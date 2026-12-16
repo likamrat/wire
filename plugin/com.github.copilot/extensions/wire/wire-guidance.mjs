@@ -443,7 +443,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead w
     + "A case's severity is its pattern's `severity` exactly as WIRE gives it (a case built from several patterns takes the highest of theirs), with `severityWhy` as the reason; never rate it yourself. Next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
-    + "For a question about calls tried again, write `retryLines` as written after the overall line: each pattern's own outcome; whether a later call completed comes only from them and the overall line (a later call is what followed, never a confirmed retry or recovery), never a list of your own. "
+    + "For calls tried again, give `opening`, its chart and `retryLines`. Confirmed matches are not an exact rate when operations are missing. A later completion proves neither intent nor success on the second attempt. "
     + "For a question about requests asked again, list `askedAgain` as written, every line (it is all of them, each with what was asked), and say nothing about how WIRE stores or finds them (no \"pattern details\", \"flags\" or field names). "
     + "Call them requests where you wrote again after a problem: WIRE records that a later message followed, not that it repeated the request or that you had to ask again (telling a rewording apart needs the prompt text), so say that once and never call one a retry or a repeat. "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 66.7% (2 of 3) of interactions\"), not its phrase, which would read as a follow-up rate. "
@@ -1241,12 +1241,16 @@ const guides = {
         // Every kind of problem the chart shows, in words too, each with its share percentage first: the text never names only some.
         const kinds = (result.byKind ?? []).filter(entry => entry?.label && entry.phrase);
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
-        const after = result.afterProblems;
+        const after = { ...result.afterProblems, ...result.confirmedAfter };
         const finding = input.qualityAsked ? "WIRE records call outcomes, not whether the answers were right; a follow-up isn't proof of a bad answer."
+            : input.retryAsked && result.confirmedAfter
+            ? `WIRE confirmed another call to the same tool and operation in ${after.sameCallLater} with a problem and a later completion in ${after.sameCallCompletedLater}. ${result.repeatLimit} This shows order, not intent or whether the second attempt worked.`
             : input.retryAsked && result.repeatLimit ? result.repeatLimit
             : input.retryAsked && after?.sameCallLater && after.sameCallCompletedLater
             ? `The same tool and operation were called again in ${after.sameCallLater} with a problem and a later call completed in ${after.sameCallCompletedLater}; this shows order, not a confirmed retry.`
-            : input.followUpAsked && after?.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with a problem; WIRE can't tell whether you repeated the request.` : null;
+            : input.followUpAsked && after.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with a problem; WIRE can't tell whether you repeated the request.`
+                + (after.sameCallCompletedLater ? ` WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.` : "")
+                + (result.repeatLimit ? ` ${result.repeatLimit}` : "") : null;
         return {
             ...(finding && { finding }),
             ...(kindLines && { kindLines }),
@@ -1944,7 +1948,7 @@ function rhythmBlock(input, result) {
         subtitle: `Work IQ tool calls per day${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${days.at(-1).label.endsWith("(so far)") ? "; the last day isn't complete" : ""}` });
 }
 function afterBlock(input, result) {
-    const after = result.afterProblems ?? {}, minutes = /within (\d+) min/.exec(result.definitions?.afterProblems ?? "")?.[1];
+    const after = { ...result.afterProblems, ...result.confirmedAfter }, minutes = /within (\d+) min/.exec(result.definitions?.afterProblems ?? "")?.[1];
     const parsed = Object.fromEntries(Object.entries(after).map(([key, phrase]) => [key, /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String(phrase ?? ""))]).filter(([, match]) => match));
     const names = { followUpInRequest: "You wrote again in the same request", nextRequestSoon: `Your next request came within ${minutes ?? "a few"} minutes`,
         sameCallLater: "The same tool and operation was called again", sameCallCompletedLater: "Called again and completed" };
@@ -1955,8 +1959,8 @@ function afterBlock(input, result) {
     const spec = { data: { values: rows.map(({ k, n }) => ({ k, n })) }, semantic_types: { k: "Category", n: "Percentage" },
         field_display_names: { k: "After the problem", n: "Share of interactions with a problem (%)" },
         chart_spec: { chartType: "Bar Chart",
-            title: `Called again: ${again.n}% (${again.count} of ${again.of} interactions with a problem)${wrote && wrote !== again ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
-            subtitle: `What happened after a Work IQ problem, as shares of the interactions that had one${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
+            title: `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} interactions with a problem)${wrote && wrote !== again ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
+            subtitle: `What happened after a Work IQ problem, as shares of the interactions that had one${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit ? `. ${result.repeatLimit}` : ""}`,
             encodings: { y: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
@@ -1995,13 +1999,13 @@ function askedDimension(tool, input, result) {
     const of = (n, whole) => `${pct(n, whole)}% (${n} of ${whole})`;
     if (tool === "wire_eval_patterns") {
         if (!input.retryAsked || result.details || !result.overall) return undefined;
-        const read = key => /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String(result.afterProblems?.[key] ?? ""));
+        const read = key => /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String((result.confirmedAfter ?? result.afterProblems)?.[key] ?? ""));
         const again = read("sameCallLater"), done = read("sameCallCompletedLater");
         if (!again || !done || !Number(again[2])) return null;
         const whole = Number(again[3]), rows = [{ k: "Same tool and operation called again later", count: Number(again[2]) }, { k: "A later call to it completed", count: Number(done[2]) }];
         return bars({ rows, of: whole, category: "After the problem", unit: "interactions with a problem",
-            title: `Called again later in ${of(rows[0].count, whole)} interactions with a problem; a later call completed in ${of(rows[1].count, whole)}`,
-            subtitle: `${input.countAsked ? "Count" : "Percentage"} of interactions with a Work IQ problem followed by another call in the same chat; WIRE records the order, not that a later call was a retry` });
+            title: `${result.confirmedAfter ? "Confirmed matches only: called" : "Called"} again later in ${of(rows[0].count, whole)} interactions with a problem; a later call completed in ${of(rows[1].count, whole)}`,
+            subtitle: `${input.countAsked ? "Count" : "Percentage"} of interactions with a Work IQ problem followed by another call in the same chat; WIRE records the order, not that a later call was a retry${result.repeatLimit ? `. ${result.repeatLimit}` : ""}` });
     }
     if (tool !== "wire_query" || !input.dimension) return undefined;
     if (input.dimension === "fetch") {
