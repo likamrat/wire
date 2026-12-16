@@ -966,8 +966,11 @@ again, that's 50% (1 of 2) of the failed calls but 100% (1 of 1) of the
 affected requests.
 
 For each failed call, WIRE looks for later calls to the same tool and
-operation in the same chat. Only visible calls that started within the
-dates you asked about count. Both chart bars use all the failed calls
+operation in the same chat. Only visible calls count. If your dates are in
+the past, WIRE also looks after them through today, because a call tried
+again days later still counts. The reply then says how many repeats came
+after your dates and how far WIRE read. The failures themselves come only
+from the dates you asked about. Both chart bars use all the failed calls
 you asked about. One shows the share with a later match. The other shows
 the share with a later match that completed. Don't add the two shares.
 

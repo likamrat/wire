@@ -164,6 +164,8 @@ Updating the plugin changes the WIRE agent and skills, not WIRE itself.
 - **If the agent offers a plugin update**, reply "update it" or "yes" as your
   next message to accept. Saying no, asking for instructions or asking
   another question doesn't start the update.
+- **To update it yourself**, ask the agent how. It gives the terminal steps
+  for the installation it found and doesn't start an update.
 - **To request an update**, say "Update the WIRE agent." The agent compares
   your installed plugin with the published version. If a newer version
   is available, choose **Yes, update** or **No**. If the version check fails,
@@ -358,9 +360,11 @@ still collects to narrow the results.
 - **Failures.** In **Where they failed**, a tool's share is its portion of
   all failed calls. Its failure rate is the portion of its own calls that
   failed. A busy tool can account for most failures even with a low failure rate.
-  Look for the exact error or why the text is missing, the code and status,
-  how the other calls went and what to do next. Different errors stay
-  separate even if they share a status.
+  A tool that was used but never failed stays listed as an empty row, such as
+  **workiq-ask 0% (0 of 4): none of its 6 calls failed**.
+  Each failure leads with its operation, status, recorded reason (or why the
+  text is missing) and link, then how the other calls went and what to do
+  next. Different errors stay separate even if they share a status.
 - **Failure times.** Each request has its own times, Work IQ request IDs
   and link. The list gives the prompt excerpt, author, model, effort and
   chat once per request when available. If two calls show the same second
