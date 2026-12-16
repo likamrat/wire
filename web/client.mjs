@@ -131,6 +131,12 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
                 return { ...group, rowIds: kept.map(row => row.id), calls: kept.length, sourceSessionIds: [...new Set(kept.map(row => row.sourceSessionId).filter(Boolean))],
                     interactions: new Set(kept.flatMap(row => row.scenarioIds?.length ? row.scenarioIds : [row.scenarioId])).size };
             }).filter(group => group.calls).sort((a, b) => b.calls - a.calls || b.interactions - a.interactions || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+            // The tools those narrowed calls used, so a tool that never failed keeps its empty row.
+            const refinedToolCalls = new Map();
+            for (const row of facetRows) refinedToolCalls.set(row.tool ?? null, (refinedToolCalls.get(row.tool ?? null) ?? 0) + 1);
+            const failureTools = !base.failureTools ? base.failureTools : base.failureTools
+                .map(item => ({ tool: item.tool, calls: refinedToolCalls.get(item.tool) ?? 0 }))
+                .filter(item => item.calls || failureReasons?.some(group => group.tool === item.tool));
             let parentCalls;
             if (base.layer === "reported-api") {
                 parentCalls = membership ? base.apiCoverage.calls.filter(row => withinLegacy(row) && membership.parentScenarioIds.includes(row.scenarioId))
@@ -150,6 +156,7 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
                 ...(population ? { population: projection.narrowPopulation(base.population, scenarioIds, rows, snapshot.scenarios) } : {}),
                 resultFacet: { ...base.resultFacet, rows: facetRows, totals: projection.summarize(facetRows) },
                 failureReasons,
+                failureTools,
                 // The server's uncounted total doesn't know this refinement, so don't offer it.
                 uncounted: null,
                 apiCoverage: base.layer === "reported-api"
@@ -5507,12 +5514,30 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const group of reasons) toolCalls.set(group.tool, (toolCalls.get(group.tool) ?? 0) + group.calls);
         const firstSeen = [...toolCalls.keys()];
         const tools = [...firstSeen].sort((a, b) => toolCalls.get(b) - toolCalls.get(a) || firstSeen.indexOf(a) - firstSeen.indexOf(b));
+        // Tools these calls used without a failure follow as empty rows, most used first, so "never failed" stays visible.
+        const usedCalls = new Map((workspaceState.analytics.failureTools ?? []).map(item => [item.tool, item.calls]));
+        for (const [tool] of usedCalls) if (!toolCalls.has(tool)) tools.push(tool);
         // Three tools at first, plus the tool of a chosen reason so its selected state stays in view.
         const chosenTool = reasons.find(group => group.id === route.failure)?.tool;
         const listed = figureToolsAll || tools.length <= 3 ? tools
             : [...tools.slice(0, 3), ...(chosenTool !== undefined && !tools.slice(0, 3).includes(chosenTool) ? [chosenTool] : [])];
         for (const tool of listed) {
             const own = reasons.filter(group => group.tool === tool), name = tool ?? "Tool not identified";
+            if (!own.length) {
+                // Nothing to open: the same row without a disclosure, an empty bar and no hover paint.
+                const used = usedCalls.get(tool) ?? 0;
+                const row = el("div", "analyze-figure-row analyze-figure-tool-summary analyze-figure-tool-clear");
+                row.dataset.tool = name;
+                row.setAttribute("role", "group");
+                const spacer = el("span", "analyze-figure-tool-spacer"); spacer.setAttribute("aria-hidden", "true");
+                const label = el("span", "analyze-figure-name"); label.append(el("span", "analyze-figure-label", name));
+                const amount = el("span", "analyze-figure-amount");
+                amount.append(ux.countShare({ count: 0, percentage: "0%" }));
+                row.append(spacer, label, amount, shareBar(0));
+                row.setAttribute("aria-label", `${name}: no failed calls${used ? ` in its ${callsWord(used)}` : ""}`);
+                why.append(row);
+                continue;
+            }
             const item = el("details", "analyze-figure-tool-item");
             item.dataset.tool = name;
             item.open = figureToolsOpen.has(name) || own.some(group => group.id === route.failure);

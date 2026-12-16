@@ -674,6 +674,11 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-tool-summary {justify-content:flex-start}
 .analyze-figure-tool-summary>.analyze-figure-name {flex:1}
 .analyze-figure-tool-summary>.disclosure-icon {flex:none;width:16px;height:16px;margin:0;color:var(--muted);transition:transform 160ms ease-out}
+/* A tool that never failed: the same row, with a blank where the disclosure sits, an empty bar and no hover paint. */
+.analyze-figure-tool-spacer {flex:none;width:16px;height:16px}
+.analyze-figure-tool-clear,.analyze-figure-tool-clear:hover {background:none}
+.analyze-figure-tool-clear .analyze-figure-label {color:var(--muted)}
+.analyze-figure-tool-clear .analyze-figure-bar>span {min-width:0}
 .analyze-figure-tool-item::details-content {block-size:0;overflow:hidden;transition:block-size 180ms ease-out,content-visibility 180ms ease-out allow-discrete}
 .analyze-figure-tool-item[open]::details-content {block-size:auto}
 .analyze-figure-quick {display:grid;grid-template-columns:minmax(0,1fr);padding:0 0 var(--space-sm) calc(16px + var(--space-md))}

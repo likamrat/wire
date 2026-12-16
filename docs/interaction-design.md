@@ -132,6 +132,9 @@ workspace width, never sideways.
   denominator of every share in the figure. A row's disclosure opens a quick
   view in place (a short ease-out, instant with reduced motion) and nothing else
   shows until then.
+  - Tools the same calls used without a failure follow the failed tools as
+    empty rows (**0% (0)**, no bar paint, nothing to open), most used first, so
+    a tool that never failed stays visible instead of disappearing.
   - The quick view lists the tool's reasons, the card's own failure kinds
     (**Throttled**, **Access refused**, **Service error**), each on its own line
     with every code or status its calls recorded beneath it in secondary text

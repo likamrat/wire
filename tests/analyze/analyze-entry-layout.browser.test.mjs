@@ -269,6 +269,29 @@ test("the four figures share one row rhythm and Why calls failed lists each tool
     }
 });
 
+test("Why calls failed keeps a used tool that never failed as an empty row, after the tools that failed", { timeout: 30000 }, async t => {
+    const { page } = await setup(t);
+    const figure = page.locator("#analyzeFigures .analyze-figure-reasons");
+    await expect(figure.locator(".analyze-figure-row").first()).toBeVisible();
+    const toggle = page.locator("#analyzeFigureReasonsToggle");
+    if (await toggle.count()) await toggle.click();
+    const rows = await figure.evaluate(node => [...node.querySelectorAll(".analyze-figure-tool-summary")].map(row => {
+        const bar = row.querySelector(".analyze-figure-bar").firstElementChild;
+        return { tool: row.closest("[data-tool]").dataset.tool, failed: row.classList.contains("analyze-figure-tool-clear") ? 0 : null,
+            amount: row.querySelector(".analyze-figure-amount").textContent.trim(), opens: row.tagName === "SUMMARY",
+            drawn: bar.getBoundingClientRect().width, label: row.getAttribute("aria-label") };
+    }));
+    const clear = rows.filter(row => row.failed === 0);
+    assert.deepEqual(clear.map(row => row.tool).sort(), ["workiq-ask", "workiq-get_schema"], JSON.stringify(rows));
+    assert.ok(rows.findIndex(row => row.failed === 0) > rows.findLastIndex(row => row.failed === null), "tools that failed come first");
+    for (const row of clear) {
+        assert.equal(row.amount, "0% (0)");
+        assert.equal(row.opens, false, "an empty row has nothing to open");
+        assert.equal(row.drawn, 0, "no paint for zero");
+        assert.match(row.label, /: no failed calls in its 1 call$/);
+    }
+});
+
 test("a tool's quick view opens in place with every reason and code uncut, in shares of all failed calls", { timeout: 60000 }, async t => {
     const { page } = await setup(t);
     const item = page.locator("#analyzeFigures .analyze-figure-tool-item").first(), summary = item.locator("summary");
