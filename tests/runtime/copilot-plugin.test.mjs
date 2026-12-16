@@ -3848,9 +3848,9 @@ test("later activity keeps the requested failure population and only offers case
         const [ready, data] = retry.textResultForLlm.split(DATA_MARK);
         const closing = data.split(CLOSING_MARK)[1];
         const [opening, chart] = ready.split("```chart");
-        assert.match(opening, /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*later.*completed/i);
-        assert.match(opening, /first later.*100% \(1 of 1\).*unknown.*1 of 2/is);
-        assert.match(closing, /50% \(2 of 4 failed calls\).*25% \(1 of 4\)/);
+        assert.match(opening, /50% \(2 of 4 failed calls\).*later completion.*25% \(1 of 4\).*completed/is);
+        assert.match(opening, /first matching call.*100% \(1 of 1\).*unknown.*1 of 2/is);
+        assert.match(closing, /50% \(2 of 4 failed calls\).*same tool and operation.*25% \(1 of 4\)/);
         assert.doesNotMatch(closing, /interaction|retry succeeded/);
         assert.match(chart.split("```")[0], /failed calls/);
         assert.equal(new URL(resultData(retry.textResultForLlm).wireView, wire.origin).searchParams.get("result"), "failure");

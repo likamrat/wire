@@ -295,7 +295,7 @@ test("each failed call has its own next outcome within the visible period, even 
         });
         const result = await toolResult("wire_eval_patterns", options, () => source.evalPatterns(options));
         assert.equal(result.resultType, "success");
-        if (result.guided?.afterFailedCalls) {
+        if (result.guided?.afterFailedCalls || result.guided?.retrySummary) {
             const { opening, chartBlock, retryLines, closingSentence } = result.guided;
             const [ready] = result.textResultForLlm.split(DATA_MARK);
             assert.ok(ready.startsWith(ANSWER_LEAD), "a measured follow-up is a ready answer, not case discovery");
@@ -314,19 +314,21 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.match(byRequest.closingSentence, /100% \(1 of 1 interaction\)/);
     assert.deepEqual(chart(byRequest).data.values.map(item => item.n), [100, 100]);
     assert.match(chart(byRequest).field_display_names.n, /interactions with a failed call/);
-    assert.equal(byCall.opening, separate.opening);
+    assert.match(byCall.opening, /50% \(1 of 2 failed calls\)/);
+    assert.equal(byCall.retryLines, undefined);
+    assert.equal(byRequest.retryLines, undefined);
     assert.equal(byCall.chartBlock, separate.chartBlock);
     const ambiguous = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "For failed requests and calls, how often were they retried?"));
     assert.equal(ambiguous.responseType, "clarification");
     assert.match(ambiguous.opening, /each failed call.*each request/i);
     assert.ok(!ambiguous.chartBlock && !ambiguous.closingSentence);
     assert.deepEqual(chart(separate).data.values.map(item => item.n), [50, 50]);
-    assert.match(separate.opening, /50% \(1 of 2 failed calls\).*50% \(1 of 2\).*first later match completed in 100% \(1 of 1\)/is);
+    assert.match(separate.opening, /50% \(1 of 2 failed calls\).*50% \(1 of 2\).*first matching call.*100% \(1 of 1\).*known/is);
     assert.match(separate.closingSentence, /50% \(1 of 2 failed calls\).*50% \(1 of 2\)/);
     const request = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failures did I follow up on?"));
     assert.equal(request.afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
     const repeated = await read([done, second, first]);
-    assert.match(repeated.opening, /100% \(2 of 2 failed calls\).*100% \(2 of 2\).*first later match completed in 50% \(1 of 2\)/is);
+    assert.match(repeated.opening, /100% \(2 of 2 failed calls\).*100% \(2 of 2\).*first matching call.*50% \(1 of 2\).*known/is);
     assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
     assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100]);
     assert.match(chart(repeated).chart_spec.subtitle, /all failed calls.*same chat.*Nov 16 to Dec 15 \(so far\)/i);
@@ -335,10 +337,10 @@ test("each failed call has its own next outcome within the visible period, even 
         row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })];
     const five = await read(rows);
     assert.match(five.opening, /^Nov 16 to Dec 15 \(so far\), Los Angeles time.*40% \(2 of 5 failed calls\)/);
-    assert.match(five.opening, /not necessarily the next.*retr/i);
+    assert.match(five.opening, /isn't necessarily the next.*retr/i);
     assert.doesNotMatch(five.opening + five.retryLines, /were tried again|attempt worked|came next/i);
     assert.match(five.closingSentence, /40% \(2 of 5 failed calls\).*40% \(2 of 5\).*50% \(1 of 2\)/);
-    assert.match(five.opening, /first later match completed in 50% \(1 of 2\).*known/i);
+    assert.match(five.opening, /first matching call.*50% \(1 of 2\) completed.*known/i);
     assert.doesNotMatch(five.chartBlock, /first|50%|20%/i);
     assert.deepEqual(chart(five).data.values.map(row => row.n), [40, 40]);
     const twoRequests = await read(rows, calendarWeek("wire_eval_patterns", { days: 30 }, "Of the requests with a failed call, how many had the same operation called again?"));
@@ -351,10 +353,10 @@ test("each failed call has its own next outcome within the visible period, even 
     const tied = await read([first, second, row("z", 2, "success")]);
     assert.equal(tied.afterFailedCalls.firstCompleted, 0);
     assert.equal(tied.afterFailedCalls.firstFailed, 0);
-    assert.match(tied.opening, /first later match's outcome is unknown/i);
+    assert.match(tied.opening, /unknown:.*first outcome for 100% \(1 of 1\)/i);
     for (const uncertain of [row("u", null, "success"), row("u", 2, "success", null), row("u", 1, "success")]) {
         const mixed = await read([first, uncertain, done]);
-        assert.match(mixed.opening, /100% \(1 of 1 failed call\).*first later match's outcome is unknown/is);
+        assert.match(mixed.opening, /100% \(1 of 1 failed call\).*unknown:.*first outcome for 100% \(1 of 1\)/is);
         assert.doesNotMatch(mixed.chartBlock, /First later match completed/);
         const only = await read([first, uncertain]);
         assert.match(only.closingSentence, /couldn't tell/);
@@ -369,7 +371,7 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.equal(missingStatus.afterFailedCalls.completed, 1);
     const noStatus = await read([first, row("u", 2, "unknown")]);
     assert.doesNotMatch(noStatus.closingSentence, /0% \(0 of 1\).*completed/);
-    assert.match(noStatus.opening, /later completion.*unknown/i);
+    assert.match(noStatus.opening, /later completion.*none confirmed.*unknown:.*later completion for 100% \(1 of 1\)/is);
     assert.doesNotMatch(noStatus.retryLines, /0% \(0 of 1 failed call\).*completion/);
     const historical = await read([first]);
     assert.equal(historical.afterFailedCalls.repeated, 0, "all-retained group totals don't add matches outside this read");
@@ -377,13 +379,54 @@ test("each failed call has its own next outcome within the visible period, even 
     const partial = await read([row("x", 1, "failure", null), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
     assert.match(partial.closingSentence, /at least 50% \(1 of 2 failed calls\).*at least 50% \(1 of 2\)/i);
     assert.deepEqual(chart(partial).data.values.map(item => item.n), [50, 50]);
-    assert.match(partial.opening, /later match is unknown for 50% \(1 of 2\).*later completion is unknown for 50% \(1 of 2\)/i);
+    assert.match(partial.opening, /unknown:.*later match for 50% \(1 of 2\).*later completion for 50% \(1 of 2\)/i);
     const noChat = await read([row("x", 1, "failure", "/items", { sourceSessionId: null })]);
     assert.match(noChat.closingSentence, /couldn't tell/);
     const last = await read([first, second]);
-    assert.match(last.opening, /50% \(1 of 2 failed calls\).*0% \(0 of 2\).*first later match completed in 0% \(0 of 1\)/is);
+    assert.match(last.opening, /50% \(1 of 2 failed calls\).*0% \(0 of 2\).*first matching call.*0% \(0 of 1\).*known/is);
     const requestOnly = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failed requests were tried again?"));
     assert.equal(requestOnly.afterProblems.sameCallLater, "100% (1 of 1 interaction)");
+});
+
+test("later-call frequency shows the measures and underlying failures; diagnosis keeps the records", async () => {
+    const reason = "The equipment register is rebuilding. The service cannot read the current record until indexing completes.";
+    const bookmark = `interaction-bookmark-v2-${"b".repeat(32)}`;
+    const rows = ["failure", "failure", "success", "failure"].map((outcome, i) => ({
+        scenarioId: "desk", sourceSessionId: "warehouse", sourceOrigin: "app", toolCallId: `id${i}`,
+        tool: "workiq-fetch", endpoint: i === 3 ? null : { path: "/register" }, outcome,
+        startedAt: `2026-12-11T10:0${i}:00Z`, promptAuthor: "user",
+        ...(outcome === "failure" && { failureReading: { status: 503, codes: ["RegistryBusy"], message: reason,
+            requestId: `00000000-0000-4000-8000-00000000000${i}` } }),
+    }));
+    const record = { scenarioId: "desk", sourceSessionId: "warehouse", sourceSessionName: "Equipment checks", interactionBookmark: bookmark,
+        userPrompt: { text: "Look up the conveyor inventory.", provenance: "human-authored" },
+        toolCalls: rows.map(({ toolCallId }) => ({ toolCallId })) };
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }),
+        timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) }
+            : url.endsWith("/api/snapshot") ? { revision: 1, scenarios: [record], analytics: { calls: rows } } : {}) });
+    const read = async words => {
+        const input = calendarWeek("wire_eval_patterns", { ...later, tool: "workiq-fetch" }, words, source);
+        const result = await toolResult("wire_eval_patterns", input, () => source.evalPatterns(input));
+        assert.equal(result.resultType, "success");
+        return result.textResultForLlm;
+    };
+    const ask = "How often were failed calls repeated?";
+    const full = await read(ask);
+    const summary = full.split(DATA_MARK)[0].slice(ANSWER_LEAD.length);
+    assert.match(summary, /Dec 9 to Dec 15 \(so far\), Los Angeles time.*at least 66\.7% \(2 of 3 failed calls\)/);
+    assert.match(summary, /later completion.*at least 66\.7% \(2 of 3\)/i);
+    assert.match(summary, /first.*50% \(1 of 2\).*known/i);
+    assert.match(summary, /unknown.*33\.3% \(1 of 3\)/i);
+    assert.match(summary, /underlying failed calls.*http:\/\/wire\.invalid\/analyze\?from=2026-12-09&to=2026-12-15&tool=workiq-fetch&result=failure/);
+    assert.doesNotMatch(full, /RegistryBusy|conveyor inventory|Equipment checks|Work IQ request ID|00000000-0000|Recorded:|read details for the selected/);
+    assert.deepEqual(JSON.parse(summary.split("```chart\n")[1].split("\n```")[0]).data.values.map(row => row.n), [66.7, 66.7]);
+    for (const words of [`${ask} Include the error codes and request IDs.`, "Which failed calls were repeated?", "Was this failed call tried again?"]) {
+        const ready = (await read(words)).split(DATA_MARK)[0];
+        assert.match(ready, /workiq-fetch.*\/register.*HTTP 503/s);
+        assert.ok(ready.includes(reason) && ready.includes("RegistryBusy") && ready.includes("00000000-0000-4000-8000-000000000001"));
+        assert.equal(ready.split(bookmark).length, 2, "one direct link even when several failures came from the same request");
+    }
 });
 
 test("weekly failure counts retain measured zero groups without filling a grid of quiet weeks", async () => {

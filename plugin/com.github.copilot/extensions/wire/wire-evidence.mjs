@@ -143,7 +143,12 @@ export function calendarWeek(name, input, words, evidence) {
     }
     if (name === "wire_eval_patterns" && /\b(?:answers?|responses?|replies)\b/i.test(words ?? "")
         && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
-    if (name === "wire_eval_patterns" && input.retryAsked && !input.followUpAsked && !input.qualityAsked && /\b(requests?|interactions?|prompts?)\b/i.test(words ?? "")) {
+    if (name === "wire_eval_patterns" && input.retryAsked && input.kind === "failed" && !input.followUpAsked && !input.qualityAsked) {
+        const detail = /\b(?:which|list|details?|diagnos\w*|why|reasons?|errors?|status(?:es)?|codes?|ids?|messages?|examples?|breakdown|evals?|cases?|(?:by|per) (?:tool|operation|request))\b/i;
+        const specific = /\b(?:this|that|the|each|every) (?:failed )?(?:workiq-[\w-]+ )?(?:call|failure|request)\b/i;
+        if (!input.details && !input.authors && !detail.test(words) && !specific.test(words)) input = { ...input, retrySummary: true };
+    }
+    if (name === "wire_eval_patterns" && input.retryAsked && !input.followUpAsked && !input.qualityAsked && /\b(requests?(?! ids?\b)|interactions?|prompts?)\b/i.test(words ?? "")) {
         // A request can contain failed calls, and calls can be counted within a request. Use the noun
         // being counted, not the mere presence of either unit in a qualifying clause.
         const unit = /\b(?:how many|which|among|of|per|for each)\s+(?:(?:all|the|these|those|my|your|failed|affected|recorded|work iq|tool)\s+)*(requests?|interactions?|prompts?|calls?|operations?)\b/i.exec(words)?.[1];
@@ -2155,13 +2160,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, retrySummary, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked } = {}) {
             if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
                 opening: "Should I count each failed call, or each request with at least one failed call?" };
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
-            const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, requestRetryAsked,
+            const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, retrySummary, requestRetryAsked,
                 followUpAsked, qualityAsked, origin: snapshot.origin, rows }));
+            const wireView = views.analyze({ ...scope, outcomes: summary.afterFailedCalls || summary.retrySummary ? ["failure"] : ["failure", "unknown", "partial", "transport"] });
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
                 ...(period.to === civilDay(now(), snapshot.context.timeZone) && { openDay: period.to }),
@@ -2169,7 +2175,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...summary,
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
-                wireView: views.analyze({ ...scope, outcomes: summary.afterFailedCalls ? ["failure"] : ["failure", "unknown", "partial", "transport"] }),
+                wireView, ...((summary.retrySummary || summary.afterFailedCalls && kind === "failed" && summary.morePatterns)
+                    && { wireUrl: `${snapshot.origin}${wireView}` }),
             };
         },
 

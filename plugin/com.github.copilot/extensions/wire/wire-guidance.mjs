@@ -409,6 +409,14 @@ export function forAgent(tool, full, input = {}) {
     }
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
+        if (guided.retrySummary) {
+            // The filtered view is the evidence for the denominator, not a list of confirmed repeats.
+            const { responseType, period, filters, afterFailedCalls, afterProblems, confirmedAfter, repeatLimit, opening,
+                chartBlock, chartRequired, hidden, wireView, wireLink, unreadChats, closingSentence, updateNote } = guided;
+            return { responseType, period, filters, afterFailedCalls, afterProblems, confirmedAfter, repeatLimit, answerBlock: opening,
+                chartBlock, chartRequired, hidden, wireView, wireLink, unreadChats, closingSentence, updateNote, reply: REPLY_FIRST,
+                present: "Give only this frequency finding, its limits, supplied chart and evidence link. Don't add a failure list or suggest cases." };
+        }
         const { reply: _reply, problemLine: _line, ...summary } = guided;
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
             present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
@@ -502,7 +510,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead w
     + "A case's severity is its pattern's `severity` exactly as WIRE gives it (a case built from several patterns takes the highest of theirs), with `severityWhy` as the reason; never rate it yourself. Next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
-    + "For calls tried again, give `opening`, its chart and `retryLines`. Confirmed matches are not an exact rate when operations are missing. A later completion proves neither intent nor success on the second attempt. "
+    + "For later calls, keep the opening and supplied chart. Include `retryLines` only for a requested breakdown. Confirmed matches are not an exact rate when operations are missing. A later completion proves neither intent nor success on the second attempt. "
     + "For a question about requests asked again, list `askedAgain` as written, every line (it is all of them, each with what was asked), and say nothing about how WIRE stores or finds them (no \"pattern details\", \"flags\" or field names). "
     + "Call them requests where you wrote again after a problem: WIRE records that a later message followed, not that it repeated the request or that you had to ask again (telling a rewording apart needs the prompt text), so say that once and never call one a retry or a repeat. "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 66.7% (2 of 3) of interactions\"), not its phrase, which would read as a follow-up rate. "
@@ -744,24 +752,30 @@ function callsEndedLine(calls) {
         ...Object.entries(other).filter(([key]) => count(key)).map(([key, words]) => `${share(count(key))} ${words}`), rest && `${share(rest)} with another outcome`].filter(Boolean).join("; ")}`;
 }
 
-function failedCallReading(counts, scope) {
+function failedCallReading(counts, scope, compact) {
     const { failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed } = counts;
     const share = (n, of = failed, unit = "") => `${pct(n, of)}% (${n} of ${of}${unit})`;
     const known = firstCompleted + firstFailed;
+    if (matchUnknown === failed) {
+        const finding = `${scope}: WIRE couldn't tell whether any failed call had a later match.`;
+        const detail = "The chat, operation or timing needed to match calls is missing or unclear.";
+        return { finding, detail, opening: `${finding}\n\n${detail}` };
+    }
+    const match = `${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")}`;
+    const done = `${completionUnknown ? "at least " : ""}${share(completed)}`;
+    const lead = `${scope}: ${match} had a later call to the same tool and operation in that chat`;
+    const eventual = completionUnknown && !completed ? "no later completion was confirmed" : `for ${done} a later match completed`;
     const first = known ? `the first later match completed in ${share(firstCompleted, known)} of the matches with a known first outcome`
         : repeated ? "the first later match's outcome is unknown" : null;
-    const finding = matchUnknown === failed ? `${scope}: WIRE couldn't tell whether any failed call had a later match.`
-        : [`${scope}: ${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")} had a confirmed later match in the same chat`,
-            completionUnknown && !completed ? "no later completion was confirmed" : `for ${completionUnknown ? "at least " : ""}${share(completed)} a later match completed`,
-            first].filter(Boolean).join("; ") + ".";
-    const limits = [
-        matchUnknown && `Whether there was a later match is unknown for ${share(matchUnknown)}.`,
-        completionUnknown && `Whether there was a later completion is unknown for ${share(completionUnknown)}.`,
-        known && repeated > known && `The first outcome is unknown for ${share(repeated - known, repeated)} of the confirmed repeats.`,
-        (matchUnknown || completionUnknown || repeated > known) && "Missing or tied times, missing chat or operation details, or unrecorded outcomes can leave gaps.",
-        "A match is a later visible call to the same tool and operation, not necessarily the next action or an intentional retry. A completed call doesn't prove the requested item succeeded.",
-    ].filter(Boolean);
-    return { finding, detail: limits.join(" ") };
+    const gaps = [matchUnknown && `later match for ${share(matchUnknown)}`, completionUnknown && `later completion for ${share(completionUnknown)}`,
+        repeated > known && `first outcome for ${share(repeated - known, repeated)} of the confirmed matches`].filter(Boolean);
+    const detail = [
+        [completionUnknown && !completed ? "- **Any later completion:** none confirmed." : `- **Any later completion:** ${done} of the failed calls had a match that completed.`,
+            known && `- **First matching call:** ${share(firstCompleted, known)} completed among those with a known outcome.`].filter(Boolean).join("\n"),
+        gaps.length && `**Unknown:** ${gaps.join("; ")}.`,
+        repeated && "A later match isn't necessarily the next action or a deliberate retry. Completion doesn't prove the requested item succeeded.",
+    ].filter(Boolean).join("\n\n");
+    return { finding: [lead, eventual, !compact && first].filter(Boolean).join("; ") + ".", detail, opening: `${lead}.\n\n${detail}` };
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
@@ -1446,8 +1460,8 @@ const guides = {
         const after = { ...result.afterProblems, ...result.confirmedAfter };
         if (result.afterFailedCalls) {
             const scope = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}`;
-            const { finding, detail } = failedCallReading(result.afterFailedCalls, scope);
-            return { finding, reading: { interpretation: detail, alternatives: [] },
+            const { finding, detail, opening } = failedCallReading(result.afterFailedCalls, scope, result.retrySummary);
+            return { finding, opening, reading: { interpretation: detail, alternatives: [] },
                 suggestions: [] };
         }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;
@@ -1461,6 +1475,10 @@ const guides = {
             : input.followUpAsked && after.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with ${population}; WIRE can't tell whether you repeated the request.`
                 + (after.sameCallCompletedLater ? ` WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.` : "")
                 + (result.repeatLimit ? ` ${result.repeatLimit}` : "") : null;
+        if (result.retrySummary && finding) {
+            const dates = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}`;
+            return { finding, opening: `${dates}. ${finding}`, reading: { interpretation: dates, alternatives: [] }, suggestions: [] };
+        }
         return {
             ...(finding && { finding }),
             ...(kindLines && { kindLines }),
@@ -2242,8 +2260,9 @@ function askedDimension(tool, input, result) {
             const { failed, repeated, completed, matchUnknown, completionUnknown } = result.afterFailedCalls;
             if (matchUnknown === failed || completionUnknown === failed) return null;
             const rows = [{ k: "Confirmed later match", count: repeated }, { k: "Confirmed later completion", count: completed }];
-            return bars({ rows, of: failed, category: "Later activity", unit: "failed calls",
-                title: `Confirmed later match for ${of(repeated, failed)} failed calls; confirmed later completion for ${of(completed, failed)}`,
+            const unit = failed === 1 ? "failed call" : "failed calls";
+            return bars({ rows, of: failed, category: "Later activity", unit,
+                title: `Confirmed later match for ${of(repeated, failed)} ${unit}; confirmed later completion for ${of(completed, failed)}`,
                 subtitle: "Overlapping shares of all failed calls; visible starts in the same chat and period, same tool and operation"
                     + (matchUnknown || completionUnknown ? ". Incomplete evidence; confirmed matches only" : "") });
         }
@@ -2817,7 +2836,8 @@ export function guide(tool, input, result) {
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
-    const wireLink = dates ? `[Open ${dates} in WIRE](${result.wireUrl})` : null;
+    const wireLink = !dates ? null : result.retrySummary || result.afterFailedCalls
+        ? allFailedLink(result.wireUrl, "View the underlying failed calls") : `[Open ${dates} in WIRE](${result.wireUrl})`;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
     const out = { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
@@ -2839,7 +2859,7 @@ export function guide(tool, input, result) {
         ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
             ...(extra.finding && { finding: extra.finding, overall: result.problemLine ?? result.overall }),
-            opening: `${extra.finding ?? result.overall} ${extra.reading.interpretation}` }) };
+            opening: extra.opening ?? `${extra.finding ?? result.overall} ${extra.reading.interpretation}` }) };
     if (structured && out.reading) out.reading.rule = "Use the opening or partsReading once as the scope. Do not add a separate preface. Use only recorded operations and services in reproduction steps. Put any offer before the final JSON.";
     if (updateAnswer) out.reply = "Post `answer` verbatim as an ordinary message now, including any commands, with no tool call. Don't run them. Only then close with `closingSentence`.";
     if (typeof out.answerBlock === "string" && extra.reading?.interpretation && !(tool === "wire_query" && result.asked)) out.answerBlock = findingFirst(out.answerBlock, extra.reading.interpretation);

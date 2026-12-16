@@ -328,6 +328,18 @@ function callPatternLine({ failed, repeated, completed, matchUnknown, completion
     ].filter(Boolean).join("; ");
 }
 
+function recordedReasons(pattern) {
+    return pattern.recorded.map(reason => {
+        const { recorded, code, httpStatus, mcpError, requestIds = [] } = reason;
+        const facts = [httpStatus && `HTTP ${httpStatus}`, mcpError && `MCP error ${mcpError}`, code && `code ${code}`,
+            ...(reason.returnedStatuses ?? []).filter(status => status !== httpStatus).map(status => `a returned entry with HTTP ${status}`)]
+            .filter(value => value && value !== pattern.recordedAs && !recorded.includes(value));
+        const ids = requestIds.filter(id => !recorded.includes(id));
+        if (ids.length) facts.push(`Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}`);
+        return [recorded !== pattern.recordedAs && `  - Recorded: "${recorded}"`, facts.length && `  - ${facts.join(" · ")}`].filter(Boolean).join("\n");
+    }).filter(Boolean).join("\n");
+}
+
 // How strongly a pattern supports an eval case, by WIRE's own counts: across interactions and chats or days, more than
 // one call, or a single call. WIRE ranks every pattern this way, so an answer never ranks only the ones it looked at.
 function strength(pattern) {
@@ -454,7 +466,7 @@ const patternInScope = (pattern, { tool, service, kind, qualityAsked, followUpAs
     && matchesKind(pattern, kind);
 
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, retry, requestRetryAsked, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
+export function evalSummary(analysis, { tool, service, kind, details, authors, retry, retrySummary, requestRetryAsked, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
     const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && matchesKind(item, kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
@@ -522,9 +534,10 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const retryEvidence = pattern => pattern.evidence.map(entry => {
         if (!origin || !entry.wireView) return "";
         const key = entry.interactionId;
-        if (requests.has(key)) return ` · same request ${requests.get(key)}${entry.started ? ` at ${entry.started}` : ""}`;
+        const prefix = perCall ? "\n  - " : " · ";
+        if (requests.has(key)) return `${prefix}same request ${requests.get(key)}${entry.started ? ` at ${entry.started}` : ""}`;
         requests.set(key, requests.size + 1);
-        return ` · Request ${requests.get(key)}: ${[entry.started, entry.request].filter(Boolean).join(" · ")} [Open in WIRE](${origin}${entry.wireView})`;
+        return `${prefix}Request ${requests.get(key)}: ${[entry.started, entry.request].filter(Boolean).join(" · ")} [Open in WIRE](${origin}${entry.wireView})`;
     }).join("");
     return {
         ...base, classes,
@@ -547,19 +560,23 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         }),
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
         // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
-        ...(retry && items.length && { retryLines: ranked.filter(pattern => !byPattern || byPattern.has(pattern.id)).slice(0, 8).map(pattern => {
+        ...(retrySummary && items.length && { retrySummary: true }),
+        ...(retry && !retrySummary && items.length && { retryLines: ranked.filter(pattern => !byPattern || byPattern.has(pattern.id)).slice(0, 8).map(pattern => {
+            const label = `${pattern.tool}${byPattern && pattern.operation ? ` ${pattern.operation}` : ""} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when ?? "date unknown"}`;
+            if (byPattern) {
+                const head = `- **${label}**` + (perCall.length > 1 ? `: ${callPatternLine(callTotals(byPattern.get(pattern.id)))}` : "");
+                return [head, recordedReasons(pattern)].filter(Boolean).join("\n") + retryEvidence(pattern);
+            }
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
             const said = pattern.recorded?.[0]?.recorded, recorded = said && said !== pattern.recordedAs && !NO_REASON.has(said) ? said : null;
             const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id));
-            const counts = byPattern && callTotals(byPattern.get(pattern.id));
-            return `- ${pattern.tool}${counts && pattern.operation ? ` ${pattern.operation}` : ""} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
-                + (counts ? callPatternLine(counts)
-                    : pattern.retried?.unresolved ? pattern.afterward
+            return `- ${label}: `
+                + (pattern.retried?.unresolved ? pattern.afterward
                     : !again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
                 + (recorded ? `. Recorded: "${recorded}"` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + retryEvidence(pattern);
-        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : [],
-            [perCall ? "To try again, ask Copilot in the original chat." : "These counts don't distinguish another call in the same request from one in a later request in that chat. To try again, ask Copilot again in that chat."]).join("\n") }),
+        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} more ${ranked.length === 9 ? "pattern" : "patterns"}: ask about one tool or kind to list them.`] : [],
+            [perCall ? "\nTo try again, ask Copilot in the original chat." : "These counts don't distinguish another call in the same request from one in a later request in that chat. To try again, ask Copilot again in that chat."]).join("\n") }),
         // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
         // them, the model and the chat said once above the list when every request shares them.
         // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.

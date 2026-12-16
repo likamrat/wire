@@ -1,6 +1,6 @@
 ---
 name: wire-evals
-description: WIRE Evals. Load when the user wants Work IQ eval cases, eval candidates or test scenarios from their recorded activity, asks which failures, timeouts, unanswered calls or retried requests could become evals, or wants failed interactions turned into generalized test cases another eval system can use. Produces suggested cases in the chat, as JSON and as a Markdown file.
+description: WIRE Evals. Load for how often a failed Work IQ call had a later match or completion, or what happened after a problem in a request. Also for Work IQ eval cases, eval candidates or test scenarios from recorded activity, including failures, timeouts, unanswered calls or repeated requests. Produces suggested cases in the chat, as JSON and as a Markdown file.
 ---
 
 # WIRE Evals
@@ -27,7 +27,9 @@ Call `wire_eval_patterns` once for the period meant (default: the last 30 days).
 | Later messages or activity per request | `afterProblems` counts requests. When operation names are missing, use `confirmedAfter` with `repeatLimit`: confirmed matches only, not an exact rate. Never use a group's history to assign a later outcome to each failed call. |
 | Calls that completed but whose answer looked empty or wrong | kinds `recorded-empty`, `explicit-null` and `zero-results` for empty reads. WIRE can't judge whether an answer was wrong. |
 
-Call the tools silently. Pass `details` with the ids of the patterns you'll build cases from (up to 5) for their times, durations, every recorded error, what happened afterwards and evidence links. When `morePatterns` is present, `kind` or `tool` lists the rest; pattern ids stay the same. Don't use other tools' counts for the same calls.
+For frequency alone, post the ready answer with its dated finding, separate outcomes, gaps, chart when supplied and link to the underlying failed calls. Stop there. A request count is not a failed-call count. Don't add a case list or individual diagnostics. For a specific failure or requested breakdown, keep the exact operation, recorded reason, status, codes, Work IQ request IDs and direct links. If both are requested, put the figures first.
+
+For cases, call the tools silently. Pass `details` with the ids of the patterns you'll build cases from (up to 5) for their times, durations, every recorded error, what happened afterwards and evidence links. When `morePatterns` is present, `kind` or `tool` lists the rest; pattern ids stay the same. Don't use other tools' counts for the same calls.
 ## 2. Pick the candidates
 
 In each pattern, `promptAuthors` counts distinct requests. Several calls can belong to one request. Keep its author unknown when the records disagree.
