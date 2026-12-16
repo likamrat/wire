@@ -378,6 +378,7 @@ export function forAgent(tool, full, input = {}) {
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
+        if (guided.afterFailedCalls) return { ...summary, present: "Give opening, chartBlock when supplied, then retryLines with their evidence links. These counts are per failed call. Pattern severity and follow-up messages describe requests, not the next call. Don't infer intent or a target's outcome." };
         if (!guided.patterns?.length && guided.ranking) return { ...summary,
             present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." };
         return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." };
@@ -678,6 +679,26 @@ function callSequence(calls, includeEntries) {
 
 function endingLines(lines) {
     return lines?.split(/\n(?=- )/).filter(line => /^- (How it (ended|ran)|Who ended it|Copilot chat errors|Copilot warnings|Sub-agents that didn't finish):/.test(line)).join("\n");
+}
+
+function failedCallReading(counts) {
+    const { failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed } = counts;
+    const share = (n, of = failed, unit = "") => `${pct(n, of)}% (${n} of ${of}${unit})`;
+    const known = firstCompleted + firstFailed;
+    const first = known ? `the first later match completed in ${share(firstCompleted, known)} with a known outcome`
+        : repeated ? "the first later match's outcome is unknown" : null;
+    const finding = matchUnknown === failed ? "WIRE couldn't tell whether any failed call had a later match in this period."
+        : [`Within this period, ${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")} had a confirmed later match in the same chat`,
+            completionUnknown && !completed ? "no later completion was confirmed" : `for ${completionUnknown ? "at least " : ""}${share(completed)} a later match completed`,
+            first].filter(Boolean).join("; ") + ".";
+    const limits = [
+        matchUnknown && `Whether there was a later match is unknown for ${share(matchUnknown)}.`,
+        completionUnknown && `Whether there was a later completion is unknown for ${share(completionUnknown)}.`,
+        known && repeated > known && `The first outcome is unknown for ${share(repeated - known, repeated)} of the confirmed repeats.`,
+        (matchUnknown || completionUnknown || repeated > known) && "Missing or tied times, missing chat or operation details, or unrecorded outcomes can leave gaps.",
+        "Matches use visible call starts for the same tool and operation, not proven retries. A completed call doesn't prove the requested item succeeded.",
+    ].filter(Boolean);
+    return { finding, detail: limits.join(" ") };
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
@@ -1358,6 +1379,11 @@ const guides = {
         const kinds = (result.byKind ?? []).filter(entry => entry?.label && entry.phrase);
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
         const after = { ...result.afterProblems, ...result.confirmedAfter };
+        if (result.afterFailedCalls) {
+            const { finding, detail } = failedCallReading(result.afterFailedCalls);
+            return { finding, reading: { interpretation: `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}. ${detail}`, alternatives: [] },
+                suggestions: [] };
+        }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;
         const finding = input.qualityAsked ? ["WIRE can't judge whether an answer was right.", readResults, alternative, "A later message doesn't prove a bad answer."].filter(Boolean).join(" ")
             : input.kind === "empty-or-missing" && readResults ? readResults
@@ -2124,6 +2150,21 @@ function askedDimension(tool, input, result) {
     const of = (n, whole) => `${pct(n, whole)}% (${n} of ${whole})`;
     if (tool === "wire_eval_patterns") {
         if (!input.retryAsked || result.details || !result.overall) return undefined;
+        if (result.afterFailedCalls) {
+            const { failed, repeated, completed, firstCompleted, matchUnknown, completionUnknown, firstFailed } = result.afterFailedCalls;
+            if (!repeated && matchUnknown === failed) return null;
+            const rows = [{ k: "Confirmed later match", count: repeated }];
+            if (completed || !completionUnknown) rows.push({ k: "Confirmed later completion", count: completed });
+            const known = firstCompleted + firstFailed;
+            if (known) rows.push({ k: "First later match completed", count: firstCompleted });
+            if (matchUnknown) rows.push({ k: "Later match unknown", count: matchUnknown });
+            if (completionUnknown) rows.push({ k: "Later completion unknown", count: completionUnknown });
+            if (repeated > known) rows.push({ k: "First outcome unknown after a match", count: repeated - known });
+            return bars({ rows, of: failed, category: "Later activity", unit: "failed calls",
+                title: `Confirmed later match for ${of(repeated, failed)} failed calls${completed || !completionUnknown ? `; confirmed later completion for ${of(completed, failed)}` : ""}`,
+                subtitle: "Overlapping shares of all failed calls; visible starts in the same chat and period, same tool and operation"
+                    + (known ? `. First later match completed in ${of(firstCompleted, known)} with known outcomes` : "") });
+        }
         const read = key => /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String((result.confirmedAfter ?? result.afterProblems)?.[key] ?? ""));
         const again = read("sameCallLater"), done = read("sameCallCompletedLater");
         if (!again || !done || !Number(again[2])) return null;

@@ -130,7 +130,7 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about Copilot's own record of the calls (results saved to a file, how full the chat was, Copilot's failure types, its
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
-    if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b|\b(?:next matching|repeated) calls?\b|\bcalls?\b[^.?!]*\b(?:repeated|ran again|called again)\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
     if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
     if (name === "wire_eval_patterns" && words && !input.kind) {
         const empty = /\bempty (?:read|result|response|answer)s?\b|\bno items\b/i.test(words);
@@ -143,6 +143,8 @@ export function calendarWeek(name, input, words, evidence) {
     }
     if (name === "wire_eval_patterns" && /\b(?:answers?|responses?|replies)\b/i.test(words ?? "")
         && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
+    if (name === "wire_eval_patterns" && input.retryAsked && /\b(requests?|interactions?|prompts?)\b/i.test(words ?? "")
+        && !/\b(calls?|operations?)\b/i.test(words)) input = { ...input, requestRetryAsked: true };
     if (name === "wire_find_failures" && /\b(report|hand[ -]?off|json)\b/i.test(words ?? "")) input = { ...input, reportAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
@@ -2098,17 +2100,19 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, followUpAsked, qualityAsked } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, requestRetryAsked, followUpAsked, qualityAsked } = {}) {
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
+            const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, requestRetryAsked,
+                followUpAsked, qualityAsked, origin: snapshot.origin, rows }));
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
                 ...(period.to === civilDay(now(), snapshot.context.timeZone) && { openDay: period.to }),
                 ...((tool || service || kind) && { filters: { tool: tool ?? null, service: service ?? null, kind: kind ?? null } }),
-                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, followUpAsked, qualityAsked, origin: snapshot.origin, rows })),
+                ...summary,
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
-                wireView: views.analyze({ ...scope, outcomes: ["failure", "unknown", "partial", "transport"] }),
+                wireView: views.analyze({ ...scope, outcomes: summary.afterFailedCalls ? ["failure"] : ["failure", "unknown", "partial", "transport"] }),
             };
         },
 

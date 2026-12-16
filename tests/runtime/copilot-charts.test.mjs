@@ -112,6 +112,96 @@ test("later calls and later completions both use all interactions with a problem
     assert.match(chart_spec.subtitle, /percentage of interactions.*problem.*Nov 16 to Dec 15 \(so far\), Los Angeles time/i);
 });
 
+test("each failed call has its own next outcome within the visible period, even when a request or operation repeats", async () => {
+    const input = calendarWeek("wire_eval_patterns", { days: 30 }, "Which failed calls were repeated, and did the next matching call complete?");
+    const row = (id, minute, outcome, path = "/items", extra = {}) => ({ scenarioId: "a", sourceSessionId: "one", toolCallId: id,
+        tool: "workiq-fetch", endpoint: { path }, startedAt: minute == null ? null : `2026-12-11T10:0${minute}:00Z`, outcome, ...extra });
+    const first = row("x", 1, "failure"), second = row("y", 2, "failure"), done = row("z", 3, "success");
+    const read = async (rows, options = input) => {
+        const records = [...Map.groupBy(rows, call => call.scenarioId)].map(([scenarioId, group]) => ({
+            scenarioId, sourceSessionId: group[0].sourceSessionId,
+            cardVisibilityRef: `card-${scenarioId.repeat(32)}`,
+            toolCalls: group.map(call => ({ toolCallId: call.toolCallId })),
+            failureFacts: { failures: [{ tool: "workiq-fetch", operation: "/items", toolCallIds: ["x", "y"],
+                kind: "service", laterInChat: { calls: 9, completed: 8, repeats: 1 } }] },
+        }));
+        const source = createWireEvidence({
+            findWire: async () => ({ origin: "http://wire.invalid" }),
+            now: () => new Date("2026-12-16T03:00:00Z"), timeContext: () => ({ timeZone, locale: "en-US" }),
+            hiddenCards: () => ({ refs: new Set([`card-${"c".repeat(32)}`]), unknown: false }),
+            fetchImpl: async (url, { body }) => {
+                if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+                if (url.endsWith("/api/session/release")) return Response.json({});
+                assert.ok(url.endsWith("/api/snapshot"));
+                const { filters } = JSON.parse(body);
+                assert.deepEqual([filters.from, filters.to], ["2026-11-16", "2026-12-15"]);
+                return Response.json({ revision: 1, scenarios: records, analytics: { calls: rows } });
+            },
+        });
+        const result = await toolResult("wire_eval_patterns", options, () => source.evalPatterns(options));
+        assert.equal(result.resultType, "success");
+        return resultData(result.textResultForLlm);
+    };
+    const shared = [row("y", 2, "failure", "/other"), done, first];
+    const separate = await read(shared);
+    const chart = answer => JSON.parse(answer.chartBlock.split("\n")[1]);
+    assert.deepEqual(chart(separate).data.values.map(item => item.n), [50, 50, 50]);
+    assert.match(separate.opening, /50% \(1 of 2 failed calls\).*50% \(1 of 2\).*first later match completed in 100% \(1 of 1\)/is);
+    assert.match(separate.closingSentence, /50% \(1 of 2 failed calls\).*50% \(1 of 2\)/);
+    const request = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failures did I follow up on?"));
+    assert.equal(request.afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
+    const repeated = await read([done, second, first]);
+    assert.match(repeated.opening, /100% \(2 of 2 failed calls\).*100% \(2 of 2\).*first later match completed in 50% \(1 of 2\)/is);
+    assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
+    assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100, 50]);
+    assert.match(chart(repeated).chart_spec.subtitle, /all failed calls.*same chat.*Nov 16 to Dec 15 \(so far\)/i);
+    assert.match(repeated.retryLines, /\/items.*100% \(2 of 2 failed calls\)/);
+    const five = await read([first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
+        row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })]);
+    assert.match(five.closingSentence, /40% \(2 of 5 failed calls\).*40% \(2 of 5\).*50% \(1 of 2\)/);
+    assert.match(chart(five).chart_spec.subtitle, /first.*50% \(1 of 2\).*known/i);
+    assert.deepEqual(chart(five).data.values.map(row => row.n), [40, 40, 20]);
+    const none = await read([first, row("x", 4, "success", "/items", { scenarioId: "b", sourceSessionId: "two" }),
+        row("x", 2, "success", "/items", { scenarioId: "c" })]);
+    assert.equal(none.afterFailedCalls.repeated, 0, "neither hidden rows nor a different chat can supply the next call");
+    assert.equal(none.hidden.some, true);
+    const tied = await read([first, second, row("z", 2, "success")]);
+    assert.equal(tied.afterFailedCalls.firstCompleted, 0);
+    assert.equal(tied.afterFailedCalls.firstFailed, 0);
+    assert.match(tied.opening, /first later match's outcome is unknown/i);
+    for (const uncertain of [row("u", null, "success"), row("u", 2, "success", null), row("u", 1, "success")]) {
+        const mixed = await read([first, uncertain, done]);
+        assert.match(mixed.opening, /100% \(1 of 1 failed call\).*first later match's outcome is unknown/is);
+        assert.doesNotMatch(mixed.chartBlock, /First later match completed/);
+        const only = await read([first, uncertain]);
+        assert.match(only.closingSentence, /couldn't tell/);
+        assert.ok(!only.chartBlock);
+        assert.doesNotMatch(only.retryLines, /0% \(0 of 1 failed call\)/);
+    }
+    const batch = await read([first, row("x", 2, "success", null, { scenarioId: "b", targets: [{ path: "/items" }] })]);
+    assert.equal(batch.afterFailedCalls.firstCompleted, 1);
+    assert.match(batch.opening, /doesn't prove.*item succeeded/);
+    const missingStatus = await read([first, row("u", 2, "unknown"), done]);
+    assert.match(missingStatus.closingSentence, /first later match's outcome is unknown/i);
+    assert.equal(missingStatus.afterFailedCalls.completed, 1);
+    const noStatus = await read([first, row("u", 2, "unknown")]);
+    assert.doesNotMatch(noStatus.closingSentence, /0% \(0 of 1\).*completed/);
+    assert.match(noStatus.opening, /later completion.*unknown/i);
+    assert.doesNotMatch(noStatus.retryLines, /0% \(0 of 1 failed call\).*completion/);
+    const historical = await read([first]);
+    assert.equal(historical.afterFailedCalls.repeated, 0, "all-retained group totals don't add matches outside this read");
+    assert.doesNotMatch(historical.retryLines, /later call completed/);
+    const partial = await read([row("x", 1, "failure", null), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
+    assert.match(partial.closingSentence, /at least 50% \(1 of 2 failed calls\).*at least 50% \(1 of 2\)/i);
+    assert.deepEqual(chart(partial).data.values.filter(item => /unknown/.test(item.k)).map(item => item.n), [50, 50]);
+    const noChat = await read([row("x", 1, "failure", "/items", { sourceSessionId: null })]);
+    assert.match(noChat.closingSentence, /couldn't tell/);
+    const last = await read([first, second]);
+    assert.match(last.opening, /50% \(1 of 2 failed calls\).*0% \(0 of 2\).*first later match completed in 0% \(0 of 1\)/is);
+    const requestOnly = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failed requests were tried again?"));
+    assert.equal(requestOnly.afterProblems.sameCallLater, "100% (1 of 1 interaction)");
+});
+
 test("weekly activity by source keeps successful-only sources and quiet weeks, unlike a failure split", async () => {
     const split = { days: 30, splitBy: "source", bucket: "week" };
     const input = calendarWeek("wire_trends", split, "Break all my calls down by source each week.");

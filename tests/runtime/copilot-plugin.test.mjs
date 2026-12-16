@@ -3743,8 +3743,13 @@ test("later activity keeps the requested failure population and only offers case
         assert.equal(broad.afterProblems.sameCallCompletedLater, "20% (1 of 5 interactions)");
         const failures = read("After failures, was the same call tried again?");
         const retry = await toolResult("wire_eval_patterns", failures, () => wire.evidence.evalPatterns(failures));
-        assert.match(retry.guided.opening, /33.3% \(1 of 3 interactions\).*failed call/);
-        assert.match(retry.guided.chartBlock, /failed call/);
+        const reply = JSON.parse(retry.textResultForLlm);
+        assert.match(reply.opening, /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*later.*completed/i);
+        assert.match(reply.opening, /first later.*100% \(1 of 1\).*unknown.*1 of 2/is);
+        assert.match(reply.closingSentence, /50% \(2 of 4 failed calls\).*25% \(1 of 4\)/);
+        assert.doesNotMatch(reply.closingSentence, /interaction|retry succeeded/);
+        assert.match(reply.chartBlock, /failed calls/);
+        assert.equal(new URL(reply.wireView, wire.origin).searchParams.get("result"), "failure");
         const timeouts = await wire.evidence.evalPatterns({ days: 7, kind: "timeout" });
         assert.deepEqual(retry.guided.patterns.map(row => row.id), timeouts.patterns.map(row => row.id));
         const follow = read("Which failures did I follow up on? Suggest test cases.");

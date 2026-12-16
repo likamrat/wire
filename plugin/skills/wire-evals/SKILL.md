@@ -23,7 +23,8 @@ Call `wire_eval_patterns` once for the period meant (default: the last 30 days).
 | Timeouts, including replies too long or slow for the MCP connection (for example MCP error 1004 "Work IQ took too long to respond", or -32001) | kind `timeout` (and `unavailable` when the connector proxy was unavailable), with `mcpErrors` |
 | Calls with no recorded result | kind `no-result` |
 | Partial or undelivered calls | kinds `partial` and `transport` |
-| Later messages or calls after a problem | `afterProblems` counts requests, not calls. When operation names are missing, use `confirmedAfter` with `repeatLimit`: confirmed matches only, not an exact rate. A later completion needn't be the second call or an intentional retry. |
+| What happened after each failed call | `afterFailedCalls` counts individual failures. Use the opening and chart as given. Match visible calls to the same tool and operation in that chat within the dates asked. Distinguish any later completion from the first later match. Give the latter's completion rate only among known first outcomes, with any gaps. A call completing doesn't prove an intentional retry or that a particular item succeeded. |
+| Later messages or activity per request | `afterProblems` counts requests. When operation names are missing, use `confirmedAfter` with `repeatLimit`: confirmed matches only, not an exact rate. Never use a group's history to assign a later outcome to each failed call. |
 | Calls that completed but whose answer looked empty or wrong | kinds `recorded-empty`, `explicit-null` and `zero-results` for empty reads. WIRE can't judge whether an answer was wrong. |
 
 Call the tools silently. Pass `details` with the ids of the patterns you'll build cases from (up to 5) for their times, durations, every recorded error, what happened afterwards and evidence links. When `morePatterns` is present, `kind` or `tool` lists the rest; pattern ids stay the same. Don't use other tools' counts for the same calls.
