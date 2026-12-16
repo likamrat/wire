@@ -8182,7 +8182,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (Number.isSafeInteger(ordinal)) {
                     const jump = button(results.callLabel(ordinal), () => {
                         const target = item.parentElement?.querySelector(`[data-tool-call-id="${CSS.escape(pattern.repeat.of)}"] .reader-call-toggle`);
-                        target?.scrollIntoView({ block: "nearest" }); target?.focus();
+                        target?.scrollIntoView({ block: "nearest" });
+                        ux.restoreFocus(target);
                     }, "reader-fetch-earlier");
                     lead.append(jump, " · ");
                 }

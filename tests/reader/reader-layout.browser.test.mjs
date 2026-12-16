@@ -442,6 +442,48 @@ for (const frontend of [undefined, "react"]) test(`compare calls keeps each entr
     await expect(page.locator("#contextSidebarBody")).toHaveJSProperty("scrollTop", position);
 });
 
+test("Follows leaves the earlier call's saved result readable without opening tool help", async t => {
+    const record = readerRecord();
+    record.userPrompt.text = "Check the calendar again after a large response.";
+    record.toolCalls = ["/me/calendarView", "/me/messages", "/me/calendarView"].map((path, i) => ({
+        ...record.toolCalls[0], toolCallId: `check-${i + 1}`, startEventId: `start-${i}`, completionEventId: `end-${i}`,
+        requestArgs: { entityUrls: [path] }, requestedApiPath: path,
+        startedAt: `2026-09-30T12:00:0${i * 2 + 2}.000Z`, completedAt: `2026-09-30T12:00:0${i * 2 + 3}.000Z`,
+    }));
+    record.toolCalls[0].nextPage = { version: 1, status: "unavailable", reason: "saved-to-file" };
+    record.toolCalls[0].copilotFacts = { version: 1, status: "recorded", savedToFile: { originalBytes: 204800 }, largeResultLimitBytes: 20480 };
+    const { page } = await setup(t, [record], { frontend: "bundled" });
+    const reader = page.locator("#requestContent"), tip = page.getByRole("tooltip");
+    const row = reader.locator('[data-tool-call-id="check-1"]'), call = row.locator(".reader-call-toggle");
+    const jump = reader.locator('[data-tool-call-id="check-3"]').getByRole("button", { name: "Call #1", exact: true });
+    await page.mouse.move(1, 1);
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 980 });
+        await readerSettled(page);
+        if (width === 1440) await jump.press("Enter");
+        else {
+            await expect(call).toBeFocused();
+            assert.equal(await tip.count(), 0, "Resizing the reader must not open tool help");
+            await jump.click();
+        }
+        await expect(call).toBeFocused();
+        await expect(row.locator(".reader-large-result")).toBeInViewport({ ratio: 1 });
+        assert.ok(await call.evaluate(node => node.getBoundingClientRect().top >=
+            node.closest(".reader-section").querySelector("h2").getBoundingClientRect().bottom));
+        assert.equal(await tip.count(), 0, "The tool description must not cover the earlier result");
+        await readerShot(page, `follows-arrival-${width}`);
+    }
+    await call.hover();
+    await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(call).toBeFocused();
+    await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+});
+
 for (const frontend of [undefined, "react"]) test(`Result lands on the failed call without opening its purpose tooltip (${frontend ?? "standalone"})`, async t => {
     const record = readerRecord();
     const completed = { ...record.toolCalls[0], toolCallId: "files", startEventId: "files-start", requestArgs: { entityUrls: ["/me/drive/root/children"] },
