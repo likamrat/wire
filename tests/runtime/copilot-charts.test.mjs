@@ -332,13 +332,13 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
     assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100]);
     assert.match(chart(repeated).chart_spec.subtitle, /all failed calls.*same chat.*Nov 16 to Dec 15 \(so far\)/i);
-    assert.match(repeated.retryLines, /\/items.*100% \(2 of 2 failed calls\)/);
+    assert.match(repeated.retryLines, /\/items.*100% \(2 of 2 failed calls\)/s);
     const rows = [first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
         row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })];
     const five = await read(rows);
     assert.match(five.opening, /^Nov 16 to Dec 15 \(so far\), Los Angeles time.*40% \(2 of 5 failed calls\)/);
-    assert.match(five.opening, /isn't necessarily the next.*retr/i);
-    assert.doesNotMatch(five.opening + five.retryLines, /were tried again|attempt worked|came next/i);
+    assert.match(five.opening, /isn't necessarily the next thing.*deliberate/i);
+    assert.doesNotMatch(five.opening + five.retryLines, /attempt worked|came next|retry succeeded/i);
     assert.match(five.closingSentence, /40% \(2 of 5 failed calls\).*40% \(2 of 5\).*50% \(1 of 2\)/);
     assert.match(five.opening, /first matching call.*50% \(1 of 2\) completed.*known/i);
     assert.doesNotMatch(five.chartBlock, /first|50%|20%/i);
@@ -425,20 +425,21 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
         const ready = (await read(words)).split(DATA_MARK)[0];
         assert.match(ready, /workiq-fetch.*\/register.*HTTP 503/s);
         assert.ok(ready.includes(reason) && ready.includes("RegistryBusy") && ready.includes("00000000-0000-4000-8000-000000000001"));
-        assert.equal(ready.split(bookmark).length, 2, "one direct link even when several failures came from the same request");
+        assert.equal(ready.split(bookmark).length - 1, 2, "each failure group keeps its own link to the request");
+        assert.equal(ready.split("Look up the conveyor inventory.").length - 1, 1, "and the request itself is described once");
         assert.match(ready, /```chart.*100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2 known outcomes\)/s);
-        assert.match(ready, /couldn't tell whether.*same operation/i);
+        assert.match(ready, /can't tell whether it was tried again/i);
         assert.doesNotMatch(ready, /[01] of 1 failed call\b/);
     }
     rows[1].failureReading.status = 502;
     const mixed = (await read(`${ask} Show the errors for each call.`)).split(DATA_MARK)[0];
-    assert.match(mixed, /HTTP 503.*first later match failed\. A later match completed\./i);
-    assert.match(mixed, /HTTP 502.*first later match completed/i);
+    assert.match(mixed, /HTTP 503.*first repeat failed, and a later repeat completed\./is);
+    assert.match(mixed, /HTTP 502.*Tried again, and the first repeat completed/is);
     rows.splice(1, 1);
     rows.pop();
     const question = "Was the failed workiq-fetch call tried again? Give the reason and support ID.";
     const incident = (await read(question)).split(DATA_MARK)[0];
-    assert.match(incident, /workiq-fetch.*\/register.*HTTP 503.*The equipment register.*first later match completed/is);
+    assert.match(incident, /\n\*\*Tried again, and the first repeat completed\.\*\*.*What failed:\*\* workiq-fetch.*\/register.*HTTP 503.*The equipment register/is);
     assert.ok(incident.includes("RegistryBusy") && incident.includes("00000000-0000-4000-8000-000000000000"));
     assert.match(incident, /original Copilot chat.*conveyor inventory.*Open in WIRE/s);
     assert.doesNotMatch(incident, /```chart|%|1 of 1|was retried/);
@@ -448,11 +449,11 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
         assert.match(measured, /100% \(1 of 1 failed call\).*```chart.*RegistryBusy/s);
     }
     rows[1].outcome = "unknown";
-    assert.match((await read(question)).split(DATA_MARK)[0], /later match.*outcome is unknown/i);
+    assert.match((await read(question)).split(DATA_MARK)[0], /Tried again; the first repeat's outcome wasn't recorded/i);
     rows.pop();
-    assert.match((await read(question)).split(DATA_MARK)[0], /no later match was recorded/i);
+    assert.match((await read(question)).split(DATA_MARK)[0], /Not tried again: WIRE recorded no later call/i);
     rows[0].endpoint = null;
-    assert.match((await read(question)).split(DATA_MARK)[0], /couldn't tell whether.*same operation/i);
+    assert.match((await read(question)).split(DATA_MARK)[0], /can't tell whether it was tried again/i);
 });
 
 test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {
@@ -507,6 +508,30 @@ test("weekly failure counts retain measured zero groups without filling a grid o
         assert.deepEqual(split.data.values.filter(row => row.k === b.label), [{ k: b.label, s: "Other", n: 0 }]);
         assert.match(split.chart_spec.subtitle, /no calls/i);
     }
+});
+
+test("a weekly follow-up keeps the measure of the answer it follows, not an earlier turn's", () => {
+    const dates = { from: "2026-11-16", to: "2026-12-15" };
+    const side = origins => ({ period: { ...dates, timeZone }, filters: { origins } });
+    const weekly = { ...dates, splitBy: "source", bucket: "week", splitMeasure: "successRate" };
+    const run = (guard, name, input) => guard.withPriorMeasure(name, guard.withSourceCoverage(name, calendarWeek(name, askedAbout(name, input), guard.words())));
+    const after = (coverage, words) => {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "How did my calls in the Copilot app compare with the command line?" });
+        run(guard, "wire_compare", { a: { ...dates, filters: { origins: ["app"] } }, b: { ...dates, filters: { origins: ["cli-windows", "cli-wsl"] } } });
+        guard.toolResult(JSON.stringify({ a: side(["app"]), b: side(["cli-windows", "cli-wsl"]) }), "wire_compare");
+        if (coverage) {
+            guard.userMessage({ content: "Do those groups account for all my calls over those dates?" });
+            assert.ok(run(guard, "wire_query", dates).sourceCoverage, "the history check is the answer before the weekly turn");
+        }
+        guard.userMessage({ content: words });
+        return run(guard, "wire_trends", weekly);
+    };
+    const same = "Can you show those same dates week by week, split by where I used Copilot?";
+    assert.deepEqual([after(true, same).splitMeasure, after(true, same).countsAsked], ["calls", true]);
+    assert.equal(after(false, same).splitMeasure, "successRate", "right after a comparison of success, the weekly split keeps success");
+    assert.equal(after(true, "Can you show those same dates week by week as success rates, split by source?").splitMeasure, "successRate");
+    assert.equal(after(true, "Show week by week, split by where I used Copilot.").splitMeasure, "successRate", "a new question without a pointer back is left as asked");
 });
 
 test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {

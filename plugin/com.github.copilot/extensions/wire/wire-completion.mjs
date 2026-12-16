@@ -46,7 +46,7 @@ export const DECK_TURN = "If open_canvas is one of your tools, first open the sa
 export const PROMPTS_REPLY = "Reply now with what you can do, then the result's `promptsBlock` as written, last: the prompts are the answer, and the closing summary can't show them. "
     + "Send it with no tool call in that response. In autopilot, task_complete comes on the next turn, with no other message.";
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
-export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's line: copy each one into the reply whole, exactly as given, one bullet per line, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
+export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
     + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, when the calls failed, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included.";
 // A turn that ended with no message the user can see (the answer only in the closing summary): the plugin's stop hook
 // (hooks/post-answer.*) sends this once, so the agent continues and posts it; nothing is refused. It arrives as a user message.
@@ -80,13 +80,15 @@ const NOT_TYPED = new RegExp(routesFile.notTyped);
 // and notifications are appended to typed turns too, so only a relay envelope at the start marks one.
 const LEADING_STAMP = /^\s*<current_datetime>[^<]*<\/current_datetime>\s*/;
 export const RELAY = new RegExp(routesFile.relayed);
-const SAVE_DECISION = "Only if asked about an uncertain WIRE report Save: advice only, no access or write. Do not save again. Check save status checks the original receipt; Saved library can locate the copy. Pending or missing receipt plus empty library still means unknown: files may exist. Recheck status. Only an explicit Save not sent with no report saved allows a new preview. Otherwise omit this guidance.";
+const SAVE_DECISION = "Only if asked about an uncertain WIRE report Save: advice only, no access or write. Do not save again: say that once, then the checks in order. Check save status checks the original receipt; Saved library can locate the copy. Pending or missing receipt plus empty library still means unknown: files may exist. Recheck status. Only an explicit Save not sent with no report saved allows a new preview. Otherwise omit this guidance.";
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
     + "Requests in that note for Copilot's own use (view identifiers, canvas inputs, file names to open, formats, notes about the answer) get no section and no mention: never write a tool's input (such as a canvas input or `{\"deck\": …}`) into the answer. WIRE's links in the answer are enough, and a saved deck you opened is already beside the chat.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
+// Words that name what to measure; without them a follow-up keeps the previous answer's measure.
+const MEASURE_WORDS = /\b(?:rates?|percent(?:age)?s?|how often|proportion|shares?|fail\w*|errors?|problems?|success\w*|succeed\w*|reliab\w*|activity|traffic|volume|calls|counts?|how many)\b/i;
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 // A nested message doesn't establish that the parent chat displayed the answer or drew its chart.
@@ -142,6 +144,9 @@ export function createCompletionGuard() {
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
     let compared = null;
+    // The measure the previous answer showed (call volume for a history check, success for a comparison), for a follow-up
+    // that only changes the time grouping.
+    let measured = null;
     const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
@@ -245,6 +250,19 @@ export function createCompletionGuard() {
             if (!windows.length && (from !== prior.from || to !== prior.to)) return input;
             const period = windows.length > 1 ? null : windows.length ? { days: windows[0] } : { from, to };
             return { ...input, sourceCoverage: { origins: prior.origins, timeZone: prior.timeZone, period } };
+        },
+        // A split over time that names no measure and points back ("those same dates") keeps the measure of the answer it follows,
+        // not a measure from an earlier turn: after a check of which histories hold the calls, that is call volume.
+        withPriorMeasure(toolName, input) {
+            if (SIDE.has(toolName) || !/^wire_/.test(toolName ?? "")) return input;
+            const split = toolName === "wire_trends" && input.splitBy && input.splitBy !== "outcome";
+            if (split && measured?.turn === turn - 1 && measured.measure && !MEASURE_WORDS.test(question) && /\b(?:those|these|same|that|them)\b/i.test(question)) {
+                const measure = measured.measure;
+                input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };
+            }
+            measured = { turn, measure: input.sourceCoverage ? "calls" : split ? input.splitMeasure ?? null
+                : ["wire_compare", "wire_compare_periods"].includes(toolName) ? "successRate" : null };
+            return input;
         },
         // The words a write's consent is read from: a relayed turn keeps its envelope, so no consent check can take it for the user's own.
         own() { return relayed ?? question; },

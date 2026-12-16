@@ -225,7 +225,7 @@ function tool(definition) {
             const supporting = completion.supporting(definition.name);
             const words = completion.words() || await questionFrom(session, completion);
             input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, askedAbout(definition.name, input ?? {}), words, evidence), words), words);
-            input = completion.withSourceCoverage(definition.name, input);
+            input = completion.withPriorMeasure(definition.name, completion.withSourceCoverage(definition.name, input));
             // Read after the answer is ready, waiting briefly for a check still running, so the first answer carries it.
             const note = NO_NOTICE.has(definition.name) || supporting ? null : () => versionNotice.settled(NOTICE_WAIT_MS);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}), { note });

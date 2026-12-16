@@ -18,4 +18,10 @@ Rules for you:
 
 ## If report Save is unconfirmed
 
-**Do not save again while the outcome is unknown.** Choose **Check save status** beside the warning if available. It checks the original save receipt. Look for the copy in **Saved library** rather than saving again. If the receipt is pending or missing, WIRE may already have written the files even if the library is empty. Check the status again later. **Save not sent** is different. If WIRE explicitly says no report was saved, read the current activity and prepare a new preview.
+Don't save again while the outcome is unknown. Instead:
+
+1. Choose **Check save status** beside the warning, if it's there. It checks the original save receipt.
+2. Look for the copy in **Saved library**.
+3. If the receipt is pending or missing, WIRE may already have written the files, even when the library is empty. Check the status again later.
+
+**Save not sent** is different: only when WIRE explicitly says no report was saved, read the current activity and prepare a new preview.

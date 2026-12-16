@@ -1307,8 +1307,8 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.deepEqual(searched.sections, [{ heading: "**Recorded actions (1 match)**",
         lines: ["- workiq-ask · Sep 8, 9:48 AM · in the content · \"…Work IQ took too long to respond\" · [Open in WIRE](http://127.0.0.1:4000/request?record=y)"] }]);
     // Each failure reaches the agent as one ready line holding its error, what was asked and by whom, its step and link.
-    assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" (no HTTP status or Work IQ request ID recorded) · Request: \"Find the notes\" · written by you · "
-        + "What you can do: Ask again in the original Copilot chat; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
+    assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" (no HTTP status or Work IQ request ID recorded) [Open in WIRE](http://127.0.0.1:4000/request?record=x)\n"
+        + "  - What you can do: Ask again in the original Copilot chat; if it fails again, report it with the card's link.\n  - Request: \"Find the notes\" · written by you" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
     // Every group, the fourth too, is a full line with what was asked; a group past the parts (none here) would keep its own error.
     const http404 = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
@@ -1316,10 +1316,10 @@ test("results whose ready text would be the whole answer send the agent parts to
         .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, request: `"Prompt ${index}" · written by you · model GPT-6.1 Sol · "Chat ${index}" chat`, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
     const sentFour = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => four)).textResultForLlm);
     assert.equal(sentFour.parts.length, 4);
-    assert.ok(sentFour.parts.every(part => / · 25% \(1 of 4\) of failures · /.test(part.line)), "each group's share travels in its own line");
+    assert.ok(sentFour.parts.every(part => /\n  - 25% \(1 of 4\) of failures$/.test(part.line)), "each group's share travels in its own line, after its reason");
     const { PARTS_WHOLE: whole } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     assert.match(whole, /its `whereLine`, the share of failures by tool, written whole above them/);
-    assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)$/);
+    assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n.*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat/s);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
     // A failure of no known kind is retried in Copilot, never "in WIRE", which only shows what was recorded.
     const unknownKind = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[0], kind: "unknown", message: "Recorded error code BadRequest." }] });
@@ -1351,7 +1351,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(paged.say.phrases.Other, "50% (2 of 4 failed Work IQ tool calls)");
     // A recorded code a message doesn't name is printed with it, never dropped (Copilot's generic "failure" marker isn't a code).
     const coded = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], codes: ["InternalError", "failure"], message: "The retrieval request could not be completed." }] });
-    assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." \(no HTTP status or Work IQ request ID recorded\) · /,
+    assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." \(no HTTP status or Work IQ request ID recorded\) \[Open in WIRE\]/,
         "what WIRE didn't record is said once, in the line");
     assert.doesNotMatch(coded.parts[0].line.split("What you can do:")[1], /request ID|HTTP status/, "and not again in the step");
     // A status or request ID any call recorded is never said to be missing.
@@ -1390,7 +1390,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     // Groups WIRE gave in brief get the same complete line (kind, error, request, step, link), under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...four, groups: four.groups.slice(0, 3),
         otherGroups: [{ tool: "workiq-search_paths", kind: "delivery", kindTitle: "Not delivered to Work IQ", when: "Dec 3", count: 1, recorded: http404, request: "\"Prompt 3\" · written by an agent · model GPT-6 Astra", evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
-    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- \*\*workiq-search_paths, Dec 3\*\* · 25% \(1 of 4\) of failures · Not delivered to Work IQ · Recorded: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \(no Work IQ request ID recorded\) · Request: "Prompt 3" · written by an agent · model GPT-6 Astra · What you can do: Ask again in the original Copilot chat; if it keeps failing, reconnect Work IQ in Copilot\. \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
+    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- \*\*workiq-search_paths, Dec 3\*\* · Not delivered to Work IQ · Recorded: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \(no Work IQ request ID recorded\) \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n  - What you can do: Ask again in the original Copilot chat; if it keeps failing, reconnect Work IQ in Copilot\.\n  - Request: "Prompt 3" · written by an agent · model GPT-6 Astra\n  - 25% \(1 of 4\) of failures\n\n\[All 4 failure groups in WIRE\]/);
     assert.deepEqual(resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => ({ ...four, groups: four.groups.slice(0, 3),
         otherGroups: [{ tool: "workiq-search_paths", when: "Dec 3", count: 1, recorded: http404 }] }))).textResultForLlm).otherGroups, undefined, "the smaller groups reach the agent once, as ready lines");
     assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?/);
@@ -2426,11 +2426,11 @@ test("failure advice keeps each recorded escalation beside its own link and dist
         ],
     }));
     const [read, list, sync] = resultData(result.textResultForLlm).parts.map(part => part.line);
-    assert.match(read, /returned entry with HTTP 404.*no call HTTP status recorded.*What you can do: Contact support.*abc-7.*record=r/);
+    assert.match(read, /returned entry with HTTP 404.*no call HTTP status recorded.*record=r.*What you can do: Contact support.*abc-7/s);
     assert.doesNotMatch(read, /if it fails|ask again/i);
-    assert.match(list, /HTTP 403.*Check that you can open the item yourself.*if you should have access, report it.*record=l/);
+    assert.match(list, /HTTP 403.*record=l.*Check that you can open the item yourself.*if you should have access, report it/s);
     assert.doesNotMatch(list, /abc-7|no call HTTP status/);
-    assert.match(sync, /original Copilot chat.*smaller questions.*record=s/);
+    assert.match(sync, /record=s.*original Copilot chat.*smaller questions/s);
 });
 
 test("an update verdict gets an ordinary reply and a shorter closing, not two copies of the receipt", async () => {
@@ -2872,20 +2872,20 @@ test("the completion check never refuses and never appends: a summary stays one 
         calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
     assert.ok(once.parts[0].line.includes(`WIRE's history: ${history}`), once.parts[0].line);
     assert.match(once.parts[0].line, /Later in this chat \(same tool and operation\): WIRE kept no later workiq-ask call\./);
-    assert.ok(once.parts[0].line.includes(" · The other workiq-ask call in this request completed. · "), "whether the request's other calls worked stays with the failure");
+    assert.ok(once.parts[0].line.includes("The other workiq-ask call in this request completed."), "whether the request's other calls worked stays with the failure");
     // The request's share of calls that completed is one of WIRE's lines about it, so it rides in the failure line too, once.
     const done = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
         failureFacts: { failures: [{ toolCallIds: ["c-1"], tool: "workiq-ask", kind: "service", message: "Internal error." }],
             shown: { completion: "Tool calls completed in this request: 66.7% (2 of 3).", failures: [{ toolCallIds: ["c-1"], sentences: ["Both other workiq-ask calls in this request completed."] }] } },
         calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
-    assert.ok(done.parts[0].line.includes(" · Tool calls completed in this request: 66.7% (2 of 3). Both other workiq-ask calls in this request completed. · "), done.parts[0].line);
+    assert.ok(done.parts[0].line.includes("Tool calls completed in this request: 66.7% (2 of 3). Both other workiq-ask calls in this request completed."), done.parts[0].line);
     assert.ok(done.mustContain.includes("Tool calls completed in this request: 66.7% (2 of 3)"));
     // The time the calls failed is said, and is the time support needs; the request's own time is when it was asked.
     const timed = guide("wire_find_failures", { from: "2026-11-09", to: "2026-11-09" }, { period: { from: "2026-11-09", to: "2026-11-09", timeZone: "UTC" }, totals: { calls: 2, succeeded: 0, failed: 2 },
         groups: [{ tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", failedAt: "Nov 9, 7:13:05 AM",
             request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat · asked Nov 9, 7:08 AM", evidenceUrl: "http://127.0.0.1:4000/request?record=t" }] });
     // When it was asked, then when it failed, side by side in that order: neither time is copied as the other.
-    assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · Failed at Nov 9, 7:13:05 AM · /);
+    assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · Failed at Nov 9, 7:13:05 AM$/m);
     assert.match(timed.parts[0].line, /For support, give the card's link and the time the call failed \(Nov 9, 7:13:05 AM\)\./);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
@@ -3122,7 +3122,8 @@ test("skills point to their reference pages by name through wire_reference, whic
     const save = (await readReference({ name: "save-and-consent" })).text;
     assert.match(save, /Leave out prompts and replies.*lengths.*notes.*error messages.*masking can miss/is);
     assert.match(save, /Viewing.*Report text.*copies.*notes.*Report in WIRE.*file/is);
-    assert.match(save, /Check save status.*original.*receipt.*Saved library.*rather than saving again/is);
+    assert.match(save, /save again while the outcome is unknown.*Check save status.*original.*receipt.*Saved library.*pending or missing.*Check the status again/is);
+    assert.equal(save.split("## If report Save is unconfirmed")[1].match(/sav(e|ing) again/gi).length, 1, "the no-repeat decision is said once, before the checks");
     // When the app can't load WIRE's skills in a chat, a skill's own instructions are read the same way, without the skill-list frontmatter.
     assert.match((await readReference({ name: "wire-analyze" })).text, /^# WIRE Analyze\n/);
     await assert.rejects(readReference({ name: "../../etc/passwd" }), { code: "reference_not_found" });
@@ -5884,7 +5885,7 @@ test("a failure list names each request's author, model and chat once, keeps sep
         const result = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
         const lines = result.guided.parts.map(part => part.line);
         const full = "Request: \"Summarize the budget thread\" · written by you · model Claude Opus 5.5 · effort unavailable for this request · \"Budget\" chat, Copilot app · asked Dec 3, 9:59 AM";
-        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : / · Request: "Summarize the budget thread" · same request as the workiq-retrieve failure at Dec 3, 10:03:00 AM in this list · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
+        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : /\n  - Request: "Summarize the budget thread" · same request as the workiq-retrieve failure at Dec 3, 10:03:00 AM in this list · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
             "the first request is named in full once, and a later line points back to it by that failure, never \"above\" (the separate request sits between); the separate request with the same words is named in full too");
         assert.equal(lines.join("\n").split("written by you").length - 1, 2, "each request's author once");
         for (const [recorded, failedAt] of [["HTTP 404, \"Not found.\"", "10:03:00 AM"], ["HTTP 429, \"Too many requests.\"", "10:02:00 AM"], ["HTTP 500, \"Internal error.\"", "10:01:00 AM"], ["HTTP 403, \"No permission to access it.\"", "10:00:00 AM"]])
@@ -5916,7 +5917,7 @@ test("a failure list names each request's author, model and chat once, keeps sep
         rows[2] = { ...rows[0], toolCallId: "a3", startedAt: "2026-12-03T10:03:00Z" };
         data.scenarios[0].toolCalls[2] = call("a3", "No permission to access it.", 403);
         const mixed = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
-        assert.match(resultData(mixed.textResultForLlm).parts[0].line, /3 calls.*10:00:00 AM.*2 calls at the same displayed second.*10:03:00 AM/);
+        assert.match(resultData(mixed.textResultForLlm).parts[0].line, /3 calls.*10:00:00 AM.*2 calls at the same displayed second.*10:03:00 AM/s);
         for (const line of ["No permission to access it.", "Internal error.", "Not found.", "Too many requests."])
             assert.ok(joined.guided.answerBlock.includes(line));
     } finally { await server.close(); }
@@ -6131,7 +6132,7 @@ test("a failure group in brief from several requests names its latest request in
         let line = null;
         for (let page = 1; page && !line; ) {
             const result = await toolResult("wire_find_failures", { days: 7, page }, () => evidence.findFailures({ days: 7, page }));
-            line = String(result.guided.answerBlock).split("\n").find(text => text.includes("workiq-mixed")) ?? null;
+            line = String(result.guided.answerBlock).split(/\n(?=- )/).find(text => text.includes("workiq-mixed")) ?? null;
             page = result.guided.pages?.next ?? null;
         }
         assert.ok(line, "the mixed group is in brief");
