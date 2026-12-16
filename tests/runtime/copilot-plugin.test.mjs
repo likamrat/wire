@@ -3339,7 +3339,8 @@ test("a link made before a WIRE sign-in still opens its interaction, continuing 
 });
 
 test("prompt-size answers distinguish an automatic continuation from a missing measurement", async () => {
-    const wire = await fakeWire({ extra: { "s-1": { promptSize: { state: "measured", characters: 0, typed: false } },
+    const first = { promptSize: { state: "measured", characters: 0, typed: false } };
+    const wire = await fakeWire({ extra: { "s-1": first,
         "s-2": { promptSize: { state: "automatic" } }, "s-3": { promptSize: { state: "unavailable" } } },
         trends: { revision: 7, totals: { calls: 3, interactions: 3 }, days: [], members: ["s-1", "s-2", "s-3"].map(scenarioId => ({ scenarioId })) } });
     try {
@@ -3347,6 +3348,11 @@ test("prompt-size answers distinguish an automatic continuation from a missing m
         const input = { days: 14, measures: ["prompt-size"] };
         const result = await toolResult("wire_trends", input, () => wire.evidence.trends(input));
         assert.match(result.guided.answerBlock, /0 characters.*1 of 3.*automatic.*1 of 3.*not measured/s);
+        first.promptSize = { state: "partial", characters: 41 };
+        const none = await toolResult("wire_trends", input, () => wire.evidence.trends(input));
+        assert.match(none.guided.answerBlock, /prompt sizes.*unknown.*1 of 3.*automatic.*2 of 3.*not measured/is);
+        assert.doesNotMatch(none.guided.answerBlock, /0 characters|41 characters|no Work IQ activity/i);
+        assert.ok(!none.guided.chartBlock);
     } finally { await wire.close(); }
 });
 
@@ -5759,6 +5765,10 @@ test("a failure list names each request's author, model and chat once, keeps sep
         data.scenarios[0].toolCalls[1] = call("a2", "No permission to access it.", 403);
         const grouped = await evidence.findFailures({ days: 7 });
         assert.match(grouped.groups.find(item => item.count === 2).failedAt, /10:00:00 AM.*same displayed second/i);
+        rows[2] = { ...rows[0], toolCallId: "a3", startedAt: "2026-12-03T10:03:00Z" };
+        data.scenarios[0].toolCalls[2] = call("a3", "No permission to access it.", 403);
+        const mixed = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
+        assert.match(resultData(mixed.textResultForLlm).parts[0].line, /3 calls.*10:00:00 AM.*2 calls at the same displayed second.*10:03:00 AM/);
         for (const line of ["No permission to access it.", "Internal error.", "Not found.", "Too many requests."])
             assert.ok(joined.guided.answerBlock.includes(line));
     } finally { await server.close(); }

@@ -1069,8 +1069,11 @@ const guides = {
         const modelLines = modelRows.length ? [...modelRows.map(value => `- ${value.label}: ${pct(value.count, value.eligible)}% (${value.count} of ${value.eligible} interactions)`),
             ...(missingModel ? [`- Model not recorded: ${pct(missingModel, eligible)}% (${missingModel} of ${eligible} interactions)`] : [])].join("\n") : null;
         const sizes = result.promptSizes;
-        const excluded = largest.length && [sizes.automatic && `${pct(sizes.automatic, sizes.of)}% (${sizes.automatic} of ${sizes.of}) were automatic continuations with no new message`,
+        const excluded = sizes?.of && [sizes.automatic && `${pct(sizes.automatic, sizes.of)}% (${sizes.automatic} of ${sizes.of}) were automatic continuations with no new message`,
             sizes.unmeasured && `${pct(sizes.unmeasured, sizes.of)}% (${sizes.unmeasured} of ${sizes.of}) had prompt sizes that were not measured in full`].filter(Boolean).join("; ");
+        if (chosen.length === 1 && chosen[0] === "prompt-size" && sizes?.measured === 0 && excluded)
+            return { noChart: true, answerBlock: `Prompt sizes are unknown for ${range(period)}, ${timeZoneName(period.timeZone)}${named}. ${excluded}.`,
+                answer: "No complete measurement is available. Don't rank prompts, infer a median or compare failures by size." };
         const lines = [usageLines, largestLines, excluded && `${excluded}.`, modelLines].filter(Boolean).join("\n\n") || null;
         // Calls per day in words: the busiest day, the stretches with none, then every day (a run of days without calls as one line).
         const rhythm = rhythmDays(result);
@@ -2433,6 +2436,12 @@ export function overviewSizes({ groups, otherGroups = [] }, failed) {
         brief: new Map(otherGroups.map((group, i) => [group, Buffer.byteLength(JSON.stringify(answer.otherParts[i])) + 1])) };
 }
 
+export function failureTimes(calls) {
+    if (!calls.some(call => call.started)) return [];
+    return [...Map.groupBy(calls, call => call.started)].map(([time, group]) => !time ? `time not recorded for ${group.length} call${group.length === 1 ? "" : "s"}`
+        : group.length === 1 ? time : `${time} (${group.length} calls at the same displayed second; this time alone can't distinguish them)`);
+}
+
 // A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions, overview = false) {
@@ -2452,10 +2461,10 @@ function failureAnswer(result, reading, suggestions, overview = false) {
             const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
             // Every matching call counts: the head says how many and when, from the calls themselves.
             const own = (result.calls ?? []).filter(item => entry.toolCallIds?.includes(item.toolCallId));
-            const times = [...new Set(own.map(item => item.started).filter(Boolean))];
+            const times = failureTimes(own.sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))));
             const count = entry.toolCallIds?.length ?? own.length;
             const copilot = own.map(item => item.copilotFacts?.plain?.copilotFailure ?? null);
-            return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]}` : ""}${count > 1 ? ` (${count} calls)` : ""}`,
+            return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${count > 1 ? ` (${count} calls)` : ""}`,
                 recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
                 count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };

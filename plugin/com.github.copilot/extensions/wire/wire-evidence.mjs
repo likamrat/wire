@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, failureTimes, historyOf, missingText, overviewSizes, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -961,8 +961,9 @@ function tokensOf(population, members, origin, context) {
 }
 function promptSizesOf(members, calls, origin, context, period) {
     const sized = members.filter(scenario => scenario.promptSize?.state === "measured" && Number.isFinite(scenario.promptSize.characters));
-    if (!sized.length) return null;
     const automatic = members.filter(scenario => scenario.promptSize?.state === "automatic").length;
+    const coverage = { measured: sized.length, of: members.length, automatic, unmeasured: members.length - sized.length - automatic, unit: "characters" };
+    if (!sized.length) return members.length ? coverage : null;
     const failed = new Set([...calls.filter(row => row.outcome === "failure").map(row => row.scenarioId),
         ...members.filter(scenario => scenario.toolCalls?.some(call => call.toolSucceeded === false)).map(scenario => scenario.scenarioId)]);
     const median = list => { const values = list.map(scenario => scenario.promptSize.characters).sort((a, b) => a - b), mid = values.length / 2;
@@ -971,7 +972,7 @@ function promptSizesOf(members, calls, origin, context, period) {
     const side = list => ({ interactions: list.length, medianCharacters: median(list) });
     const authorOf = scenario => ({ user: "you", agent: "agents" })[own(scenario)[0]?.promptAuthor] ?? "author not recorded";
     return {
-        measured: sized.length, of: members.length, automatic, unmeasured: members.length - sized.length - automatic, unit: "characters",
+        ...coverage,
         // Each author's median over the whole period, the same way as the halves (two middle values averaged), so the figures agree.
         byAuthor: Object.fromEntries(["you", "agents"].map(author => [author, side(sized.filter(scenario => authorOf(scenario) === author))]).filter(([, value]) => value.interactions)),
         largest: [...sized].sort((a, b) => b.promptSize.characters - a.promptSize.characters).slice(0, 5).map(scenario => ({
@@ -1194,13 +1195,6 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
         ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
-}
-
-function failureTimes(calls) {
-    const times = [...new Set(calls.map(call => call.started).filter(Boolean))];
-    if (times.length === 1 && calls.length > 1 && calls.every(call => call.started))
-        return [`${times[0]} (${calls.length} calls at the same displayed second; this time alone can't distinguish them)`];
-    return times;
 }
 
 function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
