@@ -360,7 +360,11 @@ test("returned text and reported entries belong to one call, not the file, sibli
     assert.match(answer.guided.present, /returnedTextBytes.*originalBytes/s);
     assert.match(answer.guided.present, /returnedEntries.*parent/s);
     const reasoning = await readCard(snapshot)("Why did Copilot call these tools?");
-    const steps = reasoning.guided.callLines;
+    assert.match(reasoning.guided.opening, /not the model's reasoning/);
+    assert.match(reasoning.guided.callLines, /workiq-fetch.*completed.*no call HTTP status/i);
+    assert.doesNotMatch(reasoning.guided.callLines, /Returned entry|AccessDenied|HTTP 200|The file cannot be opened/);
+    const breakdown = await readCard(snapshot)("Why did Copilot call these tools? Include each returned entry and its status.");
+    const steps = breakdown.guided.callLines;
     assert.match(steps, /workiq-fetch.*completed.*no call HTTP status.*\n  - .*\/me\/messages\/\{id\}.*HTTP 200.*\n  - .*\/me\/drive\/items\/\{id\}.*HTTP 403.*AccessDenied.*The file cannot be opened\./i);
     assert.match(steps, /workiq-fetch.*failed.*no call HTTP status.*\n  - .*HTTP 200/i);
     assert.match(steps, /workiq-fetch.*completed.*no call HTTP status.*\n  - .*\/me\/messages .*single call target.*HTTP 200/i);

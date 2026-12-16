@@ -6098,6 +6098,11 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         assert.match(guided.present, /said apart from one loaded earlier in the chat, and never tied to a particular call/);
         const ending = await toolResult("wire_get_interaction", { endingAsked: true }, async () => last);
         assert.match(ending.guided.answerBlock, /Stopped: you stopped it.*Who ended it: You.*chat errors: none recorded.*warnings: none recorded.*didn't finish: none recorded.*workiq-fetch.*\/f.*HTTP 500.*Open in WIRE/s);
+        const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        const combined = calendarWeek("wire_get_interaction", { interactionId: "2" }, "How did this request end, and were there any chat errors?");
+        const both = await toolResult("wire_get_interaction", combined, () => evidence.getInteraction(combined));
+        assert.match(both.guided.answerBlock, /Interrupted.*Rate limited.*Context warning.*research-helper failed.*Open in WIRE/s);
+        assert.equal(both.guided.answerBlock.match(/service-request-fixture/g).length, 1);
         const partialRun = await toolResult("wire_get_interaction", { endingAsked: true }, () => evidence.getInteraction({ interactionId: "2" }));
         assert.match(partialRun.guided.answerBlock, /not a recorded cause.*Rate limited.*service-request-fixture.*Context warning.*research-helper failed/s);
         assert.doesNotMatch(partialRun.guided.answerBlock, /Skills loaded earlier|workiq-fetch/);
