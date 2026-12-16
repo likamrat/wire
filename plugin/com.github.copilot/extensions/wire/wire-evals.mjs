@@ -22,6 +22,7 @@ const MAX_ROWS = 5;
 export const SAVE_OFFER_LINE = "To keep these cases, say \"Save the eval cases\" and I'll write them to a Markdown file in Documents\\WIRE eval cases. Nothing is saved in WIRE.";
 // The words a chart or a list shows for each kind of problem, instead of WIRE's internal keys.
 const KIND_LABELS = {
+    failed: "Failed calls", "completed-empty": "Empty read results", "empty-or-missing": "Empty or missing results",
     timeout: "Timed out", access: "Access refused", "sign-in": "Sign-in needed", unavailable: "Service unavailable", "too-large": "Too large",
     throttled: "Throttled", "not-found": "Not found", invalid: "Invalid request", service: "Service error", delivery: "Not delivered",
     unknown: "Other recorded error", "not-recorded": "No reason recorded", unclassified: "Unclassified error",
@@ -119,8 +120,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         chats.set(scenario.sourceSessionId, [...(chats.get(scenario.sourceSessionId) ?? []), scenario]);
     }
     for (const list of chats.values()) list.sort((a, b) => String(startOf(a)).localeCompare(String(startOf(b))));
-    // A message recorded as the user's own (WIRE can't always verify its origin); not a coordinator or UI message.
-    const human = prompt => ["human-authored", "recorded-user-message-origin-unverified"].includes(prompt?.provenance);
+    const human = prompt => prompt?.provenance !== "ui-action" && (prompt?.authorship === undefined
+        ? prompt?.provenance === "human-authored" : prompt.authorship?.actor === "user");
     const callsInChat = new Map();
     for (const call of visible) {
         const chat = chatOf(call);
@@ -386,19 +387,22 @@ export const CASE_SHAPE = {
     evidence: { patternIds: ["<P ids from wire_eval_patterns for the same period>"] },
 };
 
-const patternInScope = (pattern, { tool, service, kind, qualityAsked }) =>
-    (!qualityAsked || pattern.followedUp === pattern.interactions)
+const matchesKind = (item, kind) => !kind || item.kind === kind || item.problemClass === kind
+    || kind === "empty-or-missing" && ["completed-empty", "no-result"].includes(item.problemClass);
+const patternInScope = (pattern, { tool, service, kind, qualityAsked, followUpAsked }) =>
+    (!(qualityAsked || followUpAsked) || pattern.followedUp === pattern.interactions)
     && (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
-    && (!kind || pattern.kind === kind || pattern.problemClass === kind);
+    && matchesKind(pattern, kind);
 
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, retry, qualityAsked, origin, rows = MAX_ROWS } = {}) {
-    const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && (!kind || item.kind === kind || item.problemClass === kind);
+export function evalSummary(analysis, { tool, service, kind, details, authors, retry, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
+    const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && matchesKind(item, kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
     // A case cites its entire pattern, not just the first linked example.
     // Keep period totals intact but never label mixed evidence as all followed up.
-    const patterns = analysis.patterns.filter(pattern => patternInScope(pattern, { tool, service, kind, qualityAsked }));
+    const patterns = analysis.patterns.filter(pattern => patternInScope(pattern, { tool, service, kind, qualityAsked, followUpAsked }));
+    const needsFollowUp = qualityAsked || followUpAsked;
     const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
     // Rank and identity are separate: filtering or grouping a shortlist must not renumber it.
     const byStrength = (a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true });
@@ -417,7 +421,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             const { request, ...rest } = entry;
             return { ...rest, sameRequestAs: first };
         };
-        return { ...base, ...(qualityAsked && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
+        return { ...base, ...(needsFollowUp && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
             ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
             details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
@@ -447,7 +451,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const afterPhrases = [retry && !unknown && [after.sameCallLater.phrase, "had the same tool and operation called again"],
         after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
         !unknown && after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
-    const problemLine = `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
+    const problemLine = `${kind ? kindLabel(kind) : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
     const overall = items.length ? problemLine
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
     const ranked = [...patterns].sort(byStrength);
@@ -466,9 +470,11 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         ...(authors && authorShares(analysis, inScope) && { byAuthor: authorShares(analysis, inScope) }),
         // The strongest patterns with agent-written prompts, so an author question can build a case from each side.
         ...(authors && authorShares(analysis, inScope) && { agentWritten: ranked.filter(pattern => pattern.promptAuthors?.agent).slice(0, 3).map(pattern => pattern.id) }),
-        ...(qualityAsked ? { ranking: ranked.length ? "These patterns include only requests where you wrote again after the problem." : "No whole pattern matches that follow-up condition." }
+        ...(needsFollowUp ? { ranking: ranked.length ? "These patterns include only requests where you wrote again after the problem."
+            : after.askedAgain.length ? "Some requests had follow-ups, but no pattern had one in every request. Use the linked requests, not a case covering the whole pattern."
+            : "No confirmed follow-up from you in the same request after the problem." }
             : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
-        ...(overall && { overall, problemLine: `${problemLine}.`, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
+        ...(overall && { overall, problemLine: `${problemLine}.`, ...(ranked.length && { saveOffer: SAVE_OFFER_LINE }), mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).filter(([, value]) => !value.unresolved).map(([name, value]) => [name, value.phrase])),
         ...(unknown && {
             ...(after.sameCallLater.interactions && { confirmedAfter: { sameCallLater: after.sameCallLater.phrase, sameCallCompletedLater: after.sameCallCompletedLater.phrase } }),

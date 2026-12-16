@@ -367,6 +367,8 @@ export function forAgent(tool, full, input = {}) {
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
+        if (!guided.patterns?.length && guided.ranking) return { ...summary,
+            present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." };
         return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." };
     }
     if (tool === "wire_get_interaction" && guided?.failureContext && guided.request && guided.failureContext.startsWith(guided.request))
@@ -1275,8 +1277,17 @@ const guides = {
 
     wire_eval_patterns(input, result) {
         const period = result.period;
+        const population = input.kind === "failed" ? "a failed call" : "a problem";
+        const scope = input.kind === "failed" ? "Failed Work IQ calls" : input.kind === "empty-or-missing" ? "Empty or missing Work IQ results"
+            : input.kind === "completed-empty" ? "Empty Work IQ read results" : input.kind === "no-result" ? "Work IQ calls without a recorded result" : null;
+        const empty = result.classes?.["completed-empty"], missing = result.classes?.["no-result"];
+        const readResults = empty && missing && result.calls && `Empty reads: ${pct(empty.calls, result.calls)}% (${empty.calls} of ${result.calls} calls); no recorded result: ${pct(missing.calls, result.calls)}% (${missing.calls} of ${result.calls} calls).`;
         if (result.details) return { ...(result.rankedCases && !input.followUpAsked && !input.retryAsked && !input.qualityAsked && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
             present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
+        if (!result.overall && input.kind) return {
+            answerBlock: `${input.kind === "empty-or-missing" && readResults ? readResults : `${scope ?? `Work IQ calls matching ${input.kind}`}: ${result.calls ? `0% (0 of ${result.calls} calls)` : "no calls recorded"}.`} ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
+            present: "No calls matched that condition. Don't suggest unrelated cases or a save.", noChart: true, suggestions: [],
+        };
         if (!result.overall) return {
             reading: { interpretation: `Work IQ tool calls with a problem, ${range(period)}, ${timeZoneName(period.timeZone)}.`, alternatives: [] },
             suggestions: [`Which of my failed Work IQ interactions from the last 30 days would make good Work IQ eval cases?`],
@@ -1288,19 +1299,21 @@ const guides = {
         const kinds = (result.byKind ?? []).filter(entry => entry?.label && entry.phrase);
         const kindLines = kinds.length > 1 ? kinds.map(entry => `- ${entry.label}: ${entry.phrase}`).join("\n") : null;
         const after = { ...result.afterProblems, ...result.confirmedAfter };
-        const finding = input.qualityAsked ? "WIRE records call outcomes, not whether the answers were right; a follow-up isn't proof of a bad answer."
+        const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;
+        const finding = input.qualityAsked ? ["WIRE can't judge whether an answer was right.", readResults, alternative, "A later message doesn't prove a bad answer."].filter(Boolean).join(" ")
+            : input.kind === "empty-or-missing" && readResults ? readResults
             : input.retryAsked && result.confirmedAfter
-            ? `WIRE confirmed another call to the same tool and operation in ${after.sameCallLater} with a problem and a later completion in ${after.sameCallCompletedLater}. ${result.repeatLimit} This shows order, not intent or whether the second attempt worked.`
+            ? `WIRE confirmed another call to the same tool and operation in ${after.sameCallLater} with ${population} and a later completion in ${after.sameCallCompletedLater}. ${result.repeatLimit} This shows order, not intent or whether the second attempt worked.`
             : input.retryAsked && result.repeatLimit ? result.repeatLimit
             : input.retryAsked && after?.sameCallLater && after.sameCallCompletedLater
-            ? `The same tool and operation were called again in ${after.sameCallLater} with a problem and a later call completed in ${after.sameCallCompletedLater}; this shows order, not a confirmed retry.`
-            : input.followUpAsked && after.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with a problem; WIRE can't tell whether you repeated the request.`
+            ? `The same tool and operation were called again in ${after.sameCallLater} with ${population} and a later call completed in ${after.sameCallCompletedLater}; this shows order, not a confirmed retry.`
+            : input.followUpAsked && after.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with ${population}; WIRE can't tell whether you repeated the request.`
                 + (after.sameCallCompletedLater ? ` WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.` : "")
                 + (result.repeatLimit ? ` ${result.repeatLimit}` : "") : null;
         return {
             ...(finding && { finding }),
             ...(kindLines && { kindLines }),
-            reading: { interpretation: `Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
+            reading: { interpretation: `${scope ?? (input.kind && kinds.length ? `Work IQ calls: ${kinds.map(item => item.label).join(", ")}` : "Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns")}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
                 // A question already scoped to one kind of problem (timeouts) has no broader reading; one scoped to a tool keeps that tool.
                 alternatives: input.kind ? [] : [{ reading: "only the calls Work IQ recorded as failed, with each call's details", prompt: `What failed in ${input.tool ? `my ${input.tool} calls` : "Work IQ"} ${when(period.from, period.to)}?` }] },
             suggestions: take([
@@ -2054,9 +2067,10 @@ function askedDimension(tool, input, result) {
         const again = read("sameCallLater"), done = read("sameCallCompletedLater");
         if (!again || !done || !Number(again[2])) return null;
         const whole = Number(again[3]), rows = [{ k: "Same tool and operation called again later", count: Number(again[2]) }, { k: "A later call to it completed", count: Number(done[2]) }];
-        return bars({ rows, of: whole, category: "After the problem", unit: "interactions with a problem",
-            title: `${result.confirmedAfter ? "Confirmed matches only: called" : "Called"} again later in ${of(rows[0].count, whole)} interactions with a problem; a later call completed in ${of(rows[1].count, whole)}`,
-            subtitle: `${input.countAsked ? "Count" : "Percentage"} of interactions with a Work IQ problem followed by another call in the same chat; WIRE records the order, not that a later call was a retry${result.repeatLimit ? `. ${result.repeatLimit}` : ""}` });
+        const unit = input.kind === "failed" ? "interactions with a failed call" : "interactions with a problem";
+        return bars({ rows, of: whole, category: "After the problem", unit,
+            title: `${result.confirmedAfter ? "Confirmed matches only: called" : "Called"} again later in ${of(rows[0].count, whole)} ${unit}; a later call completed in ${of(rows[1].count, whole)}`,
+            subtitle: `${input.countAsked ? "Count" : "Percentage"} of ${unit} followed by another call in the same chat; WIRE records the order, not that a later call was a retry${result.repeatLimit ? `. ${result.repeatLimit}` : ""}` });
     }
     if (tool !== "wire_query" || !input.dimension) return undefined;
     if (input.dimension === "fetch") {
@@ -2233,7 +2247,7 @@ const chartBlocks = {
     wire_find_failures(input, result) {
         const failed = result.totals?.failed ?? 0;
         if (!failed) return null;
-        const subtitle = `Work IQ tool calls${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`;
+        const subtitle = `Work IQ tool calls${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`;
         const reasons = input.overviewAsked ? reasonsByCount(result.failedByTool ?? []) : [];
         if (reasons.length > 1 && reasons.reduce((sum, [, n]) => sum + n, 0) === failed) {
             const [top, count] = reasons[0];
@@ -2257,7 +2271,7 @@ const chartBlocks = {
     // Problem calls by kind, or, for one kind, that kind's calls per tool with each tool's own share as the title.
     wire_eval_patterns(input, result) {
         if (result.details || !result.byKind?.length) return null;
-        const subtitle = `${range(result.period)}, ${timeZoneName(result.period.timeZone)}`, scope = scopeOf(input, result);
+        const subtitle = `${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`, scope = scopeOf(input, result);
         if (result.byKind.length === 1) {
             const [only] = result.byKind;
             if (only.tools.length < 2) return null;

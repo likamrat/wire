@@ -39,7 +39,8 @@ export function createEvalSave() {
         read(input = {}, result = {}) {
             if (!result?.period?.from || !result?.period?.to) return;
             const ids = new Set([...(result.patterns ?? []), ...(result.details ?? [])].map(item => item?.id).filter(Boolean));
-            reads.push({ from: result.period.from, to: result.period.to, filters: filtersOf(input), ids });
+            reads.push({ from: result.period.from, to: result.period.to, filters: filtersOf(input), ids,
+                followUpAsked: input.followUpAsked || input.qualityAsked });
         },
         // `own`: the user's current turn as WIRE reads write consent (the completion guard's own()); `confirmations`: this turn's
         // ask_user questions with their answers (the guard's confirmations()). The latest answer about saving decides, and a refusal in
@@ -65,7 +66,8 @@ export function createEvalSave() {
             if (Object.keys(scope).length && cases.cases.some(item => !item?.evidence?.patternIds?.length)) {
                 return { refusal: refusal("evidence.patternIds", "a pattern from the filtered read for each case", "Nothing was saved: a request can contain calls outside the selected filters. Cite the matching patterns for each case.") };
             }
-            return { scope };
+            const followUpAsked = backing.findLast(read => sameFilters(read.filters, scope)).followUpAsked;
+            return { scope: followUpAsked ? { ...scope, followUpAsked: true } : scope };
         },
     };
 }

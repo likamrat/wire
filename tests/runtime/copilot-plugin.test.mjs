@@ -3636,11 +3636,11 @@ async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), 
     const scenarios = [
         { scenarioId: "s-1", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK, cardVisibilityRef: cardRef("s-1"),
             userPrompt: { text: PROMPT, provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:00:00Z" },
-            followUpPrompts: [{ text: "try again", requestRelation: "same-request", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:01:00Z" }],
+            followUpPrompts: [{ text: "try again", requestRelation: "same-request", provenance: "recorded-user-message-origin-unverified", authorship: { actor: "user", basis: "source-user" }, sourceTimestamp: "2026-12-02T10:01:00Z" }],
             toolCalls: [{ toolCallId: "c-1", ...failed(TIMEOUT) }, { toolCallId: "c-2", ...failed(TIMEOUT) }],
             failureFacts: { failures: [fact("c-1", "workiq-ask"), fact("c-2", "workiq-retrieve")] } },
         { scenarioId: "s-2", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, "1"), cardVisibilityRef: cardRef("s-2"),
-            userPrompt: { text: "a shorter question", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:10:00Z" },
+            userPrompt: { text: "a shorter question", provenance: "recorded-user-message-origin-unverified", authorship: { actor: "user", basis: "source-user" }, sourceTimestamp: "2026-12-02T10:10:00Z" },
             toolCalls: [{ toolCallId: "c-3" }, { toolCallId: "c-4", resultEvidence: { contentStatus: "recorded-empty", resultCount: null } },
                 { toolCallId: "c-5", resultEvidence: { contentStatus: "explicit-null", resultCount: null } }] },
         { scenarioId: "s-3", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, "2"), cardVisibilityRef: cardRef("s-3"),
@@ -3703,6 +3703,39 @@ test("an eval case from a request Work IQ blocked on purpose keeps the block and
     } finally {
         await wire.close();
     }
+});
+
+test("later activity keeps the requested failure population and only offers cases backed by human follow-ups", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const wire = await evalWire();
+    try {
+        const read = words => calendarWeek("wire_eval_patterns", { days: 7 }, words);
+        const broad = await wire.evidence.evalPatterns(read("How often were calls tried again after a problem?"));
+        assert.equal(broad.afterProblems.sameCallCompletedLater, "20% (1 of 5 interactions)");
+        const failures = read("After failures, was the same call tried again?");
+        const retry = await toolResult("wire_eval_patterns", failures, () => wire.evidence.evalPatterns(failures));
+        assert.match(retry.guided.opening, /33.3% \(1 of 3 interactions\).*failed call/);
+        assert.match(retry.guided.chartBlock, /failed call/);
+        const timeouts = await wire.evidence.evalPatterns({ days: 7, kind: "timeout" });
+        assert.deepEqual(retry.guided.patterns.map(row => row.id), timeouts.patterns.map(row => row.id));
+        const follow = read("Which failures did I follow up on? Suggest test cases.");
+        const list = await toolResult("wire_eval_patterns", follow, () => wire.evidence.evalPatterns(follow));
+        assert.match(list.guided.opening, /33.3% \(1 of 3 interactions\)/);
+        assert.match(list.guided.askedAgain, /quarterly planning/);
+        assert.deepEqual(list.guided.patterns, [], "one request qualifies but its whole pattern does not");
+        assert.equal(list.guided.saveOffer, undefined);
+        assert.doesNotMatch(list.textResultForLlm, /read details for the selected/);
+        const details = await wire.evidence.evalPatterns({ ...follow, details: timeouts.patterns.map(row => row.id) });
+        assert.deepEqual(details.details, []);
+        const empty = read("Were there empty results or calls with no result?");
+        const missing = await wire.evidence.evalPatterns(empty);
+        assert.deepEqual(missing.byKind.map(item => item.kind).sort(), ["no-result", "recorded-empty"]);
+        const none = { ...empty, tool: "workiq-retrieve" };
+        const zero = await toolResult("wire_eval_patterns", none, () => wire.evidence.evalPatterns(none));
+        assert.match(zero.textResultForLlm, /Empty reads: 0% \(0 of 2 calls\).*no recorded result: 0% \(0 of 2 calls\)/);
+        assert.doesNotMatch(zero.textResultForLlm, /saveOffer|P1|none had a problem/);
+    } finally { await wire.close(); }
 });
 
 test("WIRE's eval patterns stay small, count each problem kind once and give details on request, without prompt text", async () => {
@@ -4170,6 +4203,9 @@ test("an eval-case file is written only on the user's own proof in this turn, sc
     const narrowed = createEvalSave();
     narrowed.read({ days: 30, tool: "invented-tool" }, { period, patterns: [{ id: "P2" }] });
     assert.deepEqual(narrowed.check({ cases: doc(["P2"]), own: direct }), { scope: { tool: "invented-tool" } });
+    const followed = createEvalSave();
+    followed.read({ kind: "failed", followUpAsked: true }, { period, patterns: [{ id: "P2" }] });
+    assert.deepEqual(followed.check({ cases: doc(["P2"]), own: direct }), { scope: { kind: "failed", followUpAsked: true } });
     // Their yes to the agent's ask_user question about saving these cases, read through the completion guard's own events, is proof
     // too; an unfiltered read is a supported, unfiltered scope.
     const { createCompletionGuard: guardFor } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
@@ -5310,6 +5346,14 @@ test("an answer leads with what was asked: a named model first, each retry outco
     const eligible = evalSummary(observed, quality);
     assert.equal(eligible.calls, 2);
     assert.deepEqual(eligible.patterns.map(item => item.kind), ["timeout"]);
+    for (const actor of ["agent", "unknown", "user"]) {
+        const request = { ...scenarios[0], followUpPrompts: [{ requestRelation: "same-request", provenance: "recorded-user-message-origin-unverified",
+            authorship: { actor }, sourceTimestamp: "2026-12-01T15:02:00Z" }] };
+        const record = evalAnalysis({ snapshot: { scenarios: [request], analytics: { calls: [] } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+        const candidates = evalSummary(record, { followUpAsked: true, kind: "failed" });
+        assert.equal(candidates.patterns.length, actor === "user" ? 1 : 0);
+        assert.equal(Boolean(candidates.askedAgain), actor === "user");
+    }
     const selected = evalSummary(observed, { ...quality, details: observed.patterns.map(p => p.id) });
     assert.deepEqual(selected.details.map(item => item.id), [eligible.patterns[0].id]);
     assert.doesNotMatch(summary.limits.join(" "), /wrong answer|correctness judgment/);
