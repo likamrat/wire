@@ -237,8 +237,7 @@ For a request with failed calls, the reader shows:
     4 minutes after these, on the same path." When the same call failed the
     same way more than once, WIRE counts from the first failure and says so
     first: "Called again once after the first of these, failing the same way;
-    a workiq-ask call completed 3 minutes after the first of these." The WIRE
-    agent's suggested eval cases count "called again" the same way.
+    a workiq-ask call completed 3 minutes after the first of these."
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to
@@ -945,8 +944,19 @@ case describes the kind of request, never your own words.
    The Markdown file goes in **Documents > WIRE eval cases**, with the
    cases as JSON at the end.
 
-WIRE can show that you wrote again after a problem in the same request.
-That doesn't prove you repeated the request or that the answer was wrong.
+For each pattern, WIRE counts each request once by prompt author, even if
+several calls failed. If the records disagree about who wrote the prompt,
+the author stays unknown.
+
+Ask how often the same tool and operation ran again in the chat after the
+first failure. The chart counts requests with a problem, not individual
+calls. It shows how many had another matching call and how many had a
+later match that completed. Missing operation names can hide more matches.
+WIRE charts only the matches it can confirm. If missing names prevent
+it from confirming any, it leaves out the chart rather than showing zero.
+
+The next call may have failed even if a later one completed. Neither another
+call nor a follow-up from you proves you tried again or that the answer was wrong.
 See [Use WIRE in GitHub Copilot](copilot-plugin.md).
 
 ## Find saved text
