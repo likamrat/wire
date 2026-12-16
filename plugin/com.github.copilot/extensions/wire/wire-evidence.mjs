@@ -84,6 +84,8 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
+const ONE_INCIDENT = /\b(?:this|that|the|my|one) (?:failed )?(?:work ?iq |workiq-[\w-]+ )?(?:call|failure|operation|request)\b/i;
+const MEASURES = /\b(?:rates?|percent(?:age)?s?|shares?|proportions?|how (?:many|often|frequently)|counts?|charts?|plots?|graphs?|compar\w*|versus|vs)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const TOO_FEW_CALLS = 5;
 // A period the user named exactly (a number of days, a month by name, a date) has one reading: WIRE names no other reading of it.
@@ -145,8 +147,11 @@ export function calendarWeek(name, input, words, evidence) {
         && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
     if (name === "wire_eval_patterns" && input.retryAsked && input.kind === "failed" && !input.followUpAsked && !input.qualityAsked) {
         const detail = /\b(?:which|list|details?|diagnos\w*|why|reasons?|errors?|status(?:es)?|codes?|ids?|messages?|examples?|breakdown|evals?|cases?|(?:by|per) (?:tool|operation|request))\b/i;
-        const specific = /\b(?:this|that|the|each|every) (?:failed )?(?:workiq-[\w-]+ )?(?:call|failure|request)\b/i;
-        if (!input.details && !input.authors && !detail.test(words) && !specific.test(words)) input = { ...input, retrySummary: true };
+        const specific = ONE_INCIDENT.test(words);
+        if (!input.details && !input.authors) {
+            if (specific && !MEASURES.test(words) && !/\b(?:evals?|cases?)\b/i.test(words)) input = { ...input, incidentAsked: true };
+            else if (!specific && !detail.test(words) && !/\b(?:each|every) (?:failed )?(?:call|failure|request)\b/i.test(words)) input = { ...input, retrySummary: true };
+        }
     }
     if (name === "wire_eval_patterns" && input.retryAsked && !input.followUpAsked && !input.qualityAsked && /\b(requests?(?! ids?\b)|interactions?|prompts?)\b/i.test(words ?? "")) {
         // A request can contain failed calls, and calls can be counted within a request. Use the noun
@@ -280,6 +285,9 @@ export function calendarWeek(name, input, words, evidence) {
         /\b(at )?what time\b|\bexact time\b|\bwhen exactly\b/i.test(words ?? "") && "time"].filter(Boolean) : [];
     if (values.length) input = { ...input, valueAsked: values };
     if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
+    if (name === "wire_find_failures" && !values.length && !input.unkeptAsked && !input.reportAsked && !input.overviewAsked
+        && input.failureScope !== "period" && !MEASURES.test(words) && ONE_INCIDENT.test(words) && /\b(?:why|cause|reason|diagnos\w*)\b/i.test(words))
+        input = { ...input, incidentAsked: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
     if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
     if (!WEEK_TOOLS.has(name)) return input;
@@ -2160,12 +2168,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, retrySummary, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, retrySummary, incidentAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked } = {}) {
             if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
                 opening: "Should I count each failed call, or each request with at least one failed call?" };
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
-            const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, retrySummary, requestRetryAsked,
+            const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
                 followUpAsked, qualityAsked, origin: snapshot.origin, rows }));
             const wireView = views.analyze({ ...scope, outcomes: summary.afterFailedCalls || summary.retrySummary ? ["failure"] : ["failure", "unknown", "partial", "transport"] });
             return {

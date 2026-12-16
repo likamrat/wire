@@ -401,6 +401,7 @@ export function forAgent(tool, full, input = {}) {
     if (lined.failureLines && lined.chartRequired && lined.chartBlock && lined.chart?.startsWith(PASTE))
         lined.chart = `Paste the chart above verbatim in the reply.${lined.chart.slice(PASTE.length)}`;
     const guided = nextOnce(full?.failureLines ? lined : full);
+    if (guided?.incidentAnswer) return guided;
     // A link to open later is itself the deliverable, not a panel action or an analysis.
     if (tool === "wire_query" && input.linkOnly && guided?.wireLink && guided.answerBlock?.startsWith(guided.wireLink)) {
         const { responseType, answerBlock, hidden, unreadChats, updateNote } = guided;
@@ -1724,7 +1725,7 @@ const FIGURE = /\d+(?:\.\d+)?%/g, HAS_FIGURE = /\d+(?:\.\d+)?% \(/;
 const NONE = Symbol("no closing sentence");
 export function closingOf(tool, out, input = {}) {
     if (!out || typeof out !== "object" || Array.isArray(out) || (out.responseType ?? "value") !== "value") return null;
-    if (out.sourceCoverage) return out.finding;
+    if (out.sourceCoverage || out.incidentAnswer) return out.finding;
     const p = out.say?.phrases ?? {};
     // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
     const sdk = input.sdkAsked ? (/Work IQ's SDK version isn't reported.*$/.exec(out.workIq?.line ?? "") ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? ""))?.at(-1) ?? null : null;
@@ -2706,9 +2707,45 @@ function coverageAnswer(result) {
             title: `${share(matched)} of ${result.hidden ? "visible" : "recorded"} calls match the compared histories`, subtitle: `Work IQ tool calls by history, ${scope}` }) };
 }
 
+function incidentAnswer(result, item) {
+    const operation = [item.tool, item.operation].filter(Boolean).join(" ");
+    const recorded = item.message ?? item.summary ?? item.noMessage ?? missingText(item.messageStatus);
+    const status = [item.kindTitle, item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
+        ...(item.codes ?? []).filter(code => code && code !== "failure" && !recorded.includes(code)).map(code => `code ${code}`)].filter(Boolean).join(", ");
+    const finding = `${operation} failed${status ? ` (${status})` : ""}.`;
+    const when = item.failedAt ?? item.when ?? `Time not recorded for ${chartRange(result)}`;
+    const entries = codesBefore({ returnedStatuses: item.returnedStatuses?.filter(code => code !== item.httpStatus) }, recorded);
+    const reason = entries + (item.message ? `"${recorded}"` : recorded);
+    const later = result.afterFailedCalls;
+    const action = directSupport({ recorded }) ? "Contact support as the message directs."
+        : later?.completed ? "Check the result in the original Copilot chat before asking again."
+        : item.kind === "throttled" ? "Wait before asking again in the original Copilot chat." : kindStep({ ...item, recorded }, RETRY);
+    const request = [item.request, item.evidenceUrl && `[Open in WIRE](${item.evidenceUrl})`].filter(Boolean).join(" · ");
+    const answerBlock = [
+        `**${finding}** ${when}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,
+        item.later && `**Same tool and operation in this chat, ${chartRange(result)}:** ${item.later}`
+            + (later.repeated ? ` WIRE can't tell whether this was a deliberate retry${later.completed ? " or whether it returned the requested item" : ""}.` : ""),
+        item.inRequest, item.history, item.copilotFailure, result.copilotNotes,
+        `**Next step:** ${action}${item.limit ? ` ${item.limit}` : ""}`,
+        supportIds({ ...item, recorded }).trim(),
+        request && `**Request:** ${request}`,
+        result.hidden && "Some activity is hidden. This covers visible calls only.",
+    ].filter(Boolean).join("\n\n");
+    return { responseType: "value", incidentAnswer: true, answerBlock, finding, reply: REPLY_FIRST,
+        period: result.period, wireView: result.wireView, hidden: result.hidden, unreadChats: result.unreadChats };
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
+    if (responseType === "value" && input?.incidentAsked) {
+        if (tool === "wire_eval_patterns" && result.incident) return incidentAnswer(result, result.incident);
+        if (tool === "wire_find_failures" && result.totals?.failed === 1 && !result.pages && !result.lastSevenDays && !result.asked
+            && result.groups?.length === 1 && result.groups[0].evidenceUrl) {
+            const [group] = result.groups;
+            return incidentAnswer(result, { ...group, limit: group.limit ?? result.kinds?.[group.kind] });
+        }
+    }
     if (responseType === "value" && result.sourceCoverage) return coverageAnswer(result);
     if (tool === "wire_compare" && result.a && result.b) result = namedComparison(result);
     if (tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})

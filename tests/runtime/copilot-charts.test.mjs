@@ -426,7 +426,55 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
         assert.match(ready, /workiq-fetch.*\/register.*HTTP 503/s);
         assert.ok(ready.includes(reason) && ready.includes("RegistryBusy") && ready.includes("00000000-0000-4000-8000-000000000001"));
         assert.equal(ready.split(bookmark).length, 2, "one direct link even when several failures came from the same request");
+        assert.match(ready, /```chart.*100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2 known outcomes\)/s);
+        assert.match(ready, /couldn't tell whether.*same operation/i);
+        assert.doesNotMatch(ready, /[01] of 1 failed call\b/);
     }
+    rows[1].failureReading.status = 502;
+    const mixed = (await read(`${ask} Show the errors for each call.`)).split(DATA_MARK)[0];
+    assert.match(mixed, /HTTP 503.*first later match failed\. A later match completed\./i);
+    assert.match(mixed, /HTTP 502.*first later match completed/i);
+    rows.splice(1, 1);
+    rows.pop();
+    const question = "Was the failed workiq-fetch call tried again? Give the reason and support ID.";
+    const incident = (await read(question)).split(DATA_MARK)[0];
+    assert.match(incident, /workiq-fetch.*\/register.*HTTP 503.*The equipment register.*first later match completed/is);
+    assert.ok(incident.includes("RegistryBusy") && incident.includes("00000000-0000-4000-8000-000000000000"));
+    assert.match(incident, /original Copilot chat.*conveyor inventory.*Open in WIRE/s);
+    assert.doesNotMatch(incident, /```chart|%|1 of 1|was retried/);
+    assert.equal(incident.split(bookmark).length, 2);
+    for (const measure of ["Show the rates.", "Draw a chart."]) {
+        const measured = (await read(`${question} ${measure}`)).split(DATA_MARK)[0];
+        assert.match(measured, /100% \(1 of 1 failed call\).*```chart.*RegistryBusy/s);
+    }
+    rows[1].outcome = "unknown";
+    assert.match((await read(question)).split(DATA_MARK)[0], /later match.*outcome is unknown/i);
+    rows.pop();
+    assert.match((await read(question)).split(DATA_MARK)[0], /no later match was recorded/i);
+    rows[0].endpoint = null;
+    assert.match((await read(question)).split(DATA_MARK)[0], /couldn't tell whether.*same operation/i);
+});
+
+test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {
+    const message = "The file index is being refreshed. Wait until the refresh finishes.";
+    const group = { tool: "workiq-fetch", operation: "/index", kind: "service", count: 1, httpStatus: 503, message,
+        codes: ["IndexBusy"], requestId: "support-42", request: "Find the tool catalog · written by you",
+        failedAt: "Dec 11, 9:15 AM", evidenceUrl: "http://wire.invalid/request?record=example" };
+    const read = async words => {
+        const input = calendarWeek("wire_find_failures", { ...later, tool: group.tool }, words);
+        const result = await toolResult("wire_find_failures", input, () => ({
+            period: { ...later, timeZone }, groups: [group], totals: { calls: 4, succeeded: 3, failed: 1 },
+        }));
+        assert.equal(result.resultType, "success");
+        return result.textResultForLlm;
+    };
+    const ready = (await read("Why did the workiq-fetch call fail?")).split(DATA_MARK)[0];
+    assert.match(ready, /workiq-fetch.*\/index.*503.*IndexBusy.*The file index.*support-42.*Find the tool catalog.*Open in WIRE/s);
+    assert.equal(ready.split(message).length, 2);
+    assert.equal(ready.split(group.request).length, 2);
+    assert.doesNotMatch(ready, /```chart|other reading|25%|\.\./);
+    assert.match(resultData(await read("List the failed calls over this period.")).opening, /25% \(1 of 4/);
+    assert.match(resultData(await read("What was the request ID for this failed call?")).opening, /support-42/);
 });
 
 test("weekly failure counts retain measured zero groups without filling a grid of quiet weeks", async () => {

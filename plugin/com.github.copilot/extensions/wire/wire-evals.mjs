@@ -301,7 +301,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
     const facts = call => request(call, { parts: true }) ?? null;
     const bookmark = id => byId.get(id)?.interactionBookmark;
-    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, bookmark };
+    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, request, bookmark };
 }
 
 function callTotals(outcomes) {
@@ -315,6 +315,15 @@ function callTotals(outcomes) {
         if (first === false) counts.firstFailed++;
     }
     return counts;
+}
+
+function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed }) {
+    if (matchUnknown) return "WIRE couldn't tell whether the same operation ran again.";
+    if (!repeated) return "No later match was recorded.";
+    if (firstCompleted) return "The first later match completed.";
+    const first = firstFailed ? "The first later match failed." : "A later match was recorded, but the first match's outcome is unknown.";
+    if (!firstFailed && completionUnknown && !completed) return first;
+    return `${first} ${completed ? "A later match completed." : completionUnknown ? "A later completion is unconfirmed." : "No later completion was recorded."}`;
 }
 
 function callPatternLine({ failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed }) {
@@ -466,7 +475,7 @@ const patternInScope = (pattern, { tool, service, kind, qualityAsked, followUpAs
     && matchesKind(pattern, kind);
 
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, retry, retrySummary, requestRetryAsked, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
+export function evalSummary(analysis, { tool, service, kind, details, authors, retry, retrySummary, incidentAsked, requestRetryAsked, followUpAsked, qualityAsked, origin, rows = MAX_ROWS } = {}) {
     const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && matchesKind(item, kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
@@ -518,6 +527,15 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const after = analysis.afterward(items.map(item => item.call));
     const perCall = retry && !requestRetryAsked && !needsFollowUp && kind && items.length && items.every(item => item.problemClass === "failed")
         ? items.map(item => ({ id: item.patternId, ...analysis.afterFailedCall(item.call) })) : null;
+    if (incidentAsked && perCall?.length === 1) {
+        const { call, kind, mcpError } = items[0];
+        const afterFailedCalls = callTotals(perCall);
+        return { ...base, afterFailedCalls, incident: {
+            tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
+            ...call.failure, failedAt: call.started, request: analysis.request(call),
+            evidenceUrl: call.evidenceUrl, later: singleOutcome(afterFailedCalls),
+        } };
+    }
     const byPattern = perCall && Map.groupBy(perCall, item => item.id);
     // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
     const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
@@ -564,7 +582,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         ...(retry && !retrySummary && items.length && { retryLines: ranked.filter(pattern => !byPattern || byPattern.has(pattern.id)).slice(0, 8).map(pattern => {
             const label = `${pattern.tool}${byPattern && pattern.operation ? ` ${pattern.operation}` : ""} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when ?? "date unknown"}`;
             if (byPattern) {
-                const head = `- **${label}**` + (perCall.length > 1 ? `: ${callPatternLine(callTotals(byPattern.get(pattern.id)))}` : "");
+                const counts = callTotals(byPattern.get(pattern.id));
+                const head = `- **${label}**` + (perCall.length > 1 ? `: ${counts.failed === 1 ? singleOutcome(counts) : callPatternLine(counts)}` : "");
                 return [head, recordedReasons(pattern)].filter(Boolean).join("\n") + retryEvidence(pattern);
             }
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
