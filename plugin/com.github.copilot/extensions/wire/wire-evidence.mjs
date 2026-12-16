@@ -1409,14 +1409,48 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // A trend split into one series per value of a dimension, counted from WIRE's own call rows in one read:
     // calls, failed calls and interactions per day or week, for the busiest values plus "Other".
+    const histories = snapshot => new Map((snapshot.scenarios ?? []).map(item => [item.scenarioId, item]));
+    function historyKey(row, records) {
+        if (row.sourceId && row.sourceId !== "github-copilot") return "Other history";
+        const record = records.get(row.scenarioId);
+        if (record && (Object.hasOwn(record, "chatOrigin") || row.sourceOrigin === undefined)) return chatOrigin(record) ?? "Unknown history";
+        return Object.hasOwn(SURFACES, row.sourceOrigin) ? row.sourceOrigin : "Unknown history";
+    }
     const SPLITS = { tool: row => row.tool, service: serviceOf, outcome: row => row.outcome,
-        operation: row => row.endpoint?.path ?? null, source: row => row.sourceOrigin ?? row.sourceId ?? null };
+        operation: row => row.endpoint?.path ?? null, source: historyKey };
     // A series named the way WIRE names it to the user; the ID stays for filters.
     function seriesName(name, splitBy, analytics) {
         if (splitBy === "source" && Object.hasOwn(SURFACES, name)) return { label: SURFACES[name], source: name };
         const reading = splitBy === "service" ? analytics?.serviceReadings?.[name] : splitBy === "outcome" ? analytics?.outcomeReadings?.[name] : null;
         return reading?.label && name !== "Other" ? { label: reading.label, [splitBy === "service" ? "category" : "outcome"]: name,
             ...(reading.description && { description: reading.description }) } : { label: name };
+    }
+    // Classify each visible call once in the all-calls read. Equal totals from separate reads
+    // do not establish membership, and an unknown origin is not a Copilot app call.
+    function sourceCoverage({ from, to, timeZone, origins }) {
+        return withSession(async session => {
+            if (timeZone !== session.context.timeZone || !origins.every(key => Object.hasOwn(SURFACES, key)))
+                throw new WireToolError("invalid_selection", "The previous sources or time zone changed. Compare the sources again before checking coverage.");
+            const filters = { from, to };
+            const snapshot = await snapshotOf(session, { filters });
+            const hidden = hiddenIds(snapshot), hiding = anyHidden(), analytics = snapshot.analytics;
+            const view = views.analyze(filters);
+            const base = { period: { from, to, timeZone }, ...(to === civilDay(now(), timeZone) && { openDay: to }),
+                wireView: view, wireUrl: `${session.origin}${view}`, ...withheld(hiding) };
+            if (!Array.isArray(analytics?.calls) || analytics.calls.length !== analytics.totals?.total)
+                return { ...base, sourceCoverage: { incomplete: true } };
+            const rows = analytics.calls.filter(row => !hidden.has(row.scenarioId));
+            const records = histories(snapshot);
+            const counts = new Map(origins.map(key => [key, 0]));
+            for (const row of rows) {
+                const key = historyKey(row, records);
+                counts.set(key, (counts.get(key) ?? 0) + 1);
+            }
+            const groups = [...counts].map(([key, calls]) => ({ label: SURFACES[key] ?? key, calls, included: origins.includes(key) }))
+                .sort((a, b) => b.calls - a.calls);
+            return { ...base, sourceCoverage: { calls: rows.length, groups },
+                ...withUnread(snapshot, session.origin, rows, { ranges: [filters], timeZone, hiding }) };
+        });
     }
     async function splitTrends({ period, filters, splitBy, bucket }) {
         if (!SPLITS[splitBy]) throw new WireToolError("invalid_split", `Split by ${Object.keys(SPLITS).join(", ")}. For prompt authors or models, use the authors or models measure.`);
@@ -1438,7 +1472,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // A point's bucket is the first day it covers inside the period, the same day its bucket is listed under: a week cut off by
             // the period's start begins on that start, not its Monday.
             const pointOf = iso => { const start = bucketOf(iso); return start < period.from ? period.from : start; };
-            const key = row => SPLITS[splitBy](row) ?? "Unknown";
+            const records = splitBy === "source" ? histories(snapshot) : null;
+            const key = row => SPLITS[splitBy](row, records) ?? "Unknown";
             const totalsByKey = rows.reduce((all, row) => all.set(key(row), (all.get(key(row)) ?? 0) + 1), new Map());
             const ranked = [...totalsByKey].sort((x, y) => y[1] - x[1]);
             // "Other" only combines two or more values; a single leftover keeps its own name.
@@ -2204,6 +2239,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
         async query(input = {}) {
+            if (input.sourceCoverage) return sourceCoverage(input.sourceCoverage);
             const result = await widened(input, await nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next)), next => this.queryPeriod(next));
             // A breakdown of failed calls only: each group's calls of every outcome too, and over time each period's calls, so its
             // failures can be read against them as a rate.
@@ -2462,10 +2498,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         // Compare: any two scopes side by side. Each side has its own period and WIRE filters; WIRE counts each
         // side, and the plugin lines them up. Period-only comparisons stay with WIRE's own Compare (comparePeriods).
-        async compareScopes({ a, b, groupBy = "tool" } = {}) {
+        async compareScopes({ a, b, groupBy = "tool", sourceCoverage: coverage } = {}) {
             if (!a || !b) throw new WireToolError("invalid_selection", "Give both sides, a and b.");
             const modelFilter = [a, b].some(side => side.filters?.models);
             if (!["tool", "workload", "endpoint"].includes(groupBy)) throw new WireToolError("invalid_selection", "Group by tool, workload or endpoint.");
+            if (coverage) return sourceCoverage(coverage);
             const context = timeContext();
             const today = civilDay(now(), context.timeZone);
             const hiding = anyHidden();

@@ -138,6 +138,7 @@ export function createCompletionGuard() {
     let closing = null, proof = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
+    let compared = null;
     const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
@@ -220,6 +221,22 @@ export function createCompletionGuard() {
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
         // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
         words() { return question; },
+        // Check the final normalized scope, never the dates the model supplied before calendar resolution.
+        withSourceCoverage(toolName, input) {
+            if (compared?.turn !== turn - 1 || !["wire_query", "wire_compare"].includes(toolName)) return input;
+            const prior = compared.scope;
+            if (!/\b(?:histories|sources|origins|surfaces|(?:these|those|both|the two) groups)\s+(?:together\s+)?(?:account for|cover|include|add up to|represent)\b.*\b(?:all|every|everything|total|whole)\b/i.test(question)
+                || /\b(?:fail\w*|success\w*|rates?|errors?|requests?|interactions?|chats?)\b/i.test(question)) return input;
+            const same = side => side?.from === prior.from && side?.to === prior.to;
+            const whole = side => same(side) && !Object.keys(side.filters ?? {}).length;
+            const union = side => same(side) && Object.keys(side.filters ?? {}).length === 1 && Array.isArray(side.filters.origins)
+                && side.filters.origins.length === prior.origins.length && prior.origins.every(key => side.filters.origins.includes(key));
+            const check = toolName === "wire_query"
+                ? whole(input) && (!input.layer || input.layer === "tool") && !input.bucket && !input.breakdownOnly && !input.dimension
+                    && !input.copilotAsked && !input.linkOnly && !input.about && !input.scopedDeck
+                : !input.movement && ((whole(input.a) && union(input.b)) || (whole(input.b) && union(input.a)));
+            return check ? { ...input, sourceCoverage: prior } : input;
+        },
         // The words a write's consent is read from: a relayed turn keeps its envelope, so no consent check can take it for the user's own.
         own() { return relayed ?? question; },
         // The user's turn now, and a turn's ask_user answers as Copilot reported them ("User responded: …").
@@ -239,6 +256,12 @@ export function createCompletionGuard() {
             try {
                 const result = JSON.parse(text);
                 if (toolName === "wire_reference" && result?.name === "save-and-consent" && result.text) saveAdvice = true;
+                if (toolName === "wire_compare" && result?.a && result.b) {
+                    const { a, b } = result, { from, to, timeZone } = a.period ?? {};
+                    const sourcesOnly = side => Object.keys(side.filters ?? {}).length === 1 && Array.isArray(side.filters.origins) && side.filters.origins.length;
+                    compared = from && to && from === b.period?.from && to === b.period.to && timeZone === b.period.timeZone && sourcesOnly(a) && sourcesOnly(b)
+                        ? { turn, scope: { from, to, timeZone, origins: [...new Set([...a.filters.origins, ...b.filters.origins])] } } : null;
+                }
                 if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) proof = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();

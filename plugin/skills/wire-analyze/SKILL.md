@@ -21,6 +21,8 @@ Load `wire-visualize` in the same step as this skill, before the first WIRE call
 
 Translate the question into **one** `wire_query` with WIRE's own filters. Don't call once per value and add results yourself: WIRE de-duplicates calls, and a sum of groups can be wrong.
 
+To check whether a previous history split covers all calls, use the same explicit dates without filtering by origin. Use `sourceCoverage` and its chart instead of success rates. Without a breakdown by history, equal totals alone can't establish membership.
+
 1. Period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
 2. Only the filters the user implied. Vocabulary: the `filters` reference (`wire_reference`).
 3. `groupBy` for "which…" or "by…"; `bucket` for "per day" inside one period.

@@ -227,6 +227,16 @@ const NO_CAUSE = "Say what differs between the sides, not why: WIRE doesn't meas
     + "say so once, in one sentence (\"This shows the difference, not its cause.\"), and no other sentence about causes. End with `nextBlock` as written.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. " + SAMPLE + NO_CAUSE;
 const NOT_QUALITY = "This shows how the Work IQ calls ended, not whether the answers were right.";
+function namedComparison(result) {
+    const sides = [result.a, result.b], dates = comparisonDates(...sides);
+    const filters = sides.map(side => Object.entries(side.filters ?? {}).map(([key, value]) => `${key} ${[].concat(value).join(", ")}`).join("; "));
+    const labels = sides.map((side, i) => side.label || filters[i] || dates(side));
+    if (labels[0] === labels[1]) {
+        const detail = filters[0] !== filters[1] ? filters.map(value => value || "all calls") : sides.map(dates);
+        for (const i of [0, 1]) labels[i] += ` (${detail[0] === detail[1] ? ["first", "second"][i] : detail[i]})`;
+    }
+    return { ...result, a: { ...result.a, label: labels[0] }, b: { ...result.b, label: labels[1] } };
+}
 // Each compared side in one ready line: how its calls went, percentage first both ways, and its call times when WIRE gives them.
 const sideLine = (name, side) => {
     const t = side?.totals, share = n => `${Math.round(n / t.calls * 1000) / 10}% (${n} of ${t.calls})`;
@@ -422,6 +432,16 @@ export function forAgent(tool, full, input = {}) {
 }
 // Ready lines already in the answer, paragraph by paragraph: the reading line may sit between a finding and the lines after it.
 export const shownIn = (block, text) => typeof block === "string" && typeof text === "string" && text.split("\n\n").every(part => block.includes(part));
+function sideNotes(a, b) {
+    const left = a?.unreadChats, right = b?.unreadChats;
+    if (!left && !right) return [];
+    const x = a?.label, y = b?.label;
+    if (left === right) return [`${x} and ${y} (each separately): ${left}`];
+    const action = / \[[^\]]+\]\([^)]+\)$/.exec(left)?.[0];
+    const first = action && right?.endsWith(action) ? left.slice(0, -action.length) : left;
+    return [first && `${x}: ${first}`, right && `${y}: ${right}`];
+}
+
 export function answerText(guided) {
     if (!guided?.reply) return null;
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
@@ -437,7 +457,7 @@ export function answerText(guided) {
     // The view's link, named by its dates, unless a link to those dates is already in the answer.
     const viewed = /^\[Open (.+) in WIRE\]/.exec(guided.wireLink ?? "")?.[1];
     const closing = ["wireLink", "unreadChats", "nextBlock"].filter(key => typeof guided[key] === "string" && guided[key] && !said(guided[key]) && !(key === "wireLink" && said(`${viewed} in WIRE]`)));
-    const parts = [opening, ...blocks, ...closing.map(key => guided[key])].filter(Boolean);
+    const parts = [opening, ...blocks, ...sideNotes(guided.a, guided.b), ...closing.map(key => guided[key])].filter(Boolean);
     if (guided.updateNote) parts.push(guided.updateNote);
     // What a group already says in the answer (its request, its recorded error) isn't sent twice.
     const SAID = ["request", "message", "summary", "recorded"];
@@ -1169,14 +1189,14 @@ const guides = {
 
     wire_compare(input, result) {
         if (input.movement && (result.a.period.from !== result.b.period.from || result.a.period.to !== result.b.period.to)) return movementAnswer(input, result);
-        const name = (side, fallback) => side.label ?? (Object.entries(side.filters ?? {}).map(([key, value]) => `${key} ${[].concat(value).join(", ")}`).join("; ") || fallback);
         const { a, b } = result;
         const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
         const tool = worse.filters?.tools?.[0];
-        const thin = tooFew([[name(a, "side A"), a], [name(b, "side B"), b]]);
+        const sides = [[a.label, a], [b.label, b]];
+        const thin = tooFew(sides);
         const dates = comparisonDates(a, b);
+        const dated = side => side.label.includes(dates(side)) ? side.label : `${side.label} (${dates(side)})`;
         const measurable = [a, b].every(side => side.totals?.calls > 0 && Number.isFinite(side.totals.succeeded));
-        const sides = [[name(a, "side A"), a], [name(b, "side B"), b]];
         const counts = !measurable && sides.every(([, side]) => Number.isSafeInteger(side.totals?.calls))
             && sides.some(([, side]) => side.totals.calls > 0);
         return {
@@ -1190,7 +1210,7 @@ const guides = {
             ...(thin && { standout: thin }),
             reading: { interpretation: !thin && measurable && dates(a) === dates(b)
                 ? `Work IQ tool calls, ${dates(a)}, ${timeZoneName(a.period.timeZone)}.`
-                : `${name(a, "side A")} (${dates(a)}) against ${name(b, "side B")} (${dates(b)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
+                : `${dated(a)} against ${dated(b)}, counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
                 alternatives: [] },
             suggestions: take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
@@ -1643,6 +1663,7 @@ const FIGURE = /\d+(?:\.\d+)?%/g, HAS_FIGURE = /\d+(?:\.\d+)?% \(/;
 const NONE = Symbol("no closing sentence");
 export function closingOf(tool, out, input = {}) {
     if (!out || typeof out !== "object" || Array.isArray(out) || (out.responseType ?? "value") !== "value") return null;
+    if (out.sourceCoverage) return out.finding;
     const p = out.say?.phrases ?? {};
     // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
     const sdk = input.sdkAsked ? (/Work IQ's SDK version isn't reported.*$/.exec(out.workIq?.line ?? "") ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? ""))?.at(-1) ?? null : null;
@@ -2300,7 +2321,7 @@ const chartBlocks = {
         if (!a?.totals?.calls || !b?.totals?.calls) return null;
         const dates = comparisonDates(a, b);
         const period = dates(a) === dates(b) ? dates(a) : `${dates(a)} against ${dates(b)}`;
-        const names = [a.label ?? "A", b.label ?? "B"], [x, y] = [a, b].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
+        const names = [a.label, b.label], [x, y] = [a, b].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
         if (a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length)
             return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Prompt author", measure: "Success rate (%)", order: names,
                 stacked: false, type: "Percentage", title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
@@ -2599,9 +2620,31 @@ function nextBlock(reading, suggestions) {
     return lines.length ? [NEXT_HEADING, ...lines].join("\n") : null;
 }
 
+function coverageAnswer(result) {
+    const { calls, groups, incomplete } = result.sourceCoverage;
+    const scope = `${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`;
+    const base = { ...result, responseType: "value", reply: REPLY_FIRST, wireLink: `[Open ${range(result.period)} in WIRE](${result.wireUrl})` };
+    if (!calls) {
+        const finding = incomplete ? `WIRE can't confirm source coverage for ${scope}. It couldn't match the full call list to the recorded total.`
+            : `WIRE found no visible Work IQ calls for ${scope}.`;
+        return { ...base, finding, answerBlock: finding };
+    }
+    const matched = groups.filter(group => group.included).reduce((n, group) => n + group.calls, 0);
+    const share = n => `${pct(n, calls)}% (${n} of ${calls})`;
+    const finding = `WIRE can match ${share(matched)} of the ${result.hidden ? "visible " : ""}Work IQ calls it recorded to the compared histories, ${scope}.`;
+    const rows = groups.map(group => ({ k: group.label, n: group.calls }));
+    const answerBlock = [finding, result.hidden && "Some activity is hidden. Only visible calls are counted.",
+        groups.map(group => `- ${group.label}: ${share(group.calls)}${group.included ? "" : group.label === "Unknown history" ? " could not be assigned" : " outside the compared histories"}`).join("\n")].filter(Boolean).join("\n\n");
+    return { ...base, finding, answerBlock, chartRequired: true, chart: PASTE,
+        chartBlock: block({ rows, category: "History", measure: "Work IQ tool calls", order: rows.map(row => row.k), horizontal: true, stacked: false,
+            title: `${share(matched)} of ${result.hidden ? "visible" : "recorded"} calls match the compared histories`, subtitle: `Work IQ tool calls by history, ${scope}` }) };
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
+    if (responseType === "value" && result.sourceCoverage) return coverageAnswer(result);
+    if (tool === "wire_compare" && result.a && result.b) result = namedComparison(result);
     if (tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})
         && !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && !["elapsedAsked", "timingAsked", "textSizeAsked", "entriesAsked",
             "requestContextAsked", "completionAsked", "replyAvailabilityAsked", "resultMetadataAsked", "modelDetailsAsked", "usageDetailsAsked",

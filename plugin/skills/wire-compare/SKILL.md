@@ -38,6 +38,8 @@ Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 ## 3. Read the result
 
+For a follow-up checking whether the compared histories cover all calls, use one `wire_query` with the same explicit dates and no source filter. `sourceCoverage` checks each recorded call against the groups in one read. Use its finding, source chart and coverage note instead of comparing success rates. Keep other and unknown histories separate. Equal totals alone don't prove coverage or complete collection.
+
 See the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 - Under about 20 calls on either side, say so once, each side percentage first with its count ("66.7% (2 of 3)").

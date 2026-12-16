@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
 import { ANSWER_LEAD, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 
 const timeZone = "America/Los_Angeles";
@@ -101,6 +102,145 @@ test("prompt authors keep distinct success denominators and distinct links on th
     assert.equal(counts.semantic_types.n, "Count");
     assert.deepEqual(counts.data.values.map(row => row.n), [0, 1]);
     assert.match(answer, /14.3 percentage points higher/);
+});
+
+test("source coverage reconciles the previous groups against one dated call population through Analyze or Compare", async () => {
+    const history = ["app", "cli-windows", "cli-wsl"];
+    const dates = { from: "2026-11-16", to: "2026-12-15" };
+    const scope = origins => ({ ...dates, filters: { origins } });
+    const sides = { a: { ...scope(["app"]), label: "App" }, b: { ...scope(history.slice(1)), label: "Terminal" } };
+    const rows = Array.from({ length: 12 }, (_, i) => ({ ...calls[0], scenarioId: `s${i}`, toolCallId: `c${i}`,
+        sourceId: "github-copilot", sourceOrigin: i < 7 ? "app" : i < 10 ? "cli-windows" : "cli-wsl", outcome: i ? "success" : "failure" }));
+    const reads = [];
+    let extra = 0, hide = false;
+    const ref = `card-${"d".repeat(32)}`;
+    const source = createWireEvidence({
+        findWire: async () => ({ origin: "http://wire.invalid" }),
+        timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
+        hiddenCards: () => ({ refs: new Set(hide ? [ref] : []), unknown: false }),
+        fetchImpl: async (url, { body }) => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (url.endsWith("/api/session/release")) return Response.json({});
+            assert.ok(url.endsWith("/api/snapshot"));
+            const { filters } = JSON.parse(body);
+            reads.push(filters);
+            const selected = rows.filter(row => !filters.origins || filters.origins.includes(row.sourceOrigin));
+            return Response.json({ revision: 1, scenarios: [{ scenarioId: "s0", cardVisibilityRef: ref }, { scenarioId: "s1", sourceHost: "copilot-app" }],
+                analytics: { calls: selected, historyNote: { text: filters.origins
+                    ? `${filters.origins.includes("app") ? 2 : 3} of 5 chats were only partly read.` : "Some chats were only partly read." },
+                totals: totals(selected.length + extra, selected.filter(row => row.outcome === "success").length) } });
+        },
+    });
+
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Compare call outcomes across two histories." });
+    const comparison = await toolResult("wire_compare", sides, () => source.compareScopes(sides));
+    const lead = comparison.guided.answerBlock.split("\n")[0];
+    assert.match(lead, /Terminal.*App.*14\.3 percentage points higher.*Nov 16 to Dec 15 \(so far\).*Los Angeles/);
+    assert.doesNotMatch(lead, /http/);
+    assert.equal(comparison.guided.answerBlock.match(/percentage points higher/g).length, 1);
+    assert.match(comparison.textResultForLlm.split(DATA_MARK)[0], /App: 2 of 5 chats.*Terminal: 3 of 5 chats/s);
+    guard.toolResult(JSON.stringify(comparison.guided), "wire_compare");
+    guard.userMessage({ content: "", isAutopilotContinuation: true });
+    const question = "Do both groups cover every call?";
+    guard.userMessage({ content: question, transformedContent: `<cross_session_message>example</cross_session_message>\n${question}` });
+    const resolve = (name, params) => guard.withSourceCoverage(name, calendarWeek(name, askedAbout(name, params), guard.words(), source));
+    const read = async (name, params) => {
+        const input = resolve(name, params);
+        reads.length = 0;
+        const result = await toolResult(name, input, () => name === "wire_query" ? source.query(input) : source.compareScopes(input));
+        assert.equal(result.resultType, "success");
+        assert.deepEqual(reads, [{ scope: "all", ...dates }]);
+        assert.ok(result.textResultForLlm.includes(result.guided.answerBlock));
+        assert.ok(result.textResultForLlm.endsWith(result.guided.closingSentence));
+        assert.doesNotMatch(result.textResultForLlm, /success rate|succeeded|percentage points|no change/i);
+        if (!hide && !extra) assert.match(result.textResultForLlm.split(DATA_MARK)[0], /only partly read/);
+        guard.toolResult(JSON.stringify(result.guided), name);
+        return result.guided;
+    };
+    const union = { a: dates, b: scope(history) };
+    const joined = await read("wire_compare", union);
+    assert.match(joined.closingSentence, /100% \(12 of 12.*recorded.*Nov 16 to Dec 15 \(so far\)/);
+    assert.equal((await read("wire_query", { ...dates, groupBy: "tool" })).chartBlock, joined.chartBlock);
+    assert.deepEqual(JSON.parse(joined.chartBlock.split("\n")[1]).data.values.map(row => row.n), [7, 3, 2]);
+    rows[0].sourceOrigin = null;
+    delete rows[1].sourceOrigin; // Older retained app record, with a known host.
+    const partial = await read("wire_query", { ...dates, groupBy: "service", limit: 1 });
+    assert.match(partial.closingSentence, /91\.7% \(11 of 12/);
+    assert.match(partial.answerBlock, /unknown.*8\.3% \(1 of 12\)/i);
+    assert.deepEqual(JSON.parse(partial.chartBlock.split("\n")[1]).data.values.map(row => row.n), [6, 3, 2, 1]);
+    hide = true;
+    const visible = await read("wire_compare", { a: union.b, b: union.a });
+    assert.match(visible.answerBlock, /100% \(11 of 11\).*visible/);
+    assert.doesNotMatch(visible.chartBlock + visible.answerBlock, /unknown|of 12/i);
+    hide = false;
+    const weekly = calendarWeek("wire_trends", { ...dates, bucket: "week", splitBy: "source", splitMeasure: "calls" }, "And by week?");
+    const trend = await chartOf("wire_trends", weekly, () => source.trends(weekly));
+    assert.deepEqual(trend.data.values.filter(row => row.n).map(row => [row.s, row.n]),
+        [["Copilot app", 6], ["Copilot CLI on Windows", 3], ["Copilot CLI in WSL", 2], ["Unknown history", 1]]);
+    extra = 1;
+    const incomplete = await read("wire_compare", union);
+    assert.match(incomplete.answerBlock, /can't confirm/i);
+    assert.ok(!incomplete.chartBlock);
+    for (const input of [scope(["app"]), { ...dates, from: "2026-12-01" }, { ...dates, layer: "reported-api" },
+        { ...dates, bucket: "day" }, { ...dates, filters: { tools: ["workiq-fetch"] } }])
+        assert.deepEqual(resolve("wire_query", input), calendarWeek("wire_query", input, question, source));
+    guard.userMessage({ content: "Compare success rates instead." });
+    assert.deepEqual(resolve("wire_compare", union), union);
+    const subset = { ...sides, b: scope(["cli-windows"]) };
+    const comparison2 = await source.compareScopes(subset);
+    guard.toolResult(JSON.stringify(comparison2), "wire_compare");
+    guard.userMessage({ content: "Do those histories account for all calls?" });
+    extra = 0;
+    const remainder = await read("wire_query", dates);
+    assert.match(remainder.answerBlock, /75% \(9 of 12\).*WSL.*16\.7% \(2 of 12\).*Unknown history.*8\.3% \(1 of 12\)/s);
+
+    for (const [content, from] of [
+        ["Can a single tool account for every call?", dates.from],
+        ["Do both services cover all calls?", dates.from],
+        ["Do those groups cover all calls for the past 27 days?", "2026-11-19"],
+    ]) {
+        guard.toolResult(JSON.stringify(comparison.guided), "wire_compare");
+        guard.userMessage({ content });
+        const input = resolve("wire_query", { ...dates, groupBy: "tool" });
+        assert.equal(input.sourceCoverage, undefined, content);
+        reads.length = 0;
+        const result = await source.query(input);
+        assert.equal(result.groupBy, "tool");
+        assert.deepEqual(reads, [{ scope: "all", from, to: dates.to }]);
+    }
+});
+
+test("ready comparisons keep each side's unread-chat scope and give shared advice once", async () => {
+    const link = "[See affected chats](http://wire.invalid/collection-status?setting=issues)";
+    const left = `2 of 5 chats were partly read. ${link}`, right = `3 of 5 chats were partly read. ${link}`;
+    const side = (label, unreadChats) => ({ label, period: { ...later, timeZone }, totals: { calls: 10, succeeded: 8, failed: 2 }, unreadChats });
+    const ready = async (a, b) => {
+        const result = await toolResult("wire_compare", {}, () => ({ a: side("Desk", a), b: side("Shell", b) }));
+        const text = result.textResultForLlm.split(DATA_MARK)[0];
+        assert.equal(text.split(link).length, 2);
+        return text;
+    };
+    assert.match(await ready(left, right), /Desk: 2 of 5.*Shell: 3 of 5/s);
+    assert.match(await ready(null, left), /Shell: 2 of 5/);
+    assert.match(await ready(left, null), /Desk: 2 of 5/);
+    assert.match(await ready(left, left), /Desk and Shell.*each.*2 of 5/i);
+    const unnamed = await toolResult("wire_compare", {}, () => ({
+        a: { ...side(null, left), filters: { origins: ["app"] } },
+        b: { ...side(null, right), filters: { origins: ["cli-windows"] } },
+    }));
+    assert.match(unnamed.textResultForLlm.split(DATA_MARK)[0], /origins app: 2 of 5.*origins cli-windows: 3 of 5/s);
+    assert.doesNotMatch(unnamed.textResultForLlm.split(DATA_MARK)[0], /side [ab]\b/i);
+    const duplicate = await toolResult("wire_compare", {}, () => ({
+        a: { ...side("Desktop", left), filters: { origins: ["app"] } },
+        b: { ...side("Desktop", right), filters: { origins: ["cli-windows"] } },
+    }));
+    assert.match(duplicate.textResultForLlm.split(DATA_MARK)[0], /Desktop \(origins app\): 2 of 5.*Desktop \(origins cli-windows\): 3 of 5/s);
+    assert.deepEqual([...new Set(JSON.parse(duplicate.guided.chartBlock.split("\n")[1]).data.values.map(row => row.k))],
+        ["Desktop (origins app)", "Desktop (origins cli-windows)"]);
+    const combined = await toolResult("wire_compare_periods", {}, () => ({ baseline: { ...baseline, totals: side().totals },
+        later: { ...later, totals: side().totals }, timeZone, unreadChats: left }));
+    assert.equal(combined.textResultForLlm.split(DATA_MARK)[0].split(left).length, 2);
 });
 
 test("later calls and later completions both use all interactions with a problem", async () => {
