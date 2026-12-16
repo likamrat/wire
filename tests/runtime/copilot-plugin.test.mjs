@@ -6096,6 +6096,11 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         const guided = (await toolResult("wire_get_interaction", { latest: true }, async () => last)).guided;
         assert.match(guided.present, /give the matching lines of `runLines` as written/);
         assert.match(guided.present, /said apart from one loaded earlier in the chat, and never tied to a particular call/);
+        const ending = await toolResult("wire_get_interaction", { endingAsked: true }, async () => last);
+        assert.match(ending.guided.answerBlock, /Stopped: you stopped it.*Who ended it: You.*chat errors: none recorded.*warnings: none recorded.*didn't finish: none recorded.*workiq-fetch.*\/f.*HTTP 500.*Open in WIRE/s);
+        const partialRun = await toolResult("wire_get_interaction", { endingAsked: true }, () => evidence.getInteraction({ interactionId: "2" }));
+        assert.match(partialRun.guided.answerBlock, /not a recorded cause.*Rate limited.*service-request-fixture.*Context warning.*research-helper failed/s);
+        assert.doesNotMatch(partialRun.guided.answerBlock, /Skills loaded earlier|workiq-fetch/);
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines, /^- How it ended: Interrupted: Copilot restarted the chat before this run recorded an end \(WIRE's reading of the order of events Copilot recorded, not a recorded cause\)\n- Who ended it: Not recorded/);
         assert.match((await evidence.getInteraction({ interactionId: "2" })).runLines,
             /\n- Skills Copilot loaded for this request: None recorded for this request\n- Skills loaded earlier in this chat: wire-analyze \(plugin wire, Copilot chose it\)$/, "chat-only evidence isn't a load for this request");
@@ -6246,6 +6251,10 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         const chatOnly = await toolResult("wire_get_interaction", chat, () => plain);
         assert.match(chatOnly.guided.opening, /Copilot chat errors: not kept/);
         assert.ok(!chatOnly.guided.failureContext);
+        const changed = await toolResult("wire_get_interaction", { ...chat, idsAsked: true }, () => plain);
+        assert.match(changed.guided.answerBlock, /^- Copilot chat errors: not kept/);
+        assert.doesNotMatch(changed.guided.answerBlock, /Copilot session ID|workiq-fetch/);
+        assert.doesNotMatch(changed.guided.closingSentence ?? "", /Copilot session ID/);
         const unasked = (await toolResult("wire_get_interaction", { interactionId: "1" }, async () => plain)).guided;
         assert.match(unasked.present, /`idLines` holds this request's identifiers\. When the question is about which chat, request or model call something belongs to/);
         assert.doesNotMatch(unasked.present, /Required: the question asks for request or session IDs/);
@@ -6349,6 +6358,8 @@ test("asked which model and effort a prompt used, a request read answers about t
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
         assert.equal(calendarWeek("wire_get_interaction", {}, "What reasoning effort did this request actually run with?", evidence).effortAsked, true);
         const read = await evidence.getInteraction({ interactionId: "1", effortAsked: true });
+        const effort = guide("wire_get_interaction", { effortAsked: true }, read);
+        assert.match(effort.opening, /Claude Opus 5.5 at High effort.*Dec 3.*UTC/);
         assert.equal(read.effortLines, ["- That prompt used Claude Opus 5.5 at High effort", "- It changed later in that prompt:", "  - Dec 3, 10:02:00 AM: Claude Opus 5.5 at Medium effort"].join("\n"));
         assert.match(read.request, / · model [^·]+ · High effort/, "the request line names the prompt's own effort, never the chat's start");
         assert.deepEqual(read.calls.map(call => call.effortUsed), ["High effort, recorded on the model request that made this call", undefined], "each call keeps its own reading, as the reader's Call details show it");

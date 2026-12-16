@@ -322,12 +322,14 @@ test("returned text and reported entries belong to one call, not the file, sibli
             errorDiagnostic: errorDiagnostic({ message: "The document is restricted." }, "result-error") }] });
     r.toolCalls.push({ ...call, toolCallId: "third", startEventId: "third-start", requestArgs: { entityUrls: ["/me/calendarView"] },
         reportedOutcome: "partial", returnedTextBytes: undefined, copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 206 }] });
+    r.toolCalls.push({ ...call, toolCallId: "fourth", startEventId: "fourth-start", requestArgs: { entityUrls: ["/me/messages"] },
+        returnedTextBytes: 13, copilotFacts: undefined, apiResults: [{ index: 0, statusCode: 200 }] });
     const { context } = await privateFixture(t, [r]);
     const snapshot = await currentStatePayload(context);
     const question = "What was the returned text size versus the original file size? Show the service, operation, status and duration of each returned entry.";
     const answer = await readCard(snapshot)(question);
     const { calls } = JSON.parse(answer.textResultForLlm);
-    const completed = calls.find(c => c.outcome === "success"), failed = calls.find(c => c.outcome === "failure");
+    const completed = calls.find(c => c.outcome === "success" && c.returnedEntries.length === 3), failed = calls.find(c => c.outcome === "failure");
     const entries = snapshot.requestActivity["reported-api"].filter(row => row.toolCallId === call.toolCallId);
     const reader = createRecordedResults({ screen: true }), investigation = createCallInvestigation();
     assert.equal(entries.length, 3);
@@ -357,12 +359,20 @@ test("returned text and reported entries belong to one call, not the file, sibli
     assert.doesNotMatch(answer.textResultForLlm, /private-message-id|private-drive-id|result:\[|second-start|toolCallId|model request ID|SYNTHETIC_PRIVATE/);
     assert.match(answer.guided.present, /returnedTextBytes.*originalBytes/s);
     assert.match(answer.guided.present, /returnedEntries.*parent/s);
+    const reasoning = await readCard(snapshot)("Why did Copilot call these tools?");
+    const steps = reasoning.guided.callLines;
+    assert.match(steps, /workiq-fetch.*completed.*no call HTTP status.*\n  - .*\/me\/messages\/\{id\}.*HTTP 200.*\n  - .*\/me\/drive\/items\/\{id\}.*HTTP 403.*AccessDenied.*The file cannot be opened\./i);
+    assert.match(steps, /workiq-fetch.*failed.*no call HTTP status.*\n  - .*HTTP 200/i);
+    assert.match(steps, /workiq-fetch.*completed.*no call HTTP status.*\n  - .*\/me\/messages .*single call target.*HTTP 200/i);
+    assert.doesNotMatch(steps, /^- workiq-fetch.*call HTTP 200/m);
+    assert.doesNotMatch(steps, /private-drive-id|person@example\.invalid|document is restricted/);
+    assert.ok(reasoning.textResultForLlm.includes("no call HTTP status"));
     const denied = await readCard(snapshot, { hidden: true })(question);
     assert.match(denied.textResultForLlm, /interaction_hidden/);
     assert.doesNotMatch(denied.textResultForLlm, /48230|returnedEntries/);
     delete snapshot.scenarios[0].toolCalls[0].returnedTextBytes;
     delete snapshot.requestActivity;
-    const missing = (await readCard(snapshot)(question)).guided.calls.find(c => c.outcome === "success");
+    const missing = (await readCard(snapshot)(question)).guided.calls.find(c => c.outcome === "success" && c.copilotFacts);
     assert.equal(missing.returnedTextBytes, null);
     assert.equal(missing.copilotFacts.originalBytes, 48230);
     assert.equal(missing.returnedEntries, null);

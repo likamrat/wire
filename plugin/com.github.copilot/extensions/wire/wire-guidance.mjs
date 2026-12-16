@@ -371,8 +371,8 @@ export function forAgent(tool, full, input = {}) {
     }
     if (tool === "wire_get_interaction" && guided?.failureContext && guided.request && guided.failureContext.startsWith(guided.request))
         return { ...guided, request: "(in failureContext)" };
-    if (tool === "wire_get_interaction" && guided?.idLines && guided.answerBlock?.startsWith(guided.idLines))
-        return { ...guided, idLines: SHOWN };
+    if (tool === "wire_get_interaction" && guided?.answerBlock && !guided.parts)
+        return { ...guided, ...(guided.idLines && guided.answerBlock.includes(guided.idLines) && { idLines: SHOWN }) };
     if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
     const { answerBlock, listBlock, ...sent } = guided;
     // A group's request or recorded error already in its own part isn't sent twice. Parts are the first groups in order (none when
@@ -641,6 +641,28 @@ function requestIds(text) {
     const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
     const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
     return [lines[0], ...withId].filter(Boolean).join("; ");
+}
+
+function callSequence(calls) {
+    const outcomes = { success: "completed", failure: "failed", partial: "partly completed", transport: "not delivered", unknown: "no result recorded" };
+    return [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))).map(call => {
+        const status = call.httpStatus == null ? "no call HTTP status recorded" : `call HTTP ${call.httpStatus}`;
+        const title = [call.tool, call.operation, call.started ?? "start time unknown", outcomes[call.outcome] ?? "outcome unknown", status, call.duration,
+            call.copilotIntention && `Copilot's note: "${call.copilotIntention}"`].filter(Boolean).join(" · ");
+        const entries = (call.returnedEntries ?? []).map(entry => {
+            const diagnostic = entry.diagnostic;
+            const facts = [entry.service, entry.operation, entry.operationSource && `(${entry.operationSource})`,
+                entry.httpStatus == null ? "no entry HTTP status recorded" : `HTTP ${entry.httpStatus}`, entry.errorCode,
+                diagnostic?.code && `diagnostic code ${diagnostic.code}`, diagnostic?.httpStatus && `diagnostic HTTP ${diagnostic.httpStatus}`,
+                diagnostic?.message && `"${diagnostic.message}"`, NOT_KEPT[diagnostic?.status]].filter(Boolean);
+            return `  - Returned entry: ${facts.join(" · ")}`;
+        });
+        return [`- ${title}`, ...entries].join("\n");
+    }).join("\n");
+}
+
+function endingLines(lines) {
+    return lines?.split(/\n(?=- )/).filter(line => /^- (How it (ended|ran)|Who ended it|Copilot chat errors|Copilot warnings|Sub-agents that didn't finish):/.test(line)).join("\n");
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
@@ -1091,17 +1113,25 @@ const guides = {
         const details = cardDetails(input);
         const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, details,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
-        const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked);
+        const ending = input.endingAsked && endingLines(result.runLines);
+        const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked || ending);
+        const failureContext = context && callContext(result, failed);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
-        const opening = input.idsAsked && result.idLines ? requestIds(result.idLines) : chatErrors || (input.experimentAsked ? experimentFinding(result)
+        const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
+        const ids = input.idsAsked && result.idLines;
+        const opening = chatErrors || (ids ? requestIds(ids)
+            : input.effortAsked && result.effortLines ? [result.effortLines.split("\n")[0].replace(/^- /, ""), card].filter(Boolean).join(" · ")
+            : input.experimentAsked ? experimentFinding(result)
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
             : input.reasoningAsked ? [REASONING_LINE, result.callIntentions && !result.calls?.some(call => call.copilotIntention) && "WIRE has no call description available for this request."].filter(Boolean).join(" ")
             : input.workIqAsked && !input.unkeptAsked ? result.workIq?.finding ?? result.workIq?.line : null);
         return {
             focused,
             ...(opening && { opening }),
-            ...(context && { failureContext: callContext(result, failed) }),
-            ...(focused && input.idsAsked && result.idLines && { answerBlock: [result.idLines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
+            ...(failureContext && { failureContext }),
+            ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls) }),
+            ...(focused && ending && !input.idsAsked && { answerBlock: [ending, failureContext || (result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`)].filter(Boolean).join("\n\n") }),
+            ...(focused && (chatErrors || ids) && { answerBlock: [chatErrors || ids, card, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
                 details,
@@ -1111,13 +1141,13 @@ const guides = {
                 result.copilotNotes && (focused || input.failureAsked
                     ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
                 !input.unkeptAsked && result.workIq?.line && "Required: give `workIq.line` as written once, including all calls and coverage gaps. Its first sentence is the opening, not a separate preface. Settings belong to this source at each call's start, not the prompt time. " + WORKIQ_SETTINGS,
-                result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
+                chatErrors ? "Start with the chat errors for this request. Keep their codes and IDs separate from Work IQ failures. Do not repeat unrelated IDs." : result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 input.copilotFailureAsked && "Give each matching failed call's `copilotFacts.plain.copilotFailure` as recorded, separate from the Work IQ error. Do not substitute the overall completion rate.",
                 result.experimentLines && "Required: give `experimentLines` as written, a shared reading once: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
                 result.effortLines && !input.modelDetailsAsked && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 result.previousOf && `This is the visible Work IQ request just before the one read earlier, looked for ${result.previousOf.scope === "same chat" ? "in that request's own chat only" : `across all chats${result.previousOf.sameChat === true ? " (it is in the same chat)" : result.previousOf.sameChat === false ? " (it is in a different chat)" : " (WIRE didn't record whether it is the same chat)"}`}: say so in a few words with its time, then answer the same question about it.`,
-                input.reasoningAsked && "Required: the question asks why Copilot called Work IQ or for the model's reasoning, so open the reply with `reasoningLine` as written, then the skills `runLines` lists and the calls in order, with any call description (`copilotIntention`) quoted as Copilot's note. Never a reason of your own for why Copilot called Work IQ.",
+                input.reasoningAsked && "Give `reasoningLine`, the skills from `runLines` and `callLines` as written. Keep each entry's status under that call, never as the call's status. A missing time cannot establish order. Don't infer intent.",
                 RUN_FACTS].filter(Boolean).join(" "),
             ...(input.reasoningAsked && { reasoningLine: REASONING_LINE }),
             suggestions: focused ? [] : take([
@@ -1590,7 +1620,7 @@ export function closingOf(tool, out, input = {}) {
         wire_eval_patterns: () => out.finding ?? NONE,
         wire_get_interaction: () => input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
             : input.modelDetailsAsked || input.usageDetailsAsked || input.completionAsked ? NONE
-            : input.unkeptAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
+            : input.unkeptAsked || input.chatErrorsAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
             ? `${out.workIq.finding.replace(/\.$/, "")}; ${sdk}` : sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)
             ?? (input.idsAsked && typeof out.idLines === "string" ? requestIds(out.idLines) : null)
@@ -2421,7 +2451,7 @@ export function guide(tool, input, result) {
             requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts } = result;
         return { responseType, interactionId, previousOf, recorded, recordedAt, timeZone, evidenceUrl,
             requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts,
-            ...(input.endingAsked && { runEnding: result.runEnding, runLines: result.runLines?.split("\n", 2).join("\n") }),
+            ...(input.endingAsked && { runEnding: result.runEnding, runLines: endingLines(result.runLines) }),
             ...(input.elapsedAsked && { responseTiming, opening: elapsedLine(responseTiming) }),
             ...((input.entriesAsked || input.textSizeAsked || input.timingAsked || input.completionAsked || input.resultMetadataAsked
                 || input.modelDetailsAsked || input.usageDetailsAsked) && { calls: (result.calls ?? []).map(call => ({
@@ -2554,6 +2584,7 @@ export function guide(tool, input, result) {
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(failed?.pagedOverview && { pagedOverview: true }),
         ...(extra.opening && { opening: extra.opening }),
+        ...(extra.callLines && { callLines: extra.callLines }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
             ...(extra.finding && { finding: extra.finding, overall: result.problemLine ?? result.overall }),

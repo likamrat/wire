@@ -27,7 +27,9 @@ Switch to `wire-diagnostic` for a diagnosis or a general review of a request wit
 - For a prompt's token breakdown, include `tokens` in `about`, even on a card with failures. Give `tokenLines` and the card link. Keep tool results grouped as shown. When asked about the preceding request, pass `previousOf` and the same `about`, using only the new card's figures. Don't read prompt text or use Trends to fill a gap.
 - Use WIRE's labels for times (`recorded`, `started`) in WIRE's time zone.
 - For elapsed time from prompt to final response, use only `responseTiming`. A call's duration measures that call alone.
-- Keep each `returnedEntries` result under its parent call. Report each entry's service, operation, status and duration separately. A successful call can contain error results.
+- Keep each `returnedEntries` result under its parent call, including in an overview or explanation. A single entry's status is still not the call's status. Use `callLines` when provided. A completed call can contain errors and a failed call can contain successful entries.
+- For an ending, distinguish the overall run from failed calls, chat errors, warnings and unfinished agents. Keep all four checks, including missing or partial records. For a chat-error follow-up, answer that question first using only the errors linked to this request and their own codes and IDs.
+- Identify a model or effort reading by the card time and link. An experiment signal describes the model request, not an assignment to the person. WIRE has no experiment name or variant to look up.
 - `returnedTextBytes` is the text in chat. When Copilot sent the full result to a file, give `copilotFacts.originalBytes` separately if known. Neither figure is a token count.
 - Name the request with its `request` line, as given (a short prompt excerpt, who wrote it, the model, the chat and when). Don't read the full prompt text to describe a request; the calls show what it did. Read it with `wire_get_prompt_text` only when the user asks what they wrote, and say why first.
 
