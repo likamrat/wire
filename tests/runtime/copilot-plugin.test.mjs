@@ -1629,9 +1629,10 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             b: { label: "workiq-retrieve", wireUrl: retrieveUrl, period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
         const firstSide = `workiq-ask: 53.8% (7 of 13) succeeded; 46.2% (6 of 13) failed; typical 12 s, slowest 5% 1 min · [Open workiq-ask, Nov 9 to Dec 8 in WIRE](${askUrl})`;
         const secondSide = `workiq-retrieve: 93.4% (114 of 122) succeeded; 6.6% (8 of 122) failed · [Open workiq-retrieve, Nov 9 to Dec 8 in WIRE](${retrieveUrl})`;
-        const scopeLine = "workiq-ask (Nov 9 to Dec 8) against workiq-retrieve (Nov 9 to Dec 8), counted in Work IQ tool calls, UTC.";
+        const scopeLine = "Success rate, workiq-retrieve against workiq-ask: 39.6 percentage points higher (93.4% against 53.8%). Work IQ tool calls, Nov 9 to Dec 8, UTC.";
         assert.equal(sides.groupLines, `- ${firstSide}\n- ${secondSide}`);
-        assert.equal(sides.answerBlock.split("\n\n")[0], `${firstSide} ${scopeLine}\n- ${secondSide}`, "the opening pairs the first finding with scope, then gives the second side");
+        assert.deepEqual(sides.answerBlock.split("\n\n").slice(0, 2), [scopeLine, `- ${firstSide}\n- ${secondSide}`],
+            "the opening pairs the comparison with scope, then gives both dated links and complete side readings");
         // Two rolling weeks ending today also name the calendar weeks as the other reading, except on Sunday, the week's last day,
         // when they're the same dates. Today is fixed, so neither case depends on the day the test runs.
         const rollingWeeks = today => {

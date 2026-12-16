@@ -1,5 +1,5 @@
 import { isWireAgent } from "./wire-handoff.mjs";
-import { ANSWER_LEAD, resultData } from "./wire-guidance.mjs";
+import { ANSWER_LEAD, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
 
@@ -227,15 +227,21 @@ export function createCompletionGuard() {
             const prior = compared.scope;
             if (!/\b(?:histories|sources|origins|surfaces|(?:these|those|both|the two) groups)\s+(?:together\s+)?(?:account for|cover|include|add up to|represent)\b.*\b(?:all|every|everything|total|whole)\b/i.test(question)
                 || /\b(?:fail\w*|success\w*|rates?|errors?|requests?|interactions?|chats?)\b/i.test(question)) return input;
-            const same = side => side?.from === prior.from && side?.to === prior.to;
-            const whole = side => same(side) && !Object.keys(side.filters ?? {}).length;
-            const union = side => same(side) && Object.keys(side.filters ?? {}).length === 1 && Array.isArray(side.filters.origins)
+            const whole = side => side && !Object.keys(side.filters ?? {}).length;
+            const union = side => side && Object.keys(side.filters ?? {}).length === 1 && Array.isArray(side.filters.origins)
                 && side.filters.origins.length === prior.origins.length && prior.origins.every(key => side.filters.origins.includes(key));
             const check = toolName === "wire_query"
                 ? whole(input) && (!input.layer || input.layer === "tool") && !input.bucket && !input.breakdownOnly && !input.dimension
                     && !input.copilotAsked && !input.linkOnly && !input.about && !input.scopedDeck
                 : !input.movement && ((whole(input.a) && union(input.b)) || (whole(input.b) && union(input.a)));
-            return check ? { ...input, sourceCoverage: prior } : input;
+            if (!check) return input;
+            const { from, to, days } = toolName === "wire_compare" ? input.a : input;
+            if (toolName === "wire_compare" && (from !== input.b.from || to !== input.b.to || days !== input.b.days)) return input;
+            // Carry only the compared histories. Both routes resolve the current window on WIRE's clock.
+            const windows = requestedDays(question);
+            if (!windows.length && (from !== prior.from || to !== prior.to)) return input;
+            const period = windows.length > 1 ? null : windows.length ? { days: windows[0] } : { from, to };
+            return { ...input, sourceCoverage: { origins: prior.origins, timeZone: prior.timeZone, period } };
         },
         // The words a write's consent is read from: a relayed turn keeps its envelope, so no consent check can take it for the user's own.
         own() { return relayed ?? question; },

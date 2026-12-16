@@ -8,6 +8,8 @@
 import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
+export const requestedDays = words => Array.from(String(words ?? "").matchAll(/\b(?:last|past|previous)\s+(\d+)\s+days?\b/gi), match => Number(match[1]));
 const DECK_SCOPE = "A WIRE findings deck covers every service, so a filtered deck isn't available.";
 // A day as an answer names it ("Dec 9"), with its year when the answer needs it ("Dec 9, 2025").
 export const dayLabel = (day, year = false) => DAY.test(day ?? "")
@@ -229,7 +231,9 @@ const COMPARISON = "Required: give each side's success rate and the change in pe
 const NOT_QUALITY = "This shows how the Work IQ calls ended, not whether the answers were right.";
 function namedComparison(result) {
     const sides = [result.a, result.b], dates = comparisonDates(...sides);
-    const filters = sides.map(side => Object.entries(side.filters ?? {}).map(([key, value]) => `${key} ${[].concat(value).join(", ")}`).join("; "));
+    const filters = sides.map(side => Object.entries(side.filters ?? {}).map(([key, value]) => key === "origins"
+        ? [].concat(value).map(origin => SURFACES[origin] ?? "Unknown history").join(", ")
+        : `${key} ${[].concat(value).join(", ")}`).join("; "));
     const labels = sides.map((side, i) => side.label || filters[i] || dates(side));
     if (labels[0] === labels[1]) {
         const detail = filters[0] !== filters[1] ? filters.map(value => value || "all calls") : sides.map(dates);

@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, failureTimes, historyOf, missingText, overviewSizes, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, failureTimes, historyOf, missingText, overviewSizes, periodLabel, requestedDays, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -119,8 +119,8 @@ export function calendarWeek(name, input, words, evidence) {
     else if (PERIOD_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && (input.days || input.from || input.to || name === "wire_eval_patterns")) input = { ...input, periodNamed: true };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
     // to a Monday): dates ending today within a week of N days become that N-day window. A narrower look inside it (one day) stays.
-    const lastDays = /\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/i.exec(words ?? ""), n = Number(lastDays?.[1]);
-    if (lastDays && PERIOD_TOOLS.has(name) && n >= 1 && n <= 366 && input.from && input.to && evidence?.thisWeek) {
+    const [n] = requestedDays(words);
+    if (PERIOD_TOOLS.has(name) && n >= 1 && n <= 366 && input.from && input.to && evidence?.thisWeek) {
         const today = evidence.thisWeek().to, span = Math.round((Date.parse(`${input.to}T00:00:00Z`) - Date.parse(`${input.from}T00:00:00Z`)) / 86400000) + 1;
         if (input.to === today && span !== n && Math.abs(span - n) <= 7) {
             const { from: _from, to: _to, ...rest } = input;
@@ -549,7 +549,6 @@ function cardTime(snapshot, scenario, own, contextAsked = false) {
 
 // What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
 // who wrote it, the model that answered, the chat and app it came from, and when. A field WIRE didn't record says so; none is guessed.
-const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
 // The history location isn't a claim about which client made an individual call.
 function chatOrigin(scenario) {
     if (Object.hasOwn(scenario, "chatOrigin")) return Object.hasOwn(SURFACES, scenario.chatOrigin) ? scenario.chatOrigin : null;
@@ -1427,15 +1426,18 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // Classify each visible call once in the all-calls read. Equal totals from separate reads
     // do not establish membership, and an unknown origin is not a Copilot app call.
-    function sourceCoverage({ from, to, timeZone, origins }) {
+    function sourceCoverage({ period, timeZone, origins }) {
+        if (!period) return { responseType: "clarification", reply: "Ask for one period before checking coverage.",
+            opening: "Which dates should I use to check whether those histories cover your calls?" };
+        const at = now();
+        const filters = periodFilters(period, { now: at, timeZone });
         return withSession(async session => {
             if (timeZone !== session.context.timeZone || !origins.every(key => Object.hasOwn(SURFACES, key)))
                 throw new WireToolError("invalid_selection", "The previous sources or time zone changed. Compare the sources again before checking coverage.");
-            const filters = { from, to };
             const snapshot = await snapshotOf(session, { filters });
             const hidden = hiddenIds(snapshot), hiding = anyHidden(), analytics = snapshot.analytics;
             const view = views.analyze(filters);
-            const base = { period: { from, to, timeZone }, ...(to === civilDay(now(), timeZone) && { openDay: to }),
+            const base = { period: { ...filters, timeZone }, ...(filters.to === civilDay(at, timeZone) && { openDay: filters.to }),
                 wireView: view, wireUrl: `${session.origin}${view}`, ...withheld(hiding) };
             if (!Array.isArray(analytics?.calls) || analytics.calls.length !== analytics.totals?.total)
                 return { ...base, sourceCoverage: { incomplete: true } };

@@ -145,12 +145,12 @@ test("source coverage reconciles the previous groups against one dated call popu
     const question = "Do both groups cover every call?";
     guard.userMessage({ content: question, transformedContent: `<cross_session_message>example</cross_session_message>\n${question}` });
     const resolve = (name, params) => guard.withSourceCoverage(name, calendarWeek(name, askedAbout(name, params), guard.words(), source));
-    const read = async (name, params) => {
+    const read = async (name, params, expected = dates) => {
         const input = resolve(name, params);
         reads.length = 0;
         const result = await toolResult(name, input, () => name === "wire_query" ? source.query(input) : source.compareScopes(input));
         assert.equal(result.resultType, "success");
-        assert.deepEqual(reads, [{ scope: "all", ...dates }]);
+        assert.deepEqual(reads, [{ scope: "all", ...expected }]);
         assert.ok(result.textResultForLlm.includes(result.guided.answerBlock));
         assert.ok(result.textResultForLlm.endsWith(result.guided.closingSentence));
         assert.doesNotMatch(result.textResultForLlm, /success rate|succeeded|percentage points|no change/i);
@@ -198,7 +198,7 @@ test("source coverage reconciles the previous groups against one dated call popu
     for (const [content, from] of [
         ["Can a single tool account for every call?", dates.from],
         ["Do both services cover all calls?", dates.from],
-        ["Do those groups cover all calls for the past 27 days?", "2026-11-19"],
+        ["Does one tool cover all calls for the past 27 days?", "2026-11-19"],
     ]) {
         guard.toolResult(JSON.stringify(comparison.guided), "wire_compare");
         guard.userMessage({ content });
@@ -209,6 +209,21 @@ test("source coverage reconciles the previous groups against one dated call popu
         assert.equal(result.groupBy, "tool");
         assert.deepEqual(reads, [{ scope: "all", from, to: dates.to }]);
     }
+    guard.toolResult(JSON.stringify(comparison.guided), "wire_compare");
+    guard.userMessage({ content: "Do those groups cover every call over the last 28 days?" });
+    const changed = { ...dates, from: "2026-11-18" };
+    for (const answer of [await read("wire_compare", union, changed), await read("wire_query", dates, changed)]) {
+        assert.match(answer.closingSentence, /91\.7% \(11 of 12\).*Nov 18 to Dec 15 \(so far\)/);
+        assert.deepEqual(JSON.parse(answer.chartBlock.split("\n")[1]).data.values.map(row => row.n), [6, 3, 2, 1]);
+    }
+    const distinct = { ...union, b: { ...union.b, ...changed } };
+    assert.deepEqual(resolve("wire_compare", distinct), distinct);
+    guard.toolResult(JSON.stringify(comparison.guided), "wire_compare");
+    guard.userMessage({ content: "Do these sources cover every call in the last 7 days or the past 21 days?" });
+    reads.length = 0;
+    const unclear = await source.compareScopes(resolve("wire_compare", union));
+    assert.equal(unclear.responseType, "clarification");
+    assert.deepEqual(reads, []);
 });
 
 test("ready comparisons keep each side's unread-chat scope and give shared advice once", async () => {
@@ -229,15 +244,15 @@ test("ready comparisons keep each side's unread-chat scope and give shared advic
         a: { ...side(null, left), filters: { origins: ["app"] } },
         b: { ...side(null, right), filters: { origins: ["cli-windows"] } },
     }));
-    assert.match(unnamed.textResultForLlm.split(DATA_MARK)[0], /origins app: 2 of 5.*origins cli-windows: 3 of 5/s);
-    assert.doesNotMatch(unnamed.textResultForLlm.split(DATA_MARK)[0], /side [ab]\b/i);
+    assert.match(unnamed.textResultForLlm.split(DATA_MARK)[0], /Copilot app: 2 of 5.*Copilot CLI on Windows: 3 of 5/s);
+    assert.doesNotMatch(unnamed.textResultForLlm.split(DATA_MARK)[0], /side [ab]\b|origins cli-windows/i);
     const duplicate = await toolResult("wire_compare", {}, () => ({
         a: { ...side("Desktop", left), filters: { origins: ["app"] } },
         b: { ...side("Desktop", right), filters: { origins: ["cli-windows"] } },
     }));
-    assert.match(duplicate.textResultForLlm.split(DATA_MARK)[0], /Desktop \(origins app\): 2 of 5.*Desktop \(origins cli-windows\): 3 of 5/s);
+    assert.match(duplicate.textResultForLlm.split(DATA_MARK)[0], /Desktop \(Copilot app\): 2 of 5.*Desktop \(Copilot CLI on Windows\): 3 of 5/s);
     assert.deepEqual([...new Set(JSON.parse(duplicate.guided.chartBlock.split("\n")[1]).data.values.map(row => row.k))],
-        ["Desktop (origins app)", "Desktop (origins cli-windows)"]);
+        ["Desktop (Copilot app)", "Desktop (Copilot CLI on Windows)"]);
     const combined = await toolResult("wire_compare_periods", {}, () => ({ baseline: { ...baseline, totals: side().totals },
         later: { ...later, totals: side().totals }, timeZone, unreadChats: left }));
     assert.equal(combined.textResultForLlm.split(DATA_MARK)[0].split(left).length, 2);
