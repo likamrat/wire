@@ -23,7 +23,7 @@ Call `wire_eval_patterns` once for the period meant (default: the last 30 days).
 | Timeouts, including replies too long or slow for the MCP connection (for example MCP error 1004 "Work IQ took too long to respond", or -32001) | kind `timeout` (and `unavailable` when the connector proxy was unavailable), with `mcpErrors` |
 | Calls with no recorded result | kind `no-result` |
 | Partial or undelivered calls | kinds `partial` and `transport` |
-| What happened after each failed call | `afterFailedCalls` counts individual failures. Use the opening and chart as given. Match visible calls to the same tool and operation in that chat within the dates asked. Distinguish any later completion from the first later match. Give the latter's completion rate only among known first outcomes, with any gaps. A call completing doesn't prove an intentional retry or that a particular item succeeded. |
+| What happened after each failed call | `afterFailedCalls` counts individual failures. Both chart bars use all failed calls: a later match and a later completion. In words only, give the first later match's completion rate among known first outcomes and name gaps separately. Match visible calls to the same tool and operation in that chat within the dates asked. A call completing doesn't prove an intentional retry or that an item succeeded. |
 | Later messages or activity per request | `afterProblems` counts requests. When operation names are missing, use `confirmedAfter` with `repeatLimit`: confirmed matches only, not an exact rate. Never use a group's history to assign a later outcome to each failed call. |
 | Calls that completed but whose answer looked empty or wrong | kinds `recorded-empty`, `explicit-null` and `zero-results` for empty reads. WIRE can't judge whether an answer was wrong. |
 
@@ -31,6 +31,8 @@ Call the tools silently. Pass `details` with the ids of the patterns you'll buil
 ## 2. Pick the candidates
 
 In each pattern, `promptAuthors` counts distinct requests. Several calls can belong to one request. Keep its author unknown when the records disagree.
+
+Count the unit the user asked about. A request with several failed calls is one request but several failures. If both units are mentioned and it's unclear which to count, clarify before reporting a rate.
 
 Keep failed calls separate from the broader set of problems. When asked about follow-ups, list only confirmed human messages in the same request after the problem. A whole pattern qualifies for a case only if every request in it meets that condition. When none qualify, give the matching evidence and stop: no unrelated cases, JSON or save offer. Distinguish an empty read from a missing result, including when both counts are zero. Keep the dates and any other reading in the opening.
 

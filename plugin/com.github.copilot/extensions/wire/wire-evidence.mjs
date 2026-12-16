@@ -143,8 +143,15 @@ export function calendarWeek(name, input, words, evidence) {
     }
     if (name === "wire_eval_patterns" && /\b(?:answers?|responses?|replies)\b/i.test(words ?? "")
         && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
-    if (name === "wire_eval_patterns" && input.retryAsked && /\b(requests?|interactions?|prompts?)\b/i.test(words ?? "")
-        && !/\b(calls?|operations?)\b/i.test(words)) input = { ...input, requestRetryAsked: true };
+    if (name === "wire_eval_patterns" && input.retryAsked && !input.followUpAsked && !input.qualityAsked && /\b(requests?|interactions?|prompts?)\b/i.test(words ?? "")) {
+        // A request can contain failed calls, and calls can be counted within a request. Use the noun
+        // being counted, not the mere presence of either unit in a qualifying clause.
+        const unit = /\b(?:how many|which|among|of|per|for each)\s+(?:(?:all|the|these|those|my|your|failed|affected|recorded|work iq|tool)\s+)*(requests?|interactions?|prompts?|calls?|operations?)\b/i.exec(words)?.[1];
+        if (!/\b(calls?|operations?)\b/i.test(words) || unit && /^(request|interaction|prompt)/i.test(unit))
+            input = { ...input, requestRetryAsked: true };
+        else if (!unit && input.kind === "failed" && !/\bfailed (?:tool )?calls?\b/i.test(words))
+            input = { ...input, clarifyRetryUnit: true };
+    }
     if (name === "wire_find_failures" && /\b(report|hand[ -]?off|json)\b/i.test(words ?? "")) input = { ...input, reportAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
@@ -2100,7 +2107,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, requestRetryAsked, followUpAsked, qualityAsked } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked } = {}) {
+            if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
+                opening: "Should I count each failed call, or each request with at least one failed call?" };
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, requestRetryAsked,

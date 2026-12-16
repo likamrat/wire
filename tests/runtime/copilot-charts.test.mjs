@@ -145,7 +145,19 @@ test("each failed call has its own next outcome within the visible period, even 
     const shared = [row("y", 2, "failure", "/other"), done, first];
     const separate = await read(shared);
     const chart = answer => JSON.parse(answer.chartBlock.split("\n")[1]);
-    assert.deepEqual(chart(separate).data.values.map(item => item.n), [50, 50, 50]);
+    const byRequest = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Of requests with a failed call, how many had the same call tried again?"));
+    const byCall = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Of failed calls within these requests, how many were called again?"));
+    assert.match(byRequest.opening, /100% \(1 of 1 interaction\) with a failed call/);
+    assert.match(byRequest.closingSentence, /100% \(1 of 1 interaction\)/);
+    assert.deepEqual(chart(byRequest).data.values.map(item => item.n), [100, 100]);
+    assert.match(chart(byRequest).field_display_names.n, /interactions with a failed call/);
+    assert.equal(byCall.opening, separate.opening);
+    assert.equal(byCall.chartBlock, separate.chartBlock);
+    const ambiguous = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "For failed requests and calls, how often were they retried?"));
+    assert.equal(ambiguous.responseType, "clarification");
+    assert.match(ambiguous.opening, /each failed call.*each request/i);
+    assert.ok(!ambiguous.chartBlock && !ambiguous.closingSentence);
+    assert.deepEqual(chart(separate).data.values.map(item => item.n), [50, 50]);
     assert.match(separate.opening, /50% \(1 of 2 failed calls\).*50% \(1 of 2\).*first later match completed in 100% \(1 of 1\)/is);
     assert.match(separate.closingSentence, /50% \(1 of 2 failed calls\).*50% \(1 of 2\)/);
     const request = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failures did I follow up on?"));
@@ -153,14 +165,19 @@ test("each failed call has its own next outcome within the visible period, even 
     const repeated = await read([done, second, first]);
     assert.match(repeated.opening, /100% \(2 of 2 failed calls\).*100% \(2 of 2\).*first later match completed in 50% \(1 of 2\)/is);
     assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
-    assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100, 50]);
+    assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100]);
     assert.match(chart(repeated).chart_spec.subtitle, /all failed calls.*same chat.*Nov 16 to Dec 15 \(so far\)/i);
     assert.match(repeated.retryLines, /\/items.*100% \(2 of 2 failed calls\)/);
-    const five = await read([first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
-        row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })]);
+    const rows = [first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
+        row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })];
+    const five = await read(rows);
     assert.match(five.closingSentence, /40% \(2 of 5 failed calls\).*40% \(2 of 5\).*50% \(1 of 2\)/);
-    assert.match(chart(five).chart_spec.subtitle, /first.*50% \(1 of 2\).*known/i);
-    assert.deepEqual(chart(five).data.values.map(row => row.n), [40, 40, 20]);
+    assert.match(five.opening, /first later match completed in 50% \(1 of 2\).*known/i);
+    assert.doesNotMatch(five.chartBlock, /first|50%|20%/i);
+    assert.deepEqual(chart(five).data.values.map(row => row.n), [40, 40]);
+    const twoRequests = await read(rows, calendarWeek("wire_eval_patterns", { days: 30 }, "Of the requests with a failed call, how many had the same operation called again?"));
+    assert.match(twoRequests.closingSentence, /50% \(1 of 2 interactions\)/);
+    assert.deepEqual(chart(twoRequests).data.values.map(item => item.n), [50, 50]);
     const none = await read([first, row("x", 4, "success", "/items", { scenarioId: "b", sourceSessionId: "two" }),
         row("x", 2, "success", "/items", { scenarioId: "c" })]);
     assert.equal(none.afterFailedCalls.repeated, 0, "neither hidden rows nor a different chat can supply the next call");
@@ -193,7 +210,8 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.doesNotMatch(historical.retryLines, /later call completed/);
     const partial = await read([row("x", 1, "failure", null), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
     assert.match(partial.closingSentence, /at least 50% \(1 of 2 failed calls\).*at least 50% \(1 of 2\)/i);
-    assert.deepEqual(chart(partial).data.values.filter(item => /unknown/.test(item.k)).map(item => item.n), [50, 50]);
+    assert.deepEqual(chart(partial).data.values.map(item => item.n), [50, 50]);
+    assert.match(partial.opening, /later match is unknown for 50% \(1 of 2\).*later completion is unknown for 50% \(1 of 2\)/i);
     const noChat = await read([row("x", 1, "failure", "/items", { sourceSessionId: null })]);
     assert.match(noChat.closingSentence, /couldn't tell/);
     const last = await read([first, second]);

@@ -685,7 +685,7 @@ function failedCallReading(counts) {
     const { failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed } = counts;
     const share = (n, of = failed, unit = "") => `${pct(n, of)}% (${n} of ${of}${unit})`;
     const known = firstCompleted + firstFailed;
-    const first = known ? `the first later match completed in ${share(firstCompleted, known)} with a known outcome`
+    const first = known ? `the first later match completed in ${share(firstCompleted, known)} of the matches with a known first outcome`
         : repeated ? "the first later match's outcome is unknown" : null;
     const finding = matchUnknown === failed ? "WIRE couldn't tell whether any failed call had a later match in this period."
         : [`Within this period, ${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")} had a confirmed later match in the same chat`,
@@ -2151,19 +2151,13 @@ function askedDimension(tool, input, result) {
     if (tool === "wire_eval_patterns") {
         if (!input.retryAsked || result.details || !result.overall) return undefined;
         if (result.afterFailedCalls) {
-            const { failed, repeated, completed, firstCompleted, matchUnknown, completionUnknown, firstFailed } = result.afterFailedCalls;
-            if (!repeated && matchUnknown === failed) return null;
-            const rows = [{ k: "Confirmed later match", count: repeated }];
-            if (completed || !completionUnknown) rows.push({ k: "Confirmed later completion", count: completed });
-            const known = firstCompleted + firstFailed;
-            if (known) rows.push({ k: "First later match completed", count: firstCompleted });
-            if (matchUnknown) rows.push({ k: "Later match unknown", count: matchUnknown });
-            if (completionUnknown) rows.push({ k: "Later completion unknown", count: completionUnknown });
-            if (repeated > known) rows.push({ k: "First outcome unknown after a match", count: repeated - known });
+            const { failed, repeated, completed, matchUnknown, completionUnknown } = result.afterFailedCalls;
+            if (matchUnknown === failed || completionUnknown === failed) return null;
+            const rows = [{ k: "Confirmed later match", count: repeated }, { k: "Confirmed later completion", count: completed }];
             return bars({ rows, of: failed, category: "Later activity", unit: "failed calls",
-                title: `Confirmed later match for ${of(repeated, failed)} failed calls${completed || !completionUnknown ? `; confirmed later completion for ${of(completed, failed)}` : ""}`,
+                title: `Confirmed later match for ${of(repeated, failed)} failed calls; confirmed later completion for ${of(completed, failed)}`,
                 subtitle: "Overlapping shares of all failed calls; visible starts in the same chat and period, same tool and operation"
-                    + (known ? `. First later match completed in ${of(firstCompleted, known)} with known outcomes` : "") });
+                    + (matchUnknown || completionUnknown ? ". Incomplete evidence; confirmed matches only" : "") });
         }
         const read = key => /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String((result.confirmedAfter ?? result.afterProblems)?.[key] ?? ""));
         const again = read("sameCallLater"), done = read("sameCallCompletedLater");
