@@ -9,7 +9,7 @@ const later = { from: "2026-12-09", to: "2026-12-15" };
 const totals = (total, success) => ({ total, success, failure: total - success, unknown: 0 });
 const calls = ["failure", "failure", "success", "failure", "success"].map((outcome, i) => ({
     scenarioId: `s${i}`, sourceSessionId: ["first", "first", "second", "third", "third"][i], toolCallId: `c${i}`,
-    tool: "workiq-fetch", endpoint: { path: "/items" }, startedAt: `2026-12-11T10:0${i}:00Z`, outcome,
+    tool: "workiq-fetch", endpoint: { path: "/items" }, startedAt: `2026-12-11T10:0${i}:00Z`, outcome, sourceOrigin: i === 2 ? "cli-wsl" : "app",
 }));
 const scenarios = calls.map(({ scenarioId, sourceSessionId, toolCallId, outcome }, i) => ({
     scenarioId, sourceSessionId, toolCalls: [{ toolCallId, toolSucceeded: outcome === "success" }],
@@ -101,6 +101,21 @@ test("later calls and later completions both use all interactions with a problem
     assert.equal(semantic_types.n, "Percentage");
     assert.match(chart_spec.title, /66\.7% \(2 of 3\).*33\.3% \(1 of 3\)/);
     assert.match(chart_spec.subtitle, /percentage of interactions.*problem.*Nov 16 to Dec 15 \(so far\), Los Angeles time/i);
+});
+
+test("weekly activity by source keeps successful-only sources and quiet weeks, unlike a failure split", async () => {
+    const split = { days: 30, splitBy: "source", bucket: "week" };
+    const input = calendarWeek("wire_trends", split, "Break that down by source each week.");
+    const { data, chart_spec, field_display_names, answer } = await chartOf("wire_trends", input, () => evidence.trends(input));
+    assert.equal(field_display_names.n, "Work IQ tool calls");
+    assert.deepEqual(data.values.filter(row => row.n).map(row => [row.s, row.n]), [["Copilot app", 4], ["Copilot CLI in WSL", 1]]);
+    assert.equal(new Set(data.values.map(row => row.k)).size, 5);
+    assert.match(chart_spec.subtitle, /Nov 16 to Dec 15.*Los Angeles/);
+    assert.match(answer, /80% \(4 of 5\).*20% \(1 of 5\)/s);
+    const failures = calendarWeek("wire_trends", split, "Show weekly failures by source.");
+    const failed = await chartOf("wire_trends", failures, () => evidence.trends(failures));
+    assert.equal(failed.field_display_names.n, "Failed Work IQ tool calls");
+    assert.deepEqual(failed.data.values.filter(row => row.n).map(row => row.n), [3]);
 });
 
 test("failed calls by prompt size compare measured interactions on either side of the median", async () => {

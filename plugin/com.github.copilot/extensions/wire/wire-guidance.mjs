@@ -911,6 +911,20 @@ const guides = {
             const failed = failing?.points.reduce((s, p) => s + p.failed, 0) ?? 0;
             // One line per series the chart shows, from the same phrases, so the text never names only the largest.
             const total = list => list.reduce((s, p) => s + (p.failed ?? 0), 0), calls = list => list.reduce((s, p) => s + (p.calls ?? 0), 0);
+            if (result.splitBy !== "outcome" && input.countsAsked && !input.failedAsked && result.series.length && result.buckets?.length) {
+                const all = result.series.reduce((sum, series) => sum + series.calls, 0);
+                const share = (n, of) => `${pct(n, of)}% (${n} of ${of})`;
+                const finding = result.series.map(series => `${series.label}: ${share(series.calls, all)}`).join("; ");
+                const rows = result.buckets.map(bucket => {
+                    const points = result.series.map(series => [series.label, series.points.find(point => point.bucket === bucket.from)?.calls ?? 0]);
+                    const n = points.reduce((sum, [, count]) => sum + count, 0);
+                    return `- ${bucket.label}: ${n ? points.map(([label, count]) => `${label} ${share(count, n)}`).join("; ") : "no calls"}`;
+                });
+                const reading = `Work IQ calls by ${result.splitBy}, per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
+                    + (result.bucketAsked ? ` This period is too long to show by ${result.bucketAsked}.` : "") + instead(result);
+                return { finding, answerBlock: `${finding}. ${reading}\n\n${rows.join("\n")}`,
+                    answer: "Use the same dates and all sources. Compare totals with earlier reads; if they changed, name both totals rather than combining them." };
+            }
             // A success rate over time names its lowest buckets in words, percentage first: the dips a reader would otherwise read off the line.
             const rated = bucketRates(result), low = [...rated].sort((a, b) => a.succeeded / a.calls - b.succeeded / b.calls || b.calls - a.calls).slice(0, 3)
                 .filter(day => day.succeeded < day.calls);
@@ -1614,7 +1628,7 @@ export function closingOf(tool, out, input = {}) {
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
             ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
-        wire_trends: () => tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
+        wire_trends: () => out.finding ?? tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
@@ -1895,20 +1909,23 @@ function donutBlock(result) {
 }
 // Failed calls per bucket, one stacked colour per series, with every bucket kept in order: its title states the finding (the series
 // with most failures and the worst bucket), and its subtitle names only what it counts.
-function splitFailuresBlock(input, result) {
-    const failedOf = series => series.points.reduce((sum, point) => sum + (point.failed ?? 0), 0);
-    const failed = result.series.reduce((sum, series) => sum + failedOf(series), 0);
-    if (!failed) return null;
-    const ranked = [...result.series].filter(failedOf).sort((p, q) => (p.label === "Other") - (q.label === "Other") || failedOf(q) - failedOf(p));
-    const perBucket = result.buckets.map(bucket => ({ ...bucket, failed: result.series.reduce((sum, series) => sum + (series.points.find(point => point.bucket === bucket.from)?.failed ?? 0), 0) }));
-    const worst = [...perBucket].sort((p, q) => q.failed - p.failed)[0], top = ranked[0];
-    const rows = perBucket.flatMap(bucket => ranked.map(series => ({ k: bucket.label, s: series.label, n: series.points.find(point => point.bucket === bucket.from)?.failed ?? 0 })));
+function splitCallsBlock(input, result) {
+    const volume = input.countsAsked && !input.failedAsked, measure = volume ? "calls" : "failed";
+    const size = series => series.points.reduce((sum, point) => sum + (point[measure] ?? 0), 0);
+    const total = result.series.reduce((sum, series) => sum + size(series), 0);
+    if (!total) return null;
+    const ranked = [...result.series].filter(size).sort((p, q) => (p.label === "Other") - (q.label === "Other") || size(q) - size(p));
+    const count = (series, bucket) => series.points.find(point => point.bucket === bucket.from)?.[measure] ?? 0;
+    const perBucket = result.buckets.map(bucket => ({ ...bucket, count: ranked.reduce((sum, series) => sum + count(series, bucket), 0) }));
+    const peak = [...perBucket].sort((p, q) => q.count - p.count)[0], top = ranked[0];
+    const rows = perBucket.flatMap(bucket => ranked.map(series => ({ k: bucket.label, s: series.label, n: count(series, bucket) })));
+    const unit = volume ? "Work IQ tool calls" : "Failed Work IQ tool calls";
     const category = { tool: "Tool", service: "Service", operation: "Operation", source: "Source" }[result.splitBy] ?? "Series";
     const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", s: "Category", n: "Count" },
-        field_display_names: { k: bucketName(result.bucket), s: category, n: "Failed Work IQ tool calls" },
+        field_display_names: { k: bucketName(result.bucket), s: category, n: unit },
         chart_spec: { chartType: "Stacked Bar Chart",
-            title: `${top.label}: ${pct(failedOf(top), failed)}% (${failedOf(top)} of ${failed}) of failed calls; most in ${worst.label}: ${pct(worst.failed, failed)}% (${worst.failed} of ${failed})`,
-            subtitle: `Failed Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
+            title: `${top.label}: ${pct(size(top), total)}% (${size(top)} of ${total}) of ${volume ? "calls" : "failed calls"}; most in ${peak.label}: ${pct(peak.count, total)}% (${peak.count} of ${total})`,
+            subtitle: `${unit} by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`,
             encodings: { x: { field: "k", sortBy: JSON.stringify(perBucket.map(bucket => bucket.label)) }, y: { field: "n" }, color: { field: "s", sortBy: JSON.stringify(ranked.map(series => series.label)) } },
             ...(perBucket.length <= 10 && { chartProperties: { showValueLabels: true } }) } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
@@ -1999,6 +2016,8 @@ function afterBlock(input, result) {
 // this period (not kept, hidden, or nothing to compare: no chart), else the ready block. A count asked for is charted as counts, else
 // as the share of the denominator the subtitle names; unknown stays its own bar, never folded into zero.
 function askedDimension(tool, input, result) {
+    if (tool === "wire_trends" && input.countsAsked && !input.failedAsked && result.splitBy && result.splitBy !== "outcome" && result.series?.length && result.buckets?.length)
+        return splitCallsBlock(input, result);
     if (tool === "wire_trends" && input.failedAsked && !input.countsAsked && !result.splitBy && result.measures?.["prompt-size"] && Object.keys(result.measures).length === 1) {
         const sizes = result.promptSizes?.bySize;
         if (!sizes?.smaller?.interactions || !sizes.larger?.interactions || !Number.isFinite(sizes.splitAtCharacters)) return null;
@@ -2089,7 +2108,7 @@ const chartBlocks = {
     // Calls by result over time: each bucket's success rate as a line, the way a rate over time reads. A bucket with no calls has
     // no rate, so it's left out rather than drawn as 0; a bucket still running keeps its "(so far)" label.
     wire_trends(input, result) {
-        if (result.splitBy && result.splitBy !== "outcome" && result.series?.length && result.buckets?.length) return splitFailuresBlock(input, result);
+        if (result.splitBy && result.splitBy !== "outcome" && result.series?.length && result.buckets?.length) return splitCallsBlock(input, result);
         if (!result.splitBy && !result.usageBy) return tokensPerDayBlock(input, result) ?? rhythmBlock(input, result);
         if (result.splitBy !== "outcome" || !result.series?.length || !result.buckets?.length) return null;
         // Calls asked for (not how they went): each period's calls by result as stacked bars, every period WIRE returned, partial and

@@ -224,6 +224,8 @@ export function calendarWeek(name, input, words, evidence) {
     // Failures over time asked for (not successes): a trend by result is read and charted as each period's failure rate.
     // Asked how many (a count, not a rate): each period's calls by result, counted, with the failed ones named.
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
+    if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && words && !input.failedAsked
+        && !/\b(fail\w*|errors?|problems?)\b/i.test(words)) input = { ...input, countsAsked: true };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
     // Whether a failures question is about one failure (a singular request or call) or the period's failures (a count, a plural list or
@@ -1373,6 +1375,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         operation: row => row.endpoint?.path ?? null, source: row => row.sourceOrigin ?? row.sourceId ?? null };
     // A series named the way WIRE names it to the user; the ID stays for filters.
     function seriesName(name, splitBy, analytics) {
+        if (splitBy === "source" && Object.hasOwn(SURFACES, name)) return { label: SURFACES[name], source: name };
         const reading = splitBy === "service" ? analytics?.serviceReadings?.[name] : splitBy === "outcome" ? analytics?.outcomeReadings?.[name] : null;
         return reading?.label && name !== "Other" ? { label: reading.label, [splitBy === "service" ? "category" : "outcome"]: name,
             ...(reading.description && { description: reading.description }) } : { label: name };
