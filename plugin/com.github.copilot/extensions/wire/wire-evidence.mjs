@@ -1944,6 +1944,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
             const failedByTool = Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))
                 .map(([tool, count]) => ({ tool, count, ...(reasonsOf(tool).length && { reasons: reasonsOf(tool) }) })).sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
+            // Tools used in the same scope that never failed stay in the summary as empty rows, last, with how many calls they made.
+            const usedOnly = Object.entries(visible.reduce((all, call) => call.tool && !failedByTool.some(item => item.tool === call.tool) ? { ...all, [call.tool]: (all[call.tool] ?? 0) + 1 } : all, {}))
+                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+            if (failed.length) failedByTool.push(...usedOnly.map(([tool, calls]) => ({ tool, count: 0, calls })));
             // The answer leads with that summary as a ready line, so the first part leaves room for it.
             // (and its main-reasons line across tools)
             const whereRoom = 2 * JSON.stringify(failedByTool.map(item => item.reasons ?? [])).length + 320;

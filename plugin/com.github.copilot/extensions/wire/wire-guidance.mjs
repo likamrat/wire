@@ -1767,7 +1767,7 @@ export function closingOf(tool, out, input = {}) {
     const reasons = [.../- Main reasons: ([^\n]+)/.exec(out.whereLine ?? "")?.[1]?.matchAll(/([^,]+?) (\d+(?:\.\d+)?% \((\d+)\))(?:, |$)/g) ?? []].map(match => ({ text: `${match[1].trim()} ${match[2]}`, count: Number(match[3]) }));
     const leading = reasons.filter(reason => reason.count === reasons[0]?.count);
     // Where most failures came from: the tool with the most, only when one leads, as its share of the failures.
-    const byTool = [...(out.failedByTool ?? [])].sort((a, b) => b.count - a.count), failedAll = byTool.reduce((sum, item) => sum + item.count, 0);
+    const byTool = (out.failedByTool ?? []).filter(item => item.count > 0).sort((a, b) => b.count - a.count), failedAll = byTool.reduce((sum, item) => sum + item.count, 0);
     const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `${byTool[0].count * 2 > failedAll ? "most" : "the largest share"} from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
     const main = !reasons.length ? null : leading.length === 1 ? `main reason: ${leading[0].text}` : `main reasons, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
@@ -2060,7 +2060,9 @@ function failureBars(result) {
     const named = result.chartBars ? 8 : pool === result.groups ? 7 : 5;
     const shown = labelled.slice(0, labelled.length > named + 1 ? named : named + 1);
     const rest = failed - shown.reduce((sum, group) => sum + group.count, 0);
-    return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : [])];
+    // Tools used in this scope that never failed are empty bars, after every failure.
+    const unfailed = (result.failedByTool ?? []).filter(item => item.count === 0).map(item => ({ label: `${item.tool} · no failures`, count: 0 }));
+    return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : []), ...unfailed];
 }
 function groupedBlock(rows, type, measure, group, title, subtitle) {
     const spec = { data: { values: rows }, semantic_types: { k: "Category", series: "Category", n: type },
@@ -2880,14 +2882,16 @@ export function guide(tool, input, result) {
     // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
     // total with every code their calls recorded. The summary the answer leads with, so none is written that the lines don't bear out.
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
+    // A tool used in this scope that never failed is an empty row, said as such, never left out.
+    const unfailed = item => `${item.tool} 0% (0 of ${allBad}): none of its ${item.calls} call${item.calls === 1 ? "" : "s"} failed`;
     const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${coded} of ${count} calls` : ""}` : ""})`;
     const whereLine = !failed || week ? null : byTool.some(item => item.reasons?.length) && (byTool.length > 1 || byTool[0].reasons.length > 1)
         ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}):`,
             // The main reasons across every tool first, each with its share, so no reason is named without one.
             `- Main reasons: ${reasonsByCount(byTool).map(([title, count]) => `${title} ${shareOf(count)}`).join(", ")}`,
             "By tool:",
-            ...byTool.map(item => `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${reason.title} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}`)].join("\n")
-        : byTool.length > 1 ? `By tool: ${byTool.map(item => `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)`).join("; ")}.` : null;
+            ...byTool.map(item => item.count ? `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${reason.title} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}` : `- ${unfailed(item)}`)].join("\n")
+        : byTool.length > 1 ? `By tool: ${byTool.map(item => item.count ? `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)` : unfailed(item)).join("; ")}.` : null;
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;

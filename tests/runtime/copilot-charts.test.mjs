@@ -510,6 +510,21 @@ test("weekly failure counts retain measured zero groups without filling a grid o
     }
 });
 
+test("a failure list keeps tools that were used but never failed as empty rows", async () => {
+    const rows = [["workiq-fetch", "failure", 503], ["workiq-fetch", "failure", 404], ["workiq-ask", "failure", 504], ["workiq-search_paths", "success"], ["workiq-search_paths", "success"]]
+        .map(([tool, outcome, status], i) => ({ scenarioId: `s${i}`, sourceSessionId: "c", toolCallId: `t${i}`, tool, endpoint: tool === "workiq-fetch" ? { path: `/p${i}` } : null,
+            outcome, startedAt: `2026-12-11T10:0${i}:00Z`, ...(status && { status, failureReading: { status, message: `Recorded ${status}.` } }) }));
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
+            ? { revision: 1, scenarios: rows.map(({ scenarioId, toolCallId }) => ({ scenarioId, toolCalls: [{ toolCallId }] })), analytics: { calls: rows, totals: totals(5, 2) } } : {}) });
+    const input = calendarWeek("wire_find_failures", later, "Which calls failed and why?");
+    const { guided } = await toolResult("wire_find_failures", input, () => source.findFailures(input));
+    assert.match(guided.whereLine, /workiq-fetch 66\.7% \(2 of 3.*workiq-ask 33\.3% \(1 of 3.*workiq-search_paths 0% \(0 of 3\): none of its 2 calls failed\.$/);
+    const bars = JSON.parse(guided.chartBlock.split("\n")[1]).data.values;
+    assert.deepEqual(bars.at(-1), { k: "workiq-search_paths · no failures", n: 0 }, "the never-failed tool is the last, empty bar");
+    assert.match(guided.closingSentence, /66\.7% \(2 of 3\) of failures/, "an empty row never changes which tool had the most failures");
+});
+
 test("a weekly follow-up keeps the measure of the answer it follows, not an earlier turn's", () => {
     const dates = { from: "2026-11-16", to: "2026-12-15" };
     const side = origins => ({ period: { ...dates, timeZone }, filters: { origins } });
