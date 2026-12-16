@@ -1380,7 +1380,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const context = timeContext();
         const period = periodFilters({ days: days ?? 30, from, to }, { now: now(), timeZone: context.timeZone });
         const snapshot = await read(period);
+        // A past period's failed calls can be tried again after it ends: read on through today for that alone.
+        const today = civilDay(now(), context.timeZone);
+        const later = period.to && period.to < today ? await read({ from: shiftDay(period.to, 1), to: today }) : null;
         const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot), hidden: hiddenIds(snapshot.data),
+            ...(later && { after: { snapshot: later.data, calls: calls(later), hidden: hiddenIds(later.data), through: today } }),
             timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration, years: yearLong(period.from, period.to),
             // Each named failure's request line, without its time (the evidence link carries it).
             request: (call, options) => {

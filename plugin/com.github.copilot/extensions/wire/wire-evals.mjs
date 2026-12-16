@@ -85,9 +85,11 @@ function problemOf(call, raw, fact) {
 
 /**
  * Every pattern of problem calls in one WIRE snapshot for a period, ranked, with ids that stay the same for that
- * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall).
+ * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall). `after` is a second read from the day
+ * after the period through today (a past period only): it can only show that a failed call was tried again later in the same chat,
+ * and never adds a call, pattern or count to the period.
  */
-export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false }) {
+export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false, after = null }) {
     const yearOf = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
     const callYears = new Set(calls.map(call => call.startedAt).filter(value => !Number.isNaN(ms(value))).map(value => yearOf.format(new Date(value))));
     // Call times name their year in a year-long period (`years`) or when the calls listed fall in more than one year.
@@ -127,24 +129,38 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const chat = chatOf(call);
         if (chat) callsInChat.set(chat, [...(callsInChat.get(chat) ?? []), call]);
     }
+    // "Tried again" is any later repeat in the same chat, even days later: calls after a past period, visible ones only, each once.
+    const afterPeriodInChat = new Map();
+    if (after) {
+        const seen = new Set(visible.map(call => `${call.interactionId}\n${call.toolCallId}`));
+        const laterScenarios = new Map((after.snapshot?.scenarios ?? []).filter(scenario => !after.hidden?.has(scenario.scenarioId)).map(scenario => [scenario.scenarioId, scenario]));
+        const laterRows = new Map((after.snapshot?.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
+        for (const call of after.calls ?? []) {
+            const key = `${call.interactionId}\n${call.toolCallId}`;
+            if (seen.has(key) || !laterScenarios.has(call.interactionId)) continue;
+            seen.add(key);
+            const chat = laterRows.get(key)?.sourceSessionId ?? laterScenarios.get(call.interactionId)?.sourceSessionId ?? null;
+            if (chat) afterPeriodInChat.set(chat, [...(afterPeriodInChat.get(chat) ?? []), { ...call, targets: laterRows.get(key)?.targets ?? [], afterPeriod: true }]);
+        }
+    }
 
     const toolOnly = (tool, op) => !op && ["workiq-ask", "workiq-retrieve", "workiq-search_paths", "workiq-list_agents"].includes(tool);
     function operationMatch(tool, op, candidate) {
         if (toolOnly(tool, op)) return true;
         if (!op?.startsWith("/")) return null;
-        const targets = targetsOf(candidate);
+        const targets = candidate.afterPeriod ? candidate.targets : targetsOf(candidate);
         if (candidate.operation === op || targets.some(target => target?.path === op)) return true;
         return !candidate.operation?.startsWith("/") && (!targets.length || targets.some(target => !target?.path?.startsWith("/"))) ? null : false;
     }
 
-    // Group history starts at the first failure and may extend beyond this read. Only visible rows in
-    // the requested period can establish what followed each individual failure.
+    // Group history starts at the first failure and may extend beyond this read. Only visible rows, in the requested period and
+    // (for a past period) after it through today, can establish what followed each individual failure.
     function afterFailedCall(call) {
         const chat = chatOf(call), start = ms(call.startedAt);
         if (!chat || !call.tool || !Number.isFinite(start) || !(toolOnly(call.tool, call.operation) || call.operation?.startsWith("/")))
             return { repeated: null, completed: null, first: null };
-        let firstAt = Infinity, uncertainAt = Infinity, first = null, completed = false, uncertainCompletion = false;
-        for (const candidate of callsInChat.get(chat) ?? []) {
+        let firstAt = Infinity, uncertainAt = Infinity, first = null, completed = false, uncertainCompletion = false, firstCall = null;
+        for (const candidate of [...callsInChat.get(chat) ?? [], ...afterPeriodInChat.get(chat) ?? []]) {
             if (candidate === call || candidate.tool !== call.tool || candidate.source !== call.source) continue;
             const at = ms(candidate.startedAt);
             if (at < start) continue;
@@ -156,13 +172,15 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
                 uncertainCompletion ||= outcome !== false;
                 continue;
             }
-            if (at < firstAt) { firstAt = at; first = outcome; }
+            if (at < firstAt) { firstAt = at; first = outcome; firstCall = candidate; }
             else if (at === firstAt) first = null;
             completed ||= outcome === true;
             uncertainCompletion ||= outcome === null;
         }
         return { repeated: Number.isFinite(firstAt) ? true : Number.isFinite(uncertainAt) ? null : false,
-            completed: completed ? true : uncertainCompletion ? null : false, first: firstAt < uncertainAt ? first : null };
+            completed: completed ? true : uncertainCompletion ? null : false, first: firstAt < uncertainAt ? first : null,
+            // When the first confirmed repeat started, and whether that was after the period asked about.
+            ...(firstCall && { firstRepeat: { startedAt: firstCall.startedAt, started: local(firstCall.startedAt), afterPeriod: Boolean(firstCall.afterPeriod) } }) };
     }
 
     function afterward(problemCalls) {
@@ -195,7 +213,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
                     done ||= facts.some(fact => fact.laterInChat?.completionConfirmed || fact.laterInChat?.completed > 0);
                     continue;
                 }
-                const candidates = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => call.tool === tool && ms(call.startedAt) > at);
+                const candidates = [...callsInChat.get(chatOf(own[0])) ?? [], ...afterPeriodInChat.get(chatOf(own[0])) ?? []].filter(call => call.tool === tool && ms(call.startedAt) > at);
                 unknown ||= candidates.some(call => operationMatch(tool, op, call) === null);
                 const later = candidates.filter(call => operationMatch(tool, op, call));
                 again ||= later.length > 0;
@@ -301,37 +319,45 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
     const facts = call => request(call, { parts: true }) ?? null;
     const bookmark = id => byId.get(id)?.interactionBookmark;
-    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, request, bookmark };
+    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, request, bookmark, afterThrough: after?.through ?? null };
 }
 
 function callTotals(outcomes) {
     const counts = { failed: outcomes.length, repeated: 0, completed: 0, matchUnknown: 0, completionUnknown: 0, firstCompleted: 0, firstFailed: 0 };
-    for (const { repeated, completed, first } of outcomes) {
+    let afterPeriod = 0;
+    for (const { repeated, completed, first, firstRepeat } of outcomes) {
         if (repeated === true) counts.repeated++;
+        if (repeated === true && firstRepeat?.afterPeriod) afterPeriod++;
         if (repeated === null) counts.matchUnknown++;
         if (completed === true) counts.completed++;
         if (completed === null) counts.completionUnknown++;
         if (first === true) counts.firstCompleted++;
         if (first === false) counts.firstFailed++;
     }
+    // Repeats first seen after a past period (also counted in `repeated`), and one call's first repeat with its time.
+    if (afterPeriod) counts.afterPeriod = afterPeriod;
+    if (outcomes.length === 1 && outcomes[0].firstRepeat) counts.firstRepeat = outcomes[0].firstRepeat;
     return counts;
 }
 
-// One failed call's later activity in the user's words: "tried again" is any later call to the same tool and operation in that chat.
-function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed }) {
+// One failed call's later activity in the user's words: "tried again" is any later call to the same tool and operation in that chat,
+// even after the period asked about, which is then said with its date.
+function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, firstRepeat }) {
     if (matchUnknown) return "WIRE can't tell whether it was tried again: the chat, operation or timing it needs to match calls is missing or unclear.";
     if (!repeated) return "Not tried again: WIRE recorded no later call to the same tool and operation in this chat.";
-    if (firstCompleted) return "Tried again, and the first repeat completed.";
-    const first = firstFailed ? "Tried again; the first repeat failed" : "Tried again; the first repeat's outcome wasn't recorded";
+    const tried = firstRepeat?.afterPeriod && firstRepeat.started ? `Tried again on ${firstRepeat.started}, after the period asked about` : "Tried again";
+    if (firstCompleted) return `${tried}, and the first repeat completed.`;
+    const first = firstFailed ? `${tried}; the first repeat failed` : `${tried}; the first repeat's outcome wasn't recorded`;
     if (!firstFailed && completionUnknown && !completed) return `${first}.`;
     return `${first}, and ${completed ? "a later repeat completed" : completionUnknown ? "whether a later repeat completed is unknown" : "no later repeat completed"}.`;
 }
 
-function callPatternLine({ failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed }) {
+function callPatternLine({ failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, afterPeriod = 0 }) {
     if (matchUnknown === failed) return "later match unknown";
     const known = firstCompleted + firstFailed;
     return [
         `${phraseOf(repeated, failed, "failed call")} with a confirmed later match`,
+        afterPeriod && `${phraseOf(afterPeriod, repeated, "repeated call")} first repeated after the period asked about`,
         completionUnknown && !completed ? "later completion unknown" : `${phraseOf(completed, failed, "failed call")} with a confirmed later completion`,
         known && `first later match completed in ${phraseOf(firstCompleted, known, "known outcome")}`,
         (matchUnknown || completionUnknown || repeated > known) && "incomplete evidence",
@@ -561,7 +587,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         ? items.map(item => ({ id: item.patternId, ...analysis.afterFailedCall(item.call) })) : null;
     if (incidentAsked && perCall?.length === 1) {
         const { call, kind, mcpError } = items[0];
-        const afterFailedCalls = callTotals(perCall);
+        const afterFailedCalls = { ...callTotals(perCall), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }) };
         return { ...base, afterFailedCalls, incident: {
             tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
             ...call.failure, failedAt: call.started, request: analysis.request(call),
@@ -600,7 +626,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             : "No confirmed follow-up from you in the same request after the problem." }
             : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, problemLine: `${problemLine}.`, ...(ranked.length && { saveOffer: SAVE_OFFER_LINE }), mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
-        ...(perCall ? { afterFailedCalls: callTotals(perCall) } : {
+        ...(perCall ? { afterFailedCalls: { ...callTotals(perCall), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }) } } : {
             afterProblems: Object.fromEntries(Object.entries(after).filter(([, value]) => !value.unresolved).map(([name, value]) => [name, value.phrase])),
         }),
         ...(!perCall && unknown && {
@@ -637,7 +663,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         definitions: {
             phrase: "A pattern's one measure: its share of that tool's calls; in byKind, of all calls in scope.",
             recordedAs: "What WIRE recorded (MCP error, HTTP status, code). Different recordedAs means a different failure.",
-            ...(perCall ? { afterFailedCalls: "Each failed call once; later starts within the visible period and chat only." }
+            ...(perCall ? { afterFailedCalls: "Each failed call once; later visible starts in the same chat, in the period and, for a past period, after it through today. afterPeriod: repeats first seen after the period, also in repeated." }
                 : { afterProblems: `Shares of interactions with a problem; nextRequestSoon is within ${REASK_MINUTES} min. Timestamps only.` }),
             details: `details: up to ${MAX_DETAILS} pattern ids for times, errors, authors, afterwards and links.`,
         },

@@ -456,6 +456,54 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     assert.match((await read(question)).split(DATA_MARK)[0], /can't tell whether it was tried again/i);
 });
 
+test("a past period's failed call repeated after the period ends counts as tried again, with its date, and the period's counts stay", async () => {
+    const period = { from: "2026-12-01", to: "2026-12-07" };
+    const row = (scenarioId, id, day, outcome, extra = {}) => ({ scenarioId, sourceSessionId: "plans", sourceOrigin: "app", toolCallId: id, tool: "workiq-fetch",
+        endpoint: { path: "/plans" }, startedAt: `2026-12-${day}T18:00:00Z`, outcome, promptAuthor: "user", ...extra });
+    const failed = row("early", "f1", "05", "failure", { failureReading: { status: 503, codes: ["PlanBusy"], message: "Busy.", requestId: "00000000-0000-4000-8000-00000000000f" } });
+    const record = (scenarioId, rows) => ({ scenarioId, sourceSessionId: "plans", interactionBookmark: `interaction-bookmark-v2-${scenarioId[0].repeat(32)}`,
+        cardVisibilityRef: `card-${scenarioId[0].repeat(32)}`, userPrompt: { text: "Show my plans.", provenance: "human-authored" }, toolCalls: rows.map(({ toolCallId }) => ({ toolCallId })) });
+    let afterRows = [row("done", "s1", "10", "success")], hiddenRef = null;
+    const reads = [];
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }),
+        timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T20:00:00Z"),
+        hiddenCards: () => ({ refs: new Set(hiddenRef ? [hiddenRef] : []), unknown: false }),
+        fetchImpl: async (url, { body } = {}) => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (!url.endsWith("/api/snapshot")) return Response.json({});
+            const { filters } = JSON.parse(body);
+            reads.push([filters.from, filters.to]);
+            const rows = filters.from === period.from ? [failed] : filters.from < period.from ? [failed, ...afterRows] : afterRows;
+            return Response.json({ revision: 1, scenarios: [...new Set(rows.map(r => r.scenarioId))].map(id => record(id, rows.filter(r => r.scenarioId === id))), analytics: { calls: rows } });
+        } });
+    const ask = async (words, input = period) => {
+        reads.length = 0;
+        const options = calendarWeek("wire_eval_patterns", { ...input, tool: "workiq-fetch" }, words, source);
+        const result = await toolResult("wire_eval_patterns", options, () => source.evalPatterns(options));
+        assert.equal(result.resultType, "success");
+        return { ready: result.textResultForLlm.split(DATA_MARK)[0], data: resultData(result.textResultForLlm) };
+    };
+    const question = "Was the failed workiq-fetch call tried again? Give the reason and support ID.";
+    const incident = await ask(question);
+    assert.deepEqual(reads, [["2026-12-01", "2026-12-07"], ["2026-12-08", "2026-12-16"]], "the period, then the days after it through today");
+    assert.match(incident.ready, /Tried again on Dec 10, 10:00 AM, after the period asked about, and the first repeat completed\.\*\* This counts later calls to the same tool and operation in this chat, Dec 1 to Dec 7 and after it through Dec 16;/);
+    assert.match(incident.ready, /PlanBusy.*00000000-0000-4000-8000-00000000000f/s);
+    const rate = await ask("How often were failed calls repeated?");
+    assert.deepEqual([rate.data.afterFailedCalls.failed, rate.data.afterFailedCalls.repeated, rate.data.afterFailedCalls.afterPeriod, rate.data.afterFailedCalls.completed], [1, 1, 1, 1],
+        "the period keeps its one failed call; the later read only shows it was tried again");
+    assert.match(rate.ready, /After the period:\*\* 100% \(1 of 1\) of the repeated calls were first tried again after it, read through Dec 16\./);
+    // A later call in another chat, or a hidden one, still isn't a repeat.
+    afterRows = [row("done", "s1", "10", "success", { sourceSessionId: "other" })];
+    assert.match((await ask(question)).ready, /Not tried again: WIRE recorded no later call/);
+    afterRows = [row("done", "s1", "10", "success")]; hiddenRef = `card-${"d".repeat(32)}`;
+    assert.match((await ask(question)).ready, /Not tried again: WIRE recorded no later call/);
+    hiddenRef = null;
+    // A period running to today needs no second read, and its repeat is inside it, so no date is added.
+    const today = await ask(question, { days: 30 });
+    assert.equal(reads.length, 1);
+    assert.match(today.ready, /\*\*Tried again, and the first repeat completed\.\*\*/);
+});
+
 test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {
     const message = "The file index is being refreshed. Wait until the refresh finishes.";
     const group = { tool: "workiq-fetch", operation: "/index", kind: "service", count: 1, httpStatus: 503, message,
