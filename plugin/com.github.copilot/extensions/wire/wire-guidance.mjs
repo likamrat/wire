@@ -1459,18 +1459,35 @@ const guides = {
         // Only a question asked as yes or no gets Yes or No first; any other (set up WIRE, when did it last check) opens with what WIRE found.
         const scheduleQuestion = input.yesNo && !input.coverageAsked && !input.setupAsked;
         const no = scheduleQuestion ? "No. " : "", onSchedule = scheduleQuestion ? "Yes. Collecting on schedule" : "WIRE is running and collecting on schedule";
+        const sources = Object.values(status.sources ?? {});
+        const approved = sources.filter(source => source?.approved);
+        const disconnected = status.state === "disconnected" || sources.length && sources.every(source => source?.approved === false);
+        const paused = approved.length && approved.every(source => source.paused || source.state === "paused");
+        const error = (status.state === "error" || status.error || failure?.code && !failure.nextCompletedAt) && !retrying;
         const halted = status.state === "stopped" ? `${no}Collection is stopped in WIRE, so new activity isn't being picked up; ${seen}.`
-            : status.state === "disconnected" ? `${no}WIRE is running, but no Copilot history source is connected yet, so it isn't collecting; ${seen}.`
+            : disconnected ? `${no}WIRE is running, but no Copilot history source is connected yet, so it isn't collecting; ${seen}.`
+            : paused ? `${no}All approved history sources are paused; ${seen}.`
             : status.state === "paused" ? `Collecting only when you choose Refresh in WIRE; ${seen}.`
-            : (status.error || failure?.code && !failure.nextCompletedAt) && !retrying ? `${no}${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
+            : error ? `${no}${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${sentenceCase(seen)}.`
+            : status.state === "collecting" ? `WIRE is checking for new activity now; ${seen}.`
+            : status.connected === false ? `WIRE has no confirmed connection to Copilot history right now; ${seen}.` : null;
         const verdict = halted ?? (retrying
             ? `${onSchedule}; a chat was changing while WIRE read it, so WIRE reads it again at its next check; ${seen}.`
             : `${onSchedule}; ${seen}.`);
         const link = `[Collection status](${result.wireUrl ?? ""})`;
         // The first line carries the verdict and its link, so a reply that keeps only one line still keeps both.
-        const setup = input.setupAsked && "WIRE is already set up.";
-        const purpose = setup && "It collects Work IQ call records from connected Copilot histories.";
-        const lead = [setup, purpose, verdict, link].filter(Boolean).join(" ");
+        const setup = input.setupAsked && (status.state === "stopped" ? "WIRE is installed, but collection of Work IQ calls is stopped."
+            : disconnected ? "WIRE is installed, but no Copilot history source is connected to collect Work IQ calls."
+            : paused ? "WIRE is installed, but all approved sources for Work IQ calls are paused."
+            : status.state === "paused" ? "WIRE is installed and checks for Work IQ calls only when you choose Refresh."
+            : error ? "WIRE is installed, but it reported a collection error while checking for Work IQ calls."
+            : status.state === "collecting" ? "WIRE is installed and is checking Copilot history for Work IQ calls now."
+            : status.connected === false ? "WIRE is installed, but a connection to Copilot history isn't confirmed."
+            : status.state === "collecting-on-interval" ? "WIRE is installed and checks for Work IQ calls in connected Copilot histories on schedule."
+            : "WIRE is installed, but its collection state is unavailable.");
+        const reading = setup ? [setup, error && failure?.code && plainFailure(failure),
+            retrying && "A chat was changing while WIRE read it.", `${sentenceCase(seen)}.`].filter(Boolean).join(" ") : verdict;
+        const lead = `${reading} ${link}`;
         // WIRE's own gap line when it serves one (null: nothing to say); else the plugin's count from the last check.
         const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : null
             : check?.outcome === "partial" && coverage
@@ -1481,12 +1498,13 @@ const guides = {
         const checked = check?.sourcesChecked, eligible = check?.eligibleSources;
         const checkedChats = eligible === 0 ? "The saved check had no eligible chats."
             : Number.isSafeInteger(checked) && Number.isSafeInteger(eligible) && eligible > 0 ? `WIRE checked ${amount({ count: checked, of: eligible })} of eligible chats.` : null;
+        const sourceLimit = input.coverageAsked && (input.bySource || status.sources) && "Source availability and combined chat counts don't establish which sources were read.";
         const checkDetails = input.coverageAsked && [
             times.windowStart && times.windowEnd && `Window checked: ${times.windowStart} to ${times.windowEnd}.`,
             times.lastSavedCheck && `Saved check: ${times.lastSavedCheck}.`,
             checkedChats,
             check?.outcome === "partial" && "That check was partial.",
-            status.sources && "Source availability and combined chat counts don't establish which sources were read.",
+            sourceLimit,
             exclusions && `Excluded from that check: ${exclusions}.`,
             failure?.nextCompletedAt && `Earlier failure${times.lastFailure ? ` on ${times.lastFailure}` : ""}: ${plainFailure(failure).replace(/^Its last recorded failure: /, "")} A later check completed; that doesn't establish full coverage.`,
         ].filter(Boolean).join(" ");
@@ -1515,14 +1533,14 @@ const guides = {
             suggestions: [],
         };
         return {
-            answerBlock, mustContain, ...(setup && { opening: setup }),
+            answerBlock, mustContain, ...((setup || input.bySource && sourceLimit) && { opening: setup || sourceLimit }),
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
             answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${scheduleQuestion ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
-            reading: { interpretation: [setup, purpose, verdict, checkDetails].filter(Boolean).join(" "), alternatives: [] },
+            reading: { interpretation: [reading, checkDetails].filter(Boolean).join(" "), alternatives: [] },
             present: "Required: answer the question first with that reading; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
             suggestions: [],
@@ -2031,7 +2049,7 @@ export function closingOf(tool, out, input = {}) {
             : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}"${out.unsearched ? " in the items it could search" : ""}.` : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
             ? sdk ?? out.opening ?? (sources.length ? sources.join("; ") : null)
-            : input.setupAsked && out.opening ? out.opening
+            : (input.setupAsked || input.coverageAsked) && out.opening ? out.opening
             : out.answerBlock && /^(?:WIRE is running and |Yes\. )collecting on schedule/i.test(out.reading?.interpretation)
             ? `Collection is on schedule${out.times?.lastChecked ? `; last check: ${out.times.lastChecked}` : ""}`
             : out.answerBlock && typeof out.reading?.interpretation === "string"

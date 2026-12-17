@@ -6529,6 +6529,54 @@ test("a failure group in brief from several requests names its latest request in
     } finally { await server.close(); }
 });
 
+test("setup and source questions distinguish an installed app from an actual history check", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    let status;
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), fetchImpl: async url => {
+        if (url.endsWith("/api/session")) return Response.json({ capability: CAPABILITY });
+        if (url.endsWith("/api/session/release")) return Response.json({});
+        assert.ok(url.endsWith("/api/collection/status"));
+        return Response.json(status);
+    } });
+    const read = async (words, fields) => {
+        const input = calendarWeek("wire_collection_status", fields, words, source);
+        const result = await toolResult("wire_collection_status", input, () => source.collectionStatus(input));
+        return { input, result, sent: JSON.parse(result.textResultForLlm) };
+    };
+    const live = { state: "collecting-on-interval", connected: true, sources: { app: { approved: true, state: "available" } } };
+    for (const [value, state] of [[live, /on schedule/i], [{ ...live, state: "collecting" }, /checking.*now/i],
+        [{ state: "disconnected", connected: false }, /no .*history.*connected/i],
+        [{ ...live, state: "paused" }, /only.*Refresh/i], [{ ...live, state: "stopped" }, /stopped/i],
+        [{ ...live, state: "error", error: "Synthetic error" }, /collection error/i],
+        [{ ...live, connected: false }, /connection.*isn't confirmed/i],
+        [{ ...live, sources: { app: { approved: false, state: "not-approved" } } }, /no .*history.*connected/i],
+        [{ ...live, sources: { app: { approved: true, paused: true, state: "paused" } } }, /paused/i]]) {
+        status = value;
+        const { result, sent } = await read("Set up the explorer.", { asked: ["setup"] });
+        assert.match(sent.closingSentence, /^WIRE is installed/);
+        assert.match(sent.closingSentence, state);
+        assert.ok(sent.reading.interpretation.startsWith(sent.closingSentence));
+        assert.doesNotMatch(sent.reading.interpretation, /reinstall|already set up|activate/i);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "Set up the explorer." });
+        guard.toolResult(JSON.stringify(result.guided), "wire_collection_status");
+        guard.assistantMessage(sent.reading.interpretation);
+        assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "WIRE opened." } }).modifiedArgs.summary, sent.closingSentence);
+    }
+    status = live;
+    for (const [words, fields] of [["Is WIRE reading my CLI chats?", {}], ["Did it check the Windows terminal history?", {}],
+        ["Which histories were read?", { asked: ["coverage"] }]]) {
+        const { input, sent } = await read(words, fields);
+        assert.equal(input.coverageAsked, true);
+        assert.doesNotMatch(sent.reading.interpretation, /^Yes/);
+        assert.match(sent.reading.interpretation, /don't establish which sources were read/);
+        assert.match(sent.closingSentence, /don't establish which sources were read/);
+    }
+    assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes/);
+});
+
 test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
@@ -6541,7 +6589,7 @@ test("an answer made of links closes on what was found: Search on its count of m
         times: { ...status.times, windowStart: "Nov 6", windowEnd: "Dec 7", lastSavedCheck: "Dec 1", lastFailure: "Dec 6" }, wireUrl: status.wireUrl,
     }));
     assert.match(coverage.textResultForLlm, /Nov 6 to Dec 7.*Dec 1.*3 archived.*Dec 6.*changed.*completed/s);
-    const check = { state: "collecting-on-interval", sources: { "cli-wsl": { approved: true, state: "available", paused: false } },
+    const check = { state: "collecting-on-interval", connected: true, sources: { "cli-wsl": { approved: true, state: "available", paused: false } },
         lastCheck: { sourcesChecked: 3, eligibleSources: 4, outcome: "partial" } };
     const reviewed = async (input, value = check) => toolResult("wire_collection_status", input, async () => ({ status: value, times: status.times, wireUrl: status.wireUrl }));
     const scoped = await reviewed({ yesNo: true, coverageAsked: true });
@@ -6552,8 +6600,8 @@ test("an answer made of links closes on what was found: Search on its count of m
     assert.match(empty.guided.reading.interpretation, /no eligible chats/i);
     assert.doesNotMatch(coverage.guided.reading.interpretation + empty.guided.reading.interpretation, /0 of 0|NaN/);
     const setup = await reviewed({ setupAsked: true });
-    assert.match(setup.guided.reading.interpretation, /^WIRE is already set up\..*Work IQ.*Copilot/);
-    assert.equal(setup.guided.closingSentence, "WIRE is already set up.");
+    assert.match(setup.guided.reading.interpretation, /^WIRE is installed.*Work IQ.*Copilot/);
+    assert.match(setup.guided.closingSentence, /on schedule/);
     const setupGuard = createCompletionGuard();
     setupGuard.userMessage({ content: "Set up the explorer." });
     setupGuard.toolResult(JSON.stringify(setup.guided), "wire_collection_status");

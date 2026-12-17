@@ -24,7 +24,7 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 
 For a settings question, give just the requested settings by source from `workIqLines`. Distinguish the plugin switch from each server switch. Reading a configuration does not test reachability. If the user asks about a missing version, lead with what is unknown. Settings checks never establish the SDK version, timeout or retry policy.
 
-When WIRE is already running, say setup is done before explaining any connection step. For freshness, give the checked window. Keep current history gaps separate from exclusions and unread chats in an older saved check. Don't attribute combined counts to a specific source without its own breakdown.
+For setup, keep installation and collection state together in the first line and closing. A running app doesn't establish that collection is active. For questions about which sources were read, include `coverage` in `asked`. For freshness, give the checked window. Keep current history gaps separate from exclusions and unread chats in an older saved check. Don't attribute combined counts to a specific source without its own breakdown.
 
 | The user asks… | Read |
 |---|---|

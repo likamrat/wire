@@ -1242,7 +1242,7 @@
                                 "version"
                             ]
                         },
-                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. coverage: what WIRE missed, didn't read or excluded. setup: setting WIRE up. workIqPlugin: the Work IQ plugin's version or address. sdk: Work IQ's SDK version. version: only the Work IQ plugin's version."
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. coverage: which sources or chats WIRE checked, read, missed or excluded. setup: setting WIRE up. workIqPlugin: the Work IQ plugin's version or address. sdk: Work IQ's SDK version. version: only the Work IQ plugin's version."
                     }
                 }
             },
