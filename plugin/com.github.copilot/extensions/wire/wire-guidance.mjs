@@ -426,9 +426,10 @@ export function forAgent(tool, full, input = {}) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
             present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
+        const link = input.followUpAsked ? " Use `wireLink` as written when present. Never build a link from `wireView`." : "";
         if (!guided.patterns?.length && guided.ranking) return { ...summary,
-            present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." };
-        return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." };
+            present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." + link };
+        return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." + link };
     }
     if (tool === "wire_get_interaction" && guided?.failureContext && guided.request && guided.failureContext.startsWith(guided.request))
         return { ...guided, request: "(in failureContext)" };
@@ -1527,7 +1528,7 @@ const guides = {
         }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;
         const incomplete = result.classes?.incomplete;
-        const followUp = input.followUpAsked && after.followUpInRequest && `You wrote again in ${after.followUpInRequest} with ${population}; WIRE can't tell whether you repeated the request.`;
+        const followUp = input.followUpAsked && after.followUpInRequest && `You wrote again in ${after.followUpInRequest} with ${population}, counting only follow-ups in the same request; WIRE can't tell whether you repeated or reworded the question in a separate request.`;
         const finding = input.qualityAsked ? "WIRE can't judge whether an answer was right."
             : input.kind === "empty-or-missing" && readResults ? readResults
             : followUp ? followUp
@@ -2283,12 +2284,13 @@ function afterBlock(input, result) {
     const rows = Object.keys(names).filter(key => parsed[key]).map(key => ({ k: names[key], n: Number(parsed[key][1]), count: Number(parsed[key][2]), of: Number(parsed[key][3]) }));
     if (rows.length < 2 || !rows.some(row => row.count)) return null;
     const again = rows.find(row => row.k === names.sameCallLater), wrote = rows.find(row => row.k === names.followUpInRequest);
-    if (!again) return null;
+    if (input.followUpAsked ? !wrote : !again) return null;
     const unit = afterUnit(input);
     const spec = { data: { values: rows.map(({ k, n }) => ({ k, n })) }, semantic_types: { k: "Category", n: "Percentage" },
         field_display_names: { k: "Later activity", n: `Share of ${unit} (%)` },
         chart_spec: { chartType: "Bar Chart",
-            title: `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} ${unit})${wrote && wrote !== again ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
+            title: input.followUpAsked ? `${wrote.k}: ${wrote.n}% (${wrote.count} of ${wrote.of} ${unit})`
+                : `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} ${unit})${wrote ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
             subtitle: `Later activity as shares of ${unit}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit ? `. ${result.repeatLimit}` : ""}`,
             encodings: { y: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
@@ -2965,7 +2967,7 @@ export function guide(tool, input, result) {
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
-    const wireLink = !dates ? null : result.retrySummary || result.afterFailedCalls
+    const wireLink = !dates ? null : result.retrySummary || result.afterFailedCalls || (tool === "wire_eval_patterns" && input.followUpAsked && input.kind === "failed")
         ? allFailedLink(result.wireUrl, "View the underlying failed calls") : `[Open ${dates} in WIRE](${result.wireUrl})`;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
     const out = { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),

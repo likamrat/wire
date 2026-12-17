@@ -3889,6 +3889,8 @@ test("later activity keeps the requested failure population and only offers case
         assert.match(list.guided.opening, /33.3% \(1 of 3 interactions\)/);
         const posted = JSON.parse(list.textResultForLlm);
         const alt = JSON.parse(posted.chartBlock.split("\n")[1]);
+        assert.match(alt.chart_spec.title, /^You wrote again in the same request: 33\.3% \(1 of 3 interactions with a failed call\)/);
+        assert.equal(posted.wireLink, `[View the underlying failed calls from Nov 27 to Dec 3 in WIRE](${wire.origin}${posted.wireView})`);
         for (const label of [alt.chart_spec.title, alt.chart_spec.subtitle, alt.field_display_names.n])
             assert.match(label, /interactions with a failed call/i);
         assert.deepEqual(alt.data.values.map(row => row.n), [33.3, 33.3, 33.3, 33.3]);

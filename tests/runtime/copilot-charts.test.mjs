@@ -365,14 +365,21 @@ test("later calls and later completions both use all interactions with a problem
     assert.match(chart_spec.subtitle, /percentage of interactions.*problem.*Nov 16 to Dec 15 \(so far\), Los Angeles time/i);
 });
 
-test("a human follow-up is not a tool retry, including when neither person wrote again", async () => {
+test("a human follow-up leads its chart and links the failures even when only the tool repeated", async () => {
     for (const asked of [["followUp", "retry"], ["requests", "followUp"]]) {
         const input = calendarWeek("wire_eval_patterns", { days: 30, kind: "failed", asked }, "What happened next?");
         const answer = await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input));
         const sent = resultData(answer.textResultForLlm);
-        assert.match(sent.opening, /^You wrote again in 0%.*Nov 16 to Dec 15/);
-        assert.match(sent.closingSentence, /You wrote again in 0%/);
-        assert.equal(JSON.parse(sent.chartBlock.split("\n")[1]).data.values.find(row => row.k.startsWith("You wrote"))?.n, 0);
+        for (const line of [sent.opening, sent.closingSentence]) {
+            assert.match(line, /^You wrote again.*0% \(0 of 3 interactions\).*same request.*can't tell.*repeated or reworded.*separate request/i);
+        }
+        assert.match(sent.opening, /Nov 16 to Dec 15/);
+        const chart = JSON.parse(sent.chartBlock.split("\n")[1]);
+        assert.match(chart.chart_spec.title, /^You wrote again in the same request: 0% \(0 of 3 interactions with a failed call\)$/);
+        assert.deepEqual(chart.data.values[0], { k: "You wrote again in the same request", n: 0 });
+        assert.ok(chart.data.values.some(row => row.k.includes("same tool") && row.n > 0));
+        assert.equal(new URL(sent.wireView, "http://wire.invalid").searchParams.get("result"), "failure");
+        assert.equal(sent.wireLink, `[View the underlying failed calls from Nov 16 to Dec 15 in WIRE](http://wire.invalid${sent.wireView})`);
         assert.equal(sent.saveOffer, undefined);
     }
     const input = { days: 30, qualityAsked: true };

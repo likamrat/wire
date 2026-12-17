@@ -2259,7 +2259,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
                 followUpAsked, qualityAsked, origin: snapshot.origin, rows }));
-            const wireView = views.analyze({ ...scope, outcomes: summary.afterFailedCalls || summary.retrySummary ? ["failure"] : ["failure", "unknown", "partial", "transport"] });
+            const failedFollowUp = followUpAsked && kind === "failed";
+            const wireView = views.analyze({ ...scope, outcomes: failedFollowUp || summary.afterFailedCalls || summary.retrySummary ? ["failure"] : ["failure", "unknown", "partial", "transport"] });
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
                 ...(period.to === civilDay(now(), snapshot.context.timeZone) && { openDay: period.to }),
@@ -2267,7 +2268,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...summary,
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
-                wireView, ...((summary.retrySummary || summary.afterFailedCalls && kind === "failed" && summary.morePatterns)
+                wireView, ...((failedFollowUp || summary.retrySummary || summary.afterFailedCalls && kind === "failed" && summary.morePatterns)
                     && { wireUrl: `${snapshot.origin}${wireView}` }),
             };
         },
