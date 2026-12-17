@@ -1527,7 +1527,7 @@ const guides = {
         // Each match reaches the agent as its one ready line, under its heading: separate fields (a time, a quote) only invite retyping.
         const sections = [...byCategory].map(([category, list]) => ({ heading: `**${category} (${tally(list)})**`, lines: list.map(line) }));
         return { listBlock, listMark: [...byCategory.keys()][0], found, sections, present: "Required: write the reply yourself: open with `found` as written (matches, not calls or requests: one interaction can match more than once), then every entry in `sections`, in order, before you complete: "
-            + "its `heading` as written, then each of its `lines` written whole, exactly as given, one per match: its time, where the text appears, its quote (in quote marks, WIRE's text ending on a whole word, with \"…\" where WIRE's text was cut) and its link are WIRE's own, never retyped, reworded, shortened or left out. "
+            + "its `heading` as written, then each of its `lines` written whole, exactly as given, one per match: its time, where the text appears, its quote (keep \"…\" even inside a long word) and its link are WIRE's own, never retyped, reworded, shortened or left out. "
             + "Only a prompt or follow-up marked 'you sent' shows the person sent those words. A Copilot reply, a source label or an agent's text does not. Don't generalize from a partial list. "
             + (result.unsearched ? "Then `unsearched` as written." : "") };
     },

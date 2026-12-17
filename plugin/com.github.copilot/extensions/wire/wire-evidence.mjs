@@ -2788,7 +2788,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     if (same) { same.count++; continue; }
                     const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
                     const card = interactionId ? cards.get(interactionId) : null;
-                    // A retained message's title, and a match in it, end on a whole word; the excerpt of a title match is that title.
+                    // A retained title can cut through an unusually long word. Keep the match intact.
                     const inTitle = hit.textMatch?.field === "title", start = hit.textMatch?.excerptStart ?? 0;
                     const cut = provenance && typeof hit.title === "string"
                         ? wholeWordTitle(hit.title, inTitle ? hit.textMatch.end ?? 0 : 0, hit.titleExtent) : null;

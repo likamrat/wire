@@ -24,4 +24,4 @@ What `wire_search` matches, and how to read its result.
 ## Reading rules
 
 - Report `total` as WIRE gave it; don't count matches yourself.
-- Write each section's `heading` and `lines` exactly as given: dates, times, quotes and links are WIRE's text, never retyped. An excerpt can quote the user's own words; never cut a quote shorter or end it mid-word.
+- Write each section's `heading` and `lines` exactly as given. Never shorten a quote or complete a long word WIRE cut.

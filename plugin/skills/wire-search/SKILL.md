@@ -23,7 +23,7 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 
 ## 2. Read the result
 
-- Write the result's `sections` in order: each `heading` as written, even when there's only one, then each of its `lines` whole, exactly as given; follow the result's `present`. A line's date, time, quote and link are WIRE's text: never retyped, reworded or shortened, and a quote already ends on a whole word, with "…" where WIRE's text was cut.
+- Write the result's `sections` in order: each `heading` as written, even when there's only one, then each of its `lines` whole, exactly as given; follow the result's `present`. Keep the date, time, quote and link intact. WIRE usually shortens text between words, but a single long word can be cut. Keep "…" where WIRE placed it.
 - Reply with the answer itself: the result's `found` line, as written, then the sections. No line about searching first.
 - Keep the sender on each line, including in a handoff. Only a "you sent" label identifies the person's message. A match in Copilot's reply, an agent message or a source label doesn't show the person said it. A partial list cannot establish who sent the other matches.
 - Text Search couldn't read: the result's `unsearched` line, as written, once, after the matches, when there is one.

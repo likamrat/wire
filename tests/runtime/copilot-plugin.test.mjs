@@ -3696,7 +3696,8 @@ test("Search uses the retained match range in the selected message, including fo
     records[0].userPrompt = { ...records[0].userPrompt, text: `${note} ${"winds ".repeat(18)}beyond`,
         authorship: { actor: "user", basis: "source-user" } };
     records[0].followUpPrompts = [{ text: `First line\n${note}\nOther details`, status: "full",
-        authorship: { actor: "agent", basis: "source-agent" } }, { text: note, status: "partial" }];
+        authorship: { actor: "agent", basis: "source-agent" } }, { text: note, status: "partial" },
+        { text: "x".repeat(121), status: "full" }];
     const { runtime } = await searchFixture(t, { records, reply: false });
     const origin = new URL(runtime.url).origin;
     const evidence = createWireEvidence({ findWire: async () => ({ origin }) });
@@ -3710,6 +3711,10 @@ test("Search uses the retained match range in the selected message, including fo
     assert.ok(lines.some(line => line.includes("sender unverified") && line.includes("partial text") && line.includes(`"${note}"`)), lines.join("\n"));
     for (const line of lines) assert.ok(line.includes(`[Open in WIRE](${origin}/request?record=`));
     assert.doesNotMatch(result.textResultForLlm, /beyond/);
+    const token = { query: "x".repeat(120) };
+    const single = JSON.parse((await toolResult("wire_search", token, () => evidence.search(token))).textResultForLlm);
+    assert.ok(single.sections[0].lines[0].includes(`"${token.query}…"`));
+    assert.doesNotMatch(single.present, /ending on a whole word/);
 });
 
 test("WIRE agent Search runs WIRE's own literal search and says what it couldn't read", async () => {
