@@ -21,21 +21,22 @@
 - [Security](#security)
 - [License](#license)
 
-WIRE shows what happened after a person or an agent asked for something in the
-GitHub Copilot app or the GitHub Copilot command-line interface (CLI).
-Open a recorded interaction and choose [Calls](docs/user-guide.md#calls-and-results)
-to compare the Work IQ
-tools, what each one tried to reach, how long it took and what it reported.
-A tool can complete even when one of the items it returned has an error.
+WIRE shows the Work IQ calls behind a request in the GitHub Copilot app or
+the GitHub Copilot command-line interface (CLI). In **Analyze**, open an
+interaction and choose [Calls](docs/user-guide.md#calls-and-results).
+Check what each tool tried to reach, how long it ran and what it returned.
+A call can complete even when one of the items it returned has an error.
 
-Use those records to find patterns in your own work. If you're building an
-agent, a failed call or an unexpected follow-up can give you a concrete case
-to test that a synthetic evaluation might have missed.
+If you're building an agent, use a recurring failure or an unexpected
+follow-up to [design a test case](docs/user-guide.md#suggest-work-iq-eval-cases).
+See [how we check the WIRE agent's answers](docs/evaluations.md) against
+the recorded calls.
 
 [![Analyze's figures for interactions, tool calls, why calls failed and tokens. All four failures came from workiq-fetch. The workiq-get_schema row shows zero. In the open interaction, one of two calls completed and the workiq-fetch call to Mail timed out.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
 
-Search runs on-device without AI or provider calls. Reports save locally as
-HTML, PDF, JSON or Markdown, with detected personal details hidden by default.
+The [Search box in WIRE](docs/user-guide.md#find-saved-text) finds saved
+text on your computer without AI or provider calls. Reports save locally as
+HTML, PDF, JSON or Markdown. WIRE masks detected personal details by default.
 
 <a id="how-wire-fits"></a>
 
@@ -86,8 +87,7 @@ git --version
 ```
 
 If that fails, install Git from <https://git-scm.com/downloads>, then open a
-new terminal or restart the Copilot app. A Copilot that was already open
-doesn't see Git until it starts again.
+new terminal or restart the Copilot app so it can find Git.
 
 1. In a terminal, add the WIRE marketplace:
 
@@ -149,9 +149,10 @@ into the Copilot CLI or app. It checks each step and stops if one fails.
 
 ### Connect your history
 
-WIRE asks to connect the first time it opens. Choose **Review and connect**,
-check the local paths and history window, then approve. Reading token records
-uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
+The first time you open WIRE, choose **Review and connect**, check the
+local paths and history window, then approve the sources you want.
+**Not now** leaves your history disconnected. Reading token records uses
+no tokens and costs nothing. To connect later or add the Copilot CLI, see
 [Connect local history](docs/user-guide.md#connect-local-history).
 
 ### Updates and your data

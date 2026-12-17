@@ -42,10 +42,10 @@ if you approve that file for the current account. To identify the
 WIRE checks specific Copilot settings files in each source's home folder.
 It doesn't infer those settings from chat history.
 
-Each WIRE instance's data directory holds its own content-addressed evidence snapshots,
-state, collection cursors, settings, consent and saved report files. Each
-directory has one writer. Concurrent WIRE instances need distinct data directories
-and reachable ports; each WIRE instance's writable state and saved reports remain separate.
+Each WIRE instance has its own data folder for evidence snapshots, collection
+progress, settings, permissions and saved reports. Only one instance can
+write to a folder. To run two instances at once, give each its own folder
+and a separate port.
 See [What WIRE saves and where](collection.md#what-wire-saves-and-where) for
 what's kept, where the folder is on each platform and what isn't copied, and
 [store ownership](collection.md#store-ownership) for the storage rules.
@@ -70,10 +70,10 @@ in bounded chunks. See [source reading](collection.md#source-mapping-and-bounded
   </picture>
 </a>
 
-- **Refresh** reads approved Copilot app and CLI history now, commits what's
-  new and then updates the view you're on, or shows a notice while you're
-  reading an interaction, reviewing a report or editing Settings. It reads even while collection is
-  paused; while collection is on, the same read also runs on its schedule.
+- **Refresh** checks approved Copilot histories once, even when automatic
+  checks are paused. WIRE saves the changes and updates the open view.
+  If you're reading an interaction, reviewing a report or editing Settings,
+  a notice lets you finish first. Refresh doesn't change the schedule.
   Without an approved source, Refresh only rereads what WIRE kept.
 - **Opening a view** (Analyze, Trends, Compare, Search, a report or the WIRE
   agent's answers) reads what WIRE kept, including saved reports. It doesn't

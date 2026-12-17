@@ -1,9 +1,9 @@
 # Create and read reports
 
 A report preserves selected interactions and their recorded Work IQ calls.
-Use it to explain repeated errors, operations and working patterns. The recorded
-examples can help you [ask the WIRE agent for suggested test cases](user-guide.md#suggest-work-iq-eval-cases).
-The report doesn't rate answer quality.
+Use it to show which operation failed, how often it failed and what the
+tool reported. You can also [ask the WIRE agent for suggested test cases](user-guide.md#suggest-work-iq-eval-cases).
+A completed call doesn't tell you whether the answer was correct.
 
 **Contents**
 
@@ -21,8 +21,8 @@ Contributors changing report behavior should also read the
 
 To find out which calls failed, open **Reports**. Under **New report**, check
 the dates, activity source and text choice, then select **Errors & failures**.
-Read the finding and open an example in the preview. No files are written
-until you choose **Save report**.
+Read the finding and open an example in the preview. WIRE writes no report
+files to your device until you choose **Save report**.
 
 ![Report choices with Custom report last, alongside named drafts and recent reports.](images/report-choices.png)
 
@@ -41,7 +41,6 @@ original selection.
   its files. You can also leave out prompts and replies, or keep chat details.
 - [Check the text](#report-text-and-privacy) before saving. If you keep chat
   details, Save asks you to confirm the named formats.
-- Files are saved locally.
 
 <a id="what-show-includes"></a>
 
@@ -473,11 +472,12 @@ collection, browsing filters or screen-theme changes don't rewrite them.
 - **Report** selects a readable WIRE logo for the report's background.
   Original file views and downloads keep their saved artwork, even if an older
   logo has poor contrast.
-- When WIRE displays a report from saved JSON, it can explain an unidentified
-  sender in newer wording using the same saved facts. If you saved HTML,
-  WIRE opens that copy first. Markdown-only and PDF-only reports also keep
-  their original wording. Opening a report never rewrites the saved files.
-- New reports need a compatible WIRE reader; an older version may refuse to
+- When WIRE displays a report from saved JSON, it uses the saved facts to
+  explain why a sender was unknown. The wording can differ from the original.
+  If you saved HTML, WIRE opens that copy first. Markdown-only and PDF-only
+  reports also keep their original wording. Opening a report never rewrites
+  the saved files.
+- Saved reports need a compatible WIRE reader; an older version may refuse to
   open them. With JSON and no HTML, WIRE says so when you choose formats.
   Add HTML to keep a copy any browser can open.
 

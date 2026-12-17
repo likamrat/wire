@@ -44,7 +44,7 @@ a [Documentation](#documentation) section.
 
 ## Connect local history
 
-A new WIRE opens with **Welcome to WIRE** and two steps:
+The first time you open WIRE, **Welcome to WIRE** offers two steps:
 
 - **Connect your Copilot history**, or **Connect your Copilot app and CLI
   history** when WIRE found a Copilot CLI: choose **Review and connect** to
@@ -86,7 +86,7 @@ records off ([change them later](#token-records-for-a-connected-source)).
 | --- | --- |
 | A source is missing or a read failed | Read the reason in Settings. If the source settings **were not saved**, correct the paths or restore access before approving again. |
 | A change is **unconfirmed** | Check the current connection in Settings. Don't repeat the approval while its result is unknown. |
-| Some calls are missing | Open **Collection status**. It shows which history is pending, blocked, missing or only partly checked. |
+| Some calls are missing | Open **Collection status**. Check for pending, blocked, missing or partly read chats. The total across sources doesn't identify which history WIRE read. |
 
 Each instance has its own approval, settings, collection progress and saved
 reports. Dismissing the welcome lasts for this browser and address, and
@@ -469,9 +469,9 @@ folds every part and **Expand all** opens them again; **Add to report** and
   means a GitHub-managed connection has no local address to show.
 - **WIRE interpretation** explains a recorded condition or gap with fixed
   local rules, without AI. It doesn't suggest fixes.
-- **Time** is the recorded call duration. **Prompt to final response**
-  runs from the message to its final response. Concurrent calls aren't added
-  together, and missing timing isn't zero.
+- **Time** is how long the call ran. **Prompt to final response** measures
+  how long you waited for the reply. Calls can overlap, so don't add their
+  durations to estimate that wait. A missing time isn't zero.
 
 Prompts and replies show Markdown formatted. Long prompts start as a short
 preview; **Show full prompt** expands it. Copy controls copy the exact
@@ -674,13 +674,12 @@ it, starting from the last call before your prompt.
   request started several Work IQ tools, their results can share a line.
   The number applies to the group once. WIRE can't divide it among the
   tools or reconstruct the returned text from the count.
-- **Not counted:** the conversation each call re-reads, setup or conversation
-  sent again when Copilot's cache expired, and Copilot's own replies read by
-  its next call (they're in **Output**). A call smaller than the one before it
-  adds nothing. When Copilot recorded a history trim between the two, WIRE
-  names that trim. Otherwise Copilot condensed the conversation or sent a
-  separate request, and the records don't say which. A call with no recorded
-  input isn't compared.
+- **Not counted:** earlier conversation and setup sent again, and Copilot's
+  own replies read by the next model request. Those replies count as **Output**.
+  If a model request has less input than the previous one, WIRE adds nothing
+  for that step. It names a history trim if Copilot recorded one between the
+  two requests. Otherwise the smaller count alone can't tell you why the
+  input shrank. WIRE skips comparisons when an input count is missing.
 
 A chat's first prompt includes Copilot's setup once. WIRE shows the final
 answer separately only when it can tell which call wrote it.
@@ -990,12 +989,11 @@ from the dates you asked about. Both chart bars use all the failed calls
 you asked about. One shows the share with a later match. The other shows
 the share with a later match that completed. Don't add the two shares.
 
-The first match can fail even if a later one completes. The reply gives
-the first match's completion rate separately, using only known first
-outcomes. Missing chat or operation details, tied or missing start times
-and unrecorded outcomes can leave gaps. With incomplete evidence, the
-chart shows only confirmed matches. If WIRE can't tell whether any call
-matched or whether any match completed, it leaves out the chart.
+The first match can fail even if a later one completes. Its completion
+rate uses only first matches with a known outcome. Missing chat or operation
+details, tied or missing start times and unrecorded outcomes can leave gaps.
+The chart counts only confirmed matches. If WIRE can't verify any matches
+or their outcomes, you may see an explanation instead of a chart.
 
 A later call doesn't prove anyone intended to retry. A completed call can
 still return an error for one item.
@@ -1006,7 +1004,13 @@ even if the first repeat also failed. The list shows up to 10 failed calls.
 This limit doesn't affect the totals. To narrow the list, ask about one
 tool or one day.
 
-If you ask for cases where you wrote again, every request in a pattern
+For each suggested case, you can ask how often you wrote again and how
+often a later matching call completed. **Both** counts each original
+request once when WIRE can confirm both events. A separate request in
+the same chat isn't a follow-up within the original request. The same
+request can appear in several cases, so don't add their counts.
+
+If you ask for **only** cases where you wrote again, every request in a pattern
 must have a message from you after the problem in that same request.
 That message alone doesn't mean the answer was wrong.
 You can still see matching requests even if no whole pattern qualifies
@@ -1125,7 +1129,7 @@ comparisons start in this browser:
 | Category | What you can change |
 | --- | --- |
 | Analyze | Open on All dates or the last 7, 14 or 30 days. Start the list with **Most recent**, **Most tokens** or **Largest prompt**, choose Guide's opening topic, or [reorder the homepage](#homepage-layout). |
-| Trends | **Default trend chart** sets the chart for a fresh visit. A direct link opens the chart it names. |
+| Trends | **Default trend chart** sets the chart for a fresh visit. A link that names a chart opens that chart. A link with just the dates doesn't specify a chart. |
 | Reports | Preselected formats (at least one) and the last 7, 14 or 30 days. |
 | Compare | The last 7, 14 or 30 complete days, ending yesterday, versus the period before. |
 
@@ -1201,11 +1205,12 @@ make it go back through old chats to fill in missing details.
   checks. **About Refresh** explains what it reads. To restart automatic
   checks, choose **Resume in Settings**. **Read stored activity** only rereads
   what WIRE already saved.
-- **Collecting on schedule** tells you automatic checks are on. Look under
-  **Chat history** for gaps, such as a missing file or a chat WIRE could
-  read only in part. The checked and eligible counts refer to chats across
-  sources. An available source isn't proof that WIRE read it during that
-  check. Finding no new activity doesn't prove the history is complete.
+- **Collecting on schedule** means automatic checks are on. Look under
+  **Chat history** for missing files and chats WIRE could read only in part.
+  The saved check counts chats that were eligible at the time, across all
+  sources. Today's list can contain different chats. Subtracting the counts
+  won't tell you how many chats WIRE missed. A source can be available even
+  if WIRE didn't read it during that check.
 - **Collection cannot check history** means a check failed; open **Collection
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.
