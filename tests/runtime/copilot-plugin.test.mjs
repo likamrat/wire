@@ -4331,7 +4331,9 @@ test("a failed call's line says what each returned entry recorded, apart from th
             { service: null, operation: null, outcome: "failure", httpStatus: 404, errorCode: "Invented_NotFound", diagnostic: { status: "redacted", code: "Invented_NotFound", message } }] };
     const read = { interactionId: "s-1", request: "\"Who is my skip manager?\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=y", failureFacts: { failures: [entry] }, calls: [call] };
     const [part] = guide("wire_get_interaction", { failureAsked: true }, read).parts;
-    assert.match(part.line, /\(no call HTTP status[^)]*recorded\).*It returned 2 entries, each with its own status, not the call's: HTTP 200; HTTP 404, code Invented_NotFound, "Resource '\[redacted\]' does not exist[^"]*" \(identifying details hidden\)/);
+    assert.match(part.line, /\(no call HTTP status[^)]*recorded\).*It returned 2 entries, each with its own status, not the call's: HTTP 200; HTTP 404, code Invented_NotFound, "Resource '\[redacted\]' does not exist[^"]*" \(identifying details hidden; who hid them isn't recorded\)/);
+    const original = { ...call, returnedEntries: [{ httpStatus: 404, diagnostic: { status: "recorded", message: "No record." } }] };
+    assert.doesNotMatch(guide("wire_get_interaction", { failureAsked: true }, { ...read, calls: [original] }).parts[0].line, /who hid|identifying details hidden/);
     assert.equal(part.note, "The call's own error text wasn't saved.", "a kept entry message isn't denied by the call's note");
     assert.match(guide("wire_get_interaction", { failureAsked: true }, read).present, /a returned entry's HTTP status or code belongs to that entry, never to the call/);
     // Without entries the line and note stay as they were.
@@ -5670,6 +5672,15 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
     assert.equal(finish(wrong), undefined, "a summary is never substituted for the ordinary reply");
     guard.assistantMessage(`${full.say.phrases.failed}.\n\n${full.whereLine}`);
     assert.equal(finish(wrong).modifiedArgs.summary, full.closingSentence);
+    for (const [breakdown, confirmed] of [[full.whereLine.replace(/\n/g, "\n\n"), true],
+        [full.whereLine.replace("60% (6)", "40% (4)"), false], [full.whereLine.split("\n").slice(0, -1).join("\n"), false]]) {
+        guard.userMessage({ content: "Compare the failure reasons." });
+        guard.toolResult(JSON.stringify(full), "wire_find_failures");
+        guard.assistantMessage(`${full.say.phrases.failed}.\n\n${breakdown}`, { agentId: "nested" });
+        assert.equal(finish(wrong), undefined);
+        guard.assistantMessage(`${full.say.phrases.failed}.\n\n${breakdown}`);
+        assert.equal(finish(wrong)?.modifiedArgs.summary, confirmed ? full.closingSentence : undefined);
+    }
     guard.userMessage({ content: "New subject." });
     assert.equal(finish(wrong), undefined);
 });
@@ -6493,6 +6504,24 @@ test("an answer made of links closes on what was found: Search on its count of m
         times: { ...status.times, windowStart: "Nov 6", windowEnd: "Dec 7", lastSavedCheck: "Dec 1", lastFailure: "Dec 6" }, wireUrl: status.wireUrl,
     }));
     assert.match(coverage.textResultForLlm, /Nov 6 to Dec 7.*Dec 1.*3 archived.*Dec 6.*changed.*completed/s);
+    const check = { state: "collecting-on-interval", sources: { "cli-wsl": { approved: true, state: "available", paused: false } },
+        lastCheck: { sourcesChecked: 3, eligibleSources: 4, outcome: "partial" } };
+    const reviewed = async (input, value = check) => toolResult("wire_collection_status", input, async () => ({ status: value, times: status.times, wireUrl: status.wireUrl }));
+    const scoped = await reviewed({ yesNo: true, coverageAsked: true });
+    const reported = JSON.parse(scoped.textResultForLlm).reading.interpretation;
+    assert.match(reported, /75% \(3 of 4\).*eligible chats.*which sources.*read/i);
+    assert.doesNotMatch(reported, /^Yes|CLI.*(?:was|is) (?:read|checked)/i);
+    const empty = await reviewed({ coverageAsked: true }, { ...check, lastCheck: { sourcesChecked: 0, eligibleSources: 0 } });
+    assert.match(empty.guided.reading.interpretation, /no eligible chats/i);
+    assert.doesNotMatch(coverage.guided.reading.interpretation + empty.guided.reading.interpretation, /0 of 0|NaN/);
+    const setup = await reviewed({ setupAsked: true });
+    assert.match(setup.guided.reading.interpretation, /^WIRE is already set up\..*Work IQ.*Copilot/);
+    assert.equal(setup.guided.closingSentence, "WIRE is already set up.");
+    const setupGuard = createCompletionGuard();
+    setupGuard.userMessage({ content: "Set up the explorer." });
+    setupGuard.toolResult(JSON.stringify(setup.guided), "wire_collection_status");
+    setupGuard.assistantMessage(setup.guided.reading.interpretation);
+    assert.equal(setupGuard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "The panel is open." } }).modifiedArgs.summary, setup.guided.closingSentence);
     const closings = {};
     for (const [tool, input, value] of [["wire_search", { query: "atlas" }, { query: "atlas", total: 25, matches }], ["wire_collection_status", {}, status]]) {
         const result = await toolResult(tool, input, async () => value);
@@ -6762,6 +6791,7 @@ test("how a request ran reaches answers in WIRE's words: its ending, who ended i
         const guided = (await toolResult("wire_get_interaction", { latest: true }, async () => last)).guided;
         assert.match(guided.present, /give the matching lines of `runLines` as written/);
         assert.match(guided.present, /said apart from one loaded earlier in the chat, and never tied to a particular call/);
+        assert.match(guided.present, /load doesn't prove use/i);
         const ending = await toolResult("wire_get_interaction", { endingAsked: true }, async () => last);
         assert.match(ending.guided.answerBlock, /Stopped: you stopped it.*Who ended it: You.*chat errors: none recorded.*warnings: none recorded.*didn't finish: none recorded.*workiq-fetch.*\/f.*HTTP 500.*Open in WIRE/s);
         assert.match(ending.guided.answerBlock, /didn't finish: none recorded\n- Work IQ tool calls in this request: 50% \(1 of 2\) completed; 50% \(1 of 2\) failed\n/, "the ending accounts for the request's calls");

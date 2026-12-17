@@ -96,6 +96,7 @@ const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wir
 const MEASURE_WORDS = /\b(?:rates?|percent(?:age)?s?|how often|proportion|shares?|fail\w*|errors?|problems?|success\w*|succeed\w*|reliab\w*|activity|traffic|volume|calls|counts?|how many)\b/i;
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
+const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
 // A nested message doesn't establish that the parent chat displayed the answer or drew its chart.
 export const HANDED_BACK = "Post the WIRE agent's full answer once as your ordinary reply, including every chart block and link, in this same chat. "
     + "Use no tool in that response. Never send it to another session or substitute a completion summary. ";
@@ -456,7 +457,8 @@ export function createCompletionGuard() {
                 && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn || !closing || !replies.trim()) return undefined;
-            const complete = proof?.every(line => replies.includes(line));
+            const complete = proof?.every(line => replies.includes(line)
+                || line.includes("\n") && withoutBlankLines(replies).includes(withoutBlankLines(line)));
             return complete || (!settingsProof && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };

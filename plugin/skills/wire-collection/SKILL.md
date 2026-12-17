@@ -31,7 +31,7 @@ When WIRE is already running, say setup is done before explaining any connection
 | "Is WIRE up to date?", "when did it last check?" | `state`, `lastCheckedAt`, `lastNewDataAt` |
 | "Why don't I see today / yesterday?" | `lastNewDataAt` against the date asked, `checkedWindow`, `state` |
 | "Why is this chat missing?" | `lastCheck.coverage.excluded` (archived, unmapped) and `unavailable` or `limited` counts |
-| "Is the CLI or WSL being collected?" | `sources.<origin>`: `approved`, `paused`, `state` |
+| "Is the CLI or WSL being collected?" | `sources.<origin>` gives approval, pause and availability, not proof of a read. The saved check counts chats across sources, not checks by source. |
 | "Did something go wrong?" | `lastFailure`, `lastCheckWarning`, `error` |
 
 Give WIRE's own values and its time zone. Say what each state means for the user's question, for example "paused: WIRE isn't checking for new activity until collection is turned back on in WIRE".

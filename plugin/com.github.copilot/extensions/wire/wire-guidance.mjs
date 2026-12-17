@@ -94,7 +94,7 @@ function returnedEntries(call) {
         const diagnostic = entry.diagnostic, message = entryMessage(diagnostic), code = entry.errorCode ?? diagnostic?.code;
         return [entry.httpStatus == null ? "no HTTP status recorded" : `HTTP ${entry.httpStatus}`, code && `code ${code}`,
             Number.isInteger(diagnostic?.httpStatus) && diagnostic.httpStatus !== entry.httpStatus && `its message says HTTP ${diagnostic.httpStatus}`,
-            message ? `"${message}"${diagnostic.status === "redacted" ? " (identifying details hidden)" : ""}` : NOT_KEPT[diagnostic?.status]].filter(Boolean).join(", ");
+            message ? `"${message}"${diagnostic.status === "redacted" ? " (identifying details hidden; who hid them isn't recorded)" : ""}` : NOT_KEPT[diagnostic?.status]].filter(Boolean).join(", ");
     };
     const listed = entries.slice(0, ENTRY_CAP).map(one), more = entries.length - listed.length;
     return { text: `It returned ${entries.length === 1 ? "1 entry, with its own status" : `${entries.length} entries, each with its own status`}, not the call's: ${listed.join("; ")}${more ? `; and ${more} more` : ""}.`,
@@ -744,7 +744,7 @@ const namedModel = (input, group) => Boolean(input?.modelWords && group?.label &
 const REASONING_LINE = "WIRE records what Copilot did in this request (the skills it loaded and the Work IQ calls it made, in order), not the model's reasoning or why it chose to call Work IQ.";
 const RUN_FACTS = "When the user asks how this request ended, who stopped or ended it, whether Copilot trimmed (compacted) the chat history, whether the model was switched, whether Copilot hit an error or warning, whether a sub-agent failed or was cancelled, which skill Copilot loaded, or which agent made a call: "
     + "give the matching lines of `runLines` as written (only a completed main-chat trim lists later calls; keep failed and unresolved attempts and sub-agent changes distinct; an error's IDs belong to that error, never to a Work IQ call), and each call's `agent` and `endedBy` as written. "
-    + "A skill counts as loaded only when `runLines` lists it: one loaded for this request is said apart from one loaded earlier in the chat, and never tied to a particular call. "
+    + "A skill counts as loaded only when `runLines` lists it: one loaded for this request is said apart from one loaded earlier in the chat, and never tied to a particular call. A load doesn't prove use. Give each matching line once, without a paraphrase before it. "
     + "A skill that's installed but not listed wasn't recorded as loaded, and instructions read another way, such as a WIRE guide fetched when a skill couldn't load, aren't a load. "
     + "For a call's relationship to an earlier fetch, use `fetchPattern.plain.repeat` and `sequence`. Without a repeat reading, say WIRE can't tell. Its own `nextPage` describes what could follow, never what it followed. "
     + "Who ended it is only what Copilot recorded (you, Copilot, the model service, an MCP server, the Work IQ server or the network); \"Not recorded\" and \"Not kept\" are said as such, never as none or a guess. "
@@ -916,7 +916,7 @@ function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
-const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. Asked whether it's reachable or working, say WIRE's check reads the settings and doesn't test the connection, give the setting, and add that recorded calls show only how those calls ended at the time: one that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
+const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. For a past call's outcome use its interaction card, not Collection status. A call that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -1457,7 +1457,8 @@ const guides = {
         // A chat still being written stops checks for a while; WIRE reads it again on its own, so collection carries on.
         const retrying = failure?.retrying === true && !failure.nextCompletedAt;
         // Only a question asked as yes or no gets Yes or No first; any other (set up WIRE, when did it last check) opens with what WIRE found.
-        const no = input.yesNo ? "No. " : "", onSchedule = input.yesNo ? "Yes. Collecting on schedule" : "WIRE is running and collecting on schedule";
+        const scheduleQuestion = input.yesNo && !input.coverageAsked && !input.setupAsked;
+        const no = scheduleQuestion ? "No. " : "", onSchedule = scheduleQuestion ? "Yes. Collecting on schedule" : "WIRE is running and collecting on schedule";
         const halted = status.state === "stopped" ? `${no}Collection is stopped in WIRE, so new activity isn't being picked up; ${seen}.`
             : status.state === "disconnected" ? `${no}WIRE is running, but no Copilot history source is connected yet, so it isn't collecting; ${seen}.`
             : status.state === "paused" ? `Collecting only when you choose Refresh in WIRE; ${seen}.`
@@ -1467,7 +1468,9 @@ const guides = {
             : `${onSchedule}; ${seen}.`);
         const link = `[Collection status](${result.wireUrl ?? ""})`;
         // The first line carries the verdict and its link, so a reply that keeps only one line still keeps both.
-        const lead = `${input.setupAsked ? "WIRE is already set up. " : ""}${verdict} ${link}`;
+        const setup = input.setupAsked && "WIRE is already set up.";
+        const purpose = setup && "It collects Work IQ call records from connected Copilot histories.";
+        const lead = [setup, purpose, verdict, link].filter(Boolean).join(" ");
         // WIRE's own gap line when it serves one (null: nothing to say); else the plugin's count from the last check.
         const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : null
             : check?.outcome === "partial" && coverage
@@ -1475,9 +1478,15 @@ const guides = {
             : null;
         const exclusions = Object.entries(coverage?.excluded ?? {}).filter(([, count]) => Number.isInteger(count) && count > 0)
             .map(([reason, count]) => `${n(count)} ${reason.replaceAll("-", " ")}`).join(", ");
+        const checked = check?.sourcesChecked, eligible = check?.eligibleSources;
+        const checkedChats = eligible === 0 ? "The saved check had no eligible chats."
+            : Number.isSafeInteger(checked) && Number.isSafeInteger(eligible) && eligible > 0 ? `WIRE checked ${amount({ count: checked, of: eligible })} of eligible chats.` : null;
         const checkDetails = input.coverageAsked && [
             times.windowStart && times.windowEnd && `Window checked: ${times.windowStart} to ${times.windowEnd}.`,
             times.lastSavedCheck && `Saved check: ${times.lastSavedCheck}.`,
+            checkedChats,
+            check?.outcome === "partial" && "That check was partial.",
+            status.sources && "Source availability and combined chat counts don't establish which sources were read.",
             exclusions && `Excluded from that check: ${exclusions}.`,
             failure?.nextCompletedAt && `Earlier failure${times.lastFailure ? ` on ${times.lastFailure}` : ""}: ${plainFailure(failure).replace(/^Its last recorded failure: /, "")} A later check completed; that doesn't establish full coverage.`,
         ].filter(Boolean).join(" ");
@@ -1506,14 +1515,14 @@ const guides = {
             suggestions: [],
         };
         return {
-            answerBlock, mustContain,
+            answerBlock, mustContain, ...(setup && { opening: setup }),
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
-            answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${input.yesNo ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
+            answer: `Required: write the reply yourself: open with \`reading.interpretation\` as written (${scheduleQuestion ? "it starts with the verdict, Yes or No, and gives both times" : "it says what WIRE found and gives both times; add no Yes or No before it"}), then `
                 + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
                 + "; add only what the user asked beyond it, and no closing caveat.",
-            reading: { interpretation: [input.setupAsked && "WIRE is already set up.", verdict, checkDetails].filter(Boolean).join(" "), alternatives: [] },
+            reading: { interpretation: [setup, purpose, verdict, checkDetails].filter(Boolean).join(" "), alternatives: [] },
             present: "Required: answer the question first with that reading; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
             suggestions: [],
@@ -2022,6 +2031,7 @@ export function closingOf(tool, out, input = {}) {
             : out.total === 0 && typeof out.query === "string" && out.query ? `WIRE Search found no matches for "${out.query}"${out.unsearched ? " in the items it could search" : ""}.` : null,
         wire_collection_status: () => String(out.answerBlock ?? "").startsWith(WORKIQ_HEAD) && typeof out.workIqLines === "string"
             ? sdk ?? out.opening ?? (sources.length ? sources.join("; ") : null)
+            : input.setupAsked && out.opening ? out.opening
             : out.answerBlock && /^(?:WIRE is running and |Yes\. )collecting on schedule/i.test(out.reading?.interpretation)
             ? `Collection is on schedule${out.times?.lastChecked ? `; last check: ${out.times.lastChecked}` : ""}`
             : out.answerBlock && typeof out.reading?.interpretation === "string"
