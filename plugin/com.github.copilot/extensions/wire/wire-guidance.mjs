@@ -813,6 +813,12 @@ function failedCallReading(counts, scope, compact) {
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
+export function selectedFailureFor(input, interactionId, calls) {
+    const id = interactionId && input.bookmarkedFailure?.interactionId === interactionId ? input.bookmarkedFailure.toolCallId : input.selectedFailureId;
+    if (!id) return null;
+    const matches = calls.filter(call => call.toolCallId === id);
+    return { id, call: matches.length === 1 && matches[0].outcome === "failure" ? matches[0] : null };
+}
 function callContext(result, failed, shownIds) {
     const lines = failed.map(call => {
         const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
@@ -1342,17 +1348,17 @@ const guides = {
     wire_get_interaction(input, result) {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
-        const selected = input.selectedFailureId ? (result.calls ?? []).filter(call => call.toolCallId === input.selectedFailureId) : null;
-        const failed = (selected && selected.length !== 1 ? [] : selected ?? result.calls ?? []).filter(call => call.outcome === "failure");
+        const selected = selectedFailureFor(input, result.interactionId, result.calls ?? []);
+        const failed = selected ? (selected.call ? [selected.call] : []) : (result.calls ?? []).filter(call => call.outcome === "failure");
         const details = cardDetails(input);
         const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, details,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
         const ending = input.endingAsked && endingWithCalls(result);
-        const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked || ending);
+        const context = focused && failed.length && ((!input.chatErrorsAsked && (input.failureMentioned || selected)) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked || ending);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
         const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
         const ids = input.idsAsked && result.idLines;
-        const failureContext = context && callContext(result, failed, input.workIqAsked && input.selectedFailureId && !chatErrors && ids);
+        const failureContext = context && callContext(result, failed, input.workIqAsked && selected && !chatErrors && ids);
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
         const unkept = input.unkeptClock === "only" ? "WIRE can't verify whether the computer's clock was accurate."
             : input.unkeptClock === "also" ? "WIRE didn't record those settings or verify the computer's clock."
@@ -1361,7 +1367,7 @@ const guides = {
         if (settings && onlySettings && !(input.unkeptAsked && input.workIqAsked)) {
             const start = failed.length === 1 && failed[0].started;
             const subject = start ? `${failed[0].tool ?? "The failed call"} started ${start}` : card;
-            const prefix = subject && !(input.workIqAsked && input.selectedFailureId) ? `${subject}: ` : "";
+            const prefix = subject && !(input.workIqAsked && selected) ? `${subject}: ` : "";
             const finding = prefix + (input.unkeptAsked ? settings : result.workIq.finding ?? settings.split("\n")[0]);
             return { focused, opening: finding, finding, failureContext, answerBlock: `${prefix}${settings}\n\n${failureContext}`,
                 present: "Give the settings and the failed request together. A call start is not its failure time. Current settings cannot establish past values." };

@@ -261,8 +261,11 @@ export function createCompletionGuard() {
         words() { return question; },
         // The failure read selects the request. Its settings lookup still describes that failure, not the whole day.
         withFailureContext(toolName, input) {
-            return toolName === "wire_get_interaction" && selectedFailure && selectedFailure.interactionId === input.interactionId && (input.workIqAsked || input.unkeptAsked)
-                ? { ...input, selectedFailureId: selectedFailure.toolCallId, failureMentioned: true } : input;
+            if (toolName !== "wire_get_interaction" || !selectedFailure || !(input.workIqAsked || input.unkeptAsked) || input.previousOf) return input;
+            if (selectedFailure.interactionId === input.interactionId)
+                return { ...input, selectedFailureId: selectedFailure.toolCallId, failureMentioned: true };
+            // Only the ordinary card read can resolve a bookmark, including one retained from before sign-in.
+            return input.record && !input.interactionId ? { ...input, bookmarkedFailure: selectedFailure } : input;
         },
         // Check the final normalized scope, never the dates the model supplied before calendar resolution.
         withSourceCoverage(toolName, input) {

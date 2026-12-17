@@ -270,6 +270,73 @@ test("a settings lookup keeps the failed request that selected it, never the pre
     }
 });
 
+test("a retained bookmark carries only the uniquely selected failed call into its own settings answer", async () => {
+    const record = letter => `interaction-bookmark-v2-${letter.repeat(32)}`;
+    const guard = createCompletionGuard();
+    const failed = { scenarioId: "plan", toolCallId: "selected", tool: "workiq-fetch", outcome: "failure",
+        startedAt: "2026-12-11T10:00:00Z", endpoint: { path: "/plans" }, failureReading: { status: 503, message: "Plan busy." } };
+    const sibling = { ...failed, toolCallId: "other", tool: "workiq-ask", startedAt: "2026-12-11T11:00:00Z",
+        endpoint: { path: "/other" }, failureReading: { status: 403, message: "Denied." } };
+    let rows = [failed];
+    let reads = 0;
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }),
+        now: () => new Date("2026-12-16T03:00:00Z"), fetchImpl: async url => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (!url.endsWith("/api/snapshot")) return Response.json({});
+            reads++;
+            return Response.json({ revision: 1, scenarios: ["plan", "other"].map((scenarioId, i) => ({
+                scenarioId, sourceHost: "copilot-app", interactionBookmark: record(i ? "b" : "a"), earlierBookmarks: i ? [] : [record("c")],
+                toolCalls: rows.filter(row => row.scenarioId === scenarioId), userPrompt: { text: "Read the plan" },
+            })), analytics: { calls: rows, totals: totals(rows.length, 0) } });
+        } });
+    const select = async details => {
+        const args = { ...later, details };
+        const result = await toolResult("wire_find_failures", args, () => source.findFailures(args));
+        guard.toolResult(JSON.stringify(result.guided), "wire_find_failures");
+    };
+    const lookup = async (ref, facet = "unkept") => {
+        const name = "wire_get_interaction";
+        const input = guard.withFailureContext(name, calendarWeek(name, askedAbout(name, { ...ref, about: [facet] }), guard.words()));
+        const before = reads;
+        const result = await toolResult(name, input, () => source.getInteraction(input));
+        assert.equal(result.resultType, "success");
+        assert.equal(reads - before, 1);
+        return result;
+    };
+    guard.userMessage({ content: "What settings were in effect when the call failed?" });
+    await select(false);
+    assert.equal((await lookup({ record: record("a") })).guided.failureContext, undefined);
+    await select(true);
+    rows = [failed, sibling, { ...failed, scenarioId: "other" }];
+    for (const facet of ["unkept", "workIqPlugin"]) {
+        const byId = await lookup({ interactionId: "plan" }, facet);
+        const ready = byId.textResultForLlm.split(DATA_MARK)[0];
+        assert.match(ready, /Read the plan.*\/plans.*503.*Plan busy.*Open in WIRE/s);
+        assert.doesNotMatch(ready, /Denied|\/other|workiq-ask/);
+        for (const letter of ["a", "c"]) {
+            const byRecord = await lookup({ record: record(letter) }, facet);
+            assert.equal(byRecord.textResultForLlm.split(DATA_MARK)[0], ready);
+            assert.equal(byRecord.guided.closingSentence, byId.guided.closingSentence);
+            assert.deepEqual(byRecord.guided.workIq, byId.guided.workIq);
+        }
+        assert.equal((await lookup({ record: record("b") }, facet)).guided.failureContext, undefined);
+    }
+    for (const current of [[sibling], [failed, failed], [{ ...failed, outcome: "success" }, sibling]]) {
+        rows = current;
+        assert.equal((await lookup({ record: record("a") })).guided.failureContext, undefined);
+        const plugin = await lookup({ record: record("a") }, "workIqPlugin");
+        assert.equal(plugin.guided.failureContext, undefined);
+        assert.equal(plugin.guided.workIq.state, "unknown-time", "a missing, duplicate or no-longer-failed call cannot supply a settings check");
+    }
+    rows = [failed, sibling];
+    await select(true);
+    assert.equal((await lookup({ record: record("a") })).guided.failureContext, undefined);
+    rows = [failed];
+    await select(true);
+    guard.userMessage({ content: "What settings did that use?" });
+    assert.equal((await lookup({ record: record("a") })).guided.failureContext, undefined);
+});
+
 test("prompt authors keep distinct success denominators and distinct links on the same open dates", async () => {
     const input = { a: { label: "Your prompts", days: 30, filters: { promptAuthors: ["user"] } },
         b: { label: "Agent prompts", days: 30, filters: { promptAuthors: ["agent"] } } };

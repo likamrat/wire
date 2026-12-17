@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, failureTimes, historyOf, missingText, overviewSizes, periodLabel, requestedDays, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { dayLabel, failureLabels, failureTimes, historyOf, missingText, overviewSizes, periodLabel, requestedDays, selectedFailureFor, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1819,7 +1819,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
         catch (error) { return error?.status === 404 && /^Not found\./.test(error.message ?? "") ? null : { unread: true }; }
     }
-    async function workIqForRequest(scenario, { sdkAsked = false, selectedFailureId } = {}) {
+    async function workIqForRequest(scenario, input, own) {
+        const { sdkAsked } = input;
+        const selected = selectedFailureFor(input, scenario.scenarioId, own);
+        const selectedFailureId = selected?.id;
         // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
         const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
         const origin = chatOrigin(scenario), source = SURFACES[origin];
@@ -1828,7 +1831,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return { source: null, state: "unknown-source", finding, line: withSdk(finding) };
         }
         const calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-") && (!selectedFailureId || call.toolCallId === selectedFailureId));
-        if (selectedFailureId && calls.length !== 1) {
+        if (selected && (calls.length !== 1 || (input.bookmarkedFailure && !selected.call))) {
             const finding = `${source}: WIRE couldn't match the failed call to a unique start time, so its settings are unknown.`;
             return { source, state: "unknown-time", finding, line: withSdk(finding) };
         }
@@ -2129,7 +2132,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         async getInteraction(input) {
-            const { interactionId, record, latest, previousOf, inChat, workIqAsked, sdkAsked, experimentAsked, effortAsked, tokensAsked } = input;
+            const { interactionId, record, latest, previousOf, inChat, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
             const snapshot = await read();
             const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -2214,7 +2217,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.")
                     + " Call descriptions are kept in WIRE's local data on the computer running WIRE, never written into Copilot or OneDrive.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
-                ...(workIqAsked && { workIq: await workIqForRequest(scenario, { sdkAsked, selectedFailureId: input.selectedFailureId }) }),
+                ...(workIqAsked && { workIq: await workIqForRequest(scenario, input, own) }),
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
