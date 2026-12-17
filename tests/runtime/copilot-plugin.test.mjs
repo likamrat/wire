@@ -3876,7 +3876,7 @@ test("later activity keeps the requested failure population and only offers case
         const [ready, data] = retry.textResultForLlm.split(DATA_MARK);
         const closing = data.split(CLOSING_MARK)[1];
         const [opening, chart] = ready.split("```chart");
-        assert.match(opening, /50% \(2 of 4 failed calls\).*later completion.*25% \(1 of 4\).*completed/is);
+        assert.match(opening.split("\n").find(line => line.includes("tried again")), /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*completed/i);
         assert.match(opening, /first matching call.*100% \(1 of 1\).*unknown.*1 of 2/is);
         assert.match(closing, /50% \(2 of 4 failed calls\).*same tool and operation.*25% \(1 of 4\)/);
         assert.doesNotMatch(closing, /interaction|retry succeeded/);
@@ -3888,7 +3888,7 @@ test("later activity keeps the requested failure population and only offers case
         const list = await toolResult("wire_eval_patterns", follow, () => wire.evidence.evalPatterns(follow));
         assert.match(list.guided.opening, /33.3% \(1 of 3 interactions\)/);
         const posted = JSON.parse(list.textResultForLlm);
-        const alt = JSON.parse(posted.askedAgainBlock.split("\n")[1]);
+        const alt = JSON.parse(posted.chartBlock.split("\n")[1]);
         for (const label of [alt.chart_spec.title, alt.chart_spec.subtitle, alt.field_display_names.n])
             assert.match(label, /interactions with a failed call/i);
         assert.deepEqual(alt.data.values.map(row => row.n), [33.3, 33.3, 33.3, 33.3]);

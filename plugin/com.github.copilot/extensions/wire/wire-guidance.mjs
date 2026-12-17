@@ -789,14 +789,13 @@ function failedCallReading(counts, scope, compact) {
     const gaps = [matchUnknown && `later match for ${share(matchUnknown)}`, completionUnknown && `later completion for ${share(completionUnknown)}`,
         repeated > known && `first outcome for ${share(repeated - known, repeated)} of the confirmed matches`].filter(Boolean);
     const detail = [
-        [completionUnknown && !completed ? "- **Any later completion:** none confirmed." : `- **Any later completion:** ${done} of the failed calls had a match that completed.`,
-            known && `- **First matching call:** ${share(firstCompleted, known)} completed among those with a known outcome.`,
+        [known && `- **First matching call:** ${share(firstCompleted, known)} completed among those with a known outcome.`,
             // "Tried again" reaches past a past period: say how many first repeats came after it, and through when WIRE read.
             counts.afterPeriod && `- **After the period:** ${share(counts.afterPeriod, repeated)} of the repeated calls were first tried again after it${counts.readThrough ? `, read through ${label(counts.readThrough)}` : ""}.`].filter(Boolean).join("\n"),
         gaps.length && `**Unknown:** ${gaps.join("; ")}.`,
         repeated && "A repeat isn't necessarily the next thing that happened, or deliberate. Completion doesn't prove the requested item succeeded.",
     ].filter(Boolean).join("\n\n");
-    return { finding: [lead, eventual, !compact && first].filter(Boolean).join("; ") + ".", detail, opening: `${lead}.\n\n${detail}` };
+    return { finding: [lead, eventual, !compact && first].filter(Boolean).join("; ") + ".", detail, opening: `${lead}; ${eventual}.\n\n${detail}` };
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
@@ -1501,22 +1500,29 @@ const guides = {
                 suggestions: [] };
         }
         const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;
-        const finding = input.qualityAsked ? ["WIRE can't judge whether an answer was right.", readResults, alternative, "A later message doesn't prove a bad answer."].filter(Boolean).join(" ")
+        const incomplete = result.classes?.incomplete;
+        const followUp = input.followUpAsked && after.followUpInRequest && `You wrote again in ${after.followUpInRequest} with ${population}; WIRE can't tell whether you repeated the request.`;
+        const finding = input.qualityAsked ? "WIRE can't judge whether an answer was right."
             : input.kind === "empty-or-missing" && readResults ? readResults
+            : followUp ? followUp
             : input.retryAsked && result.confirmedAfter
             ? `WIRE confirmed another call to the same tool and operation in ${after.sameCallLater} with ${population} and a later completion in ${after.sameCallCompletedLater}. ${result.repeatLimit} This shows order, not intent or whether the second attempt worked.`
             : input.retryAsked && result.repeatLimit ? result.repeatLimit
             : input.retryAsked && after?.sameCallLater && after.sameCallCompletedLater
             ? `The same tool and operation were called again in ${after.sameCallLater} with ${population} and a later call completed in ${after.sameCallCompletedLater}; this shows order, not a confirmed retry.`
-            : input.followUpAsked && after.followUpInRequest ? `You wrote again in ${after.followUpInRequest} with ${population}; WIRE can't tell whether you repeated the request.`
-                + (after.sameCallCompletedLater ? ` WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.` : "")
-                + (result.repeatLimit ? ` ${result.repeatLimit}` : "") : null;
+            : null;
         if (result.retrySummary && finding) {
             const dates = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}`;
             return { finding, opening: `${dates}. ${finding}`, reading: { interpretation: dates, alternatives: [] }, suggestions: [] };
         }
         return {
             ...(finding && { finding }),
+            ...(input.qualityAsked && { opening: [finding, `${chartRange(result)}, ${timeZoneName(period.timeZone)}.`, readResults,
+                incomplete && result.calls && `Incomplete or undelivered calls: ${pct(incomplete.calls, result.calls)}% (${incomplete.calls} of ${result.calls} calls).`,
+                alternative, "A later message doesn't prove a bad answer."].filter(Boolean).join(" ") }),
+            ...(followUp && !input.qualityAsked && { opening: [followUp, `${chartRange(result)}, ${timeZoneName(period.timeZone)}.`,
+                after.sameCallCompletedLater && `WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.`,
+                result.repeatLimit].filter(Boolean).join(" ") }),
             ...(kindLines && { kindLines }),
             reading: { interpretation: `${scope ?? (input.kind && kinds.length ? `Work IQ calls: ${kinds.map(item => item.label).join(", ")}` : "Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns")}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
                 // A question already scoped to one kind of problem (timeouts) has no broader reading; one scoped to a tool keeps that tool.
@@ -2296,6 +2302,7 @@ function askedDimension(tool, input, result) {
     };
     const of = (n, whole) => `${pct(n, whole)}% (${n} of ${whole})`;
     if (tool === "wire_eval_patterns") {
+        if (input.followUpAsked && !result.details && result.overall) return afterBlock(input, result);
         if (!input.retryAsked || result.details || !result.overall) return undefined;
         if (result.afterFailedCalls) {
             const { failed, repeated, completed, matchUnknown, completionUnknown, readThrough } = result.afterFailedCalls;

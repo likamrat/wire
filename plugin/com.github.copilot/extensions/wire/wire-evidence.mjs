@@ -109,7 +109,8 @@ const DECLARED = {
         const retry = asked.has("retry") || asked.has("calls") || asked.has("rates");
         return { retryAsked: retry || undefined, followUpAsked: asked.has("followUp") || undefined, qualityAsked: asked.has("quality") || undefined,
             requestRetryAsked: asked.has("requests") || undefined, clarifyRetryUnit: undefined,
-            retrySummary: retry && !asked.has("calls") || undefined, incidentAsked: retry && !asked.has("rates") || undefined };
+            retrySummary: retry && !asked.has("calls") && !asked.has("followUp") && !asked.has("quality") || undefined,
+            incidentAsked: retry && !asked.has("rates") && !asked.has("followUp") && !asked.has("quality") || undefined };
     },
     wire_find_failures: asked => {
         const values = ["requestId", "code", "time"].filter(value => asked.has(value));

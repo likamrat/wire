@@ -301,6 +301,22 @@ test("later calls and later completions both use all interactions with a problem
     assert.match(chart_spec.subtitle, /percentage of interactions.*problem.*Nov 16 to Dec 15 \(so far\), Los Angeles time/i);
 });
 
+test("a human follow-up is not a tool retry, including when neither person wrote again", async () => {
+    for (const asked of [["followUp", "retry"], ["requests", "followUp"]]) {
+        const input = calendarWeek("wire_eval_patterns", { days: 30, kind: "failed", asked }, "What happened next?");
+        const answer = await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input));
+        const sent = resultData(answer.textResultForLlm);
+        assert.match(sent.opening, /^You wrote again in 0%.*Nov 16 to Dec 15/);
+        assert.match(sent.closingSentence, /You wrote again in 0%/);
+        assert.equal(JSON.parse(sent.chartBlock.split("\n")[1]).data.values.find(row => row.k.startsWith("You wrote"))?.n, 0);
+        assert.equal(sent.saveOffer, undefined);
+    }
+    const input = { days: 30, qualityAsked: true };
+    const { guided } = await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input));
+    assert.match(guided.opening, /incomplete.*0% \(0 of 5 calls\)/i);
+    assert.equal(guided.closingSentence, "WIRE can't judge whether an answer was right.");
+});
+
 test("each failed call has its own next outcome within the visible period, even when a request or operation repeats", async () => {
     // Declared as a rates question, so these single-call cases check the measure itself; one call asked about in words is the incident test below.
     const input = calendarWeek("wire_eval_patterns", { days: 30, asked: ["calls", "rates"] }, "Which failed calls were repeated, and did the next matching call complete?");
@@ -363,6 +379,7 @@ test("each failed call has its own next outcome within the visible period, even 
     const request = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failures did I follow up on?"));
     assert.equal(request.afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
     const repeated = await read([done, second, first]);
+    assert.match(repeated.opening.split("\n")[0], /tried again.*100% \(2 of 2\).*completed/i);
     assert.match(repeated.opening, /100% \(2 of 2 failed calls\).*100% \(2 of 2\).*first matching call.*50% \(1 of 2\).*known/is);
     assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
     assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100]);
@@ -406,7 +423,7 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.equal(missingStatus.afterFailedCalls.completed, 1);
     const noStatus = await read([first, row("u", 2, "unknown")]);
     assert.doesNotMatch(noStatus.closingSentence, /0% \(0 of 1\).*completed/);
-    assert.match(noStatus.opening, /later completion.*none confirmed.*unknown:.*later completion for 100% \(1 of 1\)/is);
+    assert.match(noStatus.opening, /no later completion was confirmed.*unknown:.*later completion for 100% \(1 of 1\)/is);
     assert.doesNotMatch(noStatus.retryLines, /0% \(0 of 1 failed call\).*completion/);
     const historical = await read([first]);
     assert.equal(historical.afterFailedCalls.repeated, 0, "all-retained group totals don't add matches outside this read");
@@ -450,7 +467,7 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     const full = await read(ask);
     const summary = full.split(DATA_MARK)[0].slice(ANSWER_LEAD.length);
     assert.match(summary, /Dec 9 to Dec 15 \(so far\), Los Angeles time.*at least 66\.7% \(2 of 3 failed calls\)/);
-    assert.match(summary, /later completion.*at least 66\.7% \(2 of 3\)/i);
+    assert.match(summary, /at least 66\.7% \(2 of 3\) a later match completed/i);
     assert.match(summary, /first.*50% \(1 of 2\).*known/i);
     assert.match(summary, /unknown.*33\.3% \(1 of 3\)/i);
     assert.match(summary, /underlying failed calls.*http:\/\/wire\.invalid\/analyze\?from=2026-12-09&to=2026-12-15&tool=workiq-fetch&result=failure/);
@@ -597,7 +614,7 @@ test("asked when a past period's failed calls were tried again, each one gives i
         const { ready, data } = await ask(words, { ...period, repeatTimes: true });
         assert.match(ready, /50% \(1 of 2 failed calls\) were tried again[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
         assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h later\), after the period asked about; the first repeat completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
-        assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*Any later completion/, `${words}: a later call in chat C isn't chat B's repeat`);
+        assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*First matching call/, `${words}: a later call in chat C isn't chat B's repeat`);
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
     }
     // Inside a period running to today: times only with the argument, and no "after the period".
