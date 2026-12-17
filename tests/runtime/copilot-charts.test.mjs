@@ -116,6 +116,25 @@ test("a year without calls has zero counts, not a zero success rate", async () =
     assert.match(answer, /Too little data to judge/);
 });
 
+test("a requested model and the slowest typical tool keep their finding through completion", async () => {
+    const groups = [{ label: "Oak", calls: 11, succeeded: 8, failed: 3, medianMs: 1000, p95Ms: 5000, typical: "1 s", slowest5Percent: "5 s" },
+        { label: "Elm", calls: 6, succeeded: 6, failed: 0, medianMs: 3000, p95Ms: 8000, typical: "3 s", slowest5Percent: "8 s" }];
+    for (const [groupBy, asked, words, expected] of [
+        ["model", ["breakdown", "failures"], "How did Elm perform?", "When Elm answered: 100% (6 of 6 Work IQ tool calls) succeeded."],
+        ["tool", ["timing"], "Which tool typically took longest?", "Elm had the longest typical time at 3 s."],
+    ]) {
+        const input = calendarWeek("wire_query", { ...later, asked, groupBy }, words);
+        const result = await toolResult("wire_query", input, () => ({ groupBy, groups, period: { ...later, timeZone }, totals: { calls: 17, succeeded: 14, failed: 3 } }));
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: words });
+        guard.toolResult(JSON.stringify(result.guided), "wire_query");
+        guard.assistantMessage(result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length));
+        const close = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Oak had the most calls." } });
+        assert.equal(close?.modifiedArgs.summary, `Dec 9 to Dec 15: ${expected}`);
+        assert.ok(result.textResultForLlm.endsWith(close.modifiedArgs.summary));
+    }
+});
+
 test("prompt authors keep distinct success denominators and distinct links on the same open dates", async () => {
     const input = { a: { label: "Your prompts", days: 30, filters: { promptAuthors: ["user"] } },
         b: { label: "Agent prompts", days: 30, filters: { promptAuthors: ["agent"] } } };

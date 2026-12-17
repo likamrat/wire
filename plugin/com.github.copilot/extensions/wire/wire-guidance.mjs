@@ -2957,6 +2957,7 @@ export function guide(tool, input, result) {
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(failed?.pagedOverview && { pagedOverview: true }),
         ...(extra.opening && { opening: extra.opening }),
+        ...(extra.askedLine && (input.about === "timing" || result.groupBy === "model") && { askedLine: extra.askedLine }),
         ...(extra.callLines && { callLines: extra.callLines }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
