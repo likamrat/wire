@@ -432,6 +432,10 @@ export function forAgent(tool, full, input = {}) {
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
             present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
         const link = " Use `wireLink` as written when present. Never build a link from `wireView`.";
+        if (input.followUpAsked && !input.qualityAsked && !input.authors && !input.asked?.includes("calls") && !guided.patterns?.length && guided.ranking) {
+            const { byKind, kindLines, ...followUp } = summary;
+            return { ...followUp, present: "Give the dated follow-up finding, matching requests if any and the chart. No whole pattern qualifies. Don't add a failure breakdown, unrelated cases or a save offer." + link };
+        }
         if (!guided.patterns?.length && guided.ranking) return { ...summary,
             present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." + link };
         return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." + link };
@@ -2341,7 +2345,7 @@ function afterBlock(input, result) {
         chart_spec: { chartType: "Bar Chart",
             title: input.followUpAsked ? `${wrote.k}: ${wrote.n}% (${wrote.count} of ${wrote.of} ${unit})`
                 : `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} ${unit})${wrote ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
-            subtitle: `Later activity as shares of ${unit}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit ? `. ${result.repeatLimit}` : ""}`,
+            subtitle: `Later activity as shares of ${unit}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit && (!input.followUpAsked || input.qualityAsked) ? `. ${result.repeatLimit}` : ""}`,
             encodings: { y: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
@@ -2384,14 +2388,19 @@ function askedDimension(tool, input, result) {
         if (input.followUpAsked && !result.details && result.overall) return afterBlock(input, result);
         if (!input.retryAsked || result.details || !result.overall) return undefined;
         if (result.afterFailedCalls) {
-            const { failed, repeated, completed, matchUnknown, completionUnknown, readThrough } = result.afterFailedCalls;
+            const { failed, repeated, completed, matchUnknown, completionUnknown, missingOperation, readThrough } = result.afterFailedCalls;
             if (matchUnknown === failed || completionUnknown === failed) return null;
             const rows = [{ k: "Confirmed later match", count: repeated }, { k: "Confirmed later completion", count: completed }];
             const unit = failed === 1 ? "failed call" : "failed calls";
+            const gaps = [
+                missingOperation && `The operation name was missing for ${of(missingOperation, failed)}`,
+                matchUnknown > (missingOperation ?? 0) && `Repeat unknown for ${of(matchUnknown, failed)}`,
+                completionUnknown && completionUnknown !== missingOperation && `Later completion unknown for ${of(completionUnknown, failed)}`,
+            ].filter(Boolean);
             return bars({ rows, of: failed, category: "Later activity", unit,
                 title: `Confirmed later match for ${of(repeated, failed)} ${unit}; confirmed later completion for ${of(completed, failed)}`,
-                subtitle: `Overlapping shares of all failed calls; visible starts in the same chat and period${readThrough ? ` or after it through ${label(readThrough)}` : ""}, same tool and operation`
-                    + (matchUnknown || completionUnknown ? ". Incomplete evidence; confirmed matches only" : "") });
+                subtitle: `Both bars count shares of all failed calls and can overlap. Later calls in the same chat and period${readThrough ? ` or after it through ${label(readThrough)}` : ""}, same tool and operation`
+                    + (gaps.length ? `. ${gaps.join("; ")}` : "") });
         }
         const read = key => /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String((result.confirmedAfter ?? result.afterProblems)?.[key] ?? ""));
         const again = read("sameCallLater"), done = read("sameCallCompletedLater");

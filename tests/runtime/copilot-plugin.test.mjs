@@ -3920,6 +3920,9 @@ test("later activity keeps the requested failure population and only offers case
             assert.match(label, /interactions with a failed call/i);
         assert.deepEqual(alt.data.values.map(row => row.n), [33.3, 33.3, 33.3, 33.3]);
         assert.match(list.guided.askedAgain, /quarterly planning/);
+        assert.match(posted.askedAgain, /quarterly planning/);
+        assert.equal(posted.byKind, undefined);
+        assert.equal(posted.kindLines, undefined);
         assert.deepEqual(list.guided.patterns, [], "one request qualifies but its whole pattern does not");
         assert.equal(list.guided.saveOffer, undefined);
         assert.doesNotMatch(list.textResultForLlm, /read details for the selected/);

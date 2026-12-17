@@ -393,6 +393,9 @@ test("a human follow-up leads its chart and links the failures even when only th
         assert.equal(new URL(sent.wireView, "http://wire.invalid").searchParams.get("result"), "failure");
         assert.equal(sent.wireLink, `[View the underlying failed calls from Nov 16 to Dec 15 in WIRE](http://wire.invalid${sent.wireView})`);
         assert.equal(sent.saveOffer, undefined);
+        assert.equal(sent.byKind, undefined);
+        assert.equal(sent.kindLines, undefined);
+        assert.match(sent.ranking, /No confirmed follow-up/);
     }
     const input = { days: 30, qualityAsked: true };
     const { guided } = await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input));
@@ -511,6 +514,7 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
     assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100]);
     assert.match(chart(repeated).chart_spec.subtitle, /all failed calls.*same chat.*Nov 16 to Dec 15 \(so far\)/i);
+    assert.doesNotMatch(chart(repeated).chart_spec.subtitle, /visible starts|incomplete evidence|unknown|missing/i);
     assert.match(repeated.retryLines, /\/items.*100% \(2 of 2 failed calls\)/s);
     const rows = [first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
         row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })];
@@ -558,6 +562,11 @@ test("each failed call has its own next outcome within the visible period, even 
     const partial = await read([row("x", 1, "failure", null), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
     assert.match(partial.closingSentence, /at least 50% \(1 of 2 failed calls\).*at least 50% \(1 of 2\)/i);
     assert.deepEqual(chart(partial).data.values.map(item => item.n), [50, 50]);
+    assert.match(chart(partial).chart_spec.subtitle, /operation.*missing.*50% \(1 of 2\)/i);
+    assert.doesNotMatch(partial.chartBlock, /visible starts|incomplete evidence/i);
+    const timedGap = await read([row("x", null, "failure"), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
+    assert.doesNotMatch(chart(timedGap).chart_spec.subtitle, /operation.*missing/i);
+    assert.match(chart(timedGap).chart_spec.subtitle, /unknown.*50% \(1 of 2\)/i);
     assert.match(partial.opening, /unknown:.*later match for 50% \(1 of 2\).*later completion for 50% \(1 of 2\)/i);
     const noChat = await read([row("x", 1, "failure", "/items", { sourceSessionId: null })]);
     assert.match(noChat.closingSentence, /couldn't tell/);

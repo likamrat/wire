@@ -165,8 +165,9 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     // (for a past period) after it through today, can establish what followed each individual failure.
     function afterFailedCall(call) {
         const chat = chatOf(call), start = ms(call.startedAt);
+        const missingOperation = !call.operation && call.tool && !toolOnly(call.tool, call.operation);
         if (!chat || !call.tool || !Number.isFinite(start) || !(toolOnly(call.tool, call.operation) || call.operation?.startsWith("/")))
-            return { repeated: null, completed: null, first: null };
+            return { repeated: null, completed: null, first: null, ...(missingOperation && { missingOperation: true }) };
         let firstAt = Infinity, uncertainAt = Infinity, first = null, completed = false, uncertainCompletion = false, firstCall = null;
         for (const candidate of [...callsInChat.get(chat) ?? [], ...afterPeriodInChat.get(chat) ?? []]) {
             if (candidate === call || candidate.tool !== call.tool || candidate.source !== call.source) continue;
@@ -333,7 +334,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
 function callTotals(outcomes) {
     const counts = { failed: outcomes.length, repeated: 0, completed: 0, matchUnknown: 0, completionUnknown: 0, firstCompleted: 0, firstFailed: 0 };
     let afterPeriod = 0;
-    for (const { repeated, completed, first, firstRepeat } of outcomes) {
+    for (const { repeated, completed, first, firstRepeat, missingOperation } of outcomes) {
+        if (missingOperation) counts.missingOperation = (counts.missingOperation ?? 0) + 1;
         if (repeated === true) counts.repeated++;
         if (repeated === true && firstRepeat?.afterPeriod) afterPeriod++;
         if (repeated === null) counts.matchUnknown++;
@@ -685,7 +687,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         definitions: {
             phrase: "A pattern's one measure: its share of that tool's calls; in byKind, of all calls in scope.",
             recordedAs: "What WIRE recorded (MCP error, HTTP status, code). Different recordedAs means a different failure.",
-            ...(perCall ? { afterFailedCalls: "Each failed call once; later visible starts in the same chat, in the period and, for a past period, after it through today. afterPeriod: repeats first seen after the period, also in repeated." }
+            ...(perCall ? { afterFailedCalls: "Each failed call once; later calls to the same tool and operation in the same chat, in the period and, for a past period, after it through today. afterPeriod: repeats first seen after the period, also in repeated." }
                 : { afterProblems: `Shares of interactions with a problem; nextRequestSoon is within ${REASK_MINUTES} min. Timestamps only.` }),
             details: `details: up to ${MAX_DETAILS} pattern ids for times, errors, authors, afterwards and links.`,
         },
