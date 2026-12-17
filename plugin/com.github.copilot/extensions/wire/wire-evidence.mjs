@@ -265,9 +265,10 @@ function readWords(name, input, words, evidence) {
     // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
     if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
     if (name === "wire_collection_status") {
-        const app = /\b(?:Copilot app|desktop app)\b/i.test(words);
         const wsl = /\b(?:WSL|Windows Subsystem for Linux)\b/i.test(words);
         const cli = /\b(?:CLIs?|terminals?|command[- ]line)\b/i.test(words);
+        const app = /\b(?:Copilot app|desktop app|app (?:chats?|histor(?:y|ies)|sessions?))\b/i.test(words)
+            || (cli || wsl) && /\bapp\b/i.test(String(words).replace(/\bWIRE app\b/gi, ""));
         const windows = (!app || cli || wsl) && /\bWindows\b(?! Subsystem for Linux)/i.test(words);
         const bySource = app || cli || wsl || windows || /\b(?:sources?|histories)\b/i.test(words);
         if (/\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")

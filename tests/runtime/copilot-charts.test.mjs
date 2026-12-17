@@ -309,7 +309,7 @@ test("full and aligned years compare failures against all calls, not the complem
     const { searchFixture, searchRecords } = await import("../search/live-search-fixture.mjs");
     const date = "2026-05-09";
     const rows = [["2025-04-02", "failed"], ["2025-04-03", "succeeded"], ["2025-04-04", "succeeded"],
-        ["2025-04-05", "succeeded"], ["2025-04-06", "succeeded"], ["2025-11-18", "failed"],
+        ["2025-04-05", "succeeded"], ["2025-04-07", "succeeded"], ["2025-11-18", "failed"],
         ["2026-04-02", "succeeded"], ["2026-04-03", "succeeded"], ["2026-04-04", "failed"],
         ["2026-04-05", "partial"], ["2026-04-06", "partial"], ["2026-04-07", "unknown"]];
     const records = searchRecords(rows.length);
@@ -386,11 +386,36 @@ test("full and aligned years compare failures against all calls, not the complem
     assert.equal(quiet.chart.semantic_types.n, "Count");
     assert.match(quiet.ready, /Too little data to judge/);
     assert.doesNotMatch(quiet.ready, /0 of 0|percentage points|no change|NaN/);
-    const guard = createCompletionGuard();
-    guard.userMessage({ content: "Compare the failure rates." });
-    guard.withPriorMeasure("wire_compare_periods", calendarWeek("wire_compare_periods", { baseline, later }, guard.words(), source));
-    guard.userMessage({ content: "Now show it weekly by source." });
-    assert.equal(guard.withPriorMeasure("wire_trends", { splitBy: "source" }).splitMeasure, "failureRate");
+    const periods = { baseline: { from: "2025-04-01", to: "2025-04-30" }, later: { from: "2026-04-01", to: "2026-04-30" } };
+    for (const flags of [{ splitBy: "outcome" }, { splitBy: "outcome", asked: [] }, { splitBy: "outcome", asked: ["failures"] }, {}, { asked: ["failures"] }]) {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "Compare the failure rates." });
+        const input = normalized(guard, "wire_compare_periods", periods, source);
+        const comparison = await toolResult("wire_compare_periods", input, () => source.comparePeriods(input));
+        guard.toolResult(JSON.stringify(comparison.guided), "wire_compare_periods");
+        guard.assistantMessage(comparison.guided.answerBlock);
+        guard.userMessage({ content: "Now split that by week." });
+        for (const [range, expected] of [[periods.baseline, "20% (1 of 5"], [periods.later, "16.7% (1 of 6"]]) {
+            const trend = normalized(guard, "wire_trends", { ...range, bucket: "week", ...flags }, source);
+            const answer = await toolResult("wire_trends", trend, () => source.trends(trend));
+            const ready = answer.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+            assert.ok(ready.startsWith(`Overall, ${expected} Work IQ tool calls) failed.`), ready.split("\n")[0]);
+            const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+            assert.equal(chart.field_display_names.n, "Failure rate (%)");
+            assert.deepEqual(chart.data.values.map(row => row.n), [25, 0]);
+            const dates = `Apr 1 to Apr 30, ${range.from.slice(0, 4)}`;
+            assert.ok(ready.split("\n")[0].includes(dates));
+            assert.ok(chart.chart_spec.subtitle.includes(dates));
+            assert.ok(ready.includes(`[Open ${dates} in WIRE]`));
+            assert.ok(ready.includes(`from=${range.from}&to=${range.to}`));
+            assert.ok(answer.guided.closingSentence.includes(`${expected} Work IQ tool calls) failed`));
+            assert.ok(answer.guided.closingSentence.includes(dates));
+            guard.toolResult(JSON.stringify(answer.guided), "wire_trends");
+            guard.assistantMessage(ready);
+            const close = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } });
+            assert.equal(close?.modifiedArgs.summary, answer.guided.closingSentence);
+        }
+    }
 });
 
 test("a missing comparison total or numerator is not a measured zero", async () => {
@@ -1477,24 +1502,25 @@ test("a failure overview with empty rows groups every reason under its tool with
     assert.match(answer.whereLine, /Main reasons: Service error 75% \(3\), Not found 25% \(1\).*workiq-retrieve 0% \(0 of 4\).*workiq-search_paths 0% \(0 of 4\)/s);
 });
 
+function normalized(guard, name, args, source = evidence) {
+    const words = guard.words();
+    const read = calendarWeek(name, askedAbout(name, args), words, source);
+    const input = outcomesNotTrend(name, successOverTime(name, read, words), words);
+    return guard.withFailureContext(name, guard.withPriorMeasure(name, guard.withSourceCoverage(name, input)));
+}
+
 test("only a grouping follow-up inherits a comparison rate, not a new trend or a declared count", async () => {
     const dates = { from: "2026-11-16", to: "2026-12-15" };
     const weekly = { ...dates, splitBy: "source", bucket: "week", splitMeasure: "calls" };
     const daily = { from: "2026-03-01", to: "2026-03-31", splitBy: "tool", bucket: "day", splitMeasure: "calls", asked: ["counts"] };
-    const normalize = (guard, name, args) => {
-        const words = guard.words();
-        const read = calendarWeek(name, askedAbout(name, args), words, evidence);
-        const input = outcomesNotTrend(name, successOverTime(name, read, words), words);
-        return guard.withFailureContext(name, guard.withPriorMeasure(name, guard.withSourceCoverage(name, input)));
-    };
     for (const [rate, measure] of [["failure", "failureRate"], ["success", "successRate"]]) {
         const after = (words, args, intervening = false) => {
             const guard = createCompletionGuard();
             guard.userMessage({ content: `Compare the ${rate} rates.` });
-            normalize(guard, "wire_compare_periods", { baseline: { from: "2026-10-17", to: "2026-11-15" }, later: dates });
+            normalized(guard, "wire_compare_periods", { baseline: { from: "2026-10-17", to: "2026-11-15" }, later: dates });
             if (intervening) guard.userMessage({ content: "Explain a spreadsheet formula." });
             guard.userMessage({ content: words });
-            return normalize(guard, "wire_trends", args);
+            return normalized(guard, "wire_trends", args);
         };
         for (const [words, args] of [
             ["Show daily usage by tool in March.", daily],
@@ -1519,6 +1545,16 @@ test("only a grouping follow-up inherits a comparison rate, not a new trend or a
         assert.deepEqual(chart.data.values.map(row => row.n), rate === "failure" ? [75, 0] : [25, 100]);
         assert.equal(after("Break that down by tool instead.", { ...weekly, splitBy: "tool" }).splitMeasure, measure);
         assert.equal(after("Now show it weekly by source.", weekly, true).splitMeasure, "calls");
+        const outcome = { ...dates, splitBy: "outcome", bucket: "week" };
+        const regroup = "Now split that by week.";
+        assert.equal(Boolean(after(regroup, outcome).failedAsked), rate === "failure");
+        assert.equal(Boolean(after(regroup, { ...outcome, from: "2026-10-17" }).failedAsked), rate === "failure");
+        assert.equal(after(regroup, { ...outcome, asked: ["counts"] }).countsAsked, true);
+        assert.equal(after(regroup, { ...outcome, asked: ["failures"] }).failedAsked, true);
+        assert.ok(!after("Show the weekly success rate instead.", outcome).failedAsked);
+        assert.ok(!after(regroup, { ...outcome, from: daily.from, to: daily.to }).failedAsked);
+        assert.ok(!after(regroup, outcome, true).failedAsked);
+        assert.equal(after(regroup, { ...dates, bucket: "week", measures: ["usage"] }).splitBy, undefined);
     }
 });
 

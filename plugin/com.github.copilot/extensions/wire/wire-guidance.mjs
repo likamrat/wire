@@ -30,12 +30,12 @@ export const periodLabel = (from, to, year = false) => from === to ? dayLabel(fr
 const label = day => dayLabel(day);
 const shift = (day, delta) => { const date = new Date(`${day}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + delta); return date.toISOString().slice(0, 10); };
 const span = period => period?.from && period?.to ? Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86400000) + 1 : null;
-const range = period => period?.from && period?.to ? periodLabel(period.from, period.to) : "all recorded activity";
+const range = (period, year = false) => period?.from && period?.to ? periodLabel(period.from, period.to, year) : "all recorded activity";
 // Read the unfiltered buckets: a quiet open day has no rate point, and
 // breakdowns by tool or service have no date axis at all.
-const chartRange = result => {
+const chartRange = (result, year = false) => {
     const end = (result.buckets ?? result.timeSeries?.points)?.at(-1);
-    return range(result.period) + (result.openDay || end?.label?.endsWith("(so far)") ? " (so far)" : "");
+    return range(result.period, year) + (result.openDay || end?.label?.endsWith("(so far)") ? " (so far)" : "");
 };
 // Periods named side by side (a comparison, a period's halves) all carry their years when any two fall in different years,
 // so no side reads "Jan 1 to Dec 9" against "Jan 1 to Dec 31, 2025".
@@ -57,12 +57,12 @@ const MISSING = /\b(undefined|null|NaN)\b/;
 const take = list => list.filter(prompt => prompt && !MISSING.test(prompt)).slice(0, 3);
 // The dates a WIRE view opens, read from its own link ("Dec 4 to Dec 10", or both sides of a comparison), so a link's words never name
 // another period.
-export function viewDates(url) {
+export function viewDates(url, year = false) {
     try {
         const query = new URL(url).searchParams, ends = (from, to) => DAY.test(query.get(from) ?? "") && DAY.test(query.get(to) ?? "") ? [query.get(from), query.get(to)] : null;
         const [a, b, one] = [ends("aFrom", "aTo"), ends("bFrom", "bTo"), ends("from", "to")];
         if (a && b) { const named = sideRange({ from: a[0], to: a[1] }, { from: b[0], to: b[1] }); return `${named({ from: a[0], to: a[1] })} against ${named({ from: b[0], to: b[1] })}`; }
-        return one ? periodLabel(one[0], one[1]) : null;
+        return one ? periodLabel(one[0], one[1], year) : null;
     } catch { return null; }
 }
 // A link to every failed call in a view, its words naming the view's dates.
@@ -1252,7 +1252,7 @@ const guides = {
                         : `Required: the text covers every series and every ${result.bucket} the chart shows, not only the largest: write \`seriesLines\` as written (the whole period's failed share and the ${result.bucket} that failed most first when given, then each one's failure rate, percentage first, then each ${result.bucket}'s), and never mention filters that weren't applied.` }),
                 // The reading describes the chart drawn: for calls by result, that's the success rate per bucket, one line.
                 reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1 && !counted
-                    ? `${input.failedAsked ? "Failure" : "Success"} rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}, as one line; ${result.bucket}s without calls are left out.`
+                    ? `${input.failedAsked ? "Failure" : "Success"} rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period, input.comparisonYears)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}, as one line; ${result.bucket}s without calls are left out.`
                     : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}.`)
                     + (result.bucketAsked ? ` Shown per ${result.bucket}: per ${result.bucketAsked}, this period is too long for one answer.` : "")
                     + instead(result),
@@ -1966,7 +1966,7 @@ export function closingOf(tool, out, input = {}) {
     const p = out.say?.phrases ?? {};
     // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
     const sdk = input.sdkAsked ? out.workIq?.sdk ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? "")?.[1] ?? null : null;
-    const when = out.period?.from && out.period?.to ? range(out.period) : null;
+    const when = out.period?.from && out.period?.to ? range(out.period, input.comparisonYears) : null;
     const lead = text => when ? `${when}${chatScope(out)}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
     // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
@@ -2618,7 +2618,7 @@ const chartBlocks = {
             const spec = { data: { values: days.map(day => ({ k: day.label, n: pct(day.failed, day.calls) })) },
                 semantic_types: { k: "Category", n: "Percentage" }, field_display_names: { k: bucketName(result.bucket), n: "Failure rate (%)" },
                 chart_spec: { chartType: "Line Chart", title: `${pct(failed, calls)}% (${failed} of ${calls}) of Work IQ tool calls failed; highest ${highest.label}: ${pct(highest.failed, highest.calls)}% (${highest.failed} of ${highest.calls})`,
-                    subtitle: `Failure rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out.`,
+                    subtitle: `Failure rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result, input.comparisonYears)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out.`,
                     encodings: { x: { field: "k", sortBy: JSON.stringify(days.map(day => day.label)) }, y: { field: "n" } } } };
             return "```chart\n" + JSON.stringify(spec) + "\n```";
         }
@@ -2626,7 +2626,7 @@ const chartBlocks = {
         const spec = { data: { values: days.map(day => ({ k: day.label, n: pct(day.succeeded, day.calls) })) },
             semantic_types: { k: "Category", n: "Percentage" }, field_display_names: { k: bucketName(result.bucket), n: "Success rate (%)" },
             chart_spec: { chartType: "Line Chart", title: `${pct(succeeded, calls)}% (${succeeded} of ${calls}) of Work IQ tool calls succeeded; lowest ${lowest.label}: ${pct(lowest.succeeded, lowest.calls)}% (${lowest.succeeded} of ${lowest.calls})`,
-                subtitle: `Success rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out`,
+                subtitle: `Success rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result, input.comparisonYears)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out`,
                 encodings: { x: { field: "k", sortBy: JSON.stringify(days.map(day => day.label)) }, y: { field: "n" } } } };
         return "```chart\n" + JSON.stringify(spec) + "\n```";
     },
@@ -3168,7 +3168,7 @@ export function guide(tool, input, result) {
         : byTool.length > 1 ? `By tool: ${byTool.map(item => item.count ? `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)` : unfailed(item)).join("; ")}.` : null;
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
-    const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
+    const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl, input?.comparisonYears) : null;
     const wireLink = !dates ? null : tool === "wire_eval_patterns"
         ? allFailedLink(result.wireUrl, new URL(result.wireUrl).searchParams.get("result") === "failure" ? "View the underlying failed calls" : "View all calls checked")
         : `[Open ${dates} in WIRE](${result.wireUrl})`;

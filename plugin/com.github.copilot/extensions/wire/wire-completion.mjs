@@ -97,11 +97,24 @@ const MEASURE_WORDS = /\b(?:rates?|percent(?:age)?s?|how often|proportion|shares
 const REFERENCE = /\b(?:it|that|them|same (?:thing|dates|period|breakdown)|(?:show|split|group|plot|break) (?:this|those))\b/i;
 const GROUPING_ONLY = /^(?:(?:and|now|show|please|split|group)[ ,]+)*(?:(?:daily|weekly|monthly|day by day|week by week|month by month)[ ,]*)?(?:by |per |split by |group by |[.?!]?$)/i;
 
-function regrouping(input, question, prior) {
-    if (Array.isArray(input.asked) && (input.splitMeasure || input.asked.includes("counts") || input.asked.includes("failures"))) return false;
-    if (!question.trim() || MEASURE_WORDS.test(question) || !(REFERENCE.test(question) || GROUPING_ONLY.test(question.trim()))) return false;
-    if (input.days) return input.days === prior.days;
-    return !input.from || (input.from === prior.from || input.from === prior.laterFrom) && input.to === prior.to;
+function sameWindow(input, prior) {
+    if (!input.from && !input.to) return !input.days || input.days === prior.days;
+    if (input.from === prior.from && input.to === prior.to) return true;
+    if (input.from !== prior.baselineFrom) return false;
+    return input.to === prior.baselineTo || input.to === prior.to && Date.parse(prior.from) - Date.parse(prior.baselineTo) === 86400000;
+}
+
+function regrouping(question) {
+    return question.trim() && !MEASURE_WORDS.test(question) && (REFERENCE.test(question) || GROUPING_ONLY.test(question.trim()));
+}
+
+function measureOf(tool, input) {
+    if (input.sourceCoverage) return "calls";
+    if (tool === "wire_compare" || tool === "wire_compare_periods") return input.failureRateAsked ? "failureRate" : "successRate";
+    if (tool !== "wire_trends") return null;
+    if (input.splitBy !== "outcome") return input.splitMeasure ?? null;
+    if (input.countsAsked) return input.failedAsked ? "failures" : "calls";
+    return input.failedAsked ? "failureRate" : "successRate";
 }
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
@@ -177,8 +190,8 @@ export function createCompletionGuard() {
     let saveAdvice = false;
     let evalOffer = null, afterEvalOffer = false;
     let compared = null;
-    // Only the previous measure and date window are relevant to a regrouping.
-    let measured = null;
+    // Both periods can be read separately in one follow-up. The first read must not erase the prior comparison.
+    let measured = null, priorMeasure = null;
     const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
     let wireTurn = false;
@@ -253,6 +266,8 @@ export function createCompletionGuard() {
             heard = false;
             skillsTried = new Set(); skillsPointed = new Set();
             turn++;
+            priorMeasure = measured;
+            measured = null;
             // The prompt hook precedes this event. Only an actual new turn retires the previous advice.
             saveAdvice = false;
             afterEvalOffer = Boolean(selected && wireTurn && evalOffer && replies.includes(evalOffer));
@@ -317,15 +332,23 @@ export function createCompletionGuard() {
         },
         withPriorMeasure(toolName, input) {
             if (SIDE.has(toolName) || !/^wire_/.test(toolName ?? "")) return input;
-            const split = toolName === "wire_trends" && input.splitBy && input.splitBy !== "outcome";
-            if (split && measured?.turn === turn - 1 && measured.measure && regrouping(input, question, measured)) {
-                const measure = measured.measure;
-                input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };
+            if (toolName === "wire_trends" && priorMeasure?.measure && sameWindow(input, priorMeasure)) {
+                const measure = priorMeasure.measure;
+                if (input.from && priorMeasure.baselineFrom && priorMeasure.baselineFrom.slice(0, 4) !== priorMeasure.to?.slice(0, 4))
+                    input = { ...input, comparisonYears: true };
+                if (regrouping(question)) {
+                    // A named bucket can need the outcome route even when the measure was already declared.
+                    if (!input.splitBy && input.bucket && !input.measures && !input.usageBy && measure.endsWith("Rate"))
+                        input = { ...input, splitBy: "outcome" };
+                    const declared = Array.isArray(input.asked) && (input.splitMeasure || input.asked.includes("counts") || input.asked.includes("failures"));
+                    if (input.splitBy && !declared) input = { ...input, ...(input.splitBy !== "outcome" && { splitMeasure: measure }),
+                        countsAsked: measure === "calls" || input.splitBy === "outcome" && measure === "failures",
+                        failedAsked: measure === "failures" || measure === "failureRate" };
+                }
             }
             const period = input.sourceCoverage?.period ?? input.later ?? input.b ?? input;
-            measured = { turn, days: period.days, from: input.baseline?.from ?? period.from, laterFrom: input.later?.from, to: period.to,
-                measure: input.sourceCoverage ? "calls" : split ? input.splitMeasure ?? null
-                : ["wire_compare", "wire_compare_periods"].includes(toolName) ? input.failureRateAsked ? "failureRate" : "successRate" : null };
+            measured = { days: period.days, from: period.from, to: period.to, baselineFrom: input.baseline?.from, baselineTo: input.baseline?.to,
+                measure: measureOf(toolName, input) };
             return input;
         },
         // The words a write's consent is read from: a relayed turn keeps its envelope, so no consent check can take it for the user's own.

@@ -6588,6 +6588,12 @@ test("named CLI histories keep their current detection and approval separate fro
         const app = await read("Is my Copilot app on Windows available?", options);
         assert.match(app.opening, /Copilot app.*approved and available/);
         assert.doesNotMatch(app.opening, /CLI/);
+        const both = await read("Does my last WIRE check prove it read both app and terminal chats?", options);
+        assert.match(both.opening, /Copilot app.*approved and available.*Windows.*detected.*not approved.*WSL.*not found.*not approved/i);
+        assert.match(both.reading.interpretation, /no saved check/i);
+        assert.equal(both.wireUrl, `${origin}/collection-status`);
+        const terminal = await read("Did the WIRE app read my terminal chats?", options);
+        assert.doesNotMatch(terminal.opening, /Copilot app/);
         const prior = await read("Which sources were checked?", options);
         assert.match(prior.reading.interpretation, /Copilot app.*approved.*Windows.*WSL/);
         assert.match(prior.reading.interpretation, /no saved check/i);
@@ -6661,6 +6667,12 @@ test("setup and source questions distinguish an installed app from an actual his
     assert.doesNotMatch(checked.result.textResultForLlm, /invented-|sessionRoot|privateFolder/);
     assert.match(checked.sent.reading.interpretation, /100% \(2 of 2\).*don't establish which sources were read/);
     assert.doesNotMatch(checked.sent.closingSentence, /all.*were read|Copilot app/i);
+    for (const options of [{}, { asked: ["coverage"] }]) {
+        const { sent } = await read("Did the check cover WSL and app histories?", options);
+        assert.match(sent.closingSentence, /Copilot app.*approved and available.*WSL.*folder unavailable/i);
+        assert.doesNotMatch(sent.closingSentence, /Windows|were read/);
+        assert.match(sent.reading.interpretation, /100% \(2 of 2\).*don't establish which sources were read/);
+    }
     for (const [entry, expected] of [
         [{ approved: true, paused: true, state: "available" }, /approved.*paused/],
         [{ approved: true, state: "pending" }, /approved.*pending/],
