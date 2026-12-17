@@ -158,7 +158,7 @@ export function calendarWeek(name, input, words, evidence) {
         if (failure && timing && !/\b(?:final (?:answer|response|reply)|end[- ]to[- ]end)\b/i.test(words)) {
             if (anchor && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
                 read = { ...read, failureOffsetAsked: true };
-            else if (!read.elapsedAsked && (!input.asked || input.timingAsked && (input.failureAsked || input.copilotFailureAsked)))
+            else if (input.asked ? input.timingAsked && (input.failureAsked || input.copilotFailureAsked) : !read.elapsedAsked)
                 read = { ...read, failureBoundaries: true };
         }
     }

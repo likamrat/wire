@@ -264,6 +264,11 @@ test("linked call effort, shared model cost and measured tool amounts stay separ
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {
     const r = fixture("call-window");
     r.userPrompt = { ...r.userPrompt, sourceEventId: "private-prompt-event", sourceTimestamp: "2026-10-01T10:00:01.150Z" };
+    r.responseTiming = recordedResponseTiming([
+        { id: r.userPrompt.sourceEventId, type: "user.message", timestamp: r.userPrompt.sourceTimestamp, data: {} },
+        { id: "final", type: "assistant.message", timestamp: "2026-10-01T10:00:14.150Z", data: { content: "Private response", turnId: "turn", phase: "final_answer" } },
+        { id: "end", type: "assistant.turn_end", timestamp: "2026-10-01T10:00:15Z", data: { turnId: "turn" } },
+    ], r.userPrompt);
     r.sourceSessionName = "Calendar lookup";
     const support = "11111111-2222-4333-8444-000000000000";
     const call = r.toolCalls[0];
@@ -359,22 +364,32 @@ test("a failed call's position in a request uses only its linked prompt and reco
     durationGuard.toolResult(JSON.stringify(duration.guided), "wire_get_interaction");
     durationGuard.assistantMessage(`The call lasted 2.832 seconds. [View request](${duration.guided.evidenceUrl})`);
     assert.equal(durationGuard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "The call lasted 2.832 seconds." } }), undefined);
+    const supportTiming = [...declared, "elapsed", "ids", "completion"];
+    const phaseQuestion = "Compare the delay ahead of the failed operation with its duration.";
     const phases = async about => {
-        const packet = await read("Compare the delay ahead of the failed operation with its duration.",
-            { record: card.interactionBookmark, ...(about && { about }) });
+        const packet = await read(phaseQuestion, { record: card.interactionBookmark, ...(about && { about }) });
         const sent = resultData(packet.textResultForLlm);
-        assert.equal(sent.calls.find(call => call.outcome === "success")?.promptOffsets, undefined);
+        assert.equal(sent.calls.length, 2);
+        assert.equal(sent.calls.find(call => call.outcome === "success").promptOffsets, undefined);
         const failure = sent.calls.find(call => call.outcome === "failure");
         assert.equal(failure.durationMs, 2832);
-        assert.doesNotMatch(packet.textResultForLlm, /private-(prompt|model|end)-event/);
+        assert.doesNotMatch(packet.textResultForLlm, /private-(prompt|model|end)-event|Private response/);
+        if (about?.includes("elapsed"))
+            assert.deepEqual(sent.responseTiming, { status: "measured", durationMs: 13000 });
+        if (about?.includes("completion")) assert.equal(failure.completion.eventRecorded, true);
+        if (about?.includes("ids")) assert.match(sent.idLines, /Copilot session ID: test-session/);
+        if (about?.includes("timing") && about.includes("elapsed"))
+            assert.match(sent.present, /responseTiming only.*final response.*promptOffsets\.startMs.*call start/is);
+        assert.doesNotMatch(sent.opening ?? "", /after the prompt/);
         return failure.promptOffsets;
     };
-    for (const about of [undefined, declared]) {
+    for (const about of [undefined, declared, [...declared, "elapsed"], [...declared, "ids", "completion"], supportTiming]) {
         const offsets = await phases(about);
         assert.equal(offsets?.startMs, 2325);
         assert.equal(offsets.endMs, 5157);
     }
     assert.equal(await phases(["timing"]), undefined);
+    assert.equal(await phases(["failure", "elapsed"]), undefined);
     const multiple = [...declared, "ids", "completion", "textSize"];
     const combined = JSON.parse((await lookup(multiple)).textResultForLlm);
     assert.match(combined.opening, /started 2\.325 s/);
@@ -426,6 +441,11 @@ test("a failed call's position in a request uses only its linked prompt and reco
     const other = { ...card, scenarioId: "hidden", cardVisibilityRef: `card-${"b".repeat(32)}` };
     snapshot.scenarios.push(other);
     const hidden = cardEvidence(snapshot, [other.cardVisibilityRef]);
+    const hiddenArgs = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction",
+        { interactionId: card.scenarioId, about: supportTiming }), phaseQuestion, hidden);
+    const hiddenPhases = await toolResult("wire_get_interaction", hiddenArgs, () => hidden.getInteraction(hiddenArgs));
+    assert.equal(resultData(hiddenPhases.textResultForLlm).calls.find(item => item.outcome === "failure").promptOffsets, null);
+    assert.doesNotMatch(hiddenPhases.textResultForLlm, /01\.150|2\.325|5\.157|SYNTHETIC_PRIVATE/);
     const args = calendarWeek("wire_get_interaction", { interactionId: card.scenarioId }, "How many seconds after the prompt did the tool fail?");
     const withheld = await toolResult("wire_get_interaction", args, () => hidden.getInteraction(args));
     assert.match(withheld.guided.opening, /can't verify/);
@@ -439,6 +459,7 @@ test("a failed call's position in a request uses only its linked prompt and reco
     card.toolCalls.pop();
     delete failed.completedAt;
     assert.match((await lookup(declared)).guided.opening, /started 2\.325 s.*end.*unavailable/i);
+    assert.equal((await phases(supportTiming)).endMs, null);
     failed.completedAt = "2026-10-01T10:00:02Z";
     assert.doesNotMatch((await lookup(declared)).textResultForLlm, /ended [\d.-]+ s|:02\.000/);
     failed.completedAt = call.completedAt;
@@ -447,8 +468,10 @@ test("a failed call's position in a request uses only its linked prompt and reco
     failed.promptLink.promptEventId = "different";
     assert.match((await lookup(declared)).guided.opening, /can't verify|unavailable/i);
     assert.equal(await phases(declared), null);
+    assert.equal(await phases(supportTiming), null);
     failed.promptLink.promptEventId = card.userPrompt.sourceEventId;
     delete card.userPrompt.sourceTimestamp;
+    assert.equal(await phases(supportTiming), null);
     const unknown = await lookup(declared);
     assert.match(unknown.guided.opening, /can't verify|unavailable/i);
     assert.doesNotMatch(unknown.guided.opening, /0 s|2\.325|5\.157/);
