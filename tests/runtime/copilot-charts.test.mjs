@@ -1691,14 +1691,16 @@ test("an explicit weekly outcome rate keeps both full calendar windows, quiet we
 
 test("one active day gets rates over all its calls, never within outcome groups", async () => {
     const input = { days: 30, splitBy: "outcome", bucket: "day" };
-    const read = async options => {
-        const args = { ...input, ...options };
+    const read = async (options, words) => {
+        const guard = createCompletionGuard();
+        if (words) guard.userMessage({ content: words });
+        const args = words ? normalized(guard, "wire_trends", { ...input, ...options }) : { ...input, ...options };
         const result = await toolResult("wire_trends", args, () => evidence.trends(args));
         assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
-        const ready = result.textResultForLlm.split(DATA_MARK)[0];
+        const ready = result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
         assert.doesNotMatch(result.textResultForLlm, /0% \(0 of 2 Work IQ tool calls\) failed|100% \(3 of 3 Work IQ tool calls\) failed/);
         const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
-        assert.match(chart.chart_spec.title, options.failedAsked ? /^60% \(3 of 5\).*failed/ : /^40% \(2 of 5\).*succeeded/);
+        if (!args.countsAsked) assert.match(chart.chart_spec.title, args.failedAsked ? /^60% \(3 of 5\).*failed/ : /^40% \(2 of 5\).*succeeded/);
         assert.match(chart.chart_spec.title, /Dec 11.*only day/);
         assert.doesNotMatch(ready + result.guided.closingSentence, /busiest|most in|least successful|lowest day/i);
         return { ready, closing: result.guided.closingSentence, chart };
@@ -1716,9 +1718,32 @@ test("one active day gets rates over all its calls, never within outcome groups"
         assert.equal(chart.data.values.reduce((sum, row) => sum + row.n, 0), 5);
         assert.doesNotMatch(ready, /0 of 0/);
     }
-    const counts = await read({ countsAsked: true });
-    assert.match(counts.ready, /Dec 11: 5 Work IQ tool calls, 40% \(2 of 5\) succeeded/);
+    for (const fields of [{}, { asked: ["counts"] }]) {
+        const counts = await read(fields, "How many Work IQ calls did I make each day?");
+        for (const line of [counts.ready, counts.closing, counts.chart.chart_spec.title])
+            assert.match(line, /^5 Work IQ tool calls.*Dec 11/);
+        assert.match(counts.ready, /Dec 11: 5 Work IQ tool calls, 40% \(2 of 5\) succeeded/);
+        assert.doesNotMatch(counts.ready, /0 of 0/);
+        const mixed = await read(fields, "Was my busiest day the one with the lowest success rate?");
+        for (const line of [mixed.ready, mixed.closing])
+            assert.match(line, /Dec 11.*only day.*40% \(2 of 5\) succeeded/i);
+    }
+    for (const fields of [{}, { asked: ["counts", "failures"] }]) {
+        const failed = await read(fields, "How many Work IQ calls failed per day?");
+        for (const line of [failed.ready, failed.closing, failed.chart.chart_spec.title])
+            assert.match(line, /^60% \(3 of 5 Work IQ tool calls\) failed.*Dec 11/);
+        assert.doesNotMatch(failed.ready, /0 of 0/);
+    }
+    const rate = await read({ asked: [] }, "What was my daily success rate?");
+    assert.match(rate.closing, /only day.*40% \(2 of 5\) succeeded/);
     const base = await evidence.trends(input);
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Show daily Work IQ call counts." });
+    const daily = normalized(guard, "wire_trends", { ...input, asked: ["counts"] });
+    const more = await toolResult("wire_trends", daily, () => ({ ...base, series: base.series.map(series => series.label !== "failure" ? series
+        : { ...series, calls: series.calls + 1, points: [...series.points, { bucket: "2026-12-12", calls: 1, succeeded: 0, failed: 1 }] }) }));
+    assert.match(more.guided.answerBlock, /6 Work IQ tool calls.*busiest day was Dec 11.*83\.3% \(5 of 6\)/);
+    assert.doesNotMatch(more.guided.chartBlock, /only day/);
     const series = ["Tool completed", "Unknown"].map((label, i) => ({
         label, calls: 1, points: [{ bucket: "2026-12-11", calls: 1, succeeded: i ? 0 : 1, failed: 0 }],
     }));

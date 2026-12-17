@@ -135,6 +135,13 @@ const bucketRates = result => result.splitBy !== "outcome" || !result.series?.le
     const points = result.series.flatMap(series => series.points.filter(point => point.bucket === bucket.from));
     return { label: bucket.label, calls: points.reduce((s, p) => s + (p.calls ?? 0), 0), succeeded: points.reduce((s, p) => s + (p.succeeded ?? 0), 0), failed: points.reduce((s, p) => s + (p.failed ?? 0), 0) };
 }).filter(day => day.calls);
+function singleBucketTitle(input, result, day) {
+    const when = `on ${day.label}, the only ${result.bucket} with calls`;
+    const total = `${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}`;
+    if (input.countsAsked && !input.failedAsked) return `${total} ${when}`;
+    const count = input.failedAsked ? day.failed : day.succeeded;
+    return `${pct(count, day.calls)}% (${count} of ${input.countsAsked ? total : day.calls}) ${input.failedAsked ? "failed" : "succeeded"} ${when}`;
+}
 // Dates that are a calendar week or month get its name too, so "this month" or "last week" isn't given only as dates. A period the
 // user named exactly (`named`: "in November", "the last 30 days") gets no other reading.
 const calendarName = (period, named = false) => {
@@ -1302,7 +1309,9 @@ const guides = {
             const countedLead = !allCalls ? null : input.failedAsked ? `Overall, ${pct(allBad, allCalls)}% (${allBad} of ${allCalls} Work IQ tool calls) failed.`
                 : `Overall, ${allCalls} Work IQ tool call${allCalls === 1 ? "" : "s"}${busiestText}.`;
             const only = rated.length === 1 && (result.buckets.length > 1 || input.countsAsked)
-                ? `${range(period, input.comparisonYears)}: ${rated[0].label} was the only ${result.bucket} with calls, so there's no other ${result.bucket} to compare: ${pct(allOk, allCalls)}% (${allOk} of ${allCalls}) succeeded; ${pct(allBad, allCalls)}% (${allBad} of ${allCalls}) failed.` : null;
+                ? input.countsAsked
+                    ? `${singleBucketTitle(input, result, rated[0])} from ${range(period, input.comparisonYears)}; ${pct(allOk, allCalls)}% (${allOk} of ${allCalls}) succeeded.`
+                    : `${range(period, input.comparisonYears)}: ${rated[0].label} was the only ${result.bucket} with calls, so there's no other ${result.bucket} to compare: ${pct(allOk, allCalls)}% (${allOk} of ${allCalls}) succeeded; ${pct(allBad, allCalls)}% (${allBad} of ${allCalls}) failed.` : null;
             // Quiet stretches have no rate, unlike an active bucket with zero failures.
             const quiet = [];
             const showQuiet = only || result.bucket !== "day" && rated.length > 1;
@@ -2780,9 +2789,7 @@ const chartBlocks = {
             // Failed calls counted: titled by the failed calls and the period with the most of them, never by all calls.
             const failedIn = bucket => result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.failed ?? 0), 0);
             const failedAll = result.buckets.reduce((s, bucket) => s + failedIn(bucket), 0), most = [...result.buckets].sort((p, q) => failedIn(q) - failedIn(p))[0];
-            const single = days.length === 1 && days[0];
-            const count = single && (input.failedAsked ? single.failed : single.succeeded);
-            const title = single ? `${pct(count, all)}% (${count} of ${all}) ${input.failedAsked ? "failed" : "succeeded"} on ${single.label}, the only ${result.bucket} with calls`
+            const title = days.length === 1 ? singleBucketTitle(input, result, days[0])
                 : input.failedAsked ? (failedAll ? `${failedAll} failed Work IQ tool call${failedAll === 1 ? "" : "s"} of ${all}; most in ${most.label}: ${pct(failedIn(most), failedAll)}% (${failedIn(most)} of ${failedAll})` : `No failed Work IQ tool calls of ${all}`)
                 : `${all} Work IQ tool calls; most in ${busiest.label}: ${pct(busiest.calls, all)}% (${busiest.calls} of ${all})`;
             const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", n: "Count", result: "Category" },
