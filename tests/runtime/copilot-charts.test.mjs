@@ -92,6 +92,43 @@ test("the comparison and the tool change use the same two weeks, including the u
     }
 });
 
+test("the same period comparison plots reliability as rates and call volume as counts", async () => {
+    const scope = { baseline, later, filters: { tools: ["read"] } };
+    const result = await evidence.comparePeriods(scope);
+    const warning = "One chat was only partly read.";
+    const ask = async (words, data = result) => {
+        const input = calendarWeek("wire_compare_periods", scope, words, evidence);
+        const answer = await toolResult("wire_compare_periods", input, () => ({ ...data, unreadChats: warning }));
+        const ready = answer.textResultForLlm.split(DATA_MARK)[0];
+        assert.equal(ready.split(warning).length, 2);
+        for (const side of [data.baseline, data.later]) assert.ok(ready.includes(side.wireUrl));
+        return { ready, chart: JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]) };
+    };
+    const rate = await ask("How did reliability compare?");
+    assert.equal(rate.chart.semantic_types.n, "Percentage");
+    assert.deepEqual(rate.chart.data.values.map(row => row.n), [87.5, 66.7]);
+    assert.match(rate.chart.chart_spec.title, /66\.7% \(2 of 3\).*87\.5% \(7 of 8\)/);
+    assert.match(rate.chart.chart_spec.subtitle, /success rate.*read only.*so far.*Los Angeles/i);
+    assert.match(rate.ready, /Too little data to judge/);
+    assert.match(rate.ready, /Call volume dropped 62\.5% \(from 8 to 3 calls\)/);
+    const volume = await ask("Compare how many calls I made each week.");
+    assert.equal(volume.chart.semantic_types.n, "Count");
+    assert.deepEqual(volume.chart.data.values.map(row => row.n), [7, 1, 2, 1]);
+    const rising = await ask("Compare weekly success rates.", { ...result,
+        baseline: { ...result.baseline, totals: { calls: 5, succeeded: 4, failed: 1 } },
+        later: { ...result.later, totals: { calls: 32, succeeded: 30, failed: 2 } } });
+    const lead = rising.ready.split("\n\n")[1];
+    assert.match(lead, /13\.8 percentage points higher.*other reading.*20 percentage points/);
+    assert.equal(lead.split("Dec 2 to Dec 8").length, 2);
+    assert.equal(lead.split("Dec 9 to Dec 15").length, 2);
+    assert.equal(rising.ready.match(/other reading/g)?.length, 1);
+    assert.match(rising.ready, /Compare my Work IQ reliability from/);
+    assert.match(rising.ready, /Call volume rose 540% \(from 5 to 32 calls\)/);
+    const quiet = await ask("Compare reliability.", { ...result, baseline: { ...result.baseline, totals: { calls: 0, succeeded: 0, failed: 0 } } });
+    assert.equal(quiet.chart.semantic_types.n, "Count");
+    assert.doesNotMatch(quiet.ready, /0 of 0|points higher/);
+});
+
 test("a call summary names the tools, separates returned statuses and keeps the requested chat", async () => {
     const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }),
         fetchImpl: async (url, { body }) => {

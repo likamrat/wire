@@ -5598,7 +5598,7 @@ test("a comparison's first line names the other reading for every period kind: c
     const small = guide("wire_compare_periods", {}, { timeZone: "UTC",
         baseline: { from: sh(today, -13), to: sh(today, -7), totals: { calls: 9, succeeded: 8, failed: 1 } },
         later: { from: sh(today, -6), to: today, totals: { calls: 4, succeeded: 3, failed: 1 } } });
-    assert.match(small.answerBlock, /Call volume dropped from 9 to 4/);
+    assert.match(small.answerBlock, /Call volume dropped 55\.6% \(from 9 to 4 calls\)/);
     assert.match(fell.reading.interpretation, /; your calls succeeded less often (on|from) [^.]*\./, "the answer to \"did it go better?\" is in the reading line, so nothing comes before it");
     assert.match(calendar.alternatives[0].prompt, /^Compare my Work IQ reliability from /, "and offers it as a prompt WIRE can answer");
     assert.match(read(sh(today, -59), sh(today, -30), sh(today, -29), today).interpretation, /^The last 30 days .*; the other reading is the calendar months .* \(last month\) and .* \(this month so far\)[;.]/);

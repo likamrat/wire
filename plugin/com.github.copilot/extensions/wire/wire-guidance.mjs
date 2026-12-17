@@ -1283,14 +1283,14 @@ const guides = {
         const perDay = lengths[0] !== lengths[1] && lengths.every(Boolean);
         const [x, y] = perDay ? [before / lengths[0], after / lengths[1]] : [before, after];
         const volume = before && after && (y <= x / 2 || y >= x * 2)
-            ? `Call volume ${y < x ? "dropped" : "rose"} from ${perDay ? `${tenth(x)} to ${tenth(y)} calls a day` : `${before} to ${after} calls`}`
-                + (perDay ? "." : ` (${tenth(Math.abs(after - before) / before * 100)}% ${y < x ? "fewer" : "more"}).`) : null;
+            ? `Call volume ${y < x ? "dropped" : "rose"} ` + (perDay ? `from ${tenth(x)} to ${tenth(y)} calls a day.`
+                : `${tenth(Math.abs(after - before) / before * 100)}% (from ${before} to ${after} calls).`) : null;
         const thin = tooFew([[side(baseline), baseline], [side(later), later]]);
         // The answer to "did it go better?" rides in the reading line, so the reply's first line is both: never a verdict line above it.
         const rates = [baseline, later].map(period => period?.totals?.calls ? period.totals.successPercent ?? pct(period.totals.succeeded ?? 0, period.totals.calls) : null);
         const smaller = Math.min(before, after);
         const verdict = thin || rates.includes(null) ? "" : rates[1] === rates[0] ? "; your calls succeeded at the same rate in both"
-            : volume && !perDay ? `; with ${smaller} calls ${at(before < after ? baseline : later)}, each success is worth ${tenth(100 / smaller) || "less than 0.1"} percentage points. The gap alone can't establish a change in reliability`
+            : volume && !perDay ? `; with ${smaller} calls in the ${before < after ? "earlier" : "later"} period, each success is worth ${tenth(100 / smaller) || "less than 0.1"} percentage points. The gap alone can't establish a change in reliability`
             : `; your calls succeeded ${rates[1] > rates[0] ? "more" : "less"} often ${at(later)}`;
         // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
         // An earlier period that overlapped the later one was moved to the days just before it: said once, in the reading line.
@@ -1300,8 +1300,9 @@ const guides = {
             present: `${thin ? "Keep the sample warning. A measured difference between periods is not a reliability verdict or a cause." : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
             groupLines: [baseline, later].map(item => `${sideLine(side(item), item)}${item.wireUrl && viewDates(item.wireUrl) ? ` · [Open ${side(item)} in WIRE](${item.wireUrl})` : ""}`).join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" "), leadWithChange: !thin }),
-            reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
+            reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks && !input.successRateAsked ? [weeks] : [] },
             suggestions: take([
+                input.successRateAsked && weeks?.prompt,
                 later?.totals?.failed > 0 && `What failed in Work IQ ${at(later)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,
             ]),
@@ -2110,6 +2111,8 @@ const charts = {
     },
     wire_compare_periods(input, result) {
         if (!result.baseline?.totals || !result.later?.totals) return null;
+        if (input.successRateAsked && result.baseline.totals.calls && result.later.totals.calls)
+            return `${REQUIRED} Bar Chart of the two periods' success rates on a 0–100 percentage scale, earlier period first. Keep each rate's count and base in the title.`;
         return `${REQUIRED} Stacked Bar Chart: x = the two periods labelled by their dates, the earlier one on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
             + "State both success rates and the change in percentage points in the title, percentage first. " + valueLabels(2) + readable(result, { category: "Period", measure: "Work IQ tool calls" });
     },
@@ -2511,9 +2514,14 @@ const chartBlocks = {
         const empty = [baseline, later].findIndex(side => !side.totals.calls);
         const [x, y] = [baseline, later].map(side => side.totals.calls ? side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls) : null);
         const points = empty < 0 ? Math.round((y - x) * 10) / 10 : null;
+        const title = empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
+            `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`;
+        if (input.successRateAsked && empty < 0 && Number.isFinite(x) && Number.isFinite(y))
+            return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Period", measure: "Success rate (%)",
+                order: names, type: "Percentage", stacked: false, title,
+                subtitle: `Work IQ tool call success rate${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
-            title: empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
-                `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
+            title,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
     wire_compare(input, { a, b }) {
@@ -2951,7 +2959,7 @@ export function guide(tool, input, result) {
     let asked;
     try { asked = responseType === "value" && !laterPage && !extra.noChart ? extra.chartBlock ?? askedDimension(tool, input ?? {}, result) : undefined; } catch { asked = undefined; }
     const chart = asked !== undefined ? asked : responseType === "value" && !laterPage && !extra.noChart ? charts[tool]?.(input ?? {}, result) ?? null : null;
-    const say = responseType === "value" && !laterPage ? rates(result) : null;
+    const say = responseType === "value" && !laterPage ? rates(result, input?.successRateAsked) : null;
     const groups = responseType === "value" && tool === "wire_find_failures" && Array.isArray(result.groups) ? result.groups.map(recordedOf) : null;
     let chartBlock = null, shareBlock = null;
     try { chartBlock = asked !== undefined ? asked : chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
@@ -3002,7 +3010,7 @@ export function guide(tool, input, result) {
         // The finding leads (no activity, with its dates); the reading line follows it.
         ? [`WIRE recorded no Work IQ activity ${result.period.from === result.period.to ? `on ${label(result.period.from)}` : `between ${spanEnds(result.period.from, result.period.to).join(" and ")}`}, so there's nothing to count${tool === "wire_find_failures" ? " or explain" : ""} for it.`, extra.reading?.interpretation, next].filter(Boolean).join("\n\n") : null;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
-    const change = ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`;
+    const change = ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.shortChange ?? say.phrases.change}.`;
     const leadChange = ((tool === "wire_compare" && !extra.standout) || extra.leadWithChange) && change;
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
@@ -3124,7 +3132,7 @@ const unitOf = result => {
 // A question about how many calls failed gets that share first, in its own words, before the success rate.
 const failedFirst = (input, result) => input?.failedAsked && result.totals?.calls && Number.isFinite(result.totals.failed)
     ? `${pct(result.totals.failed, result.totals.calls)}% (${result.totals.failed} of ${result.totals.calls} ${result.totals.calls === 1 ? singular(unitOf(result)) : unitOf(result)}) failed` : null;
-function rates(result) {
+function rates(result, successRateAsked) {
     // A count limited to outcomes other than success has no success rate to give: "0% succeeded" would say nothing.
     if (outcomesExcludeSuccess(result)) return null;
     const unit = unitOf(result);
@@ -3186,7 +3194,9 @@ function rates(result) {
         const [x, y] = pair.map(side => side.totals.successPercent ?? Math.round(side.totals.succeeded / side.totals.calls * 1000) / 10);
         const points = Math.round((y - x) * 10) / 10;
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));
-        lines.push(["change", `Success rate, ${second} against ${first}: ${points === 0 ? `no change (${x}% in both)` : `${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} (${y}% against ${x}%)`}`]);
+        const difference = points === 0 ? `no change (${x}% in both)` : `${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} (${y}% against ${x}%)`;
+        lines.push(["change", `Success rate, ${second} against ${first}: ${difference}`]);
+        if (successRateAsked && result.baseline) lines.push(["shortChange", `Success rate in the later period: ${difference}`]);
     }
     return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. A phrase that ends in its own verb (\"… had a problem\") is a whole clause: it starts its sentence or bullet, never wrapped in a verb of your own. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };

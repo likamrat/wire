@@ -356,7 +356,11 @@ function readWords(name, input, words, evidence) {
     if (values.length) input = { ...input, valueAsked: values };
     if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
-    if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
+    if (name === "wire_compare_periods") {
+        if (/\breliab(?:le|ility)\b|\bsuccess(?:ful)?\s+rates?\b|\bhow often\b.*\bsucceed\w*/i.test(words ?? ""))
+            input = { ...input, successRateAsked: true };
+        return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
+    }
     if (!WEEK_TOOLS.has(name)) return input;
     const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
     if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
