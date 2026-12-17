@@ -2600,10 +2600,14 @@ const chartBlocks = {
         const reasons = input.overviewAsked ? reasonsByCount(result.failedByTool ?? []) : [];
         if (reasons.length > 1 && reasons.reduce((sum, [, n]) => sum + n, 0) === failed) {
             const [top, count] = reasons[0];
-            const rows = [...reasons.map(([k, n]) => ({ k, n })), ...unfailedBars(result).map(({ label }) => ({ k: label, n: 0 }))];
-            return block({ rows, category: rows.length > reasons.length ? "Reason or tools with no failures" : "Reason", measure: "Failed Work IQ tool calls",
+            const empty = unfailedBars(result);
+            const rows = empty.length
+                ? result.failedByTool.flatMap(tool => reasonsByCount([tool]).map(([reason, n]) => ({ k: `${tool.tool} · ${reason}`, n })))
+                    .concat(empty.map(({ label }) => ({ k: label, n: 0 })))
+                : reasons.map(([k, n]) => ({ k, n }));
+            return block({ rows, category: empty.length ? "Tool · reason (including tools with no failures)" : "Reason", measure: "Failed Work IQ tool calls",
                 order: rows.map(row => row.k), horizontal: true, stacked: false,
-                title: `${top}: ${pct(count, failed)}% (${count} of ${failed}) of failures`, subtitle: `Failed ${subtitle}` });
+                title: `${empty.length ? "Across tools, " : ""}${top}: ${pct(count, failed)}% (${count} of ${failed}) of failures`, subtitle: `Failed ${subtitle}` });
         }
         if ((failed < 2 || (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0) < 2) && !unfailedBars(result).length) {
             return block({ rows: outcomeRows("", result.totals).map(({ result: name, n }) => ({ k: name, n, result: name })), category: "Result", measure: "Work IQ tool calls",

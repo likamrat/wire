@@ -1057,6 +1057,29 @@ test("a failure list keeps tools that were used but never failed as empty rows",
     }
 });
 
+test("a failure overview with empty rows groups every reason under its tool without losing shared totals", async () => {
+    const input = calendarWeek("wire_find_failures", later, "Where do most of my Work IQ failures come from?");
+    const result = await toolResult("wire_find_failures", input, () => ({
+        period: { ...later, timeZone }, totals: { calls: 7, failed: 4, succeeded: 3 },
+        groups: [{ tool: "workiq-fetch", count: 3, message: "Unavailable." }, { tool: "workiq-ask", count: 1, message: "Busy." }],
+        failedByTool: [
+            { tool: "workiq-fetch", count: 3, reasons: [{ title: "Service error", count: 2 }, { title: "Not found", count: 1 }] },
+            { tool: "workiq-ask", count: 1, reasons: [{ title: "Service error", count: 1 }] },
+            { tool: "workiq-retrieve", count: 0, calls: 2 }, { tool: "workiq-search_paths", count: 0, calls: 1 },
+        ],
+    }));
+    const answer = resultData(result.textResultForLlm);
+    const { data, chart_spec } = JSON.parse(answer.chartBlock.split("\n")[1]);
+    assert.deepEqual(data.values, [
+        { k: "workiq-fetch · Service error", n: 2 }, { k: "workiq-fetch · Not found", n: 1 },
+        { k: "workiq-ask · Service error", n: 1 }, { k: "workiq-retrieve · no failures", n: 0 },
+        { k: "workiq-search_paths · no failures", n: 0 },
+    ]);
+    assert.deepEqual(JSON.parse(chart_spec.encodings.y.sortBy), data.values.map(row => row.k));
+    assert.match(chart_spec.title, /across tools.*Service error.*75% \(3 of 4\)/i);
+    assert.match(answer.whereLine, /Main reasons: Service error 75% \(3\), Not found 25% \(1\).*workiq-retrieve 0% \(0 of 4\).*workiq-search_paths 0% \(0 of 4\)/s);
+});
+
 test("a weekly follow-up keeps the measure of the answer it follows, not an earlier turn's", () => {
     const dates = { from: "2026-11-16", to: "2026-12-15" };
     const side = origins => ({ period: { ...dates, timeZone }, filters: { origins } });
