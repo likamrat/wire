@@ -121,7 +121,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     const chatOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.sourceSessionId ?? byId.get(call.interactionId)?.sourceSessionId ?? null;
     // The operations a batched call named (its own operation unrecorded), as WIRE recorded them.
     const targetsOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.targets ?? [];
-    const startOf = scenario => scenario.userPrompt?.sourceTimestamp ?? scenario.capturedAt ?? null;
+    const startOf = scenario => scenario.userPrompt?.sourceTimestamp ?? null;
 
     // Requests per chat in time order, for "did the user write again soon after?".
     const chats = new Map();
@@ -204,7 +204,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => prompt.requestRelation === "same-request" && human(prompt) && ms(prompt.sourceTimestamp) > first)) { followUp++; askedAgain.push(own[0]); }
             const list = chats.get(scenario.sourceSessionId) ?? [];
             const next = list[list.indexOf(scenario) + 1];
-            if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;
+            if (next && human(next.userPrompt) && Number.isFinite(ms(startOf(scenario))) && Number.isFinite(last)
+                && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) > last) nextSoon++;
             // The same tool and operation called again in the chat after this interaction's problem with it. For a failed call, WIRE's own fact
             // for that failure (laterInChat, counted from its first failed call, its own repeats included), so this agrees with every other
             // answer about that failure; for other problems (no result, incomplete, empty read), counted here from the target's first problem
@@ -252,7 +253,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         ].filter(Boolean);
         // No lead word of its own ("Afterwards, …"): a case that labels the line would say it twice.
         const said = facts.join("; ");
-        return facts.length ? `${said[0].toUpperCase()}${said.slice(1)}.` : "WIRE recorded nothing more in that chat afterwards.";
+        return facts.length ? `${said[0].toUpperCase()}${said.slice(1)}.` : "No qualifying follow-up or repeated operation confirmed.";
     }
 
     const items = visible.map(call => {
@@ -553,6 +554,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const patterns = analysis.patterns.filter(pattern => patternInScope(pattern, { tool, service, kind, qualityAsked, followUpAsked }));
     const needsFollowUp = qualityAsked || followUpAsked;
     const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
+    const problemPhrase = phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
+    const problemLine = `${kind ? kindLabel(kind) : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
     // Rank and identity are separate: filtering or grouping a shortlist must not renumber it.
     const byStrength = (a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true });
     if (details?.length) {
@@ -571,7 +574,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             return { ...rest, sameRequestAs: first };
         };
         return { ...base, ...(needsFollowUp && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
-            ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
+            ...(found.length && { problemLine: `${problemLine}.`, rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
             details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
@@ -620,12 +623,10 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const totalsOf = outcomes => ({ ...callTotals(outcomes), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }),
         ...(eachCall?.length && { each: eachCall.slice(0, EACH_CAP), ...(eachCall.length > EACH_CAP && { eachMore: eachCall.length - EACH_CAP }) }) });
     // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
-    const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
     const unknown = after.sameCallLater.unresolved;
     const afterPhrases = perCall ? [] : [retry && !unknown && [after.sameCallLater.phrase, "had the same tool and operation called again"],
         after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
         !unknown && after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
-    const problemLine = `${kind ? kindLabel(kind) : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
     const overall = items.length ? problemLine
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
     const ranked = [...patterns].sort(byStrength);

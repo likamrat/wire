@@ -2396,6 +2396,22 @@ test("an eval answer's closing summary is one sentence: a takeaway stays, a poin
     const closingSentence = "Work IQ tool calls with a problem: 62.5% (5 of 8 Work IQ tool calls).";
     const guard = () => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify({ ...result, closingSentence }), "wire_eval_patterns"); made.assistantMessage("Highlights."); return made; };
     const finish = (made, summary) => made.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+    const decline = (post, offer = true, selected = true) => {
+        const chat = createCompletionGuard();
+        if (selected) chat.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+        chat.userMessage({ content: "Suggest cases." });
+        chat.toolResult(JSON.stringify(result), "wire_eval_patterns");
+        chat.assistantMessage(offer ? `Here are the cases.\n${SAVE_OFFER_LINE}` : "No matching cases.");
+        chat.userMessage({ content: "No thanks." });
+        chat.assistantMessage(post);
+        return finish(chat, "Understood.");
+    };
+    const confirmation = "I didn’t save the eval cases file.";
+    assert.equal(decline(confirmation)?.modifiedArgs.summary, confirmation);
+    assert.equal(decline(confirmation, false), undefined);
+    assert.equal(decline(confirmation, true, false), undefined);
+    assert.equal(decline("The file is on the shared drive."), undefined);
+    assert.equal(decline(""), undefined);
     const takeaway = "Timeouts are the strongest case: 75% (4 of 4 workiq-ask calls) timed out.";
     assert.equal(finish(guard(), takeaway), undefined, "a one-sentence takeaway stays as written, however short the reply");
     assert.equal(finish(guard(), "The reply above has five suggested cases.").modifiedArgs.summary, closingSentence, "a pointer becomes WIRE's closing sentence");
@@ -4158,6 +4174,19 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.deepEqual(selected.details.map(item => [item.caseId, item.id]), picks.map(item => [item.caseId, item.id]));
         for (const item of selected.details) assert.deepEqual(item.patternIds, [item.id]);
         for (const pick of picks) assert.ok(selected.rankedCases.includes(`${pick.caseId}: ${pick.label}`));
+        assert.ok(selected.opening.includes(result.problemLine));
+        assert.ok(selected.opening.includes(selected.rankedCases));
+        assert.ok(selected.opening.includes(selected.closingSentence));
+        assert.match(selected.closingSentence, /75% \(6 of 8 Work IQ tool calls\)/);
+        assert.doesNotMatch(selected.closingSentence, /C\d+:|P\d+/);
+        assert.doesNotMatch(selected.present, /grouped by failure class|never as a percentage/i);
+        assert.match(selected.present, /each case.*afterward.*whole/i);
+        const narrowedOptions = { days: 7, kind: "timeout", details: [ask.id] };
+        const only = resultData((await toolResult("wire_eval_patterns", narrowedOptions,
+            () => wire.evidence.evalPatterns(narrowedOptions))).textResultForLlm);
+        assert.match(only.opening, /Timed out: 50% \(4 of 8 Work IQ tool calls\)/);
+        assert.match(only.details[0].afterward, /next request came within 30 minutes in 50% \(1 of 2\).*same tool and operation/i);
+        assert.equal(only.details[0].caseId, ask.caseId);
         assert.equal(narrowed.patterns.find(item => item.id === ask.id).caseId, ask.caseId);
         const long = selected.details.map(item => ({ ...item, recorded: [{ recorded: "Example. ".repeat(300) }] }));
         const large = await toolResult("wire_eval_patterns", { days: 7, details }, async () => ({ ...selected, details: long }));
@@ -5507,6 +5536,16 @@ test("answers say each fact once: requests asked again name their own words and 
         failureFacts: { failures: [{ toolCallIds: ["c1"], tool: "workiq-fetch", kind: "delivery", message: "HTTP 404" }] } });
     const scenarios = [scenario("s1", "Plan review", "Find the plan Josh shared"), scenario("s2", "Budget", "Summarize the budget thread")];
     const calls = scenarios.map((item, index) => ({ interactionId: item.scenarioId, toolCallId: "c1", tool: "workiq-fetch", outcome: "failure", startedAt: `2026-12-01T15:0${index + 1}:00Z`, started: `Dec 1, 3:0${index + 1} PM` }));
+    const next = scenario("s3", "Plan review", "Look up a separate issue");
+    next.capturedAt = "2026-12-01T15:05:00Z";
+    delete next.userPrompt.sourceTimestamp;
+    const aftermath = () => evalAnalysis({ snapshot: { scenarios: [...scenarios, next] }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" })
+        .afterward(calls).nextRequestSoon.interactions;
+    assert.equal(aftermath(), 0, "capture alone does not date a later human request");
+    next.userPrompt.sourceTimestamp = next.capturedAt;
+    assert.equal(aftermath(), 1);
+    next.userPrompt.authorship = { actor: "unknown" };
+    assert.equal(aftermath(), 0, "an unverified sender cannot count as the person");
     const analysis = evalAnalysis({ snapshot: { scenarios, analytics: { calls: [] } }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US",
         request: (call, options) => requestOf(scenarios.find(item => item.scenarioId === call.interactionId), {}, null, options) });
     const [lead, ...lines] = evalSummary(analysis, { origin: "http://127.0.0.1:4000" }).askedAgain.split("\n");

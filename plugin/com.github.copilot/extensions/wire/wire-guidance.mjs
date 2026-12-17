@@ -553,9 +553,8 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead w
     + "A case cites several patterns only when they share their kind, severity and what happened afterwards; patterns that differ in any of these are separate cases, each with its own severity. "
     + "A pattern's `requestId` (or every one of its `requestIds`) is Work IQ's request ID for support: every case or line built on that pattern gives it with the pattern's evidence, whether or not support is mentioned. What a pattern didn't record comes only from its `notRecorded` (absent: it recorded both); never say WIRE recorded no HTTP status or request ID otherwise. "
     + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
-    + "Suggested eval cases only, grouped by failure class, each labelled Suggested; a case never quotes or paraphrases a user's prompt. No section on what WIRE can't show: each case's criteria already say what to check. "
-    + "One measure per pattern: in the prose, a pattern gets only its own phrase (its share of that tool's calls) as a rate; its afterward words go as written, "
-    + "never as a percentage or with other tools' counts for the same calls. "
+    + "Suggested eval cases only, in evidence order throughout the list, explanations and JSON. Label each Suggested with its failure class; don't reorder by class. A case never quotes or paraphrases a user's prompt. "
+    + "One measure per pattern for its frequency: use its share of that tool's calls. Include each case's `afterward` line whole, with its own interaction shares. A later human request and another tool call are separate facts. "
     + "afterProblems' phrases are for all problem interactions together, not one pattern; never give a success rate over problem calls. "
     + "Each case comes from patterns with the same recordedAs: quote that recorded error word for word as what happened, never paraphrase it or add why it happened "
     + "and never merge an MCP error with an HTTP status into one case. A pattern's kind is WIRE's family for the recorded error; when recordedAs names an HTTP status, the case is about that status. "
@@ -569,7 +568,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead w
     + "(a Bar Chart with one bar per severity, labelled High, Medium and Low, counts from your own cases and a percentage-first title such as \"High: 50% (2 of 4 cases)\", in chart-format's shape); "
     + "otherwise one line such as \"Severity: 1 high, 1 medium, 1 low.\". Put the `saveOffer` line word for word before the final JSON block. Nothing follows the block. "
     + "If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
-    + "WIRE fills in counts, errors and links) and give the file's full path. Otherwise save only after the user says yes. When the result has no `overall`, there is nothing to build: say so, with no cases, JSON or save offer.";
+    + "WIRE fills in counts, errors and links) and give the file's full path. Otherwise save only after the user says yes. If neither the summary nor the selected details contain any matching patterns, give no cases, JSON or save offer.";
 
 // When WIRE answered a near-empty period the user named with its last 7 days (`asked`), the reading line says so: what the named
 // period had, and that these figures are the other reading.
@@ -1567,8 +1566,12 @@ const guides = {
             : input.kind === "completed-empty" ? "Empty Work IQ read results" : input.kind === "no-result" ? "Work IQ calls without a recorded result" : null;
         const empty = result.classes?.["completed-empty"], missing = result.classes?.["no-result"];
         const readResults = empty && missing && result.calls && `Empty reads: ${pct(empty.calls, result.calls)}% (${empty.calls} of ${result.calls} calls); no recorded result: ${pct(missing.calls, result.calls)}% (${missing.calls} of ${result.calls} calls).`;
-        if (result.details) return { ...(result.rankedCases && !input.followUpAsked && !input.retryAsked && !input.qualityAsked && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
-            present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
+        if (result.details) {
+            const finding = result.rankedCases && result.problemLine && !input.followUpAsked && !input.retryAsked && !input.qualityAsked
+                && `${chartRange(result)}, ${timeZoneName(period.timeZone)}: ${result.problemLine}`;
+            return { ...(finding && { finding, opening: `${finding} By evidence strength: ${result.rankedCases}.` }),
+                present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
+        }
         if (input.outcomeRates && result.calls && result.classes) {
             const labels = { failed: "Failed calls", "completed-empty": "Empty reads", "no-result": "No recorded result", incomplete: "Partial results or connection failures" };
             const keys = input.kind === "empty-or-missing" ? ["completed-empty", "no-result"]
@@ -3105,7 +3108,7 @@ export function guide(tool, input, result) {
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(failed?.pagedOverview && { pagedOverview: true }),
         ...(extra.opening && { opening: extra.opening }),
-        ...(lined && extra.finding && { finding: extra.finding }),
+        ...((lined || tool === "wire_eval_patterns" && result.details) && extra.finding && { finding: extra.finding }),
         ...(extra.askedLine && (input.about === "timing" || result.groupBy === "model") && { askedLine: extra.askedLine }),
         ...(extra.callLines && { callLines: extra.callLines }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),

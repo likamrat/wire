@@ -165,6 +165,7 @@ export function createCompletionGuard() {
     let closing = null, proof = null, settingsProof = false, selectedFailure = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
+    let evalOffer = null, afterEvalOffer = false;
     let compared = null;
     // The measure the previous answer showed (call volume for a history check, success for a comparison), for a follow-up
     // that only changes the time grouping.
@@ -245,6 +246,8 @@ export function createCompletionGuard() {
             turn++;
             // The prompt hook precedes this event. Only an actual new turn retires the previous advice.
             saveAdvice = false;
+            afterEvalOffer = Boolean(selected && wireTurn && evalOffer && replies.includes(evalOffer));
+            evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
             looked = wireTurn = settingsProof = false; pending = closing = proof = selectedFailure = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
@@ -325,6 +328,7 @@ export function createCompletionGuard() {
         confirmations() { return confirmed.map(item => ({ ...item })); },
         toolResult(text, toolName) {
             used = wireTurn = true;
+            afterEvalOffer = false;
             if (toolName === "wire_find_failures") selectedFailure = null;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
@@ -335,6 +339,8 @@ export function createCompletionGuard() {
             if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
+                if (toolName === "wire_eval_patterns" && result.saveOffer) evalOffer = result.saveOffer;
+                if (toolName === "wire_save_eval_cases") evalOffer = null;
                 if (toolName === "wire_find_failures" && result.totals?.failed === 1 && result.failures?.length === 1) {
                     const { interactionId, toolCallId } = result.failures[0];
                     if (interactionId && toolCallId) selectedFailure = { interactionId, toolCallId };
@@ -445,6 +451,10 @@ export function createCompletionGuard() {
         // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
         // nothing, use the result's closingSentence. Otherwise use only a finding already posted for this question.
         preToolUse({ toolName, toolArgs }) {
+            // Echo only an already posted no-save confirmation. Never interpret consent or initiate a save.
+            if (toolName === "task_complete" && selected && afterEvalOffer && hollow(toolArgs?.summary)
+                && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
+                return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn || !closing || !replies.trim()) return undefined;
             const complete = proof?.every(line => replies.includes(line));
             return complete || (!settingsProof && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
