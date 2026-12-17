@@ -431,6 +431,8 @@ export function forAgent(tool, full, input = {}) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
             present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
+        if (input.followUpAsked && summary.repeatLimit && summary.chartBlock?.includes(summary.repeatLimit))
+            summary.chart += " The subtitle already gives `repeatLimit` for the confirmed matches. Don't repeat it in the text.";
         const link = " Use `wireLink` as written when present. Never build a link from `wireView`.";
         if (input.followUpAsked && !input.qualityAsked && !input.authors && !input.asked?.includes("calls") && !guided.patterns?.length && guided.ranking) {
             const { byKind, kindLines, ...followUp } = summary;

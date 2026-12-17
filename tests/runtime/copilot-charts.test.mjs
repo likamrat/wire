@@ -640,10 +640,13 @@ test("each failed call has its own next outcome within the visible period, even 
         assert.equal(follow.opening.includes(follow.repeatLimit), !withRetry);
         assert.match(follow.opening, /^You wrote again in 0% \(0 of 2 interactions\)/);
         if (withRetry) {
+            assert.match(follow.chart, /subtitle.*repeatLimit.*once|subtitle.*repeatLimit.*don't repeat/i);
+            assert.equal(follow.confirmedAfter.sameCallLater, "50% (1 of 2 interactions)");
             const noMatch = await read(incomplete.slice(0, 2), calendarWeek("wire_eval_patterns", { days: 30, asked: ["followUp", "retry"] }, words));
             assert.ok(!noMatch.chartBlock);
             assert.match(noMatch.opening, /can't tell whether the same operation ran again/);
-        }
+            assert.doesNotMatch(noMatch.chart ?? "", /subtitle.*repeatLimit/);
+        } else assert.doesNotMatch(follow.chart, /subtitle.*repeatLimit/);
     }
     const timedGap = await read([row("x", null, "failure"), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
     assert.doesNotMatch(chart(timedGap).chart_spec.subtitle, /operation.*missing/i);
