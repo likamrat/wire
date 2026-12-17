@@ -956,10 +956,13 @@ case describes the kind of request, never your own words.
    The Markdown file goes in **Documents > WIRE eval cases**, with the
    cases as JSON at the end.
 
-Ask for failures to focus on failed calls. Problems also include
-incomplete or undelivered calls, empty read results and calls with no
-recorded result. An empty read returned nothing. A missing result leaves
-WIRE unable to tell what came back.
+Ask for failures to see failed calls, including errors marked **Not delivered**.
+Problems also include partial results, connection failures without a response,
+empty reads and calls with no recorded result.
+
+An empty read completed and returned no items. If no result was recorded,
+WIRE can't tell what came back. You can ask for both counts in one question.
+A list filtered to failures leaves out successful reads, even empty ones.
 
 For each pattern, WIRE counts each request once by prompt author, even if
 several calls failed. If the records disagree about who wrote the prompt,
