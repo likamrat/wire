@@ -9,15 +9,15 @@ if (process.argv.slice(2).some(value => value !== "--check")) throw new TypeErro
 
 // One short line per skill, for readers. A new skill folder needs a line here before the table can be written.
 const lines = {
-    "wire-analyze": "How much, which and how well, across many interactions",
+    "wire-analyze": "Call counts, outcomes and timing across interactions",
     "wire-interaction": "What one interaction did, call by call",
     "wire-diagnostic": "Why a call failed: the recorded reason and a next step",
-    "wire-trends": "How activity, failures or timing changed over days or weeks",
+    "wire-trends": "How activity, failures or timing changed by day, week or month",
     "wire-compare": "Two periods, tools, services, sources or models side by side",
     "wire-search": "Where a word or message appears in your saved activity",
     "wire-reports": "A report draft in WIRE, or a report in the chat for filing bugs or evals",
-    "wire-collection": "Whether WIRE's data is current and complete",
-    "wire-visualize": "The chart in every answer with numbers",
+    "wire-collection": "Collection status, source availability and gaps in recorded history",
+    "wire-visualize": "Charts for counts, rates and comparisons in chat",
     "wire-evals": "Suggested Work IQ eval cases from recurring failures, saved to a file when you ask",
     "wire-findings-deck": "An HTML slide deck of your Work IQ findings: what held up, what failed, when and where",
 };

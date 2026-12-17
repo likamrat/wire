@@ -1,10 +1,10 @@
 # Use WIRE in GitHub Copilot
 
-The WIRE plugin brings your WIRE instance into GitHub Copilot. In the GitHub
-Copilot app, WIRE opens in a panel beside your chat. In the app or the GitHub
-Copilot CLI, the **WIRE** agent answers questions about your Work IQ activity
-with WIRE's own numbers. It reads the same WIRE instance you use in the
-browser. The answer becomes part of your Copilot chat.
+In the GitHub Copilot app, open **WIRE** beside your chat to inspect a
+recorded request. In the app or the Copilot command-line interface (CLI),
+ask the **WIRE** agent about your Work IQ activity. It reads the same local
+WIRE instance you use in the browser. The answer becomes part of your
+Copilot chat.
 
 **Contents**
 
@@ -50,8 +50,7 @@ git --version
 ```
 
 If that fails, install Git from <https://git-scm.com/downloads>, then open a
-new terminal or restart the Copilot app. A Copilot that was already open
-doesn't see Git until it starts again.
+new terminal or restart the Copilot app so it can find Git.
 
 1. In a terminal, add the WIRE marketplace:
 
@@ -260,10 +259,10 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 - **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
   In the CLI, run `/agent` and choose **WIRE**.
-- **Or just ask.** If you haven't picked an agent, start a chat with a
-  question about your recorded Work IQ activity or ask where you've seen
-  a phrase in quotes. Only Copilot's copy of the first message gets a note
-  asking it to use WIRE. You see your question as you typed it.
+- **Without selecting an agent.** Start a chat with a question about your
+  recorded Work IQ activity or ask where you've seen a phrase in quotes.
+  Copilot can use WIRE to answer. If you want to ask WIRE directly, select
+  **WIRE** in the agent picker.
 - **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
   row's outcome. On a row with failed calls, it asks about all of them.
 
@@ -274,8 +273,8 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 To check one prompt, open its interaction in the WIRE panel and ask the
 WIRE agent: "How many tokens did this prompt add, how much came from tool
-results, and how much did Copilot write?" The answer includes the time
-and a link back to that interaction.
+results, and how much did Copilot write?" Check the time and the link back
+to the interaction to make sure you're reading about the right prompt.
 
 - **Input added** measures how much the main conversation grew. **Prompt
   and attached context** includes Copilot's setup at the start of a chat.
@@ -317,13 +316,18 @@ With the interaction open, you can also ask:
   see its own duration. Don't add those durations to estimate your wait.
   The interval alone can't tell you whether WIRE saved the reply or when
   Copilot sent it.
+- "How long before the failed call started, and how long did it run?"
+  The wait starts at the linked prompt. The duration starts at the call.
+  Without a direct link and precise timestamps, WIRE can't verify the wait.
 - "When did each call end?" An end time and a reference to a completion
   record are separate facts. Neither tells you whether execution succeeded
   or what outcome the tool reported.
 - "How many bytes did each call put in the chat?" **Returned text** counts
   bytes, not tokens. If Copilot saved the full result to a file, check its
-  size separately. WIRE can measure one without the other. **0 bytes** in
-  the chat is a measurement, not a missing value. Neither size reveals the contents.
+  size separately. **0 bytes** in the chat is a measurement, not a missing
+  value. The largest file and the most text in chat can come from different
+  calls. Even for one call, subtracting the sizes can't tell you how much
+  text was omitted.
 - "What did each returned entry report?" Each entry stays with its call
   and has its own service, operation, HTTP status and duration when recorded.
   A completed call can include an error. Check the affected entry for its
@@ -348,10 +352,15 @@ still collects to narrow the results.
 
 - **Weekly trends.** Ask for call counts, failed calls, success rate or
   failure rate by tool, service, operation or chat history. Each rate uses
-  that group's own calls. A tool can handle a small share of all calls
-  and succeed on every one of its calls.
-  A week with no calls for that tool has a count of zero and no rate to plot.
-  If you change the grouping, name the measure you want to keep.
+  that group's calls that week. A week without calls has no rate.
+  For the overall success or failure rate, ask for a weekly breakdown
+  of up to 366 days per period, counting both dates. Counts and breakdowns
+  by group use calendar months after 182 days. Check the interval on each
+  chart. A Trends link with just the dates doesn't specify the breakdown.
+- **Daily counts and rates.** Ask "Was the busiest day also the least
+  successful?" Check which dates tie. A day's share of calls uses all calls
+  in the period. Its success rate uses just that day's calls. Ask for a
+  count chart to include days without calls. A rate chart skips those days.
 - **Paging.** Ask how often results pointed to another page. WIRE separates
   results with and without a next-page link from calls where it couldn't
   read the page information or had no result to check. The unreadable count
@@ -422,8 +431,10 @@ still collects to narrow the results.
   link to check the original chat and the prompt's date in WIRE's time zone.
   Only calls that started in that chat that day count. A session ID alone
   can't verify the chat, and the card time can't replace a missing prompt time.
-- **Comparisons.** With no calls on one side, compare counts only. That
-  side has no success rate, so there's no difference in percentage points.
+- **Comparisons.** Ask for the success or failure rate in each period.
+  Both use all calls in that period, including partial and unknown outcomes.
+  Don't subtract one rate from 100% to get the other. With no calls on one
+  side, compare counts only. There's no rate or percentage-point change.
   If both sides have measured rates but either has fewer than 5 calls,
   the difference describes those calls, not which side is more reliable.
 - **Timing.** Check how many calls had a recorded duration. **Slowest 5%**
@@ -462,16 +473,19 @@ instead of another copy.
 - It covers what held up, every kind of failure, when failures clustered and
   the weakest services. **The bad** shows each error whole, as WIRE recorded
   it, with its HTTP status and codes; a long one continues on the next card.
-- When no later call completed, the deck says whether the same tool and
-  operation ran again. WIRE can't tell whether a later call was a retry.
+- A later call to the same tool and operation doesn't prove anyone meant
+  to retry. A missing completion record doesn't prove the call failed.
 - When the period runs to today, today's bar is drawn open and marked as not
   over yet.
-- Decks cover all Work IQ services. If you name just one service, tool or
-  operation, the agent answers in chat instead. It also skips the file if
-  WIRE has no activity for the period.
+- The deck uses recorded activity across tools and services for the whole
+  period. The slides feature selected services. For just one tool, service
+  or operation, ask for a breakdown in chat instead. If WIRE has no activity
+  for the period, there's no deck to save.
 - If calls failed, ask for insights or recommendations to include **What
   you can do**, with a next step for each kind of failure.
 - The deck leaves out prompt text, chat names, models and request IDs.
+  Before sharing, review the recorded error messages for names, identifiers
+  or other sensitive details.
 - In the Copilot app the deck opens beside your chat in the WIRE panel. In the
   CLI, the answer gives where it was saved.
 - Asking for slides, a presentation or a PowerPoint gives the same HTML deck,
@@ -482,15 +496,15 @@ instead of another copy.
 <!-- skills-table:start (generated by scripts/build-plugin-skills-table.mjs) -->
 | Skill | For |
 | --- | --- |
-| `wire-analyze` | How much, which and how well, across many interactions |
+| `wire-analyze` | Call counts, outcomes and timing across interactions |
 | `wire-interaction` | What one interaction did, call by call |
 | `wire-diagnostic` | Why a call failed: the recorded reason and a next step |
-| `wire-trends` | How activity, failures or timing changed over days or weeks |
+| `wire-trends` | How activity, failures or timing changed by day, week or month |
 | `wire-compare` | Two periods, tools, services, sources or models side by side |
 | `wire-search` | Where a word or message appears in your saved activity |
 | `wire-reports` | A report draft in WIRE, or a report in the chat for filing bugs or evals |
-| `wire-collection` | Whether WIRE's data is current and complete |
-| `wire-visualize` | The chart in every answer with numbers |
+| `wire-collection` | Collection status, source availability and gaps in recorded history |
+| `wire-visualize` | Charts for counts, rates and comparisons in chat |
 | `wire-evals` | Suggested Work IQ eval cases from recurring failures, saved to a file when you ask |
 | `wire-findings-deck` | An HTML slide deck of your Work IQ findings: what held up, what failed, when and where |
 <!-- skills-table:end -->
