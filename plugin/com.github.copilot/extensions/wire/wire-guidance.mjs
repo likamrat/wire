@@ -859,7 +859,8 @@ function callContext(result, failed, shownIds) {
     const lines = failed.map(call => {
         const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
         const message = call.failure?.message ?? fact?.message;
-        const item = { ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes, requestId: call.failure?.requestId ?? fact?.requestId,
+        const item = { ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes,
+            requestId: call.failure?.requestId ?? (fact?.toolCallIds?.length === 1 ? fact.requestId : null),
             recorded: message ?? call.failure?.summary ?? missingText(call.failure?.messageStatus ?? fact?.messageStatus), kind: fact?.kind };
         const value = message ? `"${message}"` : item.recorded;
         const start = !call.ended && call.started && shownIds && shownIds.includes(`- ${call.tool}, ${call.started}: `) ? null : callTiming(call);
@@ -894,6 +895,34 @@ function cardDetails(input) {
 function elapsedLine(timing) {
     if (timing?.status === "measured") return `Prompt to final response: ${timing.durationMs.toLocaleString("en-US")} ms.`;
     return timing?.status === "error" ? "WIRE couldn't verify the time from prompt to final response." : "Time from prompt to final response: unavailable.";
+}
+const unkeptLine = input => input.unkeptClock === "only" ? "WIRE can't verify whether the computer's clock was accurate."
+    : input.unkeptClock === "also" ? "WIRE didn't record those settings or verify the computer's clock."
+    : "WIRE didn't record those settings.";
+function failureTiming(input, result) {
+    const calls = result.calls ?? [];
+    const selected = selectedFailureFor(input, result.interactionId, calls);
+    const failures = selected ? [selected.call].filter(Boolean) : calls.filter(call => call.outcome === "failure");
+    if (failures.length !== 1) return null;
+    const [call] = failures, offsets = call.promptOffsets;
+    const interval = !offsets ? "WIRE can't verify how far into the request the failed call ran"
+        : offsets.endMs === null ? `The failed call started ${offsets.startMs / 1000} s after the prompt; the end is unavailable`
+        : `The failed call started ${offsets.startMs / 1000} s and ended ${offsets.endMs / 1000} s after the prompt`;
+    const opening = `${interval}; the exact failure instant was not recorded.`;
+    const entries = returnedEntries(call);
+    const failureContext = [`${timeZoneName(result.timeZone)}:${offsets ? ` prompt recorded ${offsets.prompt}` : ""}`,
+        callContext(result, failures), entries?.messageKept && entries.text].filter(Boolean).join("\n");
+    return { opening, finding: opening, failureContext,
+        ...(input.idsAsked && { idLines: result.idLines }),
+        ...(input.chatErrorsAsked && { chatErrors: result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n") }),
+        ...(input.runAsked && { runLines: result.runLines, runEnding: result.runEnding }),
+        ...(input.workIqAsked && { workIq: result.workIq }),
+        ...(input.unkeptAsked && { unkept: unkeptLine(input) }),
+        ...(input.experimentAsked && { experimentLines: result.experimentLines }),
+        ...(input.reasoningAsked && { reasoningLine: REASONING_LINE, callLines: callSequence(failures, input.entriesAsked) }),
+        reply: "Give opening then failureContext in full, with the action and link. Include every requested detail and label identifiers as given. For support use the recorded call boundaries, time zone and Work IQ request ID, not the local link.",
+        present: ["Only the supplied offsets measure time from the linked prompt. A card label can omit seconds. Never infer an absent boundary from duration or the final reply. Keep returned entry status separate from the call's status.",
+            cardDetails(input), input.workIqAsked && WORKIQ_SETTINGS].filter(Boolean).join(" ") };
 }
 function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
     const dates = comparisonDates(a, b);
@@ -1427,9 +1456,7 @@ const guides = {
             : clock && `Card: ${clock}`;
         const failureContext = context && callContext(result, failed, input.workIqAsked && selected && !chatErrors && ids);
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
-        const unkept = input.unkeptClock === "only" ? "WIRE can't verify whether the computer's clock was accurate."
-            : input.unkeptClock === "also" ? "WIRE didn't record those settings or verify the computer's clock."
-            : "WIRE didn't record those settings.";
+        const unkept = unkeptLine(input);
         const settings = failureContext && [input.workIqAsked && result.workIq?.line, input.unkeptAsked && unkept].filter(Boolean).join("\n");
         if (settings && onlySettings && !(input.unkeptAsked && input.workIqAsked)) {
             const start = failed.length === 1 && failed[0].started;
@@ -2091,7 +2118,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? out.finding ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
-        wire_get_interaction: () => input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
+        wire_get_interaction: () => input.failureOffsetAsked && out.finding ? out.finding : input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
             : input.modelDetailsAsked || input.usageDetailsAsked || input.completionAsked ? NONE
             : out.finding && out.failureContext && (input.unkeptAsked || input.workIqAsked) ? out.finding
             : input.unkeptAsked || input.chatErrorsAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
@@ -3066,8 +3093,9 @@ export function guide(tool, input, result) {
         return { ...answer, parts: [{ line: answer.answerBlock }], answer: "Required: post the one entry in `parts` as its `line`, written whole, as the whole answer." };
     }
     if (responseType === "value" && result.sourceCoverage) return coverageAnswer(result);
+    const interval = responseType === "value" && tool === "wire_get_interaction" && input?.failureOffsetAsked && failureTiming(input, result);
     if (tool === "wire_compare" && result.a && result.b) result = namedComparison(result);
-    if (tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})
+    if (interval || tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})
         && !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && !["elapsedAsked", "timingAsked", "textSizeAsked", "entriesAsked",
             "requestContextAsked", "completionAsked", "replyAvailabilityAsked", "resultMetadataAsked", "modelDetailsAsked", "usageDetailsAsked",
             "effortAsked", "tokensAsked", "endingAsked"].includes(key))) {
@@ -3077,7 +3105,7 @@ export function guide(tool, input, result) {
             requestContext, replyAvailability, modelUsage, tokenLines, effortLines, effortCounts,
             ...(input.endingAsked && { runEnding: result.runEnding, runLines: endingWithCalls(result) }),
             ...(input.elapsedAsked && { responseTiming, opening: elapsedLine(responseTiming) }),
-            ...((input.entriesAsked || input.textSizeAsked || input.timingAsked || input.completionAsked || input.resultMetadataAsked
+            ...((input.entriesAsked || input.textSizeAsked || input.timingAsked || input.completionAsked || input.resultMetadataAsked || input.pageAsked
                 || input.modelDetailsAsked || input.usageDetailsAsked) && { calls: (result.calls ?? []).map(call => ({
                 tool: call.tool, started: call.started, ...(call.ended && { ended: call.ended }), outcome: call.outcome, durationMs: call.durationMs,
                 service: call.service, operation: call.operation, httpStatus: call.httpStatus,
@@ -3088,9 +3116,11 @@ export function guide(tool, input, result) {
                 resultMetadata: call.resultMetadata,
                 ...(input.entriesAsked && { returnedEntries: call.returnedEntries }),
                 ...(input.textSizeAsked && { returnedTextBytes: call.returnedTextBytes }),
-                ...((input.textSizeAsked || input.entriesAsked || input.timingAsked) && { copilotFacts: call.copilotFacts }),
+                ...(input.pageAsked && { fetchPattern: call.fetchPattern }),
+                ...((input.textSizeAsked || input.entriesAsked || input.timingAsked && !interval) && { copilotFacts: call.copilotFacts }),
             })) }),
-            reply: "Give all requested facts in the ordinary reply with the card link. Start with opening when present. Null means unavailable, never zero.", present: cardDetails(input) };
+            reply: "Give all requested facts in the ordinary reply with the card link. Start with opening when present. Null means unavailable, never zero.", present: cardDetails(input),
+            ...interval };
     }
     if (tool === "wire_get_interaction" && result.tokenLines && responseType === "value"
         && !Object.keys(input ?? {}).some(key => key !== "tokensAsked" && key.endsWith("Asked") && input[key])) {

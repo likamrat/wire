@@ -147,7 +147,12 @@ const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "wor
     resultMetadata: "resultMetadataAsked", completion: "completionAsked", replyAvailability: "replyAvailabilityAsked", modelDetails: "modelDetailsAsked",
     usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function calendarWeek(name, input, words, evidence) {
-    const read = readWords(name, input, words, evidence);
+    let read = readWords(name, input, words, evidence);
+    if (name === "wire_get_interaction" && /\b(?:fail\w*|errors?)\b/i.test(words)
+        && /\b(?:how (?:far|long)|seconds?|milliseconds?|minutes?|elapsed|time)\b[^?!.]*\b(?:into|after|since|from)\b[^?!.]*\b(?:request|prompt|message|interaction)\b/i.test(words)
+        && !/\bto (?:the |your |my )?final (?:answer|response|reply)\b/i.test(words)
+        && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
+        read = { ...read, failureOffsetAsked: true };
     if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
     const flags = DECLARED[name](new Set(input.asked), input, read);
     const kind = name === "wire_eval_patterns" && flags.retryAsked && !read.kind && !read.rateClasses ? { kind: "failed" } : {};
@@ -510,9 +515,12 @@ function returnedError(entry) {
     return result;
 }
 
+// Never turn a minute-only label or a local clock without a zone into a precise event.
+const eventTime = value => typeof value === "string" && /T\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+
 // WIRE keys each returned row by parent and filtered metadata offset, not by the optional, reusable source index.
 // Only read duration and path provenance from retained metadata. The path itself must be WIRE's normalized template.
-function interactionResults(scenario, activity, topics) {
+function interactionResults(scenario, activity, topics, promptVisible, local) {
     const byParent = Array.isArray(activity?.["reported-api"]) ? Map.groupBy(activity["reported-api"]
         .filter(entry => entry.scenarioId === scenario.scenarioId), entry => entry.parentCallId) : null;
     const callKey = call => call.toolCallId ? `call:${JSON.stringify([scenario.sourceSessionId, call.toolCallId])}`
@@ -525,6 +533,18 @@ function interactionResults(scenario, activity, topics) {
         const bytes = source?.returnedTextBytes;
         const returnedTextBytes = Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
         const details = { returnedTextBytes };
+        if (topics.failureOffsetAsked && row.outcome === "failure") {
+            const prompt = scenario.userPrompt, link = source?.promptLink;
+            // A nearby message or the card's fallback clock doesn't establish when this call's request started.
+            const linked = promptVisible && prompt?.sourceEventId && !prompt.capture?.conflict && prompt.capture?.reason !== "ambiguous-link"
+                && link?.version === 1 && link.promptEventId === prompt.sourceEventId && typeof link.requestEventId === "string" && link.requestEventId.trim()
+                && !source.delegation && source.agentMarkerEvidence !== "conflict" && row.toolCallId && source.startedAt === row.startedAt;
+            const at = linked ? eventTime(prompt.sourceTimestamp) : NaN;
+            const start = eventTime(row.startedAt), end = eventTime(source?.completedAt);
+            details.promptOffsets = start >= at ? { prompt: local(prompt.sourceTimestamp), startMs: start - at, endMs: end >= start ? end - at : null } : null;
+            if (!Number.isFinite(start)) details.started = null;
+            if (!Number.isFinite(end) || end < start) { details.completedAt = null; details.ended = null; }
+        }
         if (topics.completionAsked) details.completion = source ? {
             completedAt: Number.isFinite(Date.parse(source.completedAt)) ? source.completedAt : null,
             eventRecorded: Boolean(source.completionEventId),
@@ -1853,27 +1873,28 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
             data: await snapshotOf(session, { filters }) }));
     }
-    function calls(snapshot, scenario = null, topics = {}) {
+    function calls(snapshot, scenario = null, topics = {}, promptVisible = false) {
         const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
-        const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+        const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+            ...(topics.failureOffsetAsked && { year: "numeric", fractionalSecondDigits: 3 }) });
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
         const rows = snapshot.data.analytics?.calls ?? [];
         const names = snapshot.data.modelNames;
         const project = row => projectCall(row, evidence, snapshot.origin, local, names);
         if (!scenario) return rows.map(project);
-        const results = interactionResults(scenario, snapshot.data.requestActivity, topics);
+        const results = interactionResults(scenario, snapshot.data.requestActivity, topics, promptVisible, local);
         return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row),
             ...(topics.modelDetailsAsked && { responseModel: row.responseModel ? names?.[row.responseModel] || row.responseModel : null,
                 responseModelBasis: row.responseModelBasis ?? null }) }));
     }
     // The request line for one projected call, from its interaction and WIRE's own row for that call.
-    function requestFor(snapshot, call) {
+    function requestFor(snapshot, call, { excerpt = true, timed = true } = {}) {
         if (!call) return null;
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-        const timed = Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp));
-        return scenario ? requestOf(scenario, row, timed ? cardTime(snapshot, scenario, []).recorded : null, { names: snapshot.data.modelNames }) : null;
+        const when = timed && Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp)) ? cardTime(snapshot, scenario, []).recorded : null;
+        return scenario ? requestOf(scenario, row, when, { excerpt, names: snapshot.data.modelNames }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
     // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
@@ -2233,8 +2254,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const prior = previousOf ? before() : null;
             const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const id = scenario.scenarioId, own = calls(snapshot, scenario, input);
             const promptVisible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt);
+            const id = scenario.scenarioId, cardCalls = calls(snapshot, scenario, input, promptVisible);
+            // Project the same failed call into timings, identifiers and any additional requested call details.
+            const selected = input.failureOffsetAsked && selectedFailureFor(input, id, cardCalls);
+            const failures = input.failureOffsetAsked ? cardCalls.filter(call => call.outcome === "failure") : [];
+            const matched = selected ? selected.call : failures.length === 1 ? failures[0] : null;
+            const own = matched ? [matched] : cardCalls;
             // How the request ran and which agent ran (and who ended) each call, from WIRE's run reading; not kept when WIRE has none.
             const reading = scenario.runFactsReading ?? null;
             const { timeZone, locale } = snapshot.context;
@@ -2253,9 +2279,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const signalFor = call => call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details.";
             const sharedSignal = experimentAsked && own.length > 1 && own.every(call => signalFor(call) === signalFor(own[0]));
             const ids = await clientIdsOf(id);
-            const clock = promptVisible ? cardTime(snapshot, scenario, own, input.requestContextAsked) : { recordedAt: null, recorded: null };
+            const clock = promptVisible ? cardTime(snapshot, scenario, cardCalls, input.requestContextAsked) : { recordedAt: null, recorded: null };
             if (input.idsAsked && clock.requestContext)
                 clock.requestContext.chatDay = chatDayScope(scenario, ids?.sessionId, clock.requestContext, timeZone);
+            const requestCall = selected ? selected.call : own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id };
             return {
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
@@ -2269,8 +2296,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
                 promptAvailable: promptVisible && Boolean(scenario.userPrompt?.text),
-                request: promptVisible && !input.requestContextAsked
-                    ? requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }) : null,
+                request: promptVisible && (!input.requestContextAsked || input.failureOffsetAsked)
+                    ? requestFor(snapshot, requestCall, { excerpt: !input.requestContextAsked, timed: !input.failureOffsetAsked }) : null,
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),

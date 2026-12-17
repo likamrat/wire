@@ -27,6 +27,8 @@ A card without problems belongs to `wire-interaction`.
 
 If the failure only identifies a record and the user asks for a specific fact, give that fact and the matching evidence link instead of a diagnosis. Keep a returned entry's status separate from the call's own status. A fact about another call is not evidence of what caused this one.
 
+To place a failure within a request, use `wire_get_interaction` on that failure's interaction with `about: ["failure", "timing"]`. Give the linked prompt offsets when supplied, not the time to the final reply. For support, keep that call's recorded boundaries and time zone with its operation, error and Work IQ request ID. The local card link is for the reader.
+
 Read the `wire-facts` reference (`wire_reference`). To identify a request, lead with its `request` line. To explain one failure, lead with the tool, operation, status, code and recorded reason once. Give any later outcome and the next step, then the supporting request and link. Preserve the request line as given: a short excerpt of the prompt, who wrote it, the model, the chat and when. Don't turn an incident into a period comparison. `failureFacts` on the interaction already holds, per failure:
 
 - how many of the request's calls completed;

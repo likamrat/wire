@@ -310,7 +310,7 @@ export function createCompletionGuard() {
         words() { return question; },
         // The failure read selects the request. Its settings lookup still describes that failure, not the whole day.
         withFailureContext(toolName, input) {
-            if (toolName !== "wire_get_interaction" || !selectedFailure || !(input.workIqAsked || input.unkeptAsked) || input.previousOf) return input;
+            if (toolName !== "wire_get_interaction" || !selectedFailure || !(input.workIqAsked || input.unkeptAsked || input.failureOffsetAsked) || input.previousOf) return input;
             if (selectedFailure.interactionId === input.interactionId)
                 return { ...input, selectedFailureId: selectedFailure.toolCallId, failureMentioned: true };
             // Only the ordinary card read can resolve a bookmark, including one retained from before sign-in.
