@@ -69,13 +69,10 @@ test("the comparison and the tool change use the same two weeks, including the u
     assert.deepEqual(comparison.data.values.map(row => row.n), [7, 1, 2, 1]);
     assert.equal(comparison.semantic_types.n, "Count");
     assert.match(change.answer, /^Only one tool was comparable.*workiq-fetch.*down 50 percentage points.*100% \(1 of 1\).*50% \(1 of 2\)/);
-    assert.match(change.chart_spec.title, /workiq-fetch.*100%.*50%/);
+    assert.match(change.chart_spec.title, /workiq-fetch.*100% \(1 of 1\).*50% \(1 of 2\)/);
     assert.match(change.chart_spec.subtitle, /Dec 2 to Dec 8.*1 call.*Dec 9 to Dec 15 \(so far\).*2 calls/);
-    assert.equal(change.semantic_types.n, "Count");
-    assert.deepEqual(change.data.values.map(row => [row.k, row.series, row.n]), [
-        ["Dec 2 to Dec 8", "Succeeded", 1], ["Dec 2 to Dec 8", "Other outcomes", 0],
-        ["Dec 9 to Dec 15 (so far)", "Succeeded", 1], ["Dec 9 to Dec 15 (so far)", "Other outcomes", 1],
-    ]);
+    assert.equal(change.semantic_types.n, "Percentage");
+    assert.deepEqual(change.data.values, [{ k: "Dec 2 to Dec 8", n: 100 }, { k: "Dec 9 to Dec 15 (so far)", n: 50 }]);
     const movement = await toolResult("wire_compare", focus, () => evidence.compareScopes(focus));
     assert.match(movement.guided.closingSentence, /Only one tool.*down 50 percentage points.*too few calls/i);
     assert.doesNotMatch(movement.guided.answerBlock, /at least one period|groups/);
@@ -144,6 +141,24 @@ test("the same period comparison plots reliability as rates and call volume as c
     const quiet = await ask("Compare reliability.", { ...result, baseline: { ...result.baseline, totals: { calls: 0, succeeded: 0, failed: 0 } } });
     assert.equal(quiet.chart.semantic_types.n, "Count");
     assert.doesNotMatch(quiet.ready, /0 of 0|points higher|no change/);
+});
+
+test("a direct comparison of two scopes plots the asked rates, not the size of each scope", async () => {
+    const scope = { a: { ...baseline, label: "Desk", filters: { origins: ["app"] } },
+        b: { ...later, label: "Shell", filters: { origins: ["cli-windows"] } } };
+    const ask = words => {
+        const input = calendarWeek("wire_compare", scope, words, evidence);
+        return chartOf("wire_compare", input, () => evidence.compareScopes(input));
+    };
+    const rate = await ask("Compare their success rates.");
+    assert.equal(rate.semantic_types.n, "Percentage");
+    assert.deepEqual(rate.data.values, [{ k: "Desk", n: 87.5 }, { k: "Shell", n: 66.7 }]);
+    assert.match(rate.chart_spec.title, /Desk 87\.5% \(7 of 8\).*Shell 66\.7% \(2 of 3\)/);
+    assert.match(rate.chart_spec.subtitle, /Dec 9 to Dec 15 \(so far\)/);
+    assert.match(rate.answer, /Too little data to judge/);
+    const volume = await ask("Compare call volumes.");
+    assert.equal(volume.semantic_types.n, "Count");
+    assert.deepEqual(volume.data.values.map(row => row.n), [7, 1, 2, 1]);
 });
 
 test("a call summary names the tools, separates returned statuses and keeps the requested chat", async () => {
@@ -361,7 +376,7 @@ test("source coverage reconciles the previous groups against one dated call popu
         { ...dates, bucket: "day" }, { ...dates, filters: { tools: ["workiq-fetch"] } }])
         assert.deepEqual(resolve("wire_query", input), calendarWeek("wire_query", input, question, source));
     guard.userMessage({ content: "Compare success rates instead." });
-    assert.deepEqual(resolve("wire_compare", union), union);
+    assert.deepEqual(resolve("wire_compare", union), { ...union, successRateAsked: true }, "use the requested rates without carrying over source coverage");
     const subset = { ...sides, b: scope(["cli-windows"]) };
     const comparison2 = await source.compareScopes(subset);
     guard.toolResult(JSON.stringify(comparison2), "wire_compare");

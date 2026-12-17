@@ -879,14 +879,10 @@ function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
         : groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ") : none;
     const finding = [measured, warning].filter(Boolean).join("; ");
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
-    const title = one ? `Only comparable ${unit}: ${one.label}, ${gap} (${one.a.successPercent}% to ${one.b.successPercent}%)`
+    const title = one ? `Only comparable ${unit}: ${one.label}, ${gap} from ${rate(one.a)} to ${rate(one.b)}`
         : match ? `${rank.tied > 1 ? `${rank.tied} ${unit}s tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none;
     const subtitle = [reading, warning && sentenceCase(warning)].filter(Boolean).join(" ");
-    // One success in one call must not look like a large body of evidence. Other outcomes aren't necessarily failures.
-    const chart = one && warning ? groupedBlock([a, b].flatMap((side, i) => {
-        const { calls, succeeded } = i ? one.b : one.a;
-        return [{ k: dates(side), series: "Succeeded", n: succeeded }, { k: dates(side), series: "Other outcomes", n: calls - succeeded }];
-    }), "Count", "Work IQ tool calls", "Outcome", title, subtitle, "Period")
+    const chart = one ? successRateBlock([dates(a), dates(b)], [one.a.successPercent, one.b.successPercent], title, subtitle)
         : groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side), n: (i ? g.b : g.a).successPercent }))),
             "Percentage", "Success rate (%)", "Period", title, subtitle, sentenceCase(unit)) : null;
     return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${one || !groups.length || a.openDay || b.openDay ? reading : scope}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
@@ -2120,6 +2116,8 @@ const charts = {
     },
     wire_compare(input, result) {
         if (!result.a?.totals || !result.b?.totals) return null;
+        if (input.successRateAsked && result.a.totals.calls && result.b.totals.calls)
+            return `${REQUIRED} Bar Chart of the two sides' success rates on a 0–100 percentage scale, side a first. Keep each rate's count and base in the title.`;
         return `${REQUIRED} Stacked Bar Chart: x = each side's label, side a on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
             + "Give each side's success rate and the difference in percentage points in the title or bullets. When the question is about time, use a Grouped Bar Chart of each side's durationMs median and p95 in seconds (divided by 1,000, one decimal; value axis \"Seconds\") instead, and write times as each side's `durations` (\"11.6 s\"), never raw milliseconds. "
             + valueLabels(2) + readable(result, { category: "Compared", measure: "Work IQ tool calls" });
@@ -2196,6 +2194,10 @@ function groupedBlock(rows, type, measure, group, title, subtitle, category = "G
         chart_spec: { chartType: "Grouped Bar Chart", title, subtitle, encodings: {
             x: { field: "k", sortBy: JSON.stringify([...new Set(rows.map(row => row.k))]) }, y: { field: "n" }, group: { field: "series" } } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
+}
+function successRateBlock(names, rates, title, subtitle, category = "Period") {
+    return block({ rows: names.map((k, i) => ({ k, n: rates[i] })), category, measure: "Success rate (%)", order: names,
+        type: "Percentage", stacked: false, title, subtitle });
 }
 function block({ rows, category, measure, title, subtitle, order, horizontal = false, stacked = true, type = "Count" }) {
     const zone = { semanticType: "Status", sortOrder: Object.keys(OUTCOME_COLORS), colors: OUTCOME_COLORS };
@@ -2521,9 +2523,7 @@ const chartBlocks = {
         const title = empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
             `Success rate: ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls}) earlier, ${y}% (${later.totals.succeeded} of ${later.totals.calls}) later${change}`;
         if (input.successRateAsked && empty < 0 && Number.isFinite(x) && Number.isFinite(y))
-            return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Period", measure: "Success rate (%)",
-                order: names, type: "Percentage", stacked: false, title,
-                subtitle: `Work IQ tool call success rate${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
+            return successRateBlock(names, [x, y], title, `Work IQ tool call success rate${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}`);
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
             title,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
@@ -2533,13 +2533,12 @@ const chartBlocks = {
         const dates = comparisonDates(a, b);
         const period = dates(a) === dates(b) ? dates(a) : `${dates(a)} against ${dates(b)}`;
         const names = [a.label, b.label], [x, y] = [a, b].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
-        if (a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length)
-            return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Prompt author", measure: "Success rate (%)", order: names,
-                stacked: false, type: "Percentage", title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
-                subtitle: `Work IQ call success rates, ${period}, ${timeZoneName(a.period.timeZone)}` });
+        const authors = a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length;
+        const title = `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`;
+        if (authors || input.successRateAsked)
+            return successRateBlock(names, [x, y], title, `Work IQ call success rates, ${period}, ${timeZoneName(a.period.timeZone)}`, authors ? "Prompt author" : "Compared");
         return block({ rows: [...outcomeRows(names[0], a.totals), ...outcomeRows(names[1], b.totals)], category: "Compared", measure: "Work IQ tool calls", order: names,
-            horizontal: names.some(name => name.length > 12),
-            title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
+            horizontal: names.some(name => name.length > 12), title,
             subtitle: `Work IQ tool calls, ${period}, ${timeZoneName(a.period.timeZone)}` });
     },
     wire_query(input, result) {

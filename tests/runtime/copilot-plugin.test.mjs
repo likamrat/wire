@@ -6225,7 +6225,7 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         assert.deepEqual([largestRise.points, largestRise.tied, largestRise.groups.map(item => item.label)], [16.7, 2, ["r", "s"]], "a true tie on exact counts, both named");
         assert.ok(!JSON.stringify(result).includes("everyGroup"), "every group stays out of what's sent");
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { toolResult, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const focus = calendarWeek("wire_compare", { groupBy: "tool" }, "Rank tools by their largest decline in success.");
         const ranked = (await toolResult("wire_compare", focus, () => result)).guided;
         assert.ok(ranked.answerBlock.startsWith(largestDecline.groups[0].line));
@@ -6251,6 +6251,23 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         const chart = JSON.parse(multiple.guided.chartBlock.split("\n")[1]);
         assert.equal(chart.semantic_types.n, "Percentage");
         assert.deepEqual(chart.data.values.map(row => row.n), [85, 60]);
+        sides["2026-12-01"] = [group("read", 1, 1), group("only-before", 8, 7)];
+        sides["2026-12-08"] = [group("read", 19, 17), group("only-after", 12, 12)];
+        const follow = calendarWeek("wire_compare", { groupBy: "tool", asked: ["largestDecline"],
+            a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-15" } }, "Which tool got worse the most?");
+        const measured = await evidence.compareScopes(follow);
+        measured.a.unreadChats = "One chat was only partly read.";
+        const reply = await toolResult("wire_compare", follow, () => measured);
+        const ready = reply.textResultForLlm.split(DATA_MARK)[0].split("```chart\n");
+        assert.equal(ready.length, 2);
+        assert.match(ready[0], /Only one tool was comparable.*read.*down 10\.5 percentage points.*100% \(1 of 1\).*89\.5% \(17 of 19\).*too few calls to judge reliability.*Dec 1 to Dec 7: 1 call/);
+        const plot = JSON.parse(ready[1].split("\n```")[0]);
+        assert.equal(plot.semantic_types.n, "Percentage");
+        assert.deepEqual(plot.data.values, [{ k: "Dec 1 to Dec 7", n: 100 }, { k: "Dec 8 to Dec 15 (so far)", n: 89.5 }]);
+        assert.match(plot.chart_spec.title, /100% \(1 of 1\).*89\.5% \(17 of 19\)/);
+        assert.match(plot.chart_spec.subtitle, /too few calls to judge reliability.*Dec 1 to Dec 7: 1 call/i);
+        assert.match(ready[1], /Dec 1 to Dec 7: One chat was only partly read/);
+        assert.match(reply.guided.closingSentence, /down 10\.5 percentage points.*too few calls/);
         complete = false;
         assert.equal((await evidence.compareScopes({ a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" } })).groupChange.status, "unavailable", "no claim from the listed ten alone");
     } finally { await server.close(); }
