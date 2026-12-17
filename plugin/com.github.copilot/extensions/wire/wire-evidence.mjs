@@ -82,6 +82,7 @@ const PERIOD_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends",
 const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 // A question about how long calls take: its answer gives times only, never a failure list it didn't ask for.
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
+const CALL_COUNTS = /\b(?:calls|call[ -]counts?)\b/i;
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
 const MEASURES = /\b(?:rates?|percent(?:age)?s?|shares?|proportions?|how (?:many|often|frequently)|counts?|charts?|plots?|graphs?|compar\w*|versus|vs)\b/i;
@@ -403,7 +404,7 @@ function readWords(name, input, words, evidence) {
         input = rest;
     }
     // Calls per period asked for (not how they went): charted as each period's calls.
-    if (["wire_trends", "wire_query"].includes(name) && /\bcalls\b/i.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
+    if (["wire_trends", "wire_query"].includes(name) && CALL_COUNTS.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
         && !/\b(success|succeed\w*|rates?|fail\w*|errors?|problems?|went|go)\b/i.test(words ?? "")) input = { ...input, countsAsked: true };
     // Failures over time asked for (not successes): a trend by result is read and charted as each period's failure rate.
     // Asked how many (a count, not a rate): each period's calls by result, counted, with the failed ones named.
@@ -413,7 +414,7 @@ function readWords(name, input, words, evidence) {
         && /\b(?:least successful|(?:lowest|worst) success rates?)\b/i.test(words)) {
         // A comparison in another clause doesn't turn a daily count request into a rate chart.
         const dailyCounts = words.split(/[.?!;]/).some(part => /\b(?:daily|(?:by|per|each|every) day|day by day)\b/i.test(part)
-            && /\b(?:call counts?|calls)\b/i.test(part)
+            && CALL_COUNTS.test(part)
             && !/\b(?:rates?|success\w*|succeed\w*)\b/i.test(part));
         input = { ...input, compareVolumeSuccess: true, ...(dailyCounts && { countsAsked: true }) };
     }

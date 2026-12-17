@@ -1719,11 +1719,13 @@ test("one active day gets rates over all its calls, never within outcome groups"
         assert.doesNotMatch(ready, /0 of 0/);
     }
     for (const fields of [{}, { asked: ["counts"] }]) {
-        const counts = await read(fields, "How many Work IQ calls did I make each day?");
-        for (const line of [counts.ready, counts.closing, counts.chart.chart_spec.title])
-            assert.match(line, /^5 Work IQ tool calls.*Dec 11/);
-        assert.match(counts.ready, /Dec 11: 5 Work IQ tool calls, 40% \(2 of 5\) succeeded/);
-        assert.doesNotMatch(counts.ready, /0 of 0/);
+        for (const words of ["How many Work IQ calls did I make each day?", "Daily call counts"]) {
+            const { ready, closing, chart } = await read(fields, words);
+            for (const line of [ready.split("\n")[0], closing, chart.chart_spec.title])
+                assert.match(line, /^5 Work IQ tool calls.*Dec 11/);
+            assert.match(ready, /Dec 11: 5 Work IQ tool calls, 40% \(2 of 5\) succeeded/);
+            assert.doesNotMatch(ready, /0 of 0/);
+        }
         const mixed = await read(fields, "Was my busiest day the one with the lowest success rate?");
         for (const line of [mixed.ready, mixed.closing])
             assert.match(line, /Dec 11.*only day.*40% \(2 of 5\) succeeded/i);
@@ -1775,6 +1777,11 @@ test("daily call volume and the lowest success rate compare all active dates, in
         return { ready, chart, close: packet.guided.closingSentence };
     };
     const dates = [[3, 3], [0, 0], [6, 2], [4, 3]];
+    const compact = await read(dates, undefined, "Call count per day");
+    const declared = await read(dates, ["counts"], "Daily Work IQ calls");
+    assert.deepEqual(compact.chart, declared.chart);
+    assert.equal(compact.close, declared.close);
+    assert.match(compact.ready, /Dec 10: no Work IQ tool calls.*Dec 11: 6 Work IQ tool calls/s);
     const compare = "Was the busiest day also the least successful?";
     for (const asked of [["counts"], undefined, []]) {
         const counts = await read(dates, asked, `Chart my daily call counts. ${compare}`, { origins: ["app"], tool: "workiq-fetch" });
