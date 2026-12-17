@@ -300,6 +300,11 @@ uses only that request's counts. See [How to read token numbers](user-guide.md#h
 
 With the interaction open, you can also ask:
 
+- "Who sent this prompt and when? Give me the session and request IDs."
+  Look for the recorded sender and prompt time for that interaction.
+  The Copilot session ID identifies the chat. The model request ID
+  identifies the model request that started a call. Work IQ may also
+  record its own request ID for the call.
 - "What was the prompt size and when was it recorded?" WIRE measures
   characters and bytes. For a partial prompt, the figures are minimums.
   The card may show the first timed call or when WIRE saved the
@@ -404,6 +409,11 @@ still collects to narrow the results.
   time is the interaction's, not necessarily the quoted message's. "…"
   marks shortened quotes. If some items couldn't be searched, the count
   covers only the items WIRE could read.
+  For an interaction match, ask "How many Work IQ calls failed in that
+  chat on the day of that prompt?" WIRE uses the match's **Open in WIRE**
+  link to check the original chat and the prompt's date in WIRE's time zone.
+  Only calls that started in that chat that day count. A session ID alone
+  can't verify the chat, and the card time can't replace a missing prompt time.
 - **Comparisons.** With no calls on one side, compare counts only. That
   side has no success rate, so there's no difference in percentage points.
   If both sides have measured rates but either has fewer than 5 calls,
