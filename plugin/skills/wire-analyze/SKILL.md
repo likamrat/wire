@@ -36,6 +36,8 @@ Comparing values inside one period ("Mail vs Calendar"): group by `workload` in 
 
 **Measurement coverage:** Use `file` for how many saved results had a recorded size. The base is confirmed saved results, not all calls. For amounts, report the full file size and the text left in chat separately, each with its own measured count. Zero bytes is a measurement, not a missing size. Use `experiment` for signal coverage. The three signal states use calls with kept details; calls without kept details are separate. A signal isn't proof of participation. Keep the supplied chart with its own base.
 
+File and chat summaries don't pair measurements by call. Even when both sizes are known, the chat text isn't necessarily part of the saved result, so subtraction can't measure omitted text. A call can lack either measurement.
+
 **Paging or fetching again over a period:** whether the agent paged through results or fetched the same thing again, whether a result saved to a file was fetched again, or whether Copilot trimmed the chat history before a call fetched again, is one `wire_query` for that period; answer from its `fetchPatterns`, never `wire_search`, and never say WIRE doesn't record it unless the result has no `fetchPatterns`.
 
 - `repeats`: calls that asked for an operation an earlier call in the same request already fetched. Each is `nextPage` (paging: the earlier result pointed to another page and this call asked for it), `fetchedAgain` (the same operation again, not a next page) or `unclear` (WIRE can't tell, because the earlier call's page information wasn't available). Unclear is too little evidence, never a loop and never paging.

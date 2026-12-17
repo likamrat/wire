@@ -5955,13 +5955,13 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const { toolResult, ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const period = { from: "2026-02-03", to: "2026-02-11", timeZone: "UTC" };
-    const facts = bytes => summarizeCopilotFacts(bytes.map((originalBytes, index) => ({
+    const facts = (bytes, chat = []) => summarizeCopilotFacts(bytes.map((originalBytes, index) => ({
         toolCallId: `c${index}`, sourceSessionId: "session", scenarioId: "card", tool: index ? "list" : "read", outcome: "success",
         copilotFacts: { kept: true, recorded: true, savedToFile: originalBytes !== false, originalBytes,
-            largeResultLimitBytes: 30000, inChatBytes: 0, contextTokens: 7, contextTokenLimit: 10 },
+            largeResultLimitBytes: 30000, inChatBytes: index in chat ? chat[index] : 0, contextTokens: 7, contextTokenLimit: 10 },
     })));
     const answer = async (copilotFacts, asked, words = "How many saved results had a measured file size?") => {
-        const input = calendarWeek("wire_query", { ...period, asked }, words);
+        const input = calendarWeek("wire_query", { ...period, groupBy: "tool", asked }, words);
         const result = await toolResult("wire_query", input, () => ({ period, copilotFacts, wireUrl: "http://wire.invalid/analyze?from=2026-02-03&to=2026-02-11" }));
         assert.equal(result.resultType, "success");
         assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
@@ -5990,6 +5990,58 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
     assert.match(wider.ready, /50% \(1 of 2\).*median 0 bytes.*How full the chat was/is);
     const sizes = facts([0, 700, 2048, null]);
     sizes.savedToFile.inChat = { median: "61 bytes", largest: "802 bytes", withSize: { count: 3, of: 4 } };
+    const distinct = facts([310, 902, 503], [213, null, 32]);
+    const uneven = facts([0, 902, null, 503, false], [213, null, 61, null, 0]);
+    for (const asked of [undefined, ["file", "breakdown"]]) {
+        const joint = await answer(uneven, asked, "Show saved results by tool. Can subtracting the text in chat from the full file measure omitted text?");
+        assert.equal(joint.chart.field_display_names.k, "Tool");
+        assert.deepEqual(joint.chart.data.values, [{ k: "list", n: 3 }, { k: "read", n: 1 }]);
+        assert.match(joint.ready, /902 bytes.*75% \(3 of 4\).*213 bytes.*50% \(2 of 4\).*different calls/is);
+        assert.match(joint.close, /can't.*omitted/i);
+    }
+    for (const asked of [undefined, ["file"]]) {
+        const combined = await answer(uneven, asked, "Report the number of saved results with measured file sizes. Compare the maximum saved file and maximum text in the conversation.");
+        assert.equal(combined.chart.field_display_names.k, "File size");
+        assert.deepEqual(combined.chart.data.values.map(row => row.n), [3, 1]);
+        assert.match(combined.ready, /902 bytes.*213 bytes.*different calls/is);
+        assert.match(combined.close, /75% \(3 of 4\)/);
+    }
+    const declaredTools = await answer(uneven, ["file", "breakdown"], "How many saved results had a measured file size? Can I subtract the text in chat from the saved file?");
+    assert.equal(declaredTools.chart.field_display_names.k, "Tool");
+    assert.match(declaredTools.ready, /75% \(3 of 4\).*different calls.*can't.*omitted/is);
+    assert.equal(declaredTools.ready.split("different calls").length, 2);
+    for (const asked of [undefined, ["file"], ["file", "limits"]]) {
+        for (const words of ["Can I subtract the maximum amount in the conversation from the maximum saved file to measure omitted text?",
+            "How much text was omitted from chat for results stored in files?"]) {
+            const report = await answer(distinct, asked, words);
+            assert.match(report.ready.split("\n")[0], /can't.*omitted/i);
+            assert.match(report.close, /can't.*omitted/i);
+            assert.match(report.ready, /largest 902 bytes.*100% \(3 of 3\).*largest 213 bytes.*66\.7% \(2 of 3\)/is);
+            assert.match(report.ready, /different calls.*chat text.*part of.*file/is);
+            assert.match(report.ready, /either measurement.*missing/i);
+            assert.doesNotMatch(report.ready, /689 bytes|by tool|How full the chat was|Examples of calls/i);
+            assert.deepEqual(report.chart.data.values.map(row => row.n), [3, 2]);
+            assert.match(report.chart.chart_spec.subtitle, /saved results.*separately/i);
+            assert.equal(report.ready.includes("Large-result limit"), Boolean(asked?.includes("limits")));
+        }
+        const full = await answer(facts([310, 902], [213, 32]), asked, "Compare the largest saved file with the most text left in chat.");
+        assert.match(full.close, /different calls/i);
+        assert.deepEqual(full.chart.data.values.map(row => row.n), [2, 2]);
+        assert.doesNotMatch(full.ready, /saved to a file instead|by tool|examples of calls/i);
+        const single = await answer(facts([902], [213]), asked, "How much text was omitted from chat for the saved file?");
+        assert.match(single.close, /can't.*omitted/i);
+        assert.doesNotMatch(single.ready, /different calls|689 bytes/);
+        const absent = await answer({ ...distinct, savedToFile: undefined }, asked, "What did the saved file omit from chat?");
+        assert.match(absent.close, /can't verify/i);
+        assert.equal(absent.chart, null);
+        const unknown = await answer(facts([0, 902], [null, null]), asked, "Can I subtract the measured sizes in the file and chat?");
+        assert.deepEqual(unknown.chart.data.values.map(row => row.n), [2, 0]);
+        assert.match(unknown.ready, /smallest 0 bytes.*chat is unavailable/is);
+        assert.doesNotMatch(unknown.ready, /different calls|median 0 bytes.*chat.*median 0 bytes/is);
+        const old = await answer({ ...distinct, savedToFile: { ...distinct.savedToFile, inChat: undefined } }, asked, "How much text was omitted from chat for the saved files?");
+        assert.equal(old.chart, null);
+        assert.match(old.ready, /largest 902 bytes.*chat is unavailable/is);
+    }
     for (const asked of [undefined, ["file"]]) {
         for (const [words, expected] of [
             ["How many bytes were the saved results?", /median 700 bytes.*largest 2 KB/i],

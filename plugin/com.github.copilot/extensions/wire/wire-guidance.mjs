@@ -717,26 +717,46 @@ function copilotAnswer(input, result) {
         sizeFinding = "WIRE can't verify the number of saved results or how many had a recorded size.";
         parts.push(sizeFinding);
     } else if (sizesAsked) {
-        // An explicit null means no saved result had an original size. Older packets can lack this measure altogether.
-        const measured = sf?.sizes === null ? 0 : sf?.sizes?.withSize?.count;
-        if (!sf.count) sizeFinding = "No saved results were confirmed, so there's no file-size measurement rate.";
-        else if (sizeCoverage && (!Number.isSafeInteger(measured) || measured < 0 || measured > sf.count || sf.sizes && sf.sizes.withSize?.of !== sf.count))
+        // Explicit null means no measurements. An older packet can omit either measure altogether.
+        const measuredCount = sizes => {
+            if (sizes === null) return 0;
+            const share = sizes?.withSize;
+            return share?.of === sf.count && Number.isSafeInteger(share.count) && share.count >= 0 && share.count <= sf.count ? share.count : null;
+        };
+        const measured = measuredCount(sf.sizes), inChat = measuredCount(sf.inChat);
+        const both = input.fileSizeAsked && input.chatSizeAsked;
+        const independent = sf.count > 1 && measured && inChat && "The file and chat measurements can come from different calls.";
+        const omitted = input.omittedTextAsked && "Subtracting the size of the text in chat from the file size can't tell you how much was omitted from one result.";
+        if (!sf.count) sizeFinding = "No saved results were confirmed, so there are no saved-result sizes to compare.";
+        else if (sizeCoverage && measured === null)
             sizeFinding = "The number of saved results with a recorded file size is unavailable.";
         else if (sizeCoverage) {
             const share = amount({ count: measured, of: sf.count });
             sizeFinding = `${share} of confirmed saved results had a recorded file size; ${measured === sf.count ? "the counts match here, but saving alone doesn't guarantee a measurement" : "the counts differ"}.`;
-            countsChart([{ k: "Size recorded", n: measured }, { k: "Size not recorded", n: sf.count - measured }],
+            if (!input.fileToolsAsked) countsChart([{ k: "Size recorded", n: measured }, { k: "Size not recorded", n: sf.count - measured }],
                 "File size", "Saved results", `${share} of saved results had a recorded size`, "Confirmed saved results");
+        } else if (both) {
+            if (omitted) sizeFinding = omitted;
+            else if (input.compareExtrema && independent) sizeFinding = independent;
+            if (!input.fileToolsAsked && sf.count > 1 && measured !== null && inChat !== null)
+                countsChart([{ k: "File size measured", n: measured }, { k: "Chat text measured", n: inChat }],
+                    "Measurement", "Saved results", `File size measured: ${amount({ count: measured, of: sf.count })}; chat text measured: ${amount({ count: inChat, of: sf.count })}`,
+                    "Confirmed saved results counted separately for each measurement, not paired by call");
         }
         const lines = [sizeFinding, sf.count && input.fileSizeAsked && (fileSizes ? `Saved file sizes: ${fileSizes}` : "Saved file sizes are unavailable."),
             sf.count && input.chatSizeAsked && (chatSizes ? `Text left in the chat: ${chatSizes}` : "The size of the text left in the chat is unavailable.")].filter(Boolean);
         sizeFinding = lines[0];
         parts.push(...lines);
-        if (sf.count && input.fileSizeAsked && input.chatSizeAsked) {
-            parts.push("The amount of text in chat doesn't determine the file size, even when the chat text is empty."
+        if (sf.count && both) {
+            if (input.omittedTextAsked || input.compareExtrema) parts.push([
+                independent, omitted,
+                "Even for one call, the chat text isn't necessarily part of the file. Either measurement can be missing for a particular call.",
+            ].filter(line => line && line !== sizeFinding).join(" "));
+            else parts.push("The amount of text in chat doesn't determine the file size, even when the chat text is empty."
                 + (sf.count > 1 ? " These summaries don't show which measurements belong to the same result." : ""));
         }
-    } else if (asked.has("file") && sf?.count && sf.byTool?.length > 1 && sf.byTool.every(item => Number.isSafeInteger(item.count))) {
+    }
+    if (asked.has("file") && (!sizesAsked || input.fileToolsAsked) && f.kept.count && sf?.count && sf.byTool?.length > 1 && sf.byTool.every(item => Number.isSafeInteger(item.count))) {
         countsChart(sf.byTool.map(item => ({ k: item.tool, n: item.count })), "Tool", "Results saved to a file",
             `${sentenceCase(fileShare)} had results saved to a file`, "Saved results by tool");
     }
@@ -748,7 +768,7 @@ function copilotAnswer(input, result) {
         lim?.recorded?.of && `Copilot recorded at least one limit for ${amount(lim.recorded)} of the calls with its details.`].filter(Boolean).join("\n"));
     const fileMeaning = sizeFinding || asked.has("limits") && lim?.largeResult?.length ? null : sf?.meaning;
     if (asked.has("file") && f.kept.count && sf?.count && fileMeaning && !yes) parts.push(fileMeaning);
-    if (asked.has("file") && f.kept.count && sf && (!sizesAsked || input.fileDetailsAsked || input.breakdownOnly)) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
+    if (asked.has("file") && f.kept.count && sf && (!sizesAsked || input.fileDetailsAsked)) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${pct(item.count, sf.count)}% (${item.count} of ${sf.count})`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
         !sizesAsked && (fileSizes ? `Sizes: ${fileSizes}`
             : sf.sizes === null && "File sizes were not recorded."),
