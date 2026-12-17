@@ -564,6 +564,22 @@ test("each failed call has its own next outcome within the visible period, even 
     assert.deepEqual(chart(partial).data.values.map(item => item.n), [50, 50]);
     assert.match(chart(partial).chart_spec.subtitle, /operation.*missing.*50% \(1 of 2\)/i);
     assert.doesNotMatch(partial.chartBlock, /visible starts|incomplete evidence/i);
+    const incomplete = [row("x", 1, "failure", null), row("u", 2, "failure", "/other", { scenarioId: "b" }), row("v", 3, "success", "/other", { scenarioId: "b" })];
+    for (const withRetry of [false, true]) {
+        const words = `Which failures did I follow up on${withRetry ? ", and how often did the same call run again" : ""}?`;
+        const follow = await read(incomplete, calendarWeek("wire_eval_patterns", { days: 30, asked: withRetry ? ["followUp", "retry"] : ["followUp"] }, words));
+        assert.match(follow.repeatLimit, /missing the operation name/);
+        const plot = chart(follow);
+        assert.deepEqual(plot.data.values.map(item => item.n), [0, 0, 50, 50]);
+        assert.equal(plot.chart_spec.subtitle.includes(follow.repeatLimit), withRetry);
+        assert.equal(follow.opening.includes(follow.repeatLimit), !withRetry);
+        assert.match(follow.opening, /^You wrote again in 0% \(0 of 2 interactions\)/);
+        if (withRetry) {
+            const noMatch = await read(incomplete.slice(0, 2), calendarWeek("wire_eval_patterns", { days: 30, asked: ["followUp", "retry"] }, words));
+            assert.ok(!noMatch.chartBlock);
+            assert.match(noMatch.opening, /can't tell whether the same operation ran again/);
+        }
+    }
     const timedGap = await read([row("x", null, "failure"), row("u", 2, "failure", "/other"), row("v", 3, "success", "/other")]);
     assert.doesNotMatch(chart(timedGap).chart_spec.subtitle, /operation.*missing/i);
     assert.match(chart(timedGap).chart_spec.subtitle, /unknown.*50% \(1 of 2\)/i);

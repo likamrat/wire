@@ -1602,8 +1602,7 @@ const guides = {
                 !input.kind && result.calls && result.classes?.failed && share("Recorded failures", result.classes.failed.calls),
                 "A later message doesn't prove a bad answer."].filter(Boolean).join(" ") }),
             ...(followUp && !input.qualityAsked && { opening: [followUp, `${chartRange(result)}, ${timeZoneName(period.timeZone)}.`,
-                after.sameCallCompletedLater && `WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.`,
-                result.repeatLimit].filter(Boolean).join(" ") }),
+                after.sameCallCompletedLater && `WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.`].filter(Boolean).join(" ") }),
             ...(kindLines && { kindLines }),
             reading: { interpretation: `${scope ?? (input.kind && kinds.length ? `Work IQ calls: ${kinds.map(item => item.label).join(", ")}` : "Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns")}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
                 // A question already scoped to one kind of problem (timeouts) has no broader reading; one scoped to a tool keeps that tool.
@@ -2345,7 +2344,7 @@ function afterBlock(input, result) {
         chart_spec: { chartType: "Bar Chart",
             title: input.followUpAsked ? `${wrote.k}: ${wrote.n}% (${wrote.count} of ${wrote.of} ${unit})`
                 : `${result.confirmedAfter ? "Confirmed later calls" : "Called again"}: ${again.n}% (${again.count} of ${again.of} ${unit})${wrote ? `; you wrote again in the same request in ${wrote.n}% (${wrote.count} of ${wrote.of})` : ""}`,
-            subtitle: `Later activity as shares of ${unit}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit && (!input.followUpAsked || input.qualityAsked) ? `. ${result.repeatLimit}` : ""}`,
+            subtitle: `Later activity as shares of ${unit}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}${result.repeatLimit && (!input.followUpAsked || input.retryAsked || input.qualityAsked) ? `. ${result.repeatLimit}` : ""}`,
             encodings: { y: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
@@ -2967,6 +2966,8 @@ export function guide(tool, input, result) {
     const modelLines = models && models.map(m => `- ${m.label}: ${pct(m.count, result.totals.failed)}% (${m.count} of ${result.totals.failed}) of the failed calls`).join("\n");
     // What happened after a problem, as shares of the interactions that had one, ready for a question about requests asked or called again.
     const askedAgainBlock = responseType === "value" && tool === "wire_eval_patterns" && !result.details && asked === undefined ? afterBlock(input ?? {}, result) : null;
+    if (tool === "wire_eval_patterns" && input?.followUpAsked && !input.qualityAsked && !result.details && extra.opening && result.repeatLimit && (!input.retryAsked || !chartBlock))
+        extra.opening += ` ${result.repeatLimit}`;
     // A failures answer opens with the failure rate, percentage first, never a bare count of failed calls.
     if (tool === "wire_find_failures" && say?.phrases && result.totals?.calls) say.phrases.failed = `${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls} ${unitOf(result)}) failed`;
     // Each group's share of the whole, ready to quote, when the groups are parts of it (the donut's condition).
