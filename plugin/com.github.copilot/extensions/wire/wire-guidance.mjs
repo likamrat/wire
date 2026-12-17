@@ -2657,28 +2657,24 @@ const VARIANTS = {
 const RETRY = "Ask again in the original Copilot chat";
 const SUPPORT_DETAILS = "the available details (tool, operation, time and error)";
 const CONTACT = `Contact support with ${SUPPORT_DETAILS}.`;
-export function kindStep(item, retry = "Ask Copilot again") {
+export function kindStep(item, retry = "Ask Copilot again", compact = false) {
+    const details = compact ? "the tool, operation, time and error" : SUPPORT_DETAILS;
     if (directSupport(item)) return CONTACT;
-    if (/contact support/i.test(item.recorded ?? "")) return `${retry}; if it fails again, contact support with ${SUPPORT_DETAILS}.`;
+    if (/contact support/i.test(item.recorded ?? "")) return `${retry}; if it fails again, contact support with ${details}.`;
     switch (item.kind) {
         case "delivery": return `${retry}; if it keeps failing, reconnect Work IQ in Copilot.`;
-        case "service": return `${retry}; if it fails again, report ${SUPPORT_DETAILS}.`;
+        case "service": return `${retry}; if it fails again, report ${details}.`;
         case "timeout": return `${retry} later, or ask smaller questions.`;
-        case "access": return `Check that you can open the item yourself; if you should have access, report ${SUPPORT_DETAILS}.`;
-        case "sign-in": return `Sign in to Work IQ again in Copilot, then ${retry.replace(/^Ask /, "ask ")}.`;
+        case "access": return `${compact ? "Check your access" : "Check that you can open the item yourself"}; if you should have access, report ${details}.`;
+        case "sign-in": return `Sign in to Work IQ again in Copilot, then ${retry.replace(/^(Ask|Retry) /, word => word.toLowerCase())}.`;
         case "invalid": return `The service didn't accept the request Work IQ sent. Report ${SUPPORT_DETAILS}.`;
-        default: return `${retry}; if it keeps failing, report ${SUPPORT_DETAILS}.`;
+        default: return `${retry}; if it keeps failing, report ${details}.`;
     }
 }
 // Don't add a retry prerequisite when the message asks the person to contact support directly.
 const directSupport = item => /contact support/i.test(item.recorded ?? "") && !/\b(persists?|continues?|recurs?|again)\b/i.test(item.recorded);
 const stepFor = item => kindStep(item, RETRY) + supportIds(item);
-const briefStep = item => {
-    if (directSupport(item)) return CONTACT;
-    if (/contact support/i.test(item.recorded ?? "")) return `If it persists, contact support with ${SUPPORT_DETAILS}.`;
-    return ({ access: "Check your access.", "sign-in": "Sign in again.", invalid: `Report ${SUPPORT_DETAILS}.`,
-        timeout: "Narrow the question in that Copilot chat." })[item.kind] ?? "Retry in that Copilot chat.";
-};
+const briefStep = item => kindStep(item, "Retry in that chat", true);
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several

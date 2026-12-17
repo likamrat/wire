@@ -109,7 +109,7 @@ const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
 export const HANDED_CHART = "Post the WIRE agent's answer in this chat as an ordinary reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
     + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first. "
-    + "For follow-up advice about these findings, reply here too, never in another session. Keep the relevant evidence links for the reader. Support needs the operation, time, error and recorded Work IQ request IDs, not a local link. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
+    + "For follow-up advice about these findings, keep each failure's action, conditions and evidence links together. If you need more evidence, ask the WIRE agent in this same chat. Never send the follow-up to another session. Support needs the operation, time, error and recorded Work IQ request IDs, not a local link. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
 
 
 // A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the

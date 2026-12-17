@@ -879,6 +879,7 @@ test("advice follows the WIRE handoff without routing the next typed or relayed 
         assert.equal(guard.own(), prompt);
         assert.equal(guard.postToolUse({ toolName: "other_tool" }), undefined);
         assert.match(note, /follow-up.*evidence links.*cause/i);
+        assert.match(note, /follow-up advice.*conditions.*if .*WIRE agent.*same chat/i);
     }
 });
 

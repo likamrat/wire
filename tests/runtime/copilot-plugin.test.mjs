@@ -2442,6 +2442,19 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     const groupedLine = resultData(grouped.textResultForLlm).parts[0].line;
     assert.match(groupedLine, /"Contact support if it persists\." \(no HTTP status recorded\).*if it fails again, contact support.*id-one, id-two/s);
     assert.doesNotMatch(groupedLine, /card's link|no .*request ID recorded/i);
+    const compact = await toolResult("wire_find_failures", { overviewAsked: true }, () => ({
+        period: { from: "2026-04-01", to: "2026-04-07", timeZone: "UTC" }, totals: { calls: 8, failed: 8 },
+        pages: { page: 1, of: 2, next: 2, groups: 8 },
+        groups: [{ ...failure, message: "Service busy.", returnedStatuses: [500], requestId: "plan-id" },
+            { ...failure, kind: "delivery", message: "Not delivered.", evidenceUrl: "http://127.0.0.1:4012/request?record=delivery" }],
+        otherGroups: [{ ...failure, kind: "access", message: "Access denied.", evidenceUrl: "http://127.0.0.1:4012/request?record=access" }, failure],
+    }));
+    const { parts, otherParts } = resultData(compact.textResultForLlm);
+    assert.match(parts[0].line, /returned entry with HTTP 500.*"Service busy\.".*retry.*if .*again.*report the tool, operation, time and error.*plan-id.*record=plan/i);
+    assert.match(parts[1].line, /"Not delivered\.".*retry.*if .*fail.*reconnect Work IQ.*record=delivery/i);
+    assert.match(otherParts[0], /check.*if you should have access.*report.*record=access/i);
+    assert.match(otherParts[1], /"Contact support with the request ID\.".*Contact support with the available details.*record=plan/);
+    assert.doesNotMatch(otherParts.join(" "), /retry|ask again|plan-id/i);
     for (const input of [{ supportId: true, valueAsked: ["requestId"] }, { failureScope: "one" }]) {
         const response = await toolResult("wire_find_failures", input, () => ({
             period: { from: "2026-04-03", to: "2026-04-03", timeZone: "UTC" }, totals: { calls: 1, failed: 1 }, groups: [failure],
