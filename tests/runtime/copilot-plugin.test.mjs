@@ -4113,6 +4113,14 @@ test("later activity keeps the requested failure population and only offers case
             const none = await rank(overlap, { ...options, details: [detail.details.find(row => !row.followedUp && !row.laterCompleted).id] });
             assert.match(JSON.parse(none.chartBlock.split("\n")[1]).chart_spec.title, /no .*follow-up.*completion.*confirmed/i);
             assert.match(none.severityLine, /100% \(1 of 1 case\) high/i);
+            const noMessages = await rank(broadWords, { ...options, details: [...none.details.map(row => row.id), laterOnly.id] });
+            const finding = JSON.parse(noMessages.chartBlock.split("\n")[1]).chart_spec.title;
+            assert.match(finding, new RegExp(`Only ${laterOnly.caseId}.*confirmed.*completion.*no same-request follow-up was confirmed`, "i"));
+            assert.equal(noMessages.closingSentence, `Selected cases: ${finding}.`);
+            assert.ok(noMessages.opening.includes(noMessages.closingSentence));
+            assert.ok(noMessages.opening.includes(noMessages.problemLine));
+            assert.doesNotMatch(detail.closingSentence, /no same-request follow-up/i);
+            assert.match(noMessages.present, /zero.*not confirmed/i);
             const ordinary = await rank("Rank the cases by evidence. Give each recorded error.", { ...options, details: choices.patterns.map(row => row.id) });
             assert.ok(!ordinary.chartBlock && ordinary.details.every(item => item.both === undefined));
         }

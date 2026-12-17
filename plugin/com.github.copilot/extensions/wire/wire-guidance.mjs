@@ -1854,13 +1854,14 @@ const guides = {
         const empty = result.classes?.["completed-empty"], missing = result.classes?.["no-result"];
         const readResults = empty && missing && result.calls && `Empty reads: ${pct(empty.calls, result.calls)}% (${empty.calls} of ${result.calls} calls); no recorded result: ${pct(missing.calls, result.calls)}% (${missing.calls} of ${result.calls} calls).`;
         if (result.details) {
-            const finding = result.rankedCases && result.problemLine && !input.followUpAsked && !input.retryAsked && !input.qualityAsked
+            const scopeLine = result.rankedCases && result.problemLine && !input.followUpAsked && !input.retryAsked && !input.qualityAsked
                 && `${chartRange(result)}, ${timeZoneName(period.timeZone)}: ${result.problemLine}`;
             const outcomes = input.caseAftermath && result.details.length && caseOutcomeChart(result);
-            return { ...(finding && { finding, opening: `${finding} By evidence strength: ${result.rankedCases}.` }),
-                ...(outcomes && { chartBlock: outcomes }),
+            return { ...(scopeLine && { finding: outcomes?.finding ?? scopeLine,
+                opening: [scopeLine, outcomes?.finding, `By evidence strength: ${result.rankedCases}.`].filter(Boolean).join(" ") }),
+                ...(outcomes && { chartBlock: outcomes.chartBlock }),
                 present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.`
-                    + (outcomes ? " For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't assume overlap or add counts across cases." : "") };
+                    + (outcomes ? " Zero means not confirmed, including in tables. It doesn't prove you didn't write again. For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't assume overlap or add counts across cases." : "") };
         }
         if (input.outcomeRates && result.calls && result.classes) {
             const labels = { failed: "Failed calls", "completed-empty": "Empty reads", "no-result": "No recorded result", incomplete: "Partial results or connection failures" };
@@ -2533,14 +2534,16 @@ function caseOutcomeChart(result) {
     if (!rows.every(row => Number.isSafeInteger(row.n) && row.n >= 0)) return null;
     const cases = key => result.details.filter(item => item[key] > 0).map(item => item.caseId);
     const both = cases("both"), completed = cases("laterCompleted"), wrote = cases("followedUp");
-    const title = both.length > 1 ? `${both.join(", ")}: each case has a request with both outcomes confirmed`
+    let title = both.length > 1 ? `${both.join(", ")}: each case has a request with both outcomes confirmed`
         : both.length ? `${both[0]}: both outcomes confirmed for the same original request`
         : completed.length === 1 && result.details.length > 1 ? `Only ${completed[0]} had a confirmed later matching completion`
         : completed.length ? `Later matching completions confirmed for ${completed.join(", ")}`
         : wrote.length ? `Same-request follow-ups confirmed for ${wrote.join(", ")}; no later matching completion confirmed`
         : "No same-request follow-up or later matching completion was confirmed";
-    return groupedBlock(rows, "Count", "Original requests", "Confirmed activity", title,
-        `Original requests per case. A new request is not a follow-up. Later calls can be elsewhere in that chat. Counts can overlap. ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`, "Case");
+    if (completed.length && !wrote.length) title += "; no same-request follow-up was confirmed";
+    const chartBlock = groupedBlock(rows, "Count", "Original requests", "Confirmed activity", title,
+        `Original requests per case. Zero means not confirmed. A new request is not a follow-up. Later calls can be elsewhere in that chat. Counts can overlap. ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`, "Case");
+    return { chartBlock, finding: `Selected cases: ${title}.` };
 }
 function groupedBlock(rows, type, measure, group, title, subtitle, category = "Group") {
     const spec = { data: { values: rows }, semantic_types: { k: "Category", series: "Category", n: type },
