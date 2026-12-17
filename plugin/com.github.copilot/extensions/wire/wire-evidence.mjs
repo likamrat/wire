@@ -118,7 +118,7 @@ const DECLARED = {
             failureScope: asked.has("one") ? "one" : asked.has("list") ? "period" : undefined };
     },
     wire_query: asked => {
-        const dimension = ["paging", "endings", "endedBy", "agents", "changes"].find(item => asked.has(item));
+        const dimension = asked.has("afterLargeResult") ? "paging" : ["paging", "endings", "endedBy", "agents", "changes"].find(item => asked.has(item));
         const copilot = ["file", "limits", "context", "copilotFailure", "version", "effort", "experiment"].filter(item => asked.has(item))
             .map(item => item === "copilotFailure" ? "failure" : item);
         return { linkOnly: asked.has("link") || undefined, about: asked.has("timing") ? "timing" : undefined, dimension: dimension === "paging" ? "fetch" : dimension,

@@ -177,9 +177,7 @@ function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }
         const partial = readWhole?.of - readWhole?.count;
         const unresolved = readWhole?.count - trimmed.of;
         const amount = share => share.of ? `${pct(share.count, share.of)}% (${share.count} of ${share.of})` : "unknown";
-        const finding = trimmed.of === modelSwitched.of
-            ? `Of ${trimmed.of} request${trimmed.of === 1 ? "" : "s"} read whole, ${trimmed.text} had history trimmed and ${modelSwitched.text} switched models`
-            : `History trimmed where the outcome was known: ${amount(trimmed)}; models switched in requests read whole: ${amount(modelSwitched)}`;
+        const finding = `History trimmed where the outcome was known: ${amount(trimmed)}; models switched in requests read whole: ${amount(modelSwitched)}`;
         return finding + (unresolved > 0 ? `; ${unresolved} had an unresolved summary outcome` : "")
             + (partial > 0 ? `, while ${partial} more ${partial === 1 ? "wasn't" : "weren't"} read whole` : "")
             + (notKept?.count ? `; ${notKept.count} had no saved history` : "") + ".";
@@ -189,13 +187,20 @@ function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }
 function dimensionLines({ dimension, afterAsked }, result) {
     if (dimension === "fetch") {
         if (!result.fetchLines) return null;
-        if (afterAsked && result.fetchPatterns?.afterLargeResult?.calls?.of) return "These events can overlap. WIRE shows the order, not the reason.";
+        if (afterAsked && result.fetchPatterns?.afterLargeResult?.calls?.of) {
+            const unclear = result.fetchPatterns.repeats?.unclear;
+            const gap = unclear?.count && unclear.of ? `For ${pct(unclear.count, unclear.of)}% (${unclear.count} of ${unclear.of}) of all repeats, WIRE can't tell whether the call requested the next page. ` : "";
+            return `${gap}These events can overlap. WIRE shows the order, not the reason.`;
+        }
         return result.fetchLines.split("\n").filter(line => line !== `- ${result.fetchPatterns?.meaning}` && !line.startsWith("- After ")).join("\n");
     }
     const lines = String(result.runFactLines ?? "").split("\n").filter(Boolean), want = DIMENSION_LINE[dimension];
     const own = want ? lines.filter(line => want.test(line)) : [];
     if (!own.length) return null;
-    if (dimension === "endings") own[0] = own[0].replace(/of those ([\d,]+):/, "for $1 requests:");
+    if (dimension === "endings" && result.runFacts?.kept?.count) {
+        const of = result.runFacts.kept.count;
+        own[0] = own[0].replace(/, of those [\d,]+:/, ":").replace(/% \(([\d,]+)\)/g, `% ($1 of ${of})`);
+    }
     if (dimension === "agents") {
         const agents = result.runFacts?.agents;
         if (agents?.calls && agents.kept?.count === agents.calls && agents.byAgent?.length === 1 && agents.byAgent[0].label === "Main agent")
@@ -1776,7 +1781,10 @@ export function closingOf(tool, out, input = {}) {
         if (input.dimension === "fetch" && input.afterAsked) return null;
         const want = { fetch: /repeating an operation|can't tell whether a fetch/i, endings: /\bend/i, endedBy: /\bwho\b|ended by/i, changes: /trim|switch/i, agents: /agent/i }[input.dimension];
         if (input.dimension === "changes") return null;
-        return lines.find(line => want?.test(line)) ?? null;
+        const line = lines.find(line => want?.test(line));
+        if (input.dimension === "fetch") return line?.replace(". Of those repeats:", "; of those repeats:").replace(". It linked ", "; it linked ");
+        if (input.dimension === "endings" || input.dimension === "agents") return dimensionLines(input, out)?.split("\n")[0].split(". None came")[0];
+        return line ?? null;
     })();
     // Calls per period: the total and the busiest period, as the answer's own "Busiest" line gives it.
     const busiest = (match => match && Number.isSafeInteger(out.totals?.calls) ? `${out.totals.calls.toLocaleString("en-US")} Work IQ tool calls; the busiest ${match[1]} was ${match[2]}, with ${match[3]}) of them` : null)(
@@ -1843,9 +1851,10 @@ export function closingOf(tool, out, input = {}) {
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
         wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : out.partsReading ? lead(out.totals.calls ? `${pct(out.totals.failed, out.totals.calls)}% (${out.totals.failed} of ${out.totals.calls} Work IQ tool call${out.totals.calls === 1 ? "" : "s"}) failed` : "no Work IQ tool calls") : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
             : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
-        wire_query: () => input.scopedDeck ? DECK_SCOPE : input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? clean(asked) : NONE) : (typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : out.askedLine ? lead(clean(out.askedLine)) : null)
+        wire_query: () => input.scopedDeck ? DECK_SCOPE : input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? chatScope(out) ? lead(clean(asked)) : clean(asked) : NONE) : (typeof out.finding === "string" ? lead(out.finding) : out.askedLine ? lead(clean(out.askedLine)) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
             ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (out.groupBy === "model" && worst && input.breakdownOnly ? lead(worst) : null)
+            ?? (input.breakdownOnly && out.groupBy === "tool" && breakdown && !outcomesExcludeSuccess(out) ? lead(breakdown) : null)
             ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
         wire_trends: () => input.splitMeasure === null || input.splitMeasure?.endsWith("Rate") ? NONE
@@ -2110,7 +2119,7 @@ const pct = (part, whole) => whole ? Math.round(part / whole * 1000) / 10 : 0;
 // The filter a chart covers (a tool, a service, an author), for its subtitle: a chart of one tool's calls says so.
 const chatScope = result => {
     const count = result.filters?.sourceSessionIds?.length;
-    return count ? count === 1 ? ", this chat only" : ", selected chats only" : "";
+    return count ? count === 1 ? ", selected chat only" : ", selected chats only" : "";
 };
 const scopeOf = (input, result) => {
     const filters = result.filters ?? {}, list = value => [].concat(value ?? []).filter(item => typeof item === "string" && item);
@@ -2941,7 +2950,6 @@ export function guide(tool, input, result) {
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(failed?.pagedOverview && { pagedOverview: true }),
         ...(extra.opening && { opening: extra.opening }),
-        ...(extra.askedLine && { askedLine: extra.askedLine }),
         ...(extra.callLines && { callLines: extra.callLines }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,

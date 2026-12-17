@@ -87,10 +87,17 @@ test("a call summary names the tools, separates returned statuses and keeps the 
     };
     const basic = await run({});
     assert.match(basic.answerBlock, /Read: 80%/);
+    assert.doesNotMatch(basic.closingSentence, /chat only/);
     assert.match((await run({ groupBy: "workload" })).answerBlock, /Files: 80%/);
     const chat = await run({ filters: { sourceSessionIds: ["local-id"] }, asked: ["failures"] });
-    assert.match(JSON.parse(chat.chartBlock.split("\n")[1]).chart_spec.subtitle, /chat only/);
-    assert.match(chat.closingSentence, /chat only/);
+    for (const line of [JSON.parse(chat.chartBlock.split("\n")[1]).chart_spec.subtitle, chat.answerBlock.split("\n")[0], chat.closingSentence]) {
+        assert.match(line, /selected chat only/);
+        assert.doesNotMatch(line, /local-id|this chat/);
+    }
+    const focused = await toolResult("wire_query", { dimension: "changes" }, () => ({ period: chat.period, filters: chat.filters, totals: chat.totals,
+        runFacts: { readWhole: { count: 2, of: 2 }, trimmed: { count: 0, of: 2 }, modelSwitched: { count: 1, of: 2 } },
+        runFactLines: "- History trimmed, models switched" }));
+    assert.match(focused.guided.closingSentence, /selected chat only/);
     assert.doesNotMatch(chat.nextBlock ?? "", /my Work IQ activity/);
     const split = await run({ groupBy: "tool", asked: ["breakdown", "failures"] });
     assert.match(split.answerBlock, /^Read had the most calls: 80%/);

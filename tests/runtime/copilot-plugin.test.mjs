@@ -5865,14 +5865,14 @@ test("a closing sentence answers the question's own subject: a period's failures
     const ended = guide("wire_query", endings, { period: { from: "2026-10-02", to: "2026-10-02", timeZone: "UTC" }, totals: { calls: 13, succeeded: 9, failed: 4 }, groupBy: "workload",
         groups: [{ label: "Files", calls: 8, succeeded: 6, failed: 2 }, { label: "Mail", calls: 5, succeeded: 3, failed: 2 }], runFacts: ran, runFactLines: runFactLinesOf(ran),
         failures: { groups: [{ tool: "tool-a", kind: "service", count: 4, message: "Invented service error." }] } });
-    assert.match(ended.answerBlock, /How they ended, for 3 requests: Finished 33\.3% \(1\)/);
+    assert.match(ended.answerBlock, /How they ended: Finished 33\.3% \(1 of 3\).*66\.7% \(2 of 3\)/);
     assert.match(ended.answerBlock, /^How they ended[^\n]+Work IQ activity/);
     assert.doesNotMatch(ended.answerBlock, /Why calls failed|Files|went worst|Overall|requests with how/i);
     const changes = { ...ran, readWhole: share(2, 3), trimmed: share(0, 2), modelSwitched: share(0, 2) };
     const query = { dimension: "changes" };
     const changed = guide("wire_query", query, { period: week, totals: one.totals, runFacts: changes, runFactLines: runFactLinesOf(changes) });
-    assert.match(changed.answerBlock, /^Of 2 requests read whole, 0% \(0\) had history trimmed and 0% \(0\) switched models[^.\n]*wasn't read whole\. Work IQ activity/);
-    assert.equal(closingOf("wire_query", changed, query), "Of 2 requests read whole, 0% (0) had history trimmed and 0% (0) switched models, while 1 more wasn't read whole.");
+    assert.match(changed.answerBlock, /^History trimmed.*0% \(0 of 2\).*0% \(0 of 2\)[^.\n]*wasn't read whole\. Work IQ activity/);
+    assert.equal(closingOf("wire_query", changed, query), "History trimmed where the outcome was known: 0% (0 of 2); models switched in requests read whole: 0% (0 of 2), while 1 more wasn't read whole.");
     const pending = { ...changes, trimmed: share(1, 1), modelSwitched: share(1, 2) };
     const independent = guide("wire_query", query, { period: week, totals: one.totals, runFacts: pending, runFactLines: runFactLinesOf(pending) });
     assert.match(independent.answerBlock, /100% \(1 of 1\).*50% \(1 of 2\).*1 .*unresolved.*1 more wasn't read whole/);
@@ -6489,10 +6489,12 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         assert.deepEqual([pagingChart.field_display_names.n, pagingChart.data.values, paging.shareBlock], ["Share of 4 repeated Work IQ tool calls (%)",
             [{ k: "The next page", n: 25 }, { k: "Fetched again", n: 50 }, { k: "Can't tell", n: 25 }], undefined]);
         assert.equal(pagingChart.chart_spec.title, "The next page: 25% (1 of 4) of repeated calls; fetched again 50% (2 of 4); can't tell 25% (1 of 4)");
-        const after = guide("wire_query", { days: 7, dimension: "fetch", afterAsked: true }, result);
+        const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        const after = guide("wire_query", calendarWeek("wire_query", { days: 7, asked: ["afterLargeResult"] }, "What happened afterward?"), result);
         const afterChart = JSON.parse(after.chartBlock.split("\n")[1]);
         assert.doesNotMatch(after.answerBlock, /weren't the next page/);
         assert.match(after.answerBlock, /50% \(1 of 2\).*unclear/i);
+        assert.match(after.answerBlock, /25% \(1 of 4\).*whether.*next page/i);
         assert.match(afterChart.chart_spec.title, /50% \(1 of 2\).*unclear/i);
         const agents = guide("wire_query", { dimension: "agents" }, { ...result, runFacts: { ...runFacts,
             agents: { ...runFacts.agents, byAgent: [{ label: "Main agent", ...share(10, 10) }] } } });
