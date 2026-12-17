@@ -400,6 +400,23 @@ test("a human follow-up leads its chart and links the failures even when only th
     assert.equal(guided.closingSentence, "WIRE can't judge whether an answer was right.");
 });
 
+test("the call sequence and ending keep a connection failure separate from a recorded delivery error", async () => {
+    const card = { runLines: "- How it ended: Finished", calls: [
+        { tool: "read", outcome: "success" }, { tool: "list", outcome: "transport" },
+        { tool: "fetch", outcome: "failure", failure: { message: "Not delivered: HTTP 404." } },
+        { tool: "query", outcome: "partial" }, { tool: "lookup", outcome: "unknown" },
+    ] };
+    const ready = async topic => (await toolResult("wire_get_interaction", { [topic]: true }, () => card)).textResultForLlm.split(DATA_MARK)[0];
+    const sequence = await ready("reasoningAsked");
+    assert.match(sequence, /list .*Tool connection failed.*fetch .*failed.*query .*partly completed.*lookup .*no result recorded/s);
+    const ending = await ready("endingAsked");
+    assert.match(ending, /20% \(1 of 5\) completed; 20% \(1 of 5\) failed; 20% \(1 of 5\) partly completed; 20% \(1 of 5\) received no response because the connection failed; 20% \(1 of 5\) with no result recorded/);
+    for (const reply of [sequence, ending]) {
+        assert.ok(reply.includes('"Not delivered: HTTP 404."'));
+        assert.equal(reply.match(/not delivered/gi)?.length, 1);
+    }
+});
+
 test("a delivery error is a recorded failure, distinct from a partial result or a connection without a response", async () => {
     const rows = ["failure", "transport", "partial", "success"].map((outcome, i) => ({
         ...calls[i], outcome, ...(outcome === "failure" && { failureReading: { codes: ["DeliveryError"], message: "Request failed: HTTP 404 Not Found." } }),

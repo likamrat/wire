@@ -732,7 +732,7 @@ function requestIds(text) {
 }
 
 function callSequence(calls, includeEntries) {
-    const outcomes = { success: "completed", failure: "failed", partial: "partly completed", transport: "not delivered", unknown: "no result recorded" };
+    const outcomes = { success: "completed", failure: "failed", partial: "partly completed", transport: "Tool connection failed", unknown: "no result recorded" };
     return [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))).map(call => {
         const status = call.httpStatus == null ? "no call HTTP status recorded" : `call HTTP ${call.httpStatus}`;
         const title = [call.tool, call.operation, call.started ?? "start time unknown", outcomes[call.outcome] ?? "outcome unknown", status, call.duration,
@@ -760,7 +760,7 @@ function callsEndedLine(calls) {
     if (!calls.length) return "- Work IQ tool calls in this request: none recorded";
     const share = n => `${pct(n, calls.length)}% (${n} of ${calls.length})`;
     const count = outcome => calls.filter(call => call?.outcome === outcome).length;
-    const other = { partial: "partly completed", transport: "not delivered", unknown: "with no result recorded" };
+    const other = { partial: "partly completed", transport: "received no response because the connection failed", unknown: "with no result recorded" };
     const rest = calls.length - count("success") - count("failure") - Object.keys(other).reduce((n, key) => n + count(key), 0);
     return `- Work IQ tool calls in this request: ${[`${share(count("success"))} completed`, count("failure") ? `${share(count("failure"))} failed` : "none failed",
         ...Object.entries(other).filter(([key]) => count(key)).map(([key, words]) => `${share(count(key))} ${words}`), rest && `${share(rest)} with another outcome`].filter(Boolean).join("; ")}`;
