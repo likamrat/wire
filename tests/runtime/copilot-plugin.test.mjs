@@ -7565,10 +7565,16 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         const { idLinesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.match(idLinesOf({ calls: [] }, [{ tool: "workiq-read" }], null),
             /^- Copilot session ID: not recorded\n- workiq-read: no model request linked to this call; no Work IQ request ID recorded/);
+        const unlinkedCalls = read.calls.map(({ failure, ...call }) => ({ ...call, outcome: "success" }));
         const unlinked = await toolResult("wire_get_interaction", options, async () => ({ ...await evidence.getInteraction(options),
-            idLines: idLinesOf({ sessionId: session, calls: [] }, [{ tool: "workiq-read" }], null) }));
+            calls: unlinkedCalls, idLines: idLinesOf({ sessionId: session, calls: [] }, unlinkedCalls, null) }));
         assert.match(unlinked.guided.answerBlock, /^Prompt:.*no model request linked.*no Work IQ request ID recorded/s);
-        assert.equal(unlinked.guided.closingSentence, `Copilot session ID: ${session} (the chat containing the recorded request).`);
+        assert.equal(unlinked.guided.closingSentence, `Copilot session ID: ${session} (the chat containing the recorded request, not a request ID).`);
+        const unlinkedText = unlinked.textResultForLlm.split(DATA_MARK)[0];
+        assert.match(unlinkedText, /session ID: .*chat containing the recorded request, not a request ID/i);
+        assert.equal(unlinkedText.match(/no model request linked to this call; no Work IQ request ID recorded/g)?.length, 2);
+        assert.doesNotMatch(unlinkedText, /only ID|interaction ID|tool call ID|model-request-fixture|filter key/i);
+        assert.doesNotMatch(ready, /only ID|no model request linked to this call/);
         delete target.userPrompt.authorship;
         for (const extra of [{}, { about: ["ids", "requestContext"] }]) {
             const ref = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { record: target.interactionBookmark, ...extra }),

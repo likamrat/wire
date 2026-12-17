@@ -1044,7 +1044,10 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
         : !requestErrors(run).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
         : requestErrors(run).map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
             + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
-    return [`- Copilot session ID: ${sessionId ? `${sessionId} (the chat containing the recorded request)` : "not recorded"}`,
+    const unlinked = ids && !ids.unread && timed.length && timed.every(call => !call.failure?.requestId
+        && (!byCall.has(call.toolCallId) || byCall.get(call.toolCallId)?.status === "not-linked"));
+    const role = unlinked ? "the chat containing the recorded request, not a request ID" : "the chat containing the recorded request";
+    return [`- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`,
         ...timed.map(call => {
             const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
             const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
