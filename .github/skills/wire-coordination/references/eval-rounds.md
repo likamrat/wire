@@ -11,9 +11,22 @@ and add them to the quick test. Vary the situation or decision; paraphrases
 don't count. Never request or use hidden questions. Never run the quick test
 while an evaluation round holds the installation.
 
-In the nomination, list every question the quick test covered, new or retained,
-with its capability and expected pass or fail. Keep these predictions separate
-from independent grades. They don't change the approved round or its results.
+After an answer change is installed, check the affected questions, past misses
+and nearby behavior that should still work. Use a fresh, minimized standalone
+chat per case, without a checkout or coordination with the creator. Verify the
+installed candidate, approved model, effort, agent choice and first message
+(prompt alone, no report-back instructions). Invalidate a misconfigured
+attempt, but grade wrong routing from a correctly configured chat.
+
+Give fresh independent reviewers only the question, recorded facts, reply and
+frozen rubric. Apply the [same factual standard](#grade). Settle disputes
+from the evidence. Fix setup errors or return product misses to the fix owner.
+Recheck affected cases. Resolve known quick-test gaps before nomination.
+
+Mark each question **repeated** or **new**. Report passes / graded separately
+for each group on each model. In the nomination, list every question, its
+capability, group and expected pass or fail. These predictions never count
+as official grades or change the approved round or its results.
 
 ## Agree on one round
 
@@ -117,8 +130,13 @@ never relay a worker's question to the user.
   the scored verdict. Give all graders the same approved clarifications and
   recalibrate before grading under them. A changed standard starts a new
   comparison baseline.
-- Grade saved transcripts only, as the user would read the reply. In doubt, the
-  stricter grade wins. Update the report after every grading batch.
+- In quick tests and official rounds, use saved transcripts and evidence only.
+  Check the whole visible reply, including visuals. Any false claim or fact
+  asserted without support is **Fail**. Tag it `untrue/unsupported` even if
+  the reply also omits something. Reserve **Partial** for missing or incomplete
+  information alone. Keep any comparison under a different rule separate
+  from actual grades. In doubt about a reply, use the stricter grade.
+  Update the report after every official grading batch.
 - Report pass rate (passes / graded slots) and coverage (graded / planned
   slots). If an approved case cannot run on a setting, keep that slot in the
   plan as excluded with its reason, not as a deferral. Show outstanding work
