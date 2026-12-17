@@ -7637,10 +7637,32 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
     const answer = guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts }).answerBlock;
     assert.match(answer, /25% \(2 of 8\).*experiment signal.*62\.5% \(5 of 8\).*12\.5% \(1 of 8\).*20% \(2 of 10\).*doesn't prove participation.*doesn't rule/is);
     assert.doesNotMatch(answer, /as part of an experiment/);
-    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { toolResult, ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const packet = await toolResult("wire_query", { days: 7, copilotAsked: ["experiment"] }, () => ({ period, copilotFacts }));
     assert.doesNotMatch(packet.textResultForLlm, /as part of an experiment/, "a legacy aggregate explanation cannot contradict the answer");
     for (const asked of [undefined, ["experiment"]]) {
+        const compare = calendarWeek("wire_query", { days: 7, asked }, "How do absent experiment signals differ from calls without retained details?");
+        const contrast = async facts => {
+            const result = await toolResult("wire_query", compare, () => ({ period, copilotFacts: facts, wireUrl: "http://wire.invalid/analyze?from=2026-11-27&to=2026-12-03" }));
+            const ready = result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+            const opening = ready.split("\n")[0];
+            assert.match(opening, /of calls with kept details.*no positive experiment signal.*separately.*didn't keep details.*all Work IQ tool calls/i);
+            assert.ok(opening.includes(result.guided.finding));
+            assert.ok(result.guided.closingSentence.includes(result.guided.finding));
+            assert.match(ready, /Signal present:.*Off or not reported:.*No signal recorded:.*doesn't prove participation.*doesn't rule/is);
+            assert.match(ready, /```chart.*wire\.invalid\/analyze/is);
+            assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
+            return { opening, chart: JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]) };
+        };
+        const partial = await contrast(copilotFacts);
+        assert.match(partial.opening, /75% \(6 of 8\).*20% \(2 of 10\)/);
+        assert.match(partial.chart.chart_spec.title, /^75% \(6 of 8\).*no positive experiment signal/);
+        assert.match(partial.chart.chart_spec.subtitle, /80% \(8 of 10\).*20% \(2 of 10\)/);
+        assert.deepEqual(partial.chart.data.values.map(row => row.n), [2, 5, 1, 2]);
+        const complete = await contrast({ ...copilotFacts, calls: 8, kept: share(8, 8), notKept: share(0, 8),
+            experimentSignal: { on: share(8, 8), offOrNotReported: share(0, 8), notAvailable: share(0, 8) } });
+        assert.match(complete.opening, /\b0% \(0 of 8\).*\b0% \(0 of 8\)/);
+        assert.deepEqual(complete.chart.data.values.map(row => row.n), [8, 0, 0, 0]);
         const input = calendarWeek("wire_query", { days: 7, asked }, "Which experiment signals are missing?", {});
         const read = async facts => {
             const result = await toolResult("wire_query", input, () => ({ period, copilotFacts: facts, wireUrl: "http://wire.invalid/analyze?from=2026-11-27&to=2026-12-03" }));

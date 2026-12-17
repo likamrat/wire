@@ -826,14 +826,17 @@ function copilotAnswer(input, result) {
             const known = kept > 0 && states.every(item => item?.of === kept && Number.isSafeInteger(item.count) && item.count >= 0)
                 && states.reduce((sum, item) => sum + item.count, 0) === kept;
             const title = known ? `${amount(ex.on)} of calls with kept details had a positive experiment signal` : "The experiment signal breakdown is unavailable";
+            const contrast = input.signalCoverageAsked && known && measured
+                && `${amount({ count: ex.offOrNotReported.count + ex.notAvailable.count, of: kept })} of calls with kept details had no positive experiment signal recorded`;
             if (known && measured && !base.chartBlock) {
                 const rows = [{ k: "Signal present", n: ex.on.count }, { k: "Off or not reported", n: ex.offOrNotReported.count },
                     { k: "No signal recorded", n: ex.notAvailable.count }, { k: "Details not kept", n: f.notKept.count }];
-                countsChart(rows, "Signal or coverage", "Work IQ tool calls", title,
+                countsChart(rows, "Signal or coverage", "Work IQ tool calls", contrast || title,
                     `Details kept for ${amount(f.kept)} of all Work IQ tool calls; not kept for ${amount(f.notKept)}`);
             }
-            parts.push([`${title}.`, known && `- Off or not reported: ${amount(ex.offOrNotReported)}`,
-                known && `- No signal recorded: ${amount(ex.notAvailable)}`, `- ${missing}`,
+            parts.push([contrast ? `${contrast}; separately, WIRE didn't keep details for ${amount(f.notKept)} of all Work IQ tool calls.` : `${title}.`,
+                contrast && `- Signal present: ${amount(ex.on)}`, known && `- Off or not reported: ${amount(ex.offOrNotReported)}`,
+                known && `- No signal recorded: ${amount(ex.notAvailable)}`, !contrast && `- ${missing}`,
                 "The signal doesn't prove participation or assignment to an experiment. Copilot doesn't record which experiment. No positive signal doesn't rule one out."].filter(Boolean).join("\n"));
         }
     }

@@ -271,6 +271,8 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
         const asked = Object.entries(COPILOT_WORDS).filter(([, pattern]) => pattern.test(words ?? "")).map(([topic]) => topic);
+        if (/\bsignals?\b/i.test(words) && /\b(?:keep|kept|retain\w*|retention|coverage|details?)\b/i.test(words))
+            input = { ...input, signalCoverageAsked: true };
         const chat = /\b(?:chat|conversation)\b/i;
         const extrema = /\b(?:max(?:imum)?s?|min(?:imum)?s?|largest|smallest|biggest|most text)\b/i;
         const omission = /\b(?:omit\w*|left out|subtract\w*)\b/i;
