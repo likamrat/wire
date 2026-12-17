@@ -6570,6 +6570,19 @@ test("named CLI histories keep their current detection and approval separate fro
         assert.match(prior.reading.interpretation, /Copilot app.*approved.*Windows.*WSL/);
         assert.match(prior.reading.interpretation, /no saved check/i);
     }
+    [cliDetection["cli-windows"], cliDetection["cli-wsl"]] = [cliDetection["cli-wsl"], cliDetection["cli-windows"]];
+    for (const options of [{}, { asked: ["coverage"] }]) {
+        const readings = [];
+        for (const [words, expected] of [["Is WIRE reading the Windows CLI?", /Windows: not found, not approved/],
+            ["Is WIRE reading WSL?", /WSL: detected, not approved/],
+            ["Did WIRE read my Copilot app history?", /Copilot app: approved and available/]]) {
+            const sent = await read(words, options);
+            assert.match(sent.closingSentence, expected);
+            assert.match(sent.reading.interpretation, /no saved check/i);
+            readings.push(sent.closingSentence);
+        }
+        assert.equal(new Set(readings).size, 3);
+    }
 });
 
 test("setup and source questions distinguish an installed app from an actual history check", async () => {
