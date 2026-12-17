@@ -24,6 +24,7 @@ Switch to `wire-diagnostic` for a diagnosis or a general review of a request wit
 `wire_get_interaction` reads one card. See the `reading-an-interaction` reference (`wire_reference`).
 
 - To check activity in the same chat on the request's day, use `about: ["ids", "requestContext"]`. This is a lookup, not a request to post identifiers. Use the returned `requestContext.chatDay` in `wire_query` or say that scope is unavailable. The Copilot session ID is for support, not an Analyze filter.
+- For a support note requesting sender, time and identifiers, use `ids` and `requestContext`. Give the recorded sender and prompt time first, then the labeled IDs once. The session identifies the chat containing the recorded request, not necessarily the current conversation. An unlinked model request is different from a missing Work IQ request ID.
 - For an overview, say which tools and services ran, in what order, how many calls completed and how long they took.
 - For a prompt's token breakdown, include `tokens` in `about`, even on a card with failures. Give `tokenLines` and the card link. Keep tool results grouped as shown. When asked about the preceding request, pass `previousOf` and the same `about`, using only the new card's figures. Don't read prompt text or use Trends to fill a gap.
 - Use WIRE's labels for times (`recorded`, `started`) in WIRE's time zone.

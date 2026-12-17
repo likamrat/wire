@@ -306,11 +306,17 @@ function readWords(name, input, words, evidence) {
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
+    if (name === "wire_collection_status" && /\b(?:calls?|requests?|interactions?)\b/i.test(words) && /\b(?:since|chang\w*|differ\w*|same|compare\w*)\b/i.test(words)
+        && !/\b(?:sources|histories|per source|each source|every source|by source|across|breakdown)\b/i.test(words))
+        input = { ...input, compareRequestSettings: true };
     if (input.sdkAsked && /\bplugins?\b/i.test(words ?? "")) input = { ...input, pluginAndSdk: true };
     if (name === "wire_collection_status" && input.workIqAsked && /\bversions?\b/i.test(words) && !/\b(servers?|mcp|addresses|address|urls?|endpoints?|settings?|configuration|sdks?)\b/i.test(words))
         input = { ...input, versionOnly: true };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
-    if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing)|call|error)[ -]?ids?\b|\bidentifiers?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
+    if (name === "wire_get_interaction" && /\b(request|chat|session|correlation|trac(e|ing)|call|error)[ -]?ids?\b|\bidentifiers?\b/i.test(words ?? "")) {
+        input = { ...input, idsAsked: true };
+        if (/\b(?:who (?:sent|wrote|asked)|sender|author)\b/i.test(words)) input.requestContextAsked = true;
+    }
     // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
     if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
     // Effort asked about: a request read adds the effort Copilot recorded on each model request, beside the chat's starting effort.
@@ -993,7 +999,7 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
         : !requestErrors(run).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
         : requestErrors(run).map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
             + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
-    return [`- Copilot session ID: ${sessionId ? `${sessionId} (this chat's own ID in Copilot)` : "not recorded"}`,
+    return [`- Copilot session ID: ${sessionId ? `${sessionId} (the chat containing the recorded request)` : "not recorded"}`,
         ...timed.map(call => {
             const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
             const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];

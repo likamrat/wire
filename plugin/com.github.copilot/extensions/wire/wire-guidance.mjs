@@ -1008,7 +1008,7 @@ function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
-const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. For a past call's outcome use its interaction card, not Collection status. A call that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
+const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. Matching readings don't rule out a change between checks. For a past call's outcome use its interaction card, not Collection status. A call that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
 function sourceState(source) {
     if (!source) return "status not reported";
     if (source.approved === false) {
@@ -1519,7 +1519,8 @@ const guides = {
             return { focused, opening: finding, finding, failureContext, answerBlock: `${prefix}${settings}\n\n${failureContext}`,
                 present: "Give the settings and the failed request together. A call start is not its failure time. Current settings cannot establish past values." };
         }
-        const opening = ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (ids ? requestIds(ids)
+        const promptFirst = prompt && !ending && !chatErrors;
+        const opening = ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (promptFirst ? card : ids ? requestIds(ids)
             : input.effortAsked && result.effortLines ? [result.effortLines.split("\n")[0].replace(/^- /, ""), card].filter(Boolean).join(" · ")
             : input.experimentAsked ? experimentFinding(result)
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
@@ -1537,8 +1538,8 @@ const guides = {
             ...(failureContext && { failureContext }),
             ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls, input.entriesAsked) }),
             ...(reasoningBlock && { answerBlock: reasoningBlock }),
-            ...(focused && (ending || chatErrors || ids) && { answerBlock: [ending || chatErrors || ids,
-                ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), card, settings,
+            ...(focused && (ending || chatErrors || ids) && { answerBlock: [promptFirst && card, ending || chatErrors || ids,
+                ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), !promptFirst && card, settings,
                 failureContext || (result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`)].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
@@ -1648,6 +1649,11 @@ const guides = {
         const counted = Boolean(unread) && /\d/.test(unread);
         // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
         if (workIqFirst) {
+            if (input.supporting && input.compareRequestSettings && !input.sdkAsked) return {
+                present: "Compare the request's call-start settings only with the latest recorded check for the same source in `workIqLines`. "
+                    + "Lead and close with the observed difference, or say the readings match without ruling out changes between checks. If either reading is missing, say what is unknown. "
+                    + "Keep both evidence links and check times. Don't use another source or the chat's starting effort as evidence about this request. " + WORKIQ_SETTINGS,
+            };
             const lines = result.workIqLines.split("\n").filter(line => input.sdkAsked || !line.startsWith("- Work IQ SDK:")).join("\n");
             const versions = lines.split("\n").map(line => line.replace(/^- /, "").split(". Seen at WIRE's checks")[0]);
             const servers = versions.map(line => /^([^:]+): [^;]*?, MCP server \S+ at (\S+)(?: over \w+)?, (on|turned off) in Copilot's MCP settings\.?$/.exec(line));
