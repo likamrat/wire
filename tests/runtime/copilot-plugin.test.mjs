@@ -2892,7 +2892,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.match(rules, /it may restate the reply's finding, never add a claim, figure, reason, step or advice of its own/);
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
-        lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
+        lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89, pending: 0 } } } });
     assert.equal(status.chartRequired, false);
     const oneRequest = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
         totals: { calls: 3, succeeded: 2, failed: 1 }, groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], count: 1 }] });
@@ -6000,8 +6000,8 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
         copilotFacts: { kept: true, recorded: true, savedToFile: originalBytes !== false, originalBytes,
             largeResultLimitBytes: 30000, inChatBytes: index in chat ? chat[index] : 0, contextTokens: 7, contextTokenLimit: 10 },
     })));
-    const answer = async (copilotFacts, asked, words = "How many saved results had a measured file size?") => {
-        const input = calendarWeek("wire_query", { ...period, groupBy: "tool", asked }, words);
+    const answer = async (copilotFacts, asked, words = "How many saved results had a measured file size?", groupBy = "tool") => {
+        const input = calendarWeek("wire_query", { ...period, ...(groupBy && { groupBy }), asked }, words);
         const result = await toolResult("wire_query", input, () => ({ period, copilotFacts, wireUrl: "http://wire.invalid/analyze?from=2026-02-03&to=2026-02-11" }));
         assert.equal(result.resultType, "success");
         assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
@@ -6026,6 +6026,13 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
         assert.equal(empty.chart, null);
         assert.doesNotMatch(empty.ready, /0 of 0|100% \(0/);
     }
+    const gaps = summarizeCopilotFacts([
+        { kept: true, recorded: true, savedToFile: true, originalBytes: 600 },
+        { kept: true, recorded: false }, { kept: false },
+    ].map((copilotFacts, i) => ({ toolCallId: `c${i}`, sourceSessionId: "chat", scenarioId: "card", tool: "list", copilotFacts })));
+    const measured = await answer(gaps, ["file", "coverage"], "How many saved files had a measured size?", null);
+    assert.match(measured.ready, /100% \(1 of 1\).*50% \(1\).*2 calls.*33\.3% \(1 of 3\).*all Work IQ tool calls/is);
+    assert.deepEqual(measured.chart.data.values.map(row => row.n), [1, 0]);
     const wider = await answer(facts([64000, null]), ["file", "context"], "How many saved results have measured file sizes, what text was left in chat, and how full was it?");
     assert.match(wider.ready, /50% \(1 of 2\).*median 0 bytes.*How full the chat was/is);
     const sizes = facts([0, 700, 2048, null]);
@@ -6033,6 +6040,12 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
     const distinct = facts([310, 902, 503], [213, null, 32]);
     const uneven = facts([0, 902, null, 503, false], [213, null, 61, null, 0]);
     for (const asked of [undefined, ["file", "breakdown"]]) {
+        const byTool = await answer(facts([300, 400, 500, 600], [1, 212, 213, null]), asked,
+            "Plot saved results by tool. Which tool left the most text in chat?");
+        assert.match(byTool.ready.split("\n")[0], /counts.*by tool.*not.*text.*chat/i);
+        assert.match(byTool.close, /counts.*by tool.*not.*text/i);
+        assert.deepEqual(byTool.chart.data.values, [{ k: "list", n: 3 }, { k: "read", n: 1 }]);
+        assert.match(byTool.ready, /median 212 bytes.*largest 213 bytes.*75% \(3 of 4\).*not.*each result/is);
         const joint = await answer(uneven, asked, "Show saved results by tool. Can subtracting the text in chat from the full file measure omitted text?");
         assert.equal(joint.chart.field_display_names.k, "Tool");
         assert.deepEqual(joint.chart.data.values, [{ k: "list", n: 3 }, { k: "read", n: 1 }]);
@@ -6050,10 +6063,12 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
     assert.equal(declaredTools.chart.field_display_names.k, "Tool");
     assert.match(declaredTools.ready, /75% \(3 of 4\).*different calls.*can't.*omitted/is);
     assert.equal(declaredTools.ready.split("different calls").length, 2);
+    const explicit = await answer(distinct, ["file", "limits"], "Can I subtract the chat text from a saved file? Include the context window and file limit.");
+    assert.match(explicit.ready, /Large-result limit.*Context window.*at least one limit/is);
     for (const asked of [undefined, ["file"], ["file", "limits"]]) {
         for (const words of ["Can I subtract the maximum amount in the conversation from the maximum saved file to measure omitted text?",
             "How much text was omitted from chat for results stored in files?"]) {
-            const report = await answer(distinct, asked, words);
+            const report = await answer(distinct, asked, words, null);
             assert.match(report.ready.split("\n")[0], /can't.*omitted/i);
             assert.match(report.close, /can't.*omitted/i);
             assert.match(report.ready, /largest 902 bytes.*100% \(3 of 3\).*largest 213 bytes.*66\.7% \(2 of 3\)/is);
@@ -6063,6 +6078,7 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
             assert.deepEqual(report.chart.data.values.map(row => row.n), [3, 2]);
             assert.match(report.chart.chart_spec.subtitle, /saved results.*separately/i);
             assert.equal(report.ready.includes("Large-result limit"), Boolean(asked?.includes("limits")));
+            assert.doesNotMatch(report.ready, /context window|at least one limit/i);
         }
         const full = await answer(facts([310, 902], [213, 32]), asked, "Compare the largest saved file with the most text left in chat.");
         assert.match(full.close, /different calls/i);
@@ -6124,8 +6140,10 @@ test("saved-result counts compare measured and missing file sizes, not tools or 
         }
         const separate = facts([49152, null]);
         separate.savedToFile.inChat.withSize = { count: 1, of: 2 };
-        const unpaired = await answer(separate, asked, "How large was the saved result when the text in chat was empty?");
-        assert.match(unpaired.ready, /48 KB.*0 bytes.*(?:can't|don't).*same result/is);
+        const unpaired = await answer(separate, asked, "How large was the saved result when the text in chat was empty?", null);
+        assert.match(unpaired.ready.split("\n")[0], /chat.*doesn't determine.*file size.*don't.*same result/i);
+        assert.match(unpaired.close, /don't.*same result/i);
+        assert.match(unpaired.ready, /48 KB.*0 bytes/is);
         assert.doesNotMatch(unpaired.ready, /0 bytes.*(?:means|implies) 48 KB/i);
     }
     const all = ["file", "context", "experiment"];
@@ -6185,6 +6203,7 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     const incomplete = guide("wire_query", { copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts, notRecorded: share(3, 8),
         savedToFile: { ...copilotFacts.savedToFile, byTool: ["read", "list"].map(tool => ({ tool, ...share(1, 2) })) } } });
     assert.match(incomplete.answerBlock, /at least 25% \(2\).*8 calls/i);
+    assert.match(incomplete.answerBlock, /no file details.*37\.5% \(3\).*8 calls.*20% \(2 of 10\).*all Work IQ tool calls/i);
     assert.match(JSON.parse(incomplete.chartBlock.split("\n")[1]).chart_spec.title, /at least 25%/i);
     assert.match(incomplete.finding, /at least 25%/i);
     assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"], copilotYesNo: true }, result).answerBlock, /^Yes: \*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\)[^\n]* Work IQ tool calls and the chats they ran in, /, "the time window stays with the answer, before the list");
@@ -7058,6 +7077,28 @@ test("setup and source questions distinguish an installed app from an actual his
         }
     }
     assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes\. Collecting on schedule/);
+    const fullQuestion = "Which check date goes with the number of chats read in full?";
+    const saved = status.lastCheck;
+    for (const fields of [{}, { asked: ["coverage"] }]) {
+        status.lastCheck = { ...saved, coverage: { eligible: 6, readable: 5, limited: 1, unavailable: 1, pending: 0 } };
+        const { sent } = await read(fullQuestion, fields);
+        assert.match(sent.opening, /saved check.*May 10.*66\.7% \(4 of 6\).*eligible chats.*read in full/i);
+        assert.equal(sent.closingSentence, sent.opening);
+        assert.match(sent.reading.interpretation, /May 10.*May 20/is);
+        assert.doesNotMatch(sent.reading.interpretation, /10 saved chats|3 of 6|4 of 10|on schedule/i);
+        assert.match(sent.chart, /Read in full 4, Partly read 1, Couldn't be read 1/);
+        assert.equal(sent.chartRequired, false);
+        for (const missing of [{ pending: 1 }, { pending: undefined }, { readable: undefined }, { limited: 6 }, { eligible: 5 }]) {
+            status.lastCheck = { ...saved, coverage: { eligible: 6, readable: 5, limited: 1, unavailable: 1, pending: 0, ...missing } };
+            const unclear = (await read(fullQuestion, fields)).sent;
+            assert.match(unclear.opening, /can't verify.*read in full/i);
+            assert.doesNotMatch(unclear.opening, /%|May 20/);
+            assert.equal(unclear.chart, undefined);
+        }
+        status.lastCheck = null;
+        assert.match((await read(fullQuestion, fields)).sent.opening, /no saved check/i);
+        status.lastCheck = saved;
+    }
     const stopped = "The chat index changed during the save. That save stopped; the next check starts from the saved data.";
     status = { ...status, connected: false, error: stopped,
         lastFailure: { code: "write_stopped", failedAt: "2026-05-21T18:00:00Z", retrying: true, causeCodes: ["COLLECTION_SOURCE_CHANGED"] },

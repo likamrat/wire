@@ -299,6 +299,7 @@ function readWords(name, input, words, evidence) {
                 || input.groupBy === "tool" && input.asked?.includes("breakdown");
             input = { ...input, sizeCoverageAsked, chatSizeAsked, fileSizeAsked, fileToolsAsked,
                 omittedTextAsked: omitted, compareExtrema: fileSizeAsked && chatSizeAsked && extrema.test(words),
+                fileLimitOnly: omitted && !/\b(?:context|limits?|thresholds?)\b/i.test(words),
                 fileDetailsAsked: fileToolsAsked || input.asked?.includes("breakdown") || /\bexamples?\b/i.test(words) };
         }
         // A yes-or-no question gets its yes or no first, from the same figures.
@@ -331,12 +332,13 @@ function readWords(name, input, words, evidence) {
         const compareChatTotals = inventory && /\bchats?\b/i.test(words) && /\b(?:check(?:ed)?|refresh|eligible)\b/i.test(words)
             && /\b(?:counts?|totals?|numbers?|how many|miss\w*|subtract\w*|eligible)\b/i.test(words)
             && /\b(?:differ\w*|compar\w*|subtract\w*|mismatch\w*)\b/i.test(words);
-        if (compareChatTotals || sourceGap || sourceCounts || /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
+        const fullReadAsked = /\b(?:(?:fully|completely) read|read (?:in full|completely))\b/i.test(words);
+        if (fullReadAsked || compareChatTotals || sourceGap || sourceCounts || /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
             || bySource && (input.asked?.includes("coverage") || read || availability || /\b(read\w*|check\w*|collect\w*|includ\w*|skip\w*)\b/i.test(words))) {
             const origins = [app && "app", (windows || cli && !wsl) && "cli-windows", (wsl || cli && !windows) && "cli-wsl"].filter(Boolean);
             const focus = sourceGap ? { sourceReadAsked: true, sourceGap: true, proofAsked: input.yesNo || /^\s*(?:can|could) (?:I|we)\b/i.test(words) }
                 : read ? { sourceReadAsked: true, proofAsked: proof } : (availability || sourceCounts) && { availabilityAsked: true };
-            input = { ...input, coverageAsked: true,
+            input = { ...input, coverageAsked: true, ...(fullReadAsked && { fullReadAsked }),
                 ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES), ...(sourceCounts && { sourceCounts }), ...focus }),
                 ...(compareChatTotals && { compareChatTotals, proofAsked: /(?:^|[.?!]\s+)(?:can|could|does|do|is|are|would)\b[^.?!]*\b(?:miss\w*|subtract\w*)\b/i.test(words) }),
                 ...(/\bexclu\w*\b/i.test(words) && { exclusionsAsked: true }) };

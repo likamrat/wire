@@ -710,7 +710,7 @@ function copilotAnswer(input, result) {
     const coverage = ["file", "context", "failure", "limits"].some(topic => asked.has(topic));
     const unknownFiles = asked.has("file") && f.notRecorded?.count > 0;
     const coverageLine = coverage && (unknownFiles
-        ? `Copilot supplied no file details for ${f.notRecorded.text} of those ${f.kept.count} calls, so more results may have gone to files.${f.notKept.count ? ` File details are unavailable for ${plural(f.notKept.count, "other call")}.` : ""}`
+        ? `Copilot supplied no file details for ${f.notRecorded.text} of the ${f.kept.count} calls WIRE checked, so more results may have gone to files.${f.notKept.count ? ` Separately, WIRE didn't keep details for ${amount(f.notKept)} of all Work IQ tool calls.` : ""}`
         : `WIRE kept Copilot's details for ${f.kept.text} of the ${plural(f.calls, "Work IQ tool call")}`
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
@@ -741,6 +741,8 @@ function copilotAnswer(input, result) {
         const both = input.fileSizeAsked && input.chatSizeAsked;
         const independent = sf.count > 1 && measured && inChat && "The file and chat measurements can come from different calls.";
         const omitted = input.omittedTextAsked && "Subtracting the size of the text in chat from the file size can't tell you how much was omitted from one result.";
+        const unpaired = "The amount of text in chat doesn't determine the file size, even when the chat text is empty"
+            + (sf.count > 1 ? "; these summaries don't show which measurements belong to the same result." : ".");
         if (!sf.count) sizeFinding = "No saved results were confirmed, so there are no saved-result sizes to compare.";
         else if (sizeCoverage && measured === null)
             sizeFinding = "The number of saved results with a recorded file size is unavailable.";
@@ -752,10 +754,13 @@ function copilotAnswer(input, result) {
         } else if (both) {
             if (omitted) sizeFinding = omitted;
             else if (input.compareExtrema && independent) sizeFinding = independent;
+            else if (!input.compareExtrema && sf.count > 1) sizeFinding = unpaired;
             if (!input.fileToolsAsked && sf.count > 1 && measured !== null && inChat !== null)
                 countsChart([{ k: "File size measured", n: measured }, { k: "Chat text measured", n: inChat }],
                     "Measurement", "Saved results", `File size measured: ${amount({ count: measured, of: sf.count })}; chat text measured: ${amount({ count: inChat, of: sf.count })}`,
                     "Confirmed saved results counted separately for each measurement, not paired by call");
+        } else if (input.fileToolsAsked && input.chatSizeAsked && sf.byTool?.length > 1) {
+            sizeFinding = "The breakdown counts saved results by tool, not how much text each tool left in chat.";
         }
         const lines = [sizeFinding, sf.count && input.fileSizeAsked && (fileSizes ? `Saved file sizes: ${fileSizes}` : "Saved file sizes are unavailable."),
             sf.count && input.chatSizeAsked && (chatSizes ? `Text left in the chat: ${chatSizes}` : "The size of the text left in the chat is unavailable.")].filter(Boolean);
@@ -766,9 +771,10 @@ function copilotAnswer(input, result) {
                 independent, omitted,
                 "Even for one call, the chat text isn't necessarily part of the file. Either measurement can be missing for a particular call.",
             ].filter(line => line && line !== sizeFinding).join(" "));
-            else parts.push("The amount of text in chat doesn't determine the file size, even when the chat text is empty."
-                + (sf.count > 1 ? " These summaries don't show which measurements belong to the same result." : ""));
+            else if (sizeFinding !== unpaired) parts.push(unpaired);
         }
+        if (input.fileToolsAsked && input.chatSizeAsked && inChat > 1)
+            parts.push("The median and maximum summarize measured chat text, not the size of each result.");
     }
     if (asked.has("file") && (!sizesAsked || input.fileToolsAsked) && f.kept.count && sf?.count && sf.byTool?.length > 1 && sf.byTool.every(item => Number.isSafeInteger(item.count))) {
         countsChart(sf.byTool.map(item => ({ k: item.tool, n: item.count })), "Tool", "Results saved to a file",
@@ -778,8 +784,8 @@ function copilotAnswer(input, result) {
     // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
     const lim = f.limits;
     if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
-        lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens.` : "**Context window:** Copilot recorded none for these calls.",
-        lim?.recorded?.of && `Copilot recorded at least one limit for ${amount(lim.recorded)} of the calls with its details.`].filter(Boolean).join("\n"));
+        !input.fileLimitOnly && (lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens.` : "**Context window:** Copilot recorded none for these calls."),
+        !input.fileLimitOnly && lim?.recorded?.of && `Copilot recorded at least one limit for ${amount(lim.recorded)} of the calls with its details.`].filter(Boolean).join("\n"));
     const fileMeaning = sizeFinding || asked.has("limits") && lim?.largeResult?.length ? null : sf?.meaning;
     if (asked.has("file") && f.kept.count && sf?.count && fileMeaning && !yes) parts.push(fileMeaning);
     if (asked.has("file") && f.kept.count && sf && (!sizesAsked || input.fileDetailsAsked)) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
@@ -1095,6 +1101,14 @@ function sourceState(source) {
         default: return "approved, availability unknown";
     }
 }
+// A pending chat can also be readable, so those counts can't establish a full read.
+function fullyReadChats(coverage) {
+    const { eligible, readable, limited, unavailable, pending } = coverage ?? {};
+    if (pending !== 0 || ![eligible, readable, limited, unavailable].every(n => Number.isSafeInteger(n) && n >= 0)
+        || readable + unavailable !== eligible || limited > readable) return null;
+    return readable - limited;
+}
+
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -1754,6 +1768,18 @@ const guides = {
             suggestions: [],
         };
         const compareChats = input.coverageAsked && input.compareChatTotals;
+        if (!setup && input.coverageAsked && input.fullReadAsked && !compareChats && !input.bySource) {
+            const full = share(fullyReadChats(coverage), coverage?.eligible);
+            const saved = times.lastSavedCheck ? `The saved check on ${times.lastSavedCheck}` : "The saved check (date unavailable)";
+            const opening = !check ? "There is no saved check for the number of chats read in full."
+                : coverage?.eligible === 0 ? `${saved} had no eligible chats.`
+                : full ? `${saved} shows ${full} of eligible chats were read in full.`
+                : `${saved}: WIRE can't verify how many chats were read in full.`;
+            const latest = times.lastChecked && times.lastChecked !== times.lastSavedCheck && `WIRE last checked for activity on ${times.lastChecked}.`;
+            const interpretation = [opening, latest].filter(Boolean).join(" ");
+            return { opening, answerBlock: `${interpretation} ${link}`, mustContain: [opening, result.wireUrl].filter(Boolean),
+                reading: { interpretation, alternatives: [] }, answer: "Give the saved check's reading and Collection status link once. Don't substitute current chat counts." };
+        }
         if (!setup && (compareChats || current && (input.sourceReadAsked || input.availabilityAsked))) {
             const missing = Object.hasOwn(status, "lastCheck") && !check;
             const opening = compareChats ? `${input.proofAsked ? "No, the" : "The"} difference between the two totals doesn't tell you how many chats WIRE missed.`
@@ -2466,9 +2492,10 @@ const charts = {
     wire_collection_status(input, result) {
         const coverage = result.status?.lastCheck?.coverage;
         if (input.supporting || !coverage?.eligible || !(coverage.unavailable || coverage.limited)) return null;
-        const full = (coverage.readable ?? 0) - (coverage.limited ?? 0);
+        const full = fullyReadChats(coverage);
+        if (full === null) return null;
         return "A short list is usually enough. If you draw a chart, it follows these rules. " + REQUIRED.replace(/^Required: include this chart/, "Include it")
-            + ` Bar Chart: category axis "Chats" with exactly these rows: Read in full ${full}, Partly read ${coverage.limited ?? 0}, Couldn't be read ${coverage.unavailable ?? 0}; `
+            + ` Bar Chart: category axis "Chats" with exactly these rows: Read in full ${full}, Partly read ${coverage.limited}, Couldn't be read ${coverage.unavailable}; `
             + 'value axis "Chats" from zero. Keep data fields short and name them through field_display_names ("Coverage", "Chats"). ' + valueLabels(3);
     },
     wire_find_failures(input, result) {
