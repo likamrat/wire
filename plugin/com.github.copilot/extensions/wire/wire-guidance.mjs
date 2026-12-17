@@ -229,7 +229,7 @@ const DIAGNOSIS = "Required, when explaining why something failed: what WIRE rec
     + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); a returned entry's HTTP status or code belongs to that entry, never to the call (\"no call HTTP status recorded\" stays that: never \"the call got HTTP 404\"); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`), never hedged on an identifier WIRE didn't record (no \"the request ID, if available\"); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell. A group here without its error or link is looked up (its tool and date) first; never say what a result left out.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
-    + "Only when the user asks about input, output or cache: give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
+    + "Only when the user asks about input, output or cache: give tokens.inputParts (Re-read from cache, Written to cache, Not cached). "
     + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
     + "Name the largest interaction or prompt with its time and evidence link, even when not asked. For largest items, give each one's size, time, author as given (\"author not recorded\" stays that) and evidence link. "
     + "Give the median size for each author (yours and agents') from say.phrases, and the largest prompts with their author, unless the user asked about one author. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
@@ -306,7 +306,7 @@ function tokenAnswer(result, named = "", costAsked = false) {
     const lines = [
         `${cost}**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
         ...(Number.isSafeInteger(tokens.output) ? [
-            `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${tokens.input ? `${share(tokens.inputParts.cacheRead, tokens.input)} (${n(tokens.inputParts.cacheRead)} of ${n(tokens.input)} input tokens)` : n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
+            `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): Re-read from cache ${tokens.input ? `${share(tokens.inputParts.cacheRead, tokens.input)} (${n(tokens.inputParts.cacheRead)} of ${n(tokens.input)} input tokens)` : n(tokens.inputParts.cacheRead)}, Written to cache ${n(tokens.inputParts.cacheWrite)}, Not cached ${n(tokens.inputParts.fresh)}.`,
             `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`]
             // Counted interactions without the split: said, never a share over the rest given as the period's.
             : Number.isSafeInteger(tokens.splitRecorded) && tokens.withTokens > tokens.splitRecorded ? [`- **Input and output:** not split: Copilot didn't record where input came from for ${n(tokens.withTokens - tokens.splitRecorded)} of ${n(tokens.withTokens)} counted interactions, so WIRE doesn't give the cache share.`] : []),
@@ -314,11 +314,11 @@ function tokenAnswer(result, named = "", costAsked = false) {
         ...(top ? [`- **Largest:** ${n(top.tokens)} tokens, ${top.recorded} [Open in WIRE](${top.evidenceUrl})`] : [])];
     // For a question about input and output: the period's tokens by where they went, ready to paste instead of the daily line.
     const splitBlock = Number.isSafeInteger(tokens.output) && tokens.inputParts ? "```chart\n" + JSON.stringify({
-        data: { values: [["Read from cache", tokens.inputParts.cacheRead], ["Written to cache", tokens.inputParts.cacheWrite], ["Fresh input", tokens.inputParts.fresh], ["Output", tokens.output]].map(([k, v]) => ({ k, n: v })) },
+        data: { values: [["Re-read from cache", tokens.inputParts.cacheRead], ["Written to cache", tokens.inputParts.cacheWrite], ["Not cached", tokens.inputParts.fresh], ["Output", tokens.output]].map(([k, v]) => ({ k, n: v })) },
         semantic_types: { k: "Category", n: "Count" }, field_display_names: { k: "Tokens", n: "Tokens" },
         chart_spec: { chartType: "Bar Chart", title: `Input: ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens); output: ${share(tokens.output, tokens.total)} (${n(tokens.output)})`,
             subtitle: `Tokens of interactions that called Work IQ, input by source and output, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
-            encodings: { y: { field: "k", sortBy: JSON.stringify(["Read from cache", "Written to cache", "Fresh input", "Output"]) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } }) + "\n```" : null;
+            encodings: { y: { field: "k", sortBy: JSON.stringify(["Re-read from cache", "Written to cache", "Not cached", "Output"]) }, x: { field: "n" } }, chartProperties: { showValueLabels: true } } }) + "\n```" : null;
     return { answerBlock: lines.join("\n"), ...(splitBlock && { splitBlock }), mustContain: [n(tokens.total), ...(top?.evidenceUrl ? [top.evidenceUrl] : [])],
         answer: `Required: your reply starts with answerBlock as written${costAsked ? " (its first line already says WIRE has no prices: no line of your own before it, and no \"No\")" : " (after a one-line decline when the user asked about cost)"}, then the chart; add only what the user asked beyond it.`
             + (named ? ` Its ${costAsked ? "second" : "first"} line is the reading line and already names the other reading: write no reading line of your own, before or after it.` : "") };
@@ -646,7 +646,8 @@ function copilotAnswer(input, result) {
     const lim = f.limits;
     if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
         lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens${lim.recorded?.text ? `, recorded on ${lim.recorded.text} of the calls with Copilot's details` : ""}.` : "**Context window:** Copilot recorded none for these calls."].join("\n"));
-    if (asked.has("file") && f.kept.count && sf.count && sf.meaning && !yes) parts.push(sf.meaning);
+    const fileMeaning = asked.has("limits") && lim?.largeResult?.length ? null : sf?.meaning;
+    if (asked.has("file") && f.kept.count && sf.count && fileMeaning && !yes) parts.push(fileMeaning);
     if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${pct(item.count, sf.count)}% (${item.count} of ${sf.count})`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
         ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`,
@@ -656,11 +657,12 @@ function copilotAnswer(input, result) {
                 : "Those sizes are the full results in the files, not text in the chat."] : []),
         ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
             ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
-        yes && sf.meaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** ${unknownFiles ? `0 confirmed among ${sf.of} calls` : `none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details`}.`);
+        yes && fileMeaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** ${unknownFiles ? `0 confirmed among ${sf.of} calls` : `none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details`}.`);
+    const measured = fl?.measured?.count < f.kept.count ? ` (Copilot recorded it for ${pct(fl.measured.count, f.kept.count)}% (${fl.measured.count} of ${f.kept.count}) of the calls with its details)` : "";
     if (asked.has("file") && !asked.has("context") && f.kept.count && sf?.count && fl?.measured?.count) parts.push(`How full the chat was is a separate reading: median ${fl.median}, highest ${fl.highest} when a call finished`
-        + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + ".");
+        + measured + ".");
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
-        + (fl.measured.count < f.kept.count ? ` (Copilot recorded it for ${fl.measured.text} of the calls with its details)` : "") + "."
+        + measured + "."
         : "**How full the chat was:** Copilot recorded it for none of these calls.");
     if (asked.has("failure")) parts.push(!fa.calls ? "**Copilot's failure types:** no Work IQ tool call failed." : !fa.kept.count ? `**Copilot's failure types:** WIRE read all ${plural(fa.calls, "failed call")} before it kept Copilot's details.`
         : [`**Copilot's failure types**, of the ${plural(fa.kept.count, "failed call")} with Copilot's details${fa.kept.count < fa.calls ? ` (WIRE read ${fa.calls - fa.kept.count} more before it kept them)` : ""}:`,
@@ -1195,14 +1197,19 @@ const guides = {
         if (chosen.length === 1 && chosen[0] === "prompt-size" && sizes?.measured === 0 && excluded)
             return { noChart: true, answerBlock: `Prompt sizes are unknown for ${range(period)}, ${timeZoneName(period.timeZone)}${named}. ${excluded}.`,
                 answer: "No complete measurement is available. Don't rank prompts, infer a median or compare failures by size." };
-        const lines = [usageLines, largestLines, excluded && `${excluded}.`, modelLines].filter(Boolean).join("\n\n") || null;
+        const bands = sizes?.bySize;
+        const bandShare = band => `${pct(band.withFailedCall, band.interactions)}% (${band.withFailedCall} of ${band.interactions})`;
+        const comparison = chosen.length === 1 && chosen[0] === "prompt-size" && input.failedAsked && bands?.larger?.interactions && bands.smaller?.interactions
+            ? `A call failed in ${bandShare(bands.larger)} of requests above the median prompt size and ${bandShare(bands.smaller)} at or below it.` : null;
+        const measured = comparison && sizes.of && `${pct(sizes.measured, sizes.of)}% (${sizes.measured} of ${sizes.of} interactions) had a measured prompt size. The comparison doesn't establish a cause.`;
+        const lines = [comparison, measured, usageLines, largestLines, excluded && `${excluded}.`, modelLines].filter(Boolean).join("\n\n") || null;
         // Calls per day in words: the busiest day, the stretches with none, then every day (a run of days without calls as one line).
         const rhythm = rhythmDays(result);
         const dayLines = rhythm && periodCounts(rhythm.days.map(day => ({ ...day, from: day.date, to: day.date })), "day", rhythm.yearly,
             day => `${day.calls} Work IQ tool call${day.calls === 1 ? "" : "s"}`);
         return {
             ...(tokens ?? {}), ...(tokens && named && { readingRule: "Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with `nextBlock` as written and no sentence of your own about it." }),
-            ...(lines && !tokens && { groupLines: lines }),
+            ...(lines && !tokens && { groupLines: lines, ...(comparison && { finding: comparison }) }),
             ...(chosen.includes("models") && { present: modelLines ? MODEL_LINES : MODELS, ...(modelLines && !tokens && { standout: MODEL_LIMIT }) }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "")
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
@@ -2957,6 +2964,7 @@ export function guide(tool, input, result) {
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(failed?.pagedOverview && { pagedOverview: true }),
         ...(extra.opening && { opening: extra.opening }),
+        ...(lined && extra.finding && { finding: extra.finding }),
         ...(extra.askedLine && (input.about === "timing" || result.groupBy === "model") && { askedLine: extra.askedLine }),
         ...(extra.callLines && { callLines: extra.callLines }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),

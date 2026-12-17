@@ -918,4 +918,8 @@ test("failed calls by prompt size compare measured interactions on either side o
     assert.equal(semantic_types.n, "Percentage");
     assert.match(chart_spec.title, /66\.7% \(2 of 3\).*50% \(1 of 2\)/);
     assert.match(chart_spec.subtitle, /interactions with a failed Work IQ call.*Sep 17 to Dec 15 \(so far\), Los Angeles time/);
+    const { guided } = await toolResult("wire_trends", input, () => evidence.trends(input));
+    assert.match(guided.answerBlock.split("\n")[0], /50% \(1 of 2\).*66\.7% \(2 of 3\)/);
+    assert.match(guided.answerBlock, /100% \(5 of 5 interactions\).*measured/);
+    assert.match(guided.closingSentence, /50% \(1 of 2\).*66\.7% \(2 of 3\)/);
 });

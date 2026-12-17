@@ -1097,7 +1097,7 @@ function promptSizesOf(members, calls, origin, context, period) {
             return { halves: [half(period.from, shiftDay(cut, -1)), half(cut, period.to)] };
         })()),
         scope: "Size counts the original prompt's characters, including spaces and Markdown; attachments and text the host adds aren't included. bySize compares how often prompts above and at or below the median size had a failed call: "
-            + "it shows whether failures were more common among bigger prompts in this period, not that size caused them, and few interactions make it a weak signal.",
+            + "it shows whether failures were more common among bigger prompts in this period, not that size caused them.",
     };
 }
 // WIRE's own note on the chats behind the selected rows (only gaps that can change them), as one line with its link.

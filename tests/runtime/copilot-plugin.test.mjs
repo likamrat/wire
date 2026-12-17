@@ -3518,7 +3518,7 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
         assert.match(said.present, /not tokens Work IQ itself used.*Mention prices only when the user asked about cost/s);
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
-        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 89.4% \(8,900 of 9,950 input tokens\) read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
+        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): Re-read from cache 89.4% \(8,900 of 9,950 input tokens\), Written to cache 900, Not cached 150\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split, its cache-read share, and the largest interaction");
         // A counted interaction without the split: said, never a cache share over the others given as the period's.
         const unsplit = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined, tokens: { total: 11000, interactions: 3, withTokens: 2, splitRecorded: 1 } });
@@ -3538,7 +3538,7 @@ test("WIRE agent token answers give the period's input and output, grouped total
         // An input-and-output question gets a ready chart of where the tokens went as its chart; any other token question, tokens per day.
         const asked = guide("wire_trends", { days: 14, measures: ["usage"], tokenSplit: true }, { ...result, usageBy: undefined });
         const split = JSON.parse(/```chart\n(.*)\n```/s.exec(asked.chartBlock)[1]);
-        assert.deepEqual(split.data.values.map(row => [row.k, row.n]), [["Read from cache", 8900], ["Written to cache", 900], ["Fresh input", 150], ["Output", 1050]]);
+        assert.deepEqual(split.data.values.map(row => [row.k, row.n]), [["Re-read from cache", 8900], ["Written to cache", 900], ["Not cached", 150], ["Output", 1050]]);
         assert.equal(split.chart_spec.title, "Input: 90.5% (9,950 of 11,000 tokens); output: 9.5% (1,050)");
         const days = { ...result, usageBy: undefined, period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" },
             measures: { usage: { overall: [], daily: [{ date: "2026-12-01", values: [{ total: 10000 }] }, { date: "2026-12-03", complete: false, values: [{ total: 1000 }] }] } } };
@@ -3562,7 +3562,7 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.deepEqual([sizes.withFailedCall, sizes.withoutFailedCall], [{ interactions: 2, medianCharacters: 2060 }, { interactions: 1, medianCharacters: 300 }]);
         assert.deepEqual(sizes.bySize, { splitAtCharacters: 300, larger: { interactions: 1, withFailedCall: 1 }, smaller: { interactions: 2, withFailedCall: 1 } },
             "whether bigger prompts failed more often is a rate for each size band, not two medians");
-        assert.match(sizes.scope, /not that size caused them, and few interactions make it a weak signal/);
+        assert.match(sizes.scope, /not that size caused them/);
         assert.deepEqual(sizes.halves.map(half => [half.from, half.to]), [["2026-11-20", "2026-11-26"], ["2026-11-27", "2026-12-03"]], "prompt size by half of the period");
         const grown = guide("wire_trends", { days: 14, measures: ["prompt-size"] }, { period: { from: "2026-11-20", to: "2026-12-03", timeZone: "UTC" }, measures: {},
             promptSizes: { ...sizes, halves: [{ from: "2026-11-20", to: "2026-11-26", you: { interactions: 6, medianCharacters: 120 }, agents: { interactions: 0, medianCharacters: null } },
@@ -5535,6 +5535,10 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\./);
     assert.match(file.answerBlock, /\nThose sizes are the full results in the files, not text in the chat\.\n/);
     assert.match(file.answerBlock, /How full the chat was is a separate reading: median 25\.6%, highest 40\.0% when a call finished\./, "chat fullness is named apart from file size");
+    const limited = guide("wire_query", { days: 30, copilotAsked: ["file", "limits"] }, { ...result, copilotFacts: { ...copilotFacts,
+        limits: { largeResult: ["20 KB"] }, chatFullness: { ...copilotFacts.chatFullness, measured: share(3, 8) } } });
+    assert.equal(limited.answerBlock.match(/20 KB/g).length, 1);
+    assert.match(limited.answerBlock, /37\.5% \(3 of 8\)/);
     const inChat = guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts,
         savedToFile: { ...copilotFacts.savedToFile, inChat: { median: "512 bytes", largest: "2 KB", withSize: share(1, 2) } } } });
     assert.match(inChat.answerBlock, /Those sizes are the full results in the files\. The text those calls left in the chat: median 512 bytes, largest 2 KB \(measured for 50% \(1\) of them\)\./);
