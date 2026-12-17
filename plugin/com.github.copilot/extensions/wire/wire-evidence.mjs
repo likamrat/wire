@@ -2366,8 +2366,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about, copilotAsked } = {}) {
-            // A question about one service, with no breakdown asked for, splits by tool (WIRE's default, by service, would be one row).
-            const groupBy = asked ?? ([].concat(filters.workloads ?? []).length === 1 && !filters.tools?.length ? "tool" : undefined);
+            // A call summary needs every tool, including those without failures. Keep a single tool split by service.
+            const byTool = !filters.tools?.length && ([].concat(filters.workloads ?? []).length === 1 || ((!layer || layer === "tool") && !bucket));
+            const groupBy = asked ?? (byTool ? "tool" : undefined);
             if (groupBy === "model") return byModel({ days, from, to, filters, copilotAsked });
             const { from: _from, to: _to, ...rest } = filters;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });

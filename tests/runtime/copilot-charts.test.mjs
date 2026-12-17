@@ -72,6 +72,32 @@ test("the comparison and the tool change use the same two weeks, including the u
     assert.deepEqual(change.data.values.map(row => [row.series, row.n]), [["Dec 2 to Dec 8", 100], ["Dec 9 to Dec 15 (so far)", 50]]);
 });
 
+test("a call summary names the tools, separates returned statuses and keeps the requested chat", async () => {
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }),
+        fetchImpl: async (url, { body }) => {
+            if (!url.endsWith("/api/snapshot")) return Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : {});
+            const { groupBy = "workload" } = JSON.parse(body);
+            return Response.json({ revision: 1, scenarios, analytics: { groupBy, totals: totals(5, 4),
+                groups: [{ label: groupBy === "tool" ? "Read" : "Files", ...totals(4, 4) }, { label: "List", ...totals(1, 0) }],
+                calls: [{ ...calls[0], tool: "List", failureReading: { returned: [{ status: 502 }], codes: ["Unavailable"] } }] } });
+        } });
+    const run = async extras => {
+        const input = calendarWeek("wire_query", { ...later, ...extras }, "Compare the groups.");
+        return (await toolResult("wire_query", input, () => source.query(input))).guided;
+    };
+    const basic = await run({});
+    assert.match(basic.answerBlock, /Read: 80%/);
+    assert.match((await run({ groupBy: "workload" })).answerBlock, /Files: 80%/);
+    const chat = await run({ filters: { sourceSessionIds: ["local-id"] }, asked: ["failures"] });
+    assert.match(JSON.parse(chat.chartBlock.split("\n")[1]).chart_spec.subtitle, /chat only/);
+    assert.match(chat.closingSentence, /chat only/);
+    assert.doesNotMatch(chat.nextBlock ?? "", /my Work IQ activity/);
+    const split = await run({ groupBy: "tool", asked: ["breakdown", "failures"] });
+    assert.match(split.answerBlock, /^Read had the most calls: 80%/);
+    assert.match(split.closingSentence, /Read had the most calls/);
+    assert.match(split.answerBlock, /returned entry with HTTP 502.*no call HTTP status/);
+});
+
 test("a year without calls has zero counts, not a zero success rate", async () => {
     const input = { baseline: { from: "2025-01-01", to: "2025-12-31" }, later: { from: "2026-01-01", to: later.to } };
     const { data, chart_spec, semantic_types, answer } = await chartOf("wire_compare_periods", input, () => evidence.comparePeriods(input));
@@ -768,6 +794,13 @@ test("a failure list keeps tools that were used but never failed as empty rows",
         const { textResultForLlm } = await toolResult("wire_find_failures", request, () => source.findFailures(request));
         const answer = resultData(textResultForLlm);
         const spec = JSON.parse(answer.chartBlock.split("\n")[1]);
+        if (request.overviewAsked) {
+            assert.match(spec.field_display_names.k, /reason.*tools.*no failures/i);
+            const only = await source.findFailures(request);
+            only.failedByTool = only.failedByTool.filter(tool => tool.count);
+            const reasons = await chartOf("wire_find_failures", request, () => only);
+            assert.equal(reasons.field_display_names.k, "Reason");
+        }
         assert.deepEqual(spec.data.values.at(-1), { k: "workiq-search_paths · no failures", n: 0 });
         assert.equal(spec.data.values.reduce((n, row) => n + row.n, 0), rows.length - 2);
         assert.match(spec.chart_spec.subtitle, /Dec 15 \(so far\)/);

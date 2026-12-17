@@ -886,7 +886,8 @@ const guides = {
         // failure answer's sections, so no line is left to fill with what WIRE didn't record.
         const calls0 = result.totals?.calls ?? 0;
         const datesRead = rolling(input, period, result);
-        const scope = `Failed Work IQ tool calls${scopeOf(input, result)}, ${datesRead.includes("so far") ? range(period) : chartRange(result)}, ${timeZoneName(period.timeZone)}${datesRead}.`;
+        const open = result.openDay && !datesRead.includes("so far") ? " (so far)" : "";
+        const scope = `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`;
         const noneLine = calls0 && !result.totals?.failed && !answered ? `None failed: 0% (0 of ${calls0} Work IQ tool call${calls0 === 1 ? "" : "s"}).`
             + (week ? ` The last 7 days (${range(week)}): ${week.calls ? (week.failed ? week.failedPhrase : `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})`) : "no Work IQ tool calls"}.` : "") : null;
         if (noneLine) return {
@@ -949,7 +950,7 @@ const guides = {
         // Calls per period asked for (not how they went): each period's calls lead, with no breakdown or failure list nobody asked for.
         const counting = Boolean(input.countsAsked && input.bucket) && !timing && !outcomesExcludeSuccess(result) && (result.timeSeries?.points?.length ?? 0) > 1;
         // A question about one recorded dimension (paging, endings, trims, agents) gets that dimension's lines, never a failure report it didn't ask for.
-        const why = timing || counting || input.dimension || input.breakdownOnly ? null : failureLines(result.failures);
+        const why = timing || counting || input.dimension || (input.breakdownOnly && !input.failedAsked) ? null : failureLines(result.failures);
         // One line per group the chart shows, its share of the calls and how they went, so the text answers the breakdown itself.
         const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         // With failures, each group's share of them too, so a "by model" or "by tool" failure report opens with its summary.
@@ -959,7 +960,7 @@ const guides = {
         const groupLines = failuresOnly ? (groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole}) of the failed calls`
             + (group.allCalls ? `; ${Math.round(group.calls / group.allCalls * 1000) / 10}% (${group.calls} of ${group.allCalls}) of its calls failed` : "")).join("\n") : null)
             // Its share of the calls and how they went in one clause, so a line copied for "how much" keeps the success rate too.
-            : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
+            : (groups.length > 1 || (groups.length && result.groupBy === "tool" && result.filters?.workloads?.length)) && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
             + `${group.calls ? `of which ${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
             // A group with no failed call has no share of them to give ("0% (0 of 1) of the failed calls" reads as noise).
             + (allFailed && group.failed ? `; ${Math.round(group.failed / allFailed * 1000) / 10}% (${group.failed} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
@@ -1012,7 +1013,7 @@ const guides = {
             suggestions: take([failing && `What failed in Work IQ ${when(period.from, period.to)}?`]),
         };
         const asked = result.groupBy === "model" && groups.find(named);
-        const leader = !timing && !failuresOnly && !input.bucket && !input.failedAsked && result.groupBy === "tool" && mostCalls(input, result);
+        const leader = !timing && !failuresOnly && !input.bucket && (!input.failedAsked || input.breakdownOnly) && result.groupBy === "tool" && mostCalls(input, result);
         const slowest = timing && timed.length > 1 && timed[0].medianMs > timed[1].medianMs && !other?.calls
             ? `${timed[0].label} had the longest typical time at ${timed[0].typical}.` : null;
         const askedLine = slowest || (asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : leader ? `${leader}.` : null);
@@ -1020,12 +1021,12 @@ const guides = {
             ...(askedLine && { askedLine }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
-            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: `${timeLines}\nThe slowest 5% figure is a threshold, not the longest individual call.` } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
+            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: `${timeLines}\nThe slowest 5% figure is a threshold, not the longest individual call.${timed.some(group => group.calls === 1) ? " With just one call, both times equal its duration." : ""}` } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result, input)} Last 7 days, ${range(period)}:`
                 : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
-                alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
-            suggestions: take([
+                alternatives: chatScope(result) ? [] : [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
+            suggestions: chatScope(result) ? [] : take([
                 top && result.groupBy === "model" && `Which models answered my ${callsOf(input, result)} ${when(period.from, period.to)}?`,
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label}${toServices(input, result) ? ` calls${toServices(input, result)}` : ""} ${when(period.from, period.to)}?`,
                 top && result.groupBy !== "model" && period.from !== period.to && (scoped(input, result) ? `How did my ${callsOf(input, result)} change day by day ${when(period.from, period.to)}?`
@@ -1759,7 +1760,7 @@ export function closingOf(tool, out, input = {}) {
     // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
     const sdk = input.sdkAsked ? (/Work IQ's SDK version isn't reported.*$/.exec(out.workIq?.line ?? "") ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? ""))?.at(-1) ?? null : null;
     const when = out.period?.from && out.period?.to ? range(out.period) : null;
-    const lead = text => when ? `${when}: ${text}` : text;
+    const lead = text => when ? `${when}${chatScope(out)}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
     // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
     const shown = [out.answerBlock, out.opening, tool === "wire_find_failures" && p.failed, out.partsReading, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
@@ -1844,7 +1845,8 @@ export function closingOf(tool, out, input = {}) {
             : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
         wire_query: () => input.scopedDeck ? DECK_SCOPE : input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? clean(asked) : NONE) : (typeof out.finding === "string" ? (when ? `${when}: ${out.finding}` : out.finding) : out.askedLine ? lead(clean(out.askedLine)) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
-            ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
+            ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (out.groupBy === "model" && worst && input.breakdownOnly ? lead(worst) : null)
+            ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
         wire_trends: () => input.splitMeasure === null || input.splitMeasure?.endsWith("Rate") ? NONE
             : out.finding ?? tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
@@ -2106,11 +2108,15 @@ function block({ rows, category, measure, title, subtitle, order, horizontal = f
 }
 const pct = (part, whole) => whole ? Math.round(part / whole * 1000) / 10 : 0;
 // The filter a chart covers (a tool, a service, an author), for its subtitle: a chart of one tool's calls says so.
+const chatScope = result => {
+    const count = result.filters?.sourceSessionIds?.length;
+    return count ? count === 1 ? ", this chat only" : ", selected chats only" : "";
+};
 const scopeOf = (input, result) => {
     const filters = result.filters ?? {}, list = value => [].concat(value ?? []).filter(item => typeof item === "string" && item);
     const tools = list(input.tool ?? filters.tool ?? filters.tools), services = list(input.service ?? filters.service ?? filters.workloads);
     const author = { user: "your own prompts", you: "your own prompts", agent: "agent-written prompts", agents: "agent-written prompts" }[input.author ?? filters.author] ?? null;
-    return [...tools, ...services].map(name => `${name} only`).concat(author ? [`${author} only`] : []).map(part => `, ${part}`).join("");
+    return [...tools, ...services].map(name => `${name} only`).concat(author ? [`${author} only`] : []).map(part => `, ${part}`).join("") + chatScope(result);
 };
 // The share of calls per tool as a donut, with the slices the chart rule names (Other only for two or more).
 function donutBlock(result) {
@@ -2478,7 +2484,7 @@ const chartBlocks = {
         if (reasons.length > 1 && reasons.reduce((sum, [, n]) => sum + n, 0) === failed) {
             const [top, count] = reasons[0];
             const rows = [...reasons.map(([k, n]) => ({ k, n })), ...unfailedBars(result).map(({ label }) => ({ k: label, n: 0 }))];
-            return block({ rows, category: "Reason", measure: "Failed Work IQ tool calls",
+            return block({ rows, category: rows.length > reasons.length ? "Reason or tools with no failures" : "Reason", measure: "Failed Work IQ tool calls",
                 order: rows.map(row => row.k), horizontal: true, stacked: false,
                 title: `${top}: ${pct(count, failed)}% (${count} of ${failed}) of failures`, subtitle: `Failed ${subtitle}` });
         }
@@ -2935,6 +2941,7 @@ export function guide(tool, input, result) {
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(failed?.pagedOverview && { pagedOverview: true }),
         ...(extra.opening && { opening: extra.opening }),
+        ...(extra.askedLine && { askedLine: extra.askedLine }),
         ...(extra.callLines && { callLines: extra.callLines }),
         ...(extra.failureContext && { failureContext: extra.failureContext }),
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true,
