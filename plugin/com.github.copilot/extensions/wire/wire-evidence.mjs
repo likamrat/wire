@@ -412,11 +412,14 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_trends" && (!input.splitBy || input.splitBy === "outcome") && (!input.bucket || input.bucket === "day")
         && /\b(?:busiest|most (?:work iq |tool )?calls|highest (?:call count|volume))\b/i.test(words)
         && /\b(?:least successful|(?:lowest|worst) success rates?)\b/i.test(words)) {
-        // A comparison in another clause doesn't turn a daily count request into a rate chart.
-        const dailyCounts = words.split(/[.?!;]/).some(part => /\b(?:daily|(?:by|per|each|every) day|day by day)\b/i.test(part)
-            && CALL_COUNTS.test(part)
-            && !/\b(?:rates?|success\w*|succeed\w*)\b/i.test(part));
-        input = { ...input, compareVolumeSuccess: true, ...(dailyCounts && { countsAsked: true }) };
+        // The first measure requested for the chart is independent of the comparison that follows.
+        const daily = /\b(?:daily|(?:by|per|each|every) day|day by day)\b/i;
+        const chart = /\b(?:chart|plot|graph)\b/i.exec(words);
+        const target = chart && words.slice(chart.index + chart[0].length);
+        const series = target && daily.test(target) ? target : words;
+        const count = series.search(CALL_COUNTS), rate = series.search(/\b(?:rates?|success\w*|succeed\w*)\b/i);
+        const dailyCounts = count >= 0 && (rate < 0 || count < rate);
+        input = { ...input, compareVolumeSuccess: true, ...(daily.test(series) && { countsAsked: dailyCounts }) };
     }
     if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && (words || input.splitMeasure)) {
         const rate = /\b(rates?|percent(?:age)?s?|how often|proportion|share)\b/i.test(words ?? "");

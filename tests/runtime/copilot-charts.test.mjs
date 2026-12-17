@@ -1730,6 +1730,12 @@ test("one active day gets rates over all its calls, never within outcome groups"
         for (const line of [mixed.ready, mixed.closing])
             assert.match(line, /Dec 11.*only day.*40% \(2 of 5\) succeeded/i);
     }
+    for (const fields of [{}, { asked: [] }]) {
+        const counts = await read(fields, "Plot the call count per day to see if the busiest day had the lowest success rate.");
+        assert.match(counts.chart.chart_spec.title, /^5 Work IQ tool calls/);
+        const rates = await read(fields, "Plot the daily success rate and check if the highest call count fell on the least successful day.");
+        assert.match(rates.chart.chart_spec.title, /^40% \(2 of 5\) succeeded/);
+    }
     for (const fields of [{}, { asked: ["counts", "failures"] }]) {
         const failed = await read(fields, "How many Work IQ calls failed per day?");
         for (const line of [failed.ready, failed.closing, failed.chart.chart_spec.title])
@@ -1803,6 +1809,14 @@ test("daily call volume and the lowest success rate compare all active dates, in
         assert.match(rates.ready.split("```")[0], /Dec 9.*100% \(3 of 3\).*Dec 11.*33\.3% \(2 of 6\).*Dec 12.*75% \(3 of 4\)/is);
         assert.match(rates.chart.chart_spec.subtitle, /Copilot CLI in WSL only/);
         assert.doesNotMatch(rates.ready, /Copilot app|0 of 0/);
+        const combined = await read(dates, asked, "Chart the daily call counts and check whether the busiest day had the lowest success rate.");
+        assert.equal(combined.chart.chart_spec.chartType, "Stacked Bar Chart");
+        assert.deepEqual(combined.chart.data.values, declared.chart.data.values);
+        assert.equal(combined.close, rates.close);
+        const opposite = await read(dates, asked, "Chart success rates by day and tell me the daily call counts. Was the busiest day the least successful?");
+        assert.equal(opposite.chart.chart_spec.chartType, "Line Chart");
+        assert.deepEqual(opposite.chart.data.values, rates.chart.data.values);
+        assert.match(opposite.ready, /Dec 12: 4 Work IQ tool calls/);
     }
     for (const asked of [undefined, [], ["counts"]]) {
         const same = await read([[2, 2], [0, 0], [6, 3]], asked);
