@@ -1002,8 +1002,8 @@ const guides = {
             // Its share of the calls and how they went in one clause, so a line copied for "how much" keeps the success rate too.
             : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
             + `${group.calls ? `of which ${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
-            + (allFailed && group.failed ? `; ${Math.round(group.failed / allFailed * 1000) / 10}% (${group.failed} of ${allFailed}) of the failed calls`
-                : input.failedAsked && group.calls && group.failed === 0 ? `; 0% (0 of ${group.calls}) failed` : "")).join("\n") : null;
+            + (allFailed && (group.failed || input.failedAsked && group.calls && group.failed === 0)
+                ? `; ${pct(group.failed, allFailed)}% (${group.failed} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
         // The group whose calls went worst, named in words when it's below the whole: the line a reader would otherwise have to find in the chart.
         const okAll = result.visibleOnly?.totals?.succeeded ?? result.totals?.succeeded ?? 0, rate = g => g.calls ? (g.succeeded ?? 0) / g.calls : 1;
         // Only over every group: with the rest held in Other, the worst among those shown may not be the worst.
@@ -1055,7 +1055,7 @@ const guides = {
         const asked = result.groupBy === "model" && groups.find(named);
         const soleTool = !timing && !why && result.groupBy === "tool" && result.filters?.workloads?.length && !result.filters.tools?.length
             && groups.length === 1 && whole && top.calls === whole && top.label;
-        const leader = !timing && !failuresOnly && !input.bucket && (!input.failedAsked || input.breakdownOnly) && result.groupBy === "tool" && mostCalls(input, result);
+        const leader = !timing && !failuresOnly && !input.bucket && (!input.failedAsked || input.breakdownOnly && !chatScope(result)) && result.groupBy === "tool" && mostCalls(input, result);
         const slowest = timing && timed.length > 1 && timed[0].medianMs > timed[1].medianMs && !other?.calls
             ? `${timed[0].label} had the longest typical time at ${timed[0].typical}.` : null;
         const askedLine = slowest || (asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : leader ? `${leader}.` : null);
@@ -1951,7 +1951,7 @@ export function closingOf(tool, out, input = {}) {
         wire_query: () => input.scopedDeck ? DECK_SCOPE : input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? chatScope(out) ? lead(clean(asked)) : clean(asked) : NONE) : (typeof out.finding === "string" ? lead(out.finding) : out.askedLine ? lead(clean(out.askedLine)) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
             ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (out.groupBy === "model" && worst && input.breakdownOnly ? lead(worst) : null)
-            ?? (input.breakdownOnly && out.groupBy === "tool" && breakdown && !outcomesExcludeSuccess(out) ? lead(breakdown) : null)
+            ?? (input.breakdownOnly && out.groupBy === "tool" && breakdown && !outcomesExcludeSuccess(out) && !(input.failedAsked && chatScope(out)) ? lead(breakdown) : null)
             ?? (input.failedAsked && failedFirst(input, out) ? lead(failedFirst(input, out)) : null)
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
         wire_trends: () => input.splitMeasure === null || input.splitMeasure?.endsWith("Rate") ? NONE

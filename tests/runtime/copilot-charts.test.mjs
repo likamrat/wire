@@ -180,11 +180,17 @@ test("a call summary names the tools, separates returned statuses and keeps the 
     assert.match((await run({ groupBy: "workload" })).answerBlock, /Files: 80%/);
     const chat = await run({ filters: { sourceSessionIds: ["local-id"] }, asked: ["failures"] });
     assert.equal(JSON.parse(chat.chartBlock.split("\n")[1]).chart_spec.title, "20% (1 of 5 Work IQ tool calls) failed");
-    assert.match(chat.answerBlock, /Read: .*0% \(0 of 4\) failed/);
-    assert.doesNotMatch(basic.answerBlock, /0% \(0 of 4\) failed/);
+    assert.match(chat.answerBlock, /Read: .*; 0% \(0 of 1\) of the failed calls/);
+    assert.match(chat.answerBlock, /List: .*; 100% \(1 of 1\) of the failed calls/);
+    assert.doesNotMatch(basic.answerBlock, /0% \(0 of 1\) of the failed calls/);
     assert.match(JSON.parse(basic.chartBlock.split("\n")[1]).chart_spec.title, /Read led/);
     assert.equal(chat.shareBlock, undefined, "no competing volume chart for failures");
     assert.equal(chat.nextBlock, undefined);
+    const filtered = await run({ groupBy: "tool", filters: { sourceSessionIds: ["local-id"] }, asked: ["failures", "breakdown"] });
+    for (const text of [filtered.answerBlock.split("\n")[0], filtered.closingSentence])
+        assert.match(text, /20% \(1 of 5 Work IQ tool calls\) failed.*selected chat only|selected chat only.*20% \(1 of 5 Work IQ tool calls\) failed/);
+    assert.match(filtered.wireUrl, /session=local-id/);
+    assert.equal(filtered.nextBlock, undefined);
     for (const line of [JSON.parse(chat.chartBlock.split("\n")[1]).chart_spec.subtitle, chat.answerBlock.split("\n")[0], chat.closingSentence]) {
         assert.match(line, /selected chat only/);
         assert.doesNotMatch(line, /local-id|this chat/);
