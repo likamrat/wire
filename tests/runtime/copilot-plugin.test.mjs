@@ -1330,10 +1330,10 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.doesNotMatch(guide("wire_find_failures", { days: 7 }, four).reading.interpretation, /other reading is interactions/);
     // A recorded value asked for (a request ID) opens the answer, from the failure whose message asks for one, never only inside a line.
     const supportIds = ["500e97db-b7ab-4e78-bac6-a51a040a1adf", "e3a0715c-16ce-4afc-9bdd-49cc7563a395"];
-    const withIds = { ...four, groups: [{ ...four.groups[0], kindTitle: "Service error", failedAt: "Nov 9, 7:13:05 AM", message: "Policy could not be loaded. Contact support with the request ID.", requestId: supportIds[0], requestIds: supportIds },
+    const withIds = { ...four, groups: [{ ...four.groups[0], kindTitle: "Service error", timing: "started Nov 9, 7:13:05 AM", message: "Policy could not be loaded. Contact support with the request ID.", requestId: supportIds[0], requestIds: supportIds },
         { ...four.groups[1], requestId: "e3e4b9be-0f68-4865-aeb7-fad757b7e6e7" }] };
     const askedId = guide("wire_find_failures", { days: 7, valueAsked: ["requestId"] }, withIds);
-    assert.equal(askedId.askedLines, `**Work IQ request IDs WIRE recorded:** ${supportIds.join(", ")} (workiq-fetch, Service error, failed at Nov 9, 7:13:05 AM).`);
+    assert.equal(askedId.askedLines, `**Work IQ request IDs WIRE recorded:** ${supportIds.join(", ")} (workiq-fetch, Service error, started Nov 9, 7:13:05 AM).`);
     assert.ok(askedId.opening.startsWith(askedId.askedLines));
     assert.ok(askedId.answerBlock.startsWith(askedId.askedLines), "the ready text leads with it too");
     assert.equal(guide("wire_find_failures", { days: 7 }, withIds).askedLines, undefined);
@@ -1422,8 +1422,9 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.equal(today.totals.calls, 1);
         const { groups: weekGroups, wireUrl: weekUrl, ...weekCounts } = today.lastSevenDays;
         assert.deepEqual(weekCounts, { from: "2026-11-27", to: "2026-12-03", calls: 3, failed: 2, failedPhrase: "66.7% (2 of 3 Work IQ tool calls) failed" }, "WIRE's own counts for the rolling week");
-        // Two requests in one group: each named with its own failure time and card, never one request's line or link for the group.
-        assert.deepEqual([weekGroups[0].tool, weekGroups[0].message, weekGroups[0].when, weekGroups[0].evidenceUrl, /^2 requests: .*asked Dec 2, 10:00 AM · failed at Dec 2, 10:00:00 AM \[Open in WIRE\]\(.+\); .*asked Dec 3, 10:00 AM · failed at Dec 3, 10:00:00 AM \[Open in WIRE\]\(.+\)$/.test(weekGroups[0].request)],
+        // Two requests in one group: each named with its own call start and card.
+        assert.doesNotMatch(weekGroups[0].request, /asked Dec/, "call starts cannot stand in for missing prompt times");
+        assert.deepEqual([weekGroups[0].tool, weekGroups[0].message, weekGroups[0].when, weekGroups[0].evidenceUrl, /^2 requests: .* · started Dec 2, 10:00:00 AM \[Open in WIRE\]\(.+\); .* · started Dec 3, 10:00:00 AM \[Open in WIRE\]\(.+\)$/.test(weekGroups[0].request)],
             ["workiq-fetch", "No permission to access it.", "Dec 2–Dec 3", undefined, true], "the other reading in full: each group's recorded error, when, and each request with its own time and link");
         assert.match(weekUrl, /\/analyze\?.*from=2026-11-27.*to=2026-12-03/);
         assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").slice(-2).map(item => [item.body.filters.from, item.body.filters.to]),
@@ -2433,7 +2434,7 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     assert.match(sync, /record=s.*original Copilot chat.*smaller questions/s);
     assert.doesNotMatch(read + list + sync, /(?:report|support).*card's link/i);
     const message = "Contact support with the request ID.";
-    const failure = { tool: "read", operation: "/plans", kind: "service", count: 1, message, failedAt: "Apr 3, 11:21 AM",
+    const failure = { tool: "read", operation: "/plans", kind: "service", count: 1, message, timing: "started Apr 3, 11:21 AM",
         codes: ["PlanError"], evidenceUrl: "http://127.0.0.1:4012/request?record=plan" };
     const grouped = await toolResult("wire_find_failures", { days: 7 }, () => ({
         period: { from: "2026-04-01", to: "2026-04-07", timeZone: "UTC" }, totals: { calls: 3, failed: 2, succeeded: 1 },
@@ -2919,7 +2920,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     const twice = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
         failureFacts: { failures: [{ toolCallIds: ["c-1", "c-2"], tool: "workiq-ask", kind: "service", codes: ["PolicyUnavailable"], message: "Contact support with the request ID." }] },
         calls: [{ toolCallId: "c-1", started: "Nov 9, 7:13:05 AM", failure: {} }, { toolCallId: "c-2", started: "Nov 9, 7:13:05 AM", failure: {} }] });
-    assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, Nov 9, 7:13:05 AM (2 calls at the same displayed second; this time alone can't distinguish them)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
+    assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, started Nov 9, 7:13:05 AM (2 calls at the same displayed second; this time alone can't distinguish them)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
     const mixedTimes = guide("wire_get_interaction", {}, { ...twice,
         failureFacts: { failures: [{ ...twice.failureFacts.failures[0], toolCallIds: ["c-1", "c-2", "c-3"] }] },
         calls: [...twice.calls, { toolCallId: "c-3", started: "Nov 9, 7:14:00 AM", failure: {} }] });
@@ -2944,13 +2945,12 @@ test("the completion check never refuses and never appends: a summary stays one 
         calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
     assert.ok(done.parts[0].line.includes("Tool calls completed in this request: 66.7% (2 of 3). Both other workiq-ask calls in this request completed."), done.parts[0].line);
     assert.ok(done.mustContain.includes("Tool calls completed in this request: 66.7% (2 of 3)"));
-    // The time the calls failed is said, and is the time support needs; the request's own time is when it was asked.
+    // The call start is distinct from the request time.
     const timed = guide("wire_find_failures", { from: "2026-11-09", to: "2026-11-09" }, { period: { from: "2026-11-09", to: "2026-11-09", timeZone: "UTC" }, totals: { calls: 2, succeeded: 0, failed: 2 },
-        groups: [{ tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", failedAt: "Nov 9, 7:13:05 AM",
+        groups: [{ tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", timing: "started Nov 9, 7:13:05 AM",
             request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat · asked Nov 9, 7:08 AM", evidenceUrl: "http://127.0.0.1:4000/request?record=t" }] });
-    // When it was asked, then when it failed, side by side in that order: neither time is copied as the other.
-    assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · Failed at Nov 9, 7:13:05 AM$/m);
-    assert.match(timed.parts[0].line, /Contact support with the available details .*Failed at Nov 9, 7:13:05 AM/s);
+    assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · started Nov 9, 7:13:05 AM$/m);
+    assert.match(timed.parts[0].line, /Contact support with the available details .*started Nov 9, 7:13:05 AM/s);
     assert.equal(timed.parts[0].line.match(/7:13:05 AM/g).length, 1);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
@@ -3126,7 +3126,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         assert.equal(overview.lines.filter(line => line.includes("author not recorded")).length, 20);
         for (const [i, line] of overview.lines.entries()) {
             const group = every[i];
-            assert.ok(line.includes(group.evidenceUrl) && line.includes(group.failedAt) && line.includes(group.message ?? group.recorded ?? group.noMessage));
+            assert.ok(line.includes(group.evidenceUrl) && line.includes(group.timing) && line.includes(group.message ?? group.recorded ?? group.noMessage));
         }
         const length = list => list.join("\n").length;
         t.diagnostic(`40 groups: ${length(lines)} characters in a list, ${length(overview.lines)} in an overview`);
@@ -6129,11 +6129,11 @@ test("a failure list names each request's author, model and chat once, keeps sep
         const result = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
         const lines = result.guided.parts.map(part => part.line);
         const full = "Request: \"Summarize the budget thread\" · written by you · model Claude Opus 5.5 · effort unavailable for this request · \"Budget\" chat, Copilot app · asked Dec 3, 9:59 AM";
-        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : /\n  - Request: "Summarize the budget thread" · same request as the workiq-retrieve failure at Dec 3, 10:03:00 AM in this list · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
+        assert.deepEqual(lines.map(line => line.includes(full) ? "full" : /\n  - Request: "Summarize the budget thread" · same request as the workiq-retrieve call started Dec 3, 10:03:00 AM in this list · /.test(line) ? "again" : "none"), ["full", "full", "again", "again"],
             "the first request is named in full once, and a later line points back to it by that failure, never \"above\" (the separate request sits between); the separate request with the same words is named in full too");
         assert.equal(lines.join("\n").split("written by you").length - 1, 2, "each request's author once");
-        for (const [recorded, failedAt] of [["HTTP 404, \"Not found.\"", "10:03:00 AM"], ["HTTP 429, \"Too many requests.\"", "10:02:00 AM"], ["HTTP 500, \"Internal error.\"", "10:01:00 AM"], ["HTTP 403, \"No permission to access it.\"", "10:00:00 AM"]])
-            assert.ok(lines.some(line => line.includes(`Recorded: ${recorded}`) && line.includes(`Failed at Dec 3, ${failedAt}`)), `${recorded} keeps its own reason, status and time`);
+        for (const [recorded, started] of [["HTTP 404, \"Not found.\"", "10:03:00 AM"], ["HTTP 429, \"Too many requests.\"", "10:02:00 AM"], ["HTTP 500, \"Internal error.\"", "10:01:00 AM"], ["HTTP 403, \"No permission to access it.\"", "10:00:00 AM"]])
+            assert.ok(lines.some(line => line.includes(`Recorded: ${recorded}`) && line.includes(`started Dec 3, ${started}`)), `${recorded} keeps its own reason, status and time`);
         // The data keeps a repeated request's full line for a report's finding; a line that says it in full stands in for it.
         const sent = resultData(result.textResultForLlm);
         assert.deepEqual(sent.groups.map(group => group.request === "(in parts)" ? "in parts" : group.request.startsWith("\"Summarize the budget thread\" · written by you") ? "full" : group.request), ["in parts", "in parts", "full", "full"]);
@@ -6158,7 +6158,7 @@ test("a failure list names each request's author, model and chat once, keeps sep
         rows[1] = { ...rows[0], toolCallId: "a2", startedAt: "2026-12-03T10:00:00.123Z" };
         data.scenarios[0].toolCalls[1] = call("a2", "No permission to access it.", 403);
         const grouped = await evidence.findFailures({ days: 7 });
-        assert.match(grouped.groups.find(item => item.count === 2).failedAt, /10:00:00 AM.*same displayed second/i);
+        assert.match(grouped.groups.find(item => item.count === 2).timing, /10:00:00 AM.*same displayed second/i);
         rows[2] = { ...rows[0], toolCallId: "a3", startedAt: "2026-12-03T10:03:00Z" };
         data.scenarios[0].toolCalls[2] = call("a3", "No permission to access it.", 403);
         const mixed = await toolResult("wire_find_failures", { days: 7 }, () => evidence.findFailures({ days: 7 }));
@@ -6199,17 +6199,17 @@ test("a failure group spanning several requests never takes one request's line: 
         const [one, two] = [mixed.slice(first, second), mixed.slice(second)];
             assert.match(one, /effort unavailable for this request/);
             const analyzed = (await toolResult("wire_query", { days: 7 }, () => evidence.queryPeriod({ days: 7 }))).guided;
-            assert.match(analyzed.answerBlock, /Failed at Dec 3, 7:05:00 AM/);
-        assert.match(one, /asked Dec 3, 6:30 AM · failed at Dec 3, 6:36:00 AM/);
+            assert.match(analyzed.answerBlock, /started Dec 3, 7:05:00 AM/);
+        assert.match(one, /asked Dec 3, 6:30 AM · started Dec 3, 6:36:00 AM/);
         assert.match(one, /Work IQ request ID id-a1/);
         assert.doesNotMatch(one, /7:0\d|id-b/);
-        assert.match(two, /asked Dec 3, 7:02 AM · failed at Dec 3, 7:03:00 AM, Dec 3, 7:07:00 AM/);
+        assert.match(two, /asked Dec 3, 7:02 AM · started Dec 3, 7:03:00 AM; started Dec 3, 7:07:00 AM/);
         assert.match(two, /Work IQ request IDs id-b1, id-b2/);
         assert.doesNotMatch(two, /6:36|id-a1/);
         assert.match(one, /\[Open in WIRE\]\(http:\/\/[^)]*record=interaction-bookmark-v2-0+1\)/, "each request with its own card");
         assert.match(two, /\[Open in WIRE\]\(http:\/\/[^)]*record=interaction-bookmark-v2-0+2\)/);
         assert.equal(mixed.split("[Open in WIRE]").length - 1, 2, "one link per request, never one request's card for the whole group");
-        assert.match(other, /Request: "Find the budget plan" · same request as .*7:07:00 AM.* · Failed at Dec 3, 7:05:00 AM/);
+        assert.match(other, /Request: "Find the budget plan" · same request as .*7:07:00 AM.* · started Dec 3, 7:05:00 AM/);
         assert.equal(lines.join("\n").match(/written by you/g).length, 2, "the second group does not repeat a shared request's author, model and chat");
         assert.match(other, /record=interaction-bookmark-v2-0+2\)/);
         const sent = resultData(result.textResultForLlm);
@@ -6412,7 +6412,7 @@ test("a failure group in brief from several requests names its latest request in
             page = result.guided.pages?.next ?? null;
         }
         assert.ok(line, "the mixed group is in brief");
-        assert.match(line, /Request: 2 requests, the one with the latest failing call: "Request A" .* · failed at Dec 3, 6:00:00 AM, Dec 3, 7:30:00 AM · Work IQ request IDs id-a, id-a2 \[Open in WIRE\]\([^)]*0+2\); the other 1 on the cards in WIRE/);
+        assert.match(line, /Request: 2 requests, the one with the latest failing call: "Request A" .* · started Dec 3, 6:00:00 AM; started Dec 3, 7:30:00 AM · Work IQ request IDs id-a, id-a2 \[Open in WIRE\]\([^)]*0+2\); the other 1 on the cards in WIRE/);
         assert.doesNotMatch(line, /id-b|no Work IQ request ID recorded/, "never another request's ID beside it, and never \"none recorded\"");
     } finally { await server.close(); }
 });

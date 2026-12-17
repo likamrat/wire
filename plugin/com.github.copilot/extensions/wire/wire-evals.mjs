@@ -5,7 +5,7 @@
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { safeView, views } from "./wire-views.mjs";
-import { dayLabel, missingText, periodLabel, spanEnds } from "./wire-guidance.mjs";
+import { callTiming, dayLabel, missingText, periodLabel, spanEnds } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -399,7 +399,7 @@ function breakdownLines(pattern, counts, calls, requests, origin) {
         .sort((a, b) => String(a.call?.startedAt ?? "").localeCompare(String(b.call?.startedAt ?? ""))).map(({ entry, call }) => {
             const id = call?.failure?.requestId;
             if (id) shownIds.add(id);
-            const own = [`Failed at ${entry.started ?? "a time WIRE didn't record"}`, id && `Work IQ request ID ${id}`];
+            const own = [callTiming(call ?? entry), id && `Work IQ request ID ${id}`];
             if (!origin || !entry.wireView) return `  - ${own.filter(Boolean).join(" · ")}`;
             const key = entry.interactionId, link = `[Open in WIRE](${origin}${entry.wireView})`;
             // A request's facts are said once; a later group from the same request keeps its own link to it.
@@ -601,7 +601,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         const afterFailedCalls = { ...callTotals(perCall), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }) };
         return { ...base, afterFailedCalls, incident: {
             tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
-            ...call.failure, failedAt: call.started, request: analysis.request(call),
+            ...call.failure, timing: callTiming(call), request: analysis.request(call),
             evidenceUrl: call.evidenceUrl, later: singleOutcome(afterFailedCalls, repeatTimes),
         } };
     }
@@ -611,7 +611,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     const eachCall = perCall && items.map((item, i) => ({ item, outcome: perCall[i] }))
         .sort((a, b) => String(a.item.call.startedAt ?? "").localeCompare(String(b.item.call.startedAt ?? "")))
         .map(({ item: { call }, outcome: { repeated, completed, first, firstRepeat } }) => ({
-            tool: call.tool, operation: call.operation ?? null, failedAt: call.started ?? null,
+            tool: call.tool, operation: call.operation ?? null, timing: callTiming(call),
             tried: repeated === true ? "yes" : repeated === false ? "no" : "unknown",
             ...(repeated === true && firstRepeat && { repeatedAt: firstRepeat.started, afterPeriod: firstRepeat.afterPeriod,
                 ...(gapText(ms(firstRepeat.startedAt) - ms(call.startedAt)) && { after: gapText(ms(firstRepeat.startedAt) - ms(call.startedAt)) }) }),

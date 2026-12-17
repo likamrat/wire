@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, failureTimes, historyOf, missingText, overviewSizes, periodLabel, requestedDays, selectedFailureFor, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, requestedDays, selectedFailureFor, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -398,7 +398,11 @@ function index(scenarios) {
     const byId = new Map(), calls = new Map();
     for (const scenario of scenarios ?? []) {
         byId.set(scenario.scenarioId, scenario);
-        for (const call of scenario.toolCalls ?? []) if (call.toolCallId) calls.set(`${scenario.scenarioId}\n${call.toolCallId}`, call);
+        for (const call of scenario.toolCalls ?? []) if (call.toolCallId) {
+            const key = `${scenario.scenarioId}\n${call.toolCallId}`;
+            if (!calls.has(key)) calls.set(key, call);
+            else if (JSON.stringify(calls.get(key)) !== JSON.stringify(call)) calls.set(key, null);
+        }
     }
     return { byId, calls };
 }
@@ -546,13 +550,16 @@ function resultMetadata(row, source) {
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
 function projectCall(row, evidence, origin, local = () => null, names = {}) {
     const scenario = evidence.byId.get(row.scenarioId);
-    const call = evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`);
+    const call = row.toolCallId && (!row.sourceSessionId || !scenario?.sourceSessionId || row.sourceSessionId === scenario.sourceSessionId)
+        ? evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`) : null;
+    const ended = row.outcome === "failure" && local(call?.completedAt);
     const result = call?.resultEvidence;
     return {
         interactionId: row.scenarioId,
         toolCallId: row.toolCallId ?? null,
         startedAt: row.startedAt ?? null,
         started: local(row.startedAt),
+        ...(ended && { completedAt: call.completedAt, ended }),
         durationMs: row.durationMs ?? null,
         ...(Number.isFinite(row.durationMs) && { duration: readableDuration(row.durationMs) }),
         tool: row.tool ?? null,
@@ -600,7 +607,8 @@ function spansYears(snapshot) {
     if (!yearSpans.has(data)) {
         const { timeZone } = snapshot.context ?? {};
         const year = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
-        const years = new Set([...(data.analytics?.calls ?? []).map(call => call.startedAt), ...(data.scenarios ?? []).map(item => item.userPrompt?.sourceTimestamp)]
+        const years = new Set([...(data.analytics?.calls ?? []).map(call => call.startedAt), ...(data.scenarios ?? []).flatMap(item =>
+            [item.userPrompt?.sourceTimestamp, ...(item.toolCalls ?? []).map(call => call.completedAt)])]
             .filter(value => value && !Number.isNaN(Date.parse(value))).map(value => year.format(new Date(value))));
         yearSpans.set(data, years.size > 1);
     }
@@ -673,7 +681,7 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const surface = SURFACES[chatOrigin(scenario)] ?? null;
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
     if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
-    // The request's time is when it was asked, said so, never read as when a call failed (that is each failure's own time).
+    // Only a prompt timestamp can identify when the request was made.
     return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", effort, chat, when && `asked ${when}`].filter(Boolean).join(" · ");
 }
 
@@ -1323,8 +1331,8 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, failedAt, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
-        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(failedAt && { failedAt }), ...(!request && models?.length && { models }),
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
+        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
@@ -1356,7 +1364,7 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
         if (call.model && !group.models.includes(call.model)) group.models.push(call.model);
         // Each model's own calls in the group, so a group behind several models says which model was behind which failure.
         if (call.model) { const own = (group.byModel ??= new Map()).get(call.model) ?? { count: 0, starts: [] }; own.count++; if (call.startedAt) own.starts.push(call.startedAt); group.byModel.set(call.model, own); }
-        (group.each ??= []).push({ at: call.startedAt ?? "", started: call.started ?? null, model: call.model ?? "model not recorded", link: call.evidenceUrl ?? null });
+        (group.each ??= []).push({ at: call.startedAt ?? "", started: call.started, ended: call.ended, model: call.model ?? "model not recorded", link: call.evidenceUrl ?? null });
         (group.copilot ??= []).push(call.copilotFacts?.plain?.copilotFailure ?? null);
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
@@ -1372,10 +1380,9 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
             ...(copilot[0] && copilot.every(text => text === copilot[0]) && { copilotFailure: copilot[0] }),
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
             ...(byModel?.size > 1 && { modelSplit: each.sort((p, q) => p.at.localeCompare(q.at)).slice(0, 8)
-                .map(call => `${call.started ?? "time not recorded"}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
+                .map(call => `${callTiming(call)}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
                 + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: days(day(earliest), day(group.latest)) }),
-            // When the calls themselves failed, for a few calls behind one model: never the request's time, which is when it was asked.
-            ...(!(byModel?.size > 1) && each.length <= 4 && each.some(call => call.started) && { failedAt: failureTimes(each.sort((p, q) => p.at.localeCompare(q.at))).join(", ") }) }));
+            ...(!(byModel?.size > 1) && each.length <= 4 && { timing: callTimings(each.sort((p, q) => p.at.localeCompare(q.at))).join("; ") }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -1821,12 +1828,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 responseModelBasis: row.responseModelBasis ?? null }) }));
     }
     // The request line for one projected call, from its interaction and WIRE's own row for that call.
-    function requestFor(snapshot, call, { promptTimeOnly = false } = {}) {
+    function requestFor(snapshot, call) {
         if (!call) return null;
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-        const timed = !promptTimeOnly || Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp));
-        return scenario ? requestOf(scenario, row, timed ? cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded : null, { names: snapshot.data.modelNames }) : null;
+        const timed = Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp));
+        return scenario ? requestOf(scenario, row, timed ? cardTime(snapshot, scenario, []).recorded : null, { names: snapshot.data.modelNames }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
     // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
@@ -1879,7 +1886,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // interaction) is named in full by the first of them; each later one keeps it in `request` for reports and names it in its line
     // (`requestAgain`) by its own words only, so a failure list gives each request's author, model and chat once. Separate requests
     // always stay whole. A group whose calls came from several requests (same tool, operation and reason) never takes one request's
-    // line: it names each request, earliest first, with that request's own failure times, Work IQ request IDs and card.
+    // line: it names each request, earliest first, with that request's own call times, Work IQ request IDs and card.
     function requestsOnce(snapshot, groups, overview = false, versions = false) {
         const requestLine = call => {
             const line = requestFor(snapshot, call);
@@ -1904,7 +1911,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const scenario = snapshot.data.scenarios.find(item => item.scenarioId === id);
                     return `${requestOf(scenario, {}, null, { parts: true }).asked} · same request as the ${earlier} in this list`;
                 }
-                named.set(id, `${call.tool ?? "Work IQ"} failure${call.started ? ` at ${call.started}` : ""}`);
+                named.set(id, `${call.tool ?? "Work IQ"} call${call.started ? ` started ${call.started}` : ""}`);
                 return request;
             }
             if (named.has(id)) return `same request ${named.get(id)}`;
@@ -1922,12 +1929,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const brief = !overview && !own.some(call => shared.has(call.interactionId));
                 const inlineModels = !brief && group.modelSplit;
                 const lineOf = calls => {
-                    const times = inlineModels ? calls.map(call => `${call.started ?? "time not recorded"} (${call.model ?? "model not recorded"})`)
-                        : failureTimes(calls);
+                    const times = inlineModels ? calls.map(call => `${callTiming(call)} (${call.model ?? "model not recorded"})`)
+                        : callTimings(calls);
                     const ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
                     const link = calls.find(call => call.evidenceUrl)?.evidenceUrl;
                     const last = calls.at(-1), request = requestLine(last);
-                    return `${reference(last, request) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
+                    return `${reference(last, request) ?? "request not recorded"} · ${times.join("; ")}`
                         + `${ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : ""}${link ? ` [Open in WIRE](${link})` : ""}`;
                 };
                 // A single group still has to fit a tool read. Don't point subsequent groups at an attribution we didn't send.
@@ -1943,7 +1950,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     }
                     lines.push(line);
                 }
-                const { failedAt: _failedAt, ...whole } = group;
+                const { timing: _timing, ...whole } = group;
                 if (inlineModels) delete whole.modelSplit;
                 const remaining = requests.length - lines.length;
                 return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${remaining ? `; ${remaining} more on the cards in WIRE` : ""}`,
@@ -2219,7 +2226,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
                 promptAvailable: promptVisible && Boolean(scenario.userPrompt?.text),
                 request: promptVisible && !input.requestContextAsked
-                    ? requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }, { promptTimeOnly: true }) : null,
+                    ? requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }) : null,
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),

@@ -927,13 +927,13 @@ test("asked when a past period's failed calls were tried again, each one gives i
         "When were my failed calls tried again last week?", "What time was the failed fetch tried again?", "On which days were failed calls repeated?"]) {
         const { ready, data } = await ask(words, { ...period, repeatTimes: true });
         assert.match(ready, /50% \(1 of 2 failed calls\) were tried again[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
-        assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h later\), after the period asked about; the first repeat completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
-        assert.match(ready, /\n- workiq-fetch \/plans, failed Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*First matching call/, `${words}: a later call in chat C isn't chat B's repeat`);
+        assert.match(ready, /\n- workiq-fetch \/plans, started Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h between starts\), after the period asked about; the first repeat completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
+        assert.match(ready, /\n- workiq-fetch \/plans, started Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*First matching call/, `${words}: a later call in chat C isn't chat B's repeat`);
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
     }
     // Inside a period running to today: times only with the argument, and no "after the period".
     const inside = await ask("When was it tried again, and did it work?", { days: 30, repeatTimes: true });
-    assert.match(inside.ready, /failed Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h later\); the first repeat completed\./);
+    assert.match(inside.ready, /started Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h between starts\); the first repeat completed\./);
     assert.doesNotMatch(inside.ready, /after the period/);
     for (const words of ["Were any of my failed Work IQ calls tried again?", "When was it tried again, and did it work?",
         "When a Work IQ call failed in the last 30 days, how often was the same call tried again, and did it work the second time?"])
@@ -944,7 +944,7 @@ test("one why question leads with the operation and recorded reason, not the per
     const message = "The file index is being refreshed. Wait until the refresh finishes.";
     const group = { tool: "workiq-fetch", operation: "/index", kind: "service", count: 1, httpStatus: 503, message,
         codes: ["IndexBusy"], requestId: "support-42", request: "Find the tool catalog · written by you",
-        failedAt: "Dec 11, 9:15 AM", evidenceUrl: "http://wire.invalid/request?record=example" };
+        timing: "started Dec 11, 9:15 AM", evidenceUrl: "http://wire.invalid/request?record=example" };
     const read = async words => {
         const input = calendarWeek("wire_find_failures", { ...later, tool: group.tool }, words);
         const result = await toolResult("wire_find_failures", input, () => ({
@@ -1086,6 +1086,40 @@ test("what the model declares the person asked decides the answer's parts, whate
     }
 });
 
+test("failure replies distinguish the request, call start and recorded end without inventing a failure instant", async () => {
+    const row = { scenarioId: "s", sourceSessionId: "c", toolCallId: "a", tool: "workiq-fetch", endpoint: { path: "/plans" },
+        outcome: "failure", startedAt: "2026-12-11T10:04:02Z", durationMs: 4000,
+        failureReading: { message: "Resource missing.", returned: [{ status: 404 }], requestId: "id-a" } };
+    const call = { toolCallId: "a", startedAt: row.startedAt, completedAt: "2026-12-11T10:04:06Z" };
+    const scenario = { scenarioId: "s", sourceSessionId: "c", interactionBookmark: `interaction-bookmark-v2-${"a".repeat(32)}`,
+        userPrompt: { text: "Read the plan.", sourceTimestamp: "2026-12-11T10:01:00Z" }, capturedAt: "2026-12-11T10:15:00Z", toolCalls: [call] };
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
+            ? { revision: 1, scenarios: [scenario], analytics: { calls: [row], totals: totals(1, 0) } } : {}) });
+    const read = async asked => {
+        const input = calendarWeek("wire_find_failures", { ...later, asked, details: true }, "What happened?", source);
+        const result = await toolResult("wire_find_failures", input, () => source.findFailures(input));
+        return resultData(result.textResultForLlm);
+    };
+    const report = await read(["report"]);
+    const line = report.parts[0].line;
+    assert.match(line, /asked Dec 11, 10:01 AM · started Dec 11, 10:04:02 AM, ended Dec 11, 10:04:06 AM/);
+    assert.match(line, /returned entry with HTTP 404.*no call HTTP status.*record=interaction-bookmark/);
+    assert.equal(report.failures[0].completedAt, call.completedAt);
+    assert.doesNotMatch(JSON.stringify(report), /failed at|failedAt/i);
+    assert.match((await read(["time"])).opening, /failure time.*not recorded.*started Dec 11, 10:04:02 AM, ended Dec 11, 10:04:06 AM/is);
+    scenario.toolCalls.push({ ...call, completedAt: "2026-12-11T10:14:00Z" });
+    assert.doesNotMatch((await read(["time"])).opening, /ended|10:14|10:04:06/, "conflicting copies cannot supply an end");
+    scenario.toolCalls.pop();
+    delete call.completedAt;
+    delete scenario.userPrompt.sourceTimestamp;
+    const legacy = await read(["time"]);
+    assert.match(legacy.parts[0].line, /started Dec 11, 10:04:02 AM/);
+    assert.doesNotMatch(legacy.parts[0].line, /asked Dec|10:04:06|10:15|failed at/i, "no duration-derived end or fallback asked time");
+    row.startedAt = null;
+    assert.match((await read(["time"])).opening, /start and end not recorded/);
+});
+
 test("one failed call reads as that call, and a question about when keeps the short answer with the times", async () => {
     const reason = "The plan store is busy.";
     const call = (i, tool, outcome, minute) => ({ scenarioId: "s", sourceSessionId: "c", toolCallId: `t${i}`, tool, endpoint: { path: "/plans" }, outcome,
@@ -1113,7 +1147,7 @@ test("one failed call reads as that call, and a question about when keeps the sh
     }
     rows = [call(0, "workiq-fetch", "failure", "00"), call(1, "workiq-fetch", "failure", "02"), call(2, "workiq-fetch", "success", "05")];
     const times = (await ready("wire_eval_patterns", "How long after each failure was the same call tried again?", { repeatTimes: true })).split(DATA_MARK)[0];
-    assert.match(times, /were tried again.*\*\*Each failed call:\*\*.*failed Dec 11, 2:00:00 AM.*Unknown|were tried again.*\*\*Each failed call:\*\*.*failed Dec 11, 2:00:00 AM/s);
+    assert.match(times, /were tried again.*\*\*Each failed call:\*\*.*started Dec 11, 2:00:00 AM/s);
     assert.doesNotMatch(times, /PlanBusy|The plan store is busy|Work IQ request ID/, "times, not a failure log");
 });
 

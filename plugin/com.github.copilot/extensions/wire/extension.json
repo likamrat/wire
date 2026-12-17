@@ -357,7 +357,7 @@
                                 "errors"
                             ]
                         },
-                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. one: why one failure happened. list: the period's failures. overview: the main reasons. report: a report or handoff for filing. requestId, code, time: that recorded value of a failure. errors: the user said errors or problems (WIRE names the other reading)."
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. one: why one failure happened. list: the period's failures. overview: the main reasons. report: a report or handoff for filing. requestId, code: that recorded value of a failure. time: the failed call's recorded start and end, not an exact failure instant. errors: the user said errors or problems (WIRE names the other reading)."
                     }
                 }
             },
@@ -1401,7 +1401,7 @@
                     },
                     "repeatTimes": {
                         "type": "boolean",
-                        "description": "true only when the user asks when failed calls were tried again: the times, dates, days or how long after each failure the repeats happened, in any wording (\"when were they tried again?\", \"the timestamps of each retry\", \"if so, when?\"). Adds each failed call with when it failed, when it was first tried again and how that went. Leave it out for how often, whether, or a usual pattern (\"When a call failed, how often…\", \"When is a failed call usually tried again?\")."
+                        "description": "true only when the user asks when failed calls were tried again: the times, dates, days or how long after each failure the repeats happened, in any wording (\"when were they tried again?\", \"the timestamps of each retry\", \"if so, when?\"). Adds the failed call's timing, the first repeat's start, the gap between starts and the repeat's outcome. Leave it out for how often, whether, or a usual pattern (\"When a call failed, how often…\", \"When is a failed call usually tried again?\")."
                     },
                     "asked": {
                         "type": "array",
