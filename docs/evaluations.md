@@ -80,10 +80,11 @@ rating.
 | Partial | The reply is accurate and supported, but required information is missing or incomplete. | It explains the right failure but leaves out the evidence link. |
 | Fail | Any factual claim is false or unsupported, the reply is unusable or the record confirms the chat ended without an answer. | It identifies the right timeout but claims the service was down without evidence. |
 
-If a required chart is the only thing missing, the reply earns Partial. If the
-chart shows a 0% success rate on a day with no calls, the reply earns Fail:
-there was no rate to measure. If the evidence doesn't show whether a chart
-appeared, we mark its display as unverified.
+An otherwise useful reply that omits a required chart earns at most Partial.
+If the chart was the whole request and the reply gives no answer, it earns
+Fail. A chart that shows a 0% success rate on a day with no calls also
+earns Fail: there was no rate to measure. If the evidence doesn't show
+whether a chart appeared, we mark its display as unverified.
 
 ## Questions we use
 
