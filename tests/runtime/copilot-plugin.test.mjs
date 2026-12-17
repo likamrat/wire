@@ -4088,6 +4088,14 @@ test("later activity keeps the requested failure population and only offers case
             const problems = await rank(byEvidence, options);
             assert.ok(!problems.chartBlock && !problems.askedAgainBlock);
             assert.deepEqual(problems.patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const overlap = "Rank the cases. Would combining the requests I followed up on and the later completions double count anything?";
+            const pool = await rank(overlap, options);
+            const joint = await rank(overlap, { ...options, details: all.patterns.map(row => row.id) });
+            assert.deepEqual(pool.patterns.map(row => row.id), all.patterns.map(row => row.id));
+            assert.deepEqual(joint.details.map(row => row.both), [0, 0, 0]);
+            assert.equal(joint.chartBlock, detail.chartBlock);
+            assert.match(joint.details.find(row => row.interactions === 2).afterward, /no later completion was confirmed/);
+            assert.match(joint.present, /across cases/i);
             const ordinary = await rank("Rank the cases by evidence. Give each recorded error.", { ...options, details: choices.patterns.map(row => row.id) });
             assert.ok(!ordinary.chartBlock && ordinary.details.every(item => item.both === undefined));
         }
@@ -4095,6 +4103,8 @@ test("later activity keeps the requested failure population and only offers case
             const filtered = await rank("Rank only cases where I wrote again in the same request.", options);
             assert.deepEqual(filtered.patterns, []);
             assert.equal(filtered.saveOffer, undefined);
+            const restricted = await rank("Consider only cases with human follow-ups. Show later completions.", options);
+            assert.deepEqual(restricted.patterns, []);
         }
         assert.doesNotMatch(list.textResultForLlm, /read details for the selected/);
         const details = await wire.evidence.evalPatterns({ ...follow, details: timeouts.patterns.map(row => row.id) });
@@ -4251,7 +4261,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.deepEqual(detailed.unknownIds, ["P99"]);
         const [full] = detailed.details;
         assert.equal(full.afterward, "You wrote again in the same request in 50% (1 of 2) of interactions; your next request came within 30 minutes in 50% (1 of 2) of interactions; "
-            + "the same tool and operation was called again later in 50% (1 of 2) of interactions, and none of those later calls completed.", "the pattern's own counts, percentage first, never \"in some of them\"");
+            + "the same tool and operation was called again later in 50% (1 of 2) of interactions, but no later completion was confirmed.", "the pattern's own counts, percentage first, never \"in some of them\"");
         assert.equal(full.evidence[0].wireView, `/request?record=${BOOKMARK.replace(/.$/, "3")}`);
         assert.equal(full.evidence[0].link, `${wire.origin}/request?record=${BOOKMARK.replace(/.$/, "3")}`);
         assert.equal(full.evidence[0].md, `[Open in WIRE](${full.evidence[0].link})`, "a ready link to paste whole, never retyped");
@@ -4272,7 +4282,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         // Each line names the request by its words, so nothing else (a details result's request line) is added under it.
         assert.match(asked[0], /^- Dec 2, .* · "please summarize every message from the quarterly planning thread with the finance team" · workiq-(ask|retrieve) · Timed out · written by you · model not recorded.* · \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
-        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed; it was called again in 50% (1 of 2) of its interactions"]);
+        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation was confirmed complete; it was called again in 50% (1 of 2) of its interactions"]);
         assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
 
         const guided = guide("wire_eval_patterns", { days: 7 }, result);
@@ -5623,6 +5633,20 @@ test("later human activity survives ambiguous ordering without guessing the imme
     const within = { requestRelation: "same-request", sourceTimestamp: "2026-04-11T02:11:00Z", authorship: { actor: "user" } };
     assert.equal(selected([{ ...first, followUpPrompts: [within] }, later]).both, 1);
     assert.equal(selected([{ ...first, followUpPrompts: [{ ...within, authorship: { actor: "agent" } }] }, later]).both, 0);
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const input = calendarWeek("wire_eval_patterns", { details: ["P1"], asked: [] }, "Do completed calls and my follow-ups refer to separate requests?");
+    for (const operation of ["/plans", null]) {
+        const scenarios = [{ ...first, followUpPrompts: [within] }, later];
+        const analysis = evalAnalysis({ snapshot: { scenarios }, calls: [calls[0], { ...done, operation }], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+        const packet = await toolResult("wire_eval_patterns", input, async () => ({
+            period: { from: "2026-04-11", to: "2026-04-11", timeZone: "UTC" }, ...evalSummary(analysis, input),
+        }));
+        const sent = resultData(packet.textResultForLlm);
+        const chart = JSON.parse(sent.chartBlock.split("\n")[1]);
+        assert.deepEqual(chart.data.values.map(row => row.n), operation ? [1, 1, 1] : [1, 0, 0]);
+        assert.match(sent.details[0].afterward, operation ? /both.*1 of 1/i : /can't tell.*path is missing.*both.*0 of 1.*confirmed/i);
+    }
 });
 
 test("answers say each fact once: requests asked again name their own words and share their common facts once; links name their dates; nothing failed is one line", async t => {

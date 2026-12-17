@@ -15,7 +15,7 @@ import { fixture, privateFixture } from "../support/helpers.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
 import manifest from "../../plugin/com.github.copilot/extensions/wire/extension.json" with { type: "json" };
 import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
-import { toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 
 const step = (n, input, output, cacheRead = 0) => ({
     apiCallId: `model-request-${n}`, receiptId: `receipt-${n}`, model: "example", at: `2026-10-01T09:00:0${n}Z`,
@@ -311,6 +311,22 @@ test("a failed call's position in a request uses only its linked prompt and reco
     }
     const duration = await read("How long did the failed call take?", { record: card.interactionBookmark, about: declared });
     assert.doesNotMatch(duration.guided.opening ?? "", /after the prompt/);
+    const phases = async about => {
+        const packet = await read("Compare the delay ahead of the failed operation with its duration.",
+            { record: card.interactionBookmark, ...(about && { about }) });
+        const sent = resultData(packet.textResultForLlm);
+        assert.equal(sent.calls.find(call => call.outcome === "success")?.promptOffsets, undefined);
+        const failure = sent.calls.find(call => call.outcome === "failure");
+        assert.equal(failure.durationMs, 2832);
+        assert.doesNotMatch(packet.textResultForLlm, /private-(prompt|model|end)-event/);
+        return failure.promptOffsets;
+    };
+    for (const about of [undefined, declared]) {
+        const offsets = await phases(about);
+        assert.equal(offsets?.startMs, 2325);
+        assert.equal(offsets.endMs, 5157);
+    }
+    assert.equal(await phases(["timing"]), undefined);
     const multiple = [...declared, "ids", "completion", "textSize"];
     const combined = JSON.parse((await lookup(multiple)).textResultForLlm);
     assert.match(combined.opening, /started 2\.325 s/);
@@ -382,6 +398,7 @@ test("a failed call's position in a request uses only its linked prompt and reco
     assert.match((await lookup(declared)).guided.opening, /started 0 s.*ended 2\.832 s/);
     failed.promptLink.promptEventId = "different";
     assert.match((await lookup(declared)).guided.opening, /can't verify|unavailable/i);
+    assert.equal(await phases(declared), null);
     failed.promptLink.promptEventId = card.userPrompt.sourceEventId;
     delete card.userPrompt.sourceTimestamp;
     const unknown = await lookup(declared);

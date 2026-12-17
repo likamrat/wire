@@ -1545,6 +1545,7 @@ const guides = {
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
                 details,
                 input.timingAsked && !input.elapsedAsked && "Use each call's own durationMs for tool timing, never the prompt-to-response interval.",
+                input.failureBoundaries && "For a comparison, label the baseline: promptOffsets.startMs is time from the linked prompt to call start, not time spent running or proof of a delay's cause. Null means unverified. No boundary dates the exact failure.",
                 context ? "Use `failureContext` whole once, including the request and its evidence. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
@@ -1765,8 +1766,9 @@ const guides = {
             ]);
             return { ...(finding && { finding, opening: `${finding} By evidence strength: ${result.rankedCases}.` }),
                 ...(outcomes && outcomes.every(row => Number.isSafeInteger(row.n)) && { chartBlock: groupedBlock(outcomes, "Count", "Interactions", "Confirmed activity",
-                    "Confirmed outcomes for each selected case", `A new request is not a follow-up within the original request. Later calls can be elsewhere in that chat. Counts overlap. ${chartRange(result)}, ${timeZoneName(period.timeZone)}`, "Case") }),
-                present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
+                    "Confirmed outcomes for each selected case", `A new request is not a follow-up within the original request. Later calls can be elsewhere in that chat. Counts can overlap. ${chartRange(result)}, ${timeZoneName(period.timeZone)}`, "Case") }),
+                present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.`
+                    + (outcomes ? " For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't sum across cases: they can share requests." : "") };
         }
         if (input.outcomeRates && result.calls && result.classes) {
             const labels = { failed: "Failed calls", "completed-empty": "Empty reads", "no-result": "No recorded result", incomplete: "Partial results or connection failures" };
@@ -3181,6 +3183,7 @@ export function guide(tool, input, result) {
             ...((input.entriesAsked || input.textSizeAsked || input.timingAsked || input.completionAsked || input.resultMetadataAsked || input.pageAsked
                 || input.modelDetailsAsked || input.usageDetailsAsked) && { calls: (result.calls ?? []).map(call => ({
                 tool: call.tool, started: call.started, ...(call.ended && { ended: call.ended }), outcome: call.outcome, durationMs: call.durationMs,
+                ...(input.failureBoundaries && { promptOffsets: call.promptOffsets }),
                 service: call.service, operation: call.operation, httpStatus: call.httpStatus,
                 ...(input.completionAsked && { completion: call.completion, endedBy: call.endedBy }),
                 ...(input.modelDetailsAsked && { linkedModel: call.linkedModel, effortUsed: call.effortUsed,

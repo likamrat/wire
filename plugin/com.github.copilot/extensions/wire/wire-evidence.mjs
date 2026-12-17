@@ -148,14 +148,17 @@ const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "wor
     usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function calendarWeek(name, input, words, evidence) {
     let read = readWords(name, input, words, evidence);
-    if (name === "wire_get_interaction" && words) {
-        // A failed call's own duration is not an offset. Require a request anchor as well as the failure.
+    if (name === "wire_get_interaction") {
+        // A failure timing read can supply both clocks without assuming which one the question starts from.
         const failure = input.failureAsked || input.copilotFailureAsked || read.failureMentioned;
         const timing = input.timingAsked || input.elapsedAsked || read.timingAsked || /\b(?:interval|how far|seconds?|milliseconds?|minutes?|time)\b/i.test(words);
         const anchor = /\b(?:into|after|since|from|between)\b/i.test(words) && /\b(?:request|prompt|message|interaction|asking|asked|submitting|submitted)\b/i.test(words);
-        if (failure && timing && anchor && !/\b(?:final (?:answer|response|reply)|end[- ]to[- ]end)\b/i.test(words)
-            && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
-            read = { ...read, failureOffsetAsked: true };
+        if (failure && timing && !/\b(?:final (?:answer|response|reply)|end[- ]to[- ]end)\b/i.test(words)) {
+            if (anchor && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
+                read = { ...read, failureOffsetAsked: true };
+            else if (!read.elapsedAsked && (!input.asked || input.timingAsked && (input.failureAsked || input.copilotFailureAsked)))
+                read = { ...read, failureBoundaries: true };
+        }
     }
     if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
     const flags = DECLARED[name](new Set(input.asked), input, read);
@@ -204,13 +207,15 @@ function readWords(name, input, words, evidence) {
         // Asking for each candidate's aftermath doesn't restrict which candidates qualify.
         const ranking = input.details?.length || /\b(?:cases?|patterns?|scenarios?|candidates?)\b/i.test(words)
             || /\bevidence\b/i.test(words) && /\b(?:rank\w*|order\w*|strongest|shortlist|top)\b/i.test(words);
+        const followUp = /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words);
+        const joint = followUp && (input.retryAsked || /\bcomplet(?:e[ds]?|ions?)\b/i.test(words));
         const describe = /\b(?:each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
         const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
         const later = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words);
-        if (ranking && describe && later && !restrict && !input.repeatTimes && !input.asked?.length) {
+        if (ranking && (joint || describe && later) && !restrict && !input.repeatTimes && !input.asked?.length) {
             const { retryAsked: _retry, ...rest } = input;
             input = { ...rest, caseAftermath: true };
-        } else if (/\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words)) input = { ...input, followUpAsked: true };
+        } else if (followUp) input = { ...input, followUpAsked: true };
     }
     if (name === "wire_eval_patterns" && words && !input.kind) {
         // Outcome words can modify the result on either side, including a coordinated pair sharing one noun.
@@ -561,7 +566,7 @@ function interactionResults(scenario, activity, topics, promptVisible, local) {
         const bytes = source?.returnedTextBytes;
         const returnedTextBytes = Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
         const details = { returnedTextBytes };
-        if (topics.failureOffsetAsked && row.outcome === "failure") {
+        if ((topics.failureOffsetAsked || topics.failureBoundaries) && row.outcome === "failure") {
             const prompt = scenario.userPrompt, link = source?.promptLink;
             // A nearby message or the card's fallback clock doesn't establish when this call's request started.
             const linked = promptVisible && prompt?.sourceEventId && !prompt.capture?.conflict && prompt.capture?.reason !== "ambiguous-link"
@@ -1905,7 +1910,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
         const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
-            ...(topics.failureOffsetAsked && { year: "numeric", fractionalSecondDigits: 3 }) });
+            ...((topics.failureOffsetAsked || topics.failureBoundaries) && { year: "numeric", fractionalSecondDigits: 3 }) });
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
         const rows = snapshot.data.analytics?.calls ?? [];
         const names = snapshot.data.modelNames;

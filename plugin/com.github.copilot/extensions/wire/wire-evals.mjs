@@ -262,7 +262,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
                 : "WIRE can't tell which request came next"),
             counts.sameCallLater.unresolved ? `${counts.sameCallLater.interactions ? `at least one later call to the same operation ${counts.sameCallCompletedLater.interactions ? "completed" : "was recorded"}; ` : ""}WIRE can't tell whether every later call used the same operation because a path is missing`
             : how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
-                : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
+                : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, but no later completion was confirmed` : null,
         ].filter(Boolean);
         // No lead word of its own ("Afterwards, …"): a case that labels the line would say it twice.
         const said = facts.join("; ");
@@ -457,7 +457,7 @@ function severity(pattern) {
     // Whether it was called again at all, said apart from whether a later call completed: never a retry that didn't happen.
     const again = pattern.retried?.interactions ?? 0;
     if (!interactions) return { severity: "high", severityWhy: !again ? `no later call to the same tool and operation completed; it wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
-        : `no later call to the same tool and operation completed; it was called again${of > 1 ? ` in ${ofInteractions(again, of)} of its interactions` : ""}` };
+        : `no later call to the same tool and operation was confirmed complete; it was called again${of > 1 ? ` in ${ofInteractions(again, of)} of its interactions` : ""}` };
     return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${ofInteractions(interactions, of)} of its interactions` : ""}` };
 }
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
