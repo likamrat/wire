@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isWireAgent } from "./wire-handoff.mjs";
-import { ANSWER_LEAD, requestedDays, resultData } from "./wire-guidance.mjs";
+import { ANSWER_LEAD, DATA_MARK, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
 
@@ -109,7 +109,18 @@ const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
 export const HANDED_CHART = "Post the WIRE agent's answer in this chat as an ordinary reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
     + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first. "
-    + "For follow-up advice about these findings, keep each failure's action, conditions and evidence links together. If you need more evidence, ask the WIRE agent in this same chat. Never send the follow-up to another session. Support needs the operation, time, error and recorded Work IQ request IDs, not a local link. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
+    + "For follow-up advice about these findings, reply directly here from this evidence. Keep each failure's action, retry conditions and evidence links together. If you need more evidence, ask the WIRE agent in this same chat. Never send the follow-up to another session. Support needs the operation, call times, error and recorded Work IQ request IDs, not a local link. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
+
+// Describe what must survive the hand-back without copying the private answer into hook context.
+function deliveryNote(answer) {
+    const links = answer.match(/\]\(https?:\/\/[^)\s]+\)/g)?.length ?? 0;
+    const chart = /^```chart\s*$/m.test(answer);
+    const search = /^WIRE Search found /m.test(answer);
+    if (!links && !search && !chart) return "";
+    return " " + [chart && "Keep the fenced chart in the ordinary reply, not just its headline.",
+        links && `Keep ${links} link${links === 1 ? "" : "s"} beside the corresponding evidence.`,
+        search && "Keep every match line, including sender, quotation and saved report names, not just the total."].filter(Boolean).join(" ");
+}
 
 
 // A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the
@@ -374,6 +385,9 @@ export function createCompletionGuard() {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || sent?.tokenLines || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
+                    if (String(text).startsWith(ANSWER_LEAD) && sent?.chartRequired)
+                        pending += deliveryNote(text.split(DATA_MARK)[0]);
+                    if (sent?.sections) pending += deliveryNote([sent.found, ...sent.sections.flatMap(section => section.lines)].join("\n"));
                     // A saved deck opens beside the chat first, where the app has canvases.
                     if (toolName === "wire_save_findings_deck" && sent?.saved && sent.canvasInput?.deck) {
                         unopened.add(sent.canvasInput.deck);
@@ -396,7 +410,11 @@ export function createCompletionGuard() {
                 return { additionalContext: SETUP_HANDED };
             }
             if (toolName === "open_canvas" && pending === SETUP_TURN) return { additionalContext: SETUP_TURN };
-            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${String(toolResult?.textResultForLlm ?? "").trim()}\n\n${HANDED_TURN}` };
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) {
+                const answer = handedText || String(toolResult?.textResultForLlm ?? "").trim();
+                const handoff = handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${answer}\n\n${HANDED_TURN}`;
+                return { additionalContext: handoff + deliveryNote(answer) };
+            }
             // Only WIRE's own steps carry WIRE's guidance: any other tool's result (a file edit, a shell command, another plugin's
             // lookup) never does, even while a WIRE answer waits to be posted. The plugin's stop hook still asks for that answer once.
             const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));

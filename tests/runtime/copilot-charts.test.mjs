@@ -962,6 +962,47 @@ test("one why question leads with the operation and recorded reason, not the per
     assert.match(resultData(await read("What was the request ID for this failed call?")).opening, /support-42/);
 });
 
+test("a prepared daily chart and handed-back Search list carry their own delivery requirements", async () => {
+    const input = { ...later, splitBy: "outcome", bucket: "day" };
+    const value = { ...await evidence.trends(input), series: [{ label: "Tool completed", calls: 3, points: [
+        { bucket: later.from, calls: 2, succeeded: 2, failed: 0 }, { bucket: later.to, calls: 1, succeeded: 1, failed: 0 },
+    ] }, { label: "Tool failed", calls: 1, points: [{ bucket: later.to, calls: 1, succeeded: 0, failed: 1 }] }] };
+    const result = await toolResult("wire_trends", input, () => value);
+    const ready = result.textResultForLlm.split(DATA_MARK)[0];
+    assert.match(ready, /```chart/);
+    assert.deepEqual(JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]).data.values.map(row => row.n), [100, 50]);
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Chart the daily rate." });
+    const note = guard.postToolUse({ toolName: "wire_trends", toolResult: result }).additionalContext;
+    assert.match(note, /fenced chart.*ordinary reply/i);
+    assert.ok(note.includes(`${ready.match(/\]\(http/g).length} link`));
+    guard.userMessage({ content: "Find the project reference." });
+    const answer = `WIRE Search found 2 matches for "north".\n\n**Interactions**\n- "north" [Open in WIRE](http://wire.invalid/request?record=one)\n\n**Saved reports**\n- North route`;
+    guard.assistantMessage(answer, { agentId: "s" });
+    const handed = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } });
+    assert.match(handed.additionalContext, /1 link.*every match.*report/i);
+    assert.doesNotMatch(handed.additionalContext, /north|record=one/i);
+});
+
+test("reusing a support ID never attaches WIRE guidance to a non-WIRE tool, even on a relayed advice turn", () => {
+    const id = "66666666-1111-4444-8888-000000000000";
+    const answer = `Service busy. Retry before contacting support. Work IQ request ID ${id}. [Open in WIRE](http://wire.invalid/request?record=one)`;
+    const send = message => ({ toolName: "send_session_message", toolArgs: { message } });
+    const relay = "<cross_session_message>\nfrom_session_id: source\n</cross_session_message>\n\n";
+    for (const content of ["Which of those needs support?", "Update the project owner about that reference."]) {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "Check the errors." });
+        const handoff = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } });
+        assert.match(handoff.additionalContext, /follow-up advice.*reply directly here.*retry conditions.*links/);
+        guard.assistantMessage(answer);
+        assert.equal(guard.userPrompt({ prompt: relay + content }), undefined);
+        guard.userMessage({ content, transformedContent: relay + content });
+        assert.equal(guard.postToolUse(send("Other project update.")), undefined);
+        assert.equal(guard.preToolUse(send(id)), undefined);
+        assert.equal(guard.postToolUse(send(id)), undefined);
+    }
+});
+
 test("advice follows the WIRE handoff without routing the next typed or relayed question", () => {
     const relay = "<cross_session_message>\nfrom_session_id: source\n</cross_session_message>\n\n";
     for (const prefix of ["", relay]) for (const content of ["Should I escalate this?", "What does git merge do?"]) {

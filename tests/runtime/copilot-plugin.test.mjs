@@ -2819,15 +2819,16 @@ test("the completion check never refuses and never appends: a summary stays one 
     back.userMessage({ content: "Where do most failures come from?" });
     back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
-    assert.equal(hint.additionalContext, HANDED_BACK + HANDED_TURN);
+    assert.ok(hint.additionalContext.startsWith(HANDED_BACK + HANDED_TURN));
+    assert.match(hint.additionalContext, /fenced chart in the ordinary reply/);
     assert.match(HANDED_BACK, /ordinary reply.*chart.*same chat/i);
     assert.doesNotMatch(HANDED_BACK, /already shown|with no message/);
     assert.match(HANDED_TURN, /^Run no other tool about the answer: a file a WIRE tool reports as saved .* never check, open or list it with a shell, file or other tool\./, "a saved path is trusted, never checked with a shell");
     // A WIRE agent that sent no visible message: Copilot posts what came back, as written.
     const unseen = createCompletionGuard();
     unseen.userMessage({ content: "Where do most failures come from?" });
-    assert.equal(unseen.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: `The full answer…\n\n${top}` } }).additionalContext,
-        `${HANDED_CHART}\n\nThe full answer…\n\n${top}\n\n${HANDED_TURN}`);
+    assert.ok(unseen.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: `The full answer…\n\n${top}` } }).additionalContext
+        .startsWith(`${HANDED_CHART}\n\nThe full answer…\n\n${top}\n\n${HANDED_TURN}`));
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
     // WIRE's first setup started under the WIRE agent: the one setup line reaches the user once.
     const { SETUP_HANDED, SETUP_TURN } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
