@@ -561,11 +561,10 @@ there were any.
   requests, which stay in the chat's context. The row appears only when WIRE
   holds some, so a missing row doesn't mean none were loaded.
 
-Only a load Copilot recorded counts. A skill that's installed but wasn't
-loaded isn't listed, and neither is a guide read some other way, such as the
-WIRE agent reading its guide when a skill couldn't load. Copilot's record
-doesn't name the call a skill was loaded for, so skills appear for the
-request, never on a call.
+Loading a skill doesn't prove Copilot used it. The list excludes skills
+that were only installed and guides read another way, such as when the WIRE
+agent reads its guide after a skill fails to load. Copilot records the load
+for the request, not for a particular call.
 
 **None recorded** means WIRE read the whole request. **None seen; part of this
 run wasn't read** means there could have been some. The same holds for a list
@@ -945,10 +944,13 @@ case describes the kind of request, never your own words.
 
 1. Ask the WIRE agent, for example: "Which of last month's failures would make
    good eval cases?"
-2. Read the suggested cases in the chat, with WIRE's counts and links to the
-   failures behind each one. Each case has a prompt template with placeholders,
-   the expected behavior, pass criteria for a grader and the error WIRE
-   recorded, word for word. A JSON block in the
+2. Check the dates and how many calls had a problem. Read the cases in
+   order of evidence strength, not by case number or severity. Follow each
+   case's links to the recorded errors. Check what happened next for that
+   case: a message from you and a repeat of the same tool and operation are
+   separate events. Each case has a prompt template with placeholders,
+   the expected behavior, pass criteria and the recorded error, word for
+   word. A JSON block in the
    [`wire.eval-cases` format](../plugin/skills/wire-evals/references/eval-case-format.md)
    follows for eval tools to read.
 3. In the same chat, say "Save these cases to a file" or choose yes when
@@ -1197,7 +1199,9 @@ make it go back through old chats to fill in missing details.
   what WIRE already saved.
 - **Collecting on schedule** tells you automatic checks are on. Look under
   **Chat history** for gaps, such as a missing file or a chat WIRE could
-  read only in part. Finding no new activity doesn't prove the history is complete.
+  read only in part. The checked and eligible counts refer to chats across
+  sources. An available source isn't proof that WIRE read it during that
+  check. Finding no new activity doesn't prove the history is complete.
 - **Collection cannot check history** means a check failed; open **Collection
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.

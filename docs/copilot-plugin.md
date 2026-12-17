@@ -328,8 +328,9 @@ With the interaction open, you can also ask:
   and has its own service, operation, HTTP status and duration when recorded.
   A completed call can include an error. Check the affected entry for its
   error code and message or the reason WIRE left the message out. If the
-  diagnostic and the entry report different codes or statuses, the agent
-  labels both. Redacted details stay hidden.
+  diagnostic and the entry report different codes or statuses, check
+  the label beside each one. If identifying details are hidden in a returned
+  error, the record doesn't say who hid them.
 
 Ask how many entries the tool supplied and how many WIRE kept. If an entry
 has no path, WIRE can use the call's only target, but it can't match batch
@@ -395,18 +396,20 @@ still collects to narrow the results.
   The model that wrote the reply may differ from the one that requested
   the tool. Neither the reply model nor the chat's starting effort fills a
   missing link. Counts by effort cover model requests and can be partial.
-- **Collection.** Ask which dates WIRE checked and how many chats it
-  skipped or read only in part. A completed check doesn't mean WIRE read
-  every chat. Compare the date of the saved check with the current gaps
-  in [Collection status](user-guide.md#collection-status).
+- **Collection.** Ask how many eligible chats WIRE checked and over which
+  dates. The count combines sources. It doesn't tell you which sources WIRE
+  read, even if the app and CLI both show as available. WIRE can check every
+  eligible chat and still read some only in part. Compare the date of the
+  saved check with the current gaps in [Collection status](user-guide.md#collection-status).
 - **Work IQ settings.** The plugin and each server have separate switches
   in Copilot. Ask which were on for the app or CLI, or which plugin version
   and address WIRE recorded for a request. The agent matches each call's
   start time to settings checks for the app or CLI that recorded the chat.
-  If settings changed, the answer groups calls with the same settings.
+  If settings changed, look for calls grouped by the settings they shared.
   A missing start time or a gap between checks leaves that call unmatched.
-  The prompt time can't fill the gap. A configured address doesn't prove
-  Copilot reached it or identify which server handled the call.
+  The prompt time can't fill the gap. Checking settings doesn't contact
+  the server. A configured address doesn't show whether Copilot reached it
+  or which server handled a call. Check the call's outcome in its interaction.
   See [Calls and results](user-guide.md#calls-and-results).
 - **Search.** The agent gives the number of matches, even if it lists
   only the first few. A match can be in your prompt, an agent's message,
