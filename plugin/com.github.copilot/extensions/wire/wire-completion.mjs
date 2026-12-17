@@ -202,9 +202,12 @@ export function createCompletionGuard() {
             const prompt = String(input.prompt ?? "");
             const advice = selected && saveAdvice && prompt.trim() && prompt.trim() !== UNPOSTED
                 && !input.isAutopilotContinuation && !prompt.startsWith("You have not yet marked the task as complete");
-            // Another session's turn gets no routing note; WIRE's answer guidance waits for its first WIRE step.
+            // A parent chat may answer a follow-up from the previous WIRE reply, without another tool step.
             if (NOT_TYPED.test(prompt)) {
                 if (RELAY.test(prompt)) { if (selected) rulesOwed = true; else owed = true; }
+                if (!selected && wireTurn && replies.trim() && RELAY.test(prompt)) return {
+                    additionalContext: "Only if this follows up on the previous WIRE answer, give the user an ordinary reply in this chat before closing. A message to another session cannot replace it. Keep the relevant evidence links with your advice. Distinguish a suggested next step from a recorded cause. Close with one finding already in the reply.",
+                };
                 return advice && RELAY.test(prompt) ? { additionalContext: SAVE_DECISION } : undefined;
             }
             const first = !prompted;

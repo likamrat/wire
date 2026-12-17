@@ -598,6 +598,22 @@ test("one why question leads with the operation and recorded reason, not the per
     assert.match(resultData(await read("What was the request ID for this failed call?")).opening, /support-42/);
 });
 
+test("a relayed follow-up to a WIRE handoff gets local delivery guidance before any tool runs", () => {
+    const guard = createCompletionGuard();
+    const relay = "<cross_session_message>\nfrom_session_id: source\n</cross_session_message>\n\nWhat should I do next?";
+    assert.equal(guard.userPrompt({ prompt: relay }), undefined);
+    guard.userMessage({ content: "What failed?" });
+    guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" } });
+    guard.assistantMessage("The operation timed out.");
+    guard.userMessage({ content: "", isAutopilotContinuation: true });
+    const note = guard.userPrompt({ prompt: relay })?.additionalContext;
+    assert.match(note, /ordinary reply in this chat.*evidence links.*cause/i);
+    guard.userMessage({ content: "What should I do next?", transformedContent: relay });
+    assert.equal(guard.own(), relay);
+    assert.equal(guard.postToolUse({ toolName: "other_tool" }), undefined);
+    assert.equal(guard.userPrompt({ prompt: relay }), undefined, "an intervening non-WIRE turn ends the reminder");
+});
+
 test("weekly failure counts retain measured zero groups without filling a grid of quiet weeks", async () => {
     const input = calendarWeek("wire_trends", { days: 30, splitBy: "tool", bucket: "week" }, "Show weekly failures by tool.");
     const base = await evidence.trends(input);
