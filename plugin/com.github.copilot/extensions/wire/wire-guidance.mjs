@@ -273,8 +273,9 @@ const sideLine = (name, side) => {
 const SIDES = "Required: write `groupLines` as written, one line per side (its success and failure rates, and its call times when given), ahead of the chart; the chart only supports them.";
 // A side with only a handful of calls can't settle which side did better: the answer says so first and gives no verdict.
 const TOO_FEW = 5;
-const tooFew = sides => {
-    const thin = sides.filter(([, side]) => (side?.totals?.calls ?? 0) < TOO_FEW);
+const MIN_PERIOD_CALLS = 6;
+const tooFew = (sides, minimum = TOO_FEW) => {
+    const thin = sides.filter(([, side]) => (side?.totals?.calls ?? 0) < minimum);
     if (!thin.length) return null;
     const counted = thin.map(([name, side]) => side?.totals?.calls ? `only ${side.totals.calls} Work IQ tool call${side.totals.calls === 1 ? "" : "s"} for ${name}` : `no Work IQ tool calls for ${name}`);
     return `**Too little data to judge.** WIRE recorded ${counted.join(" and ")}, so these figures can't show which did better.`;
@@ -620,7 +621,7 @@ function copilotAnswer(input, result) {
     const period = result.period, f = result.copilotFacts;
     const reading = `Work IQ tool calls${scopeOf(input, result)} and the chats they ran in, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`;
     const base = { countsOnly: true, noChart: true, reading: { interpretation: reading, alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
-        suggestions: take([`How did my Work IQ calls go ${when(period.from, period.to)}?`]),
+        suggestions: outcomesExcludeSuccess(result) || chatScope(result) ? [] : take([`How did my Work IQ calls go ${when(period.from, period.to)}?`]),
         answer: "Required: the reply is answerBlock as written, then `nextBlock`: WIRE's own reading of what Copilot recorded about these calls and chats. Never say WIRE doesn't record these facts; no chart and nothing about one." };
     if (!f) return { ...base, answerBlock: [reading, "While some activity is hidden in WIRE, it doesn't give Copilot's own record of calls across a period. Ask about one interaction to see Copilot's record for it."].join("\n\n") };
     const of = (n, whole) => `${pct(n, whole)}% (${n})`, plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
@@ -658,7 +659,7 @@ function copilotAnswer(input, result) {
         ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
             ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
         yes && fileMeaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** ${unknownFiles ? `0 confirmed among ${sf.of} calls` : `none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details`}.`);
-    const measured = fl?.measured?.count < f.kept.count ? ` (Copilot recorded it for ${pct(fl.measured.count, f.kept.count)}% (${fl.measured.count} of ${f.kept.count}) of the calls with its details)` : "";
+    const measured = fl?.measured?.count < f.kept?.count ? ` (Copilot recorded it for ${pct(fl.measured.count, f.kept.count)}% (${fl.measured.count} of ${f.kept.count}) of the calls with its details)` : "";
     if (asked.has("file") && !asked.has("context") && f.kept.count && sf?.count && fl?.measured?.count) parts.push(`How full the chat was is a separate reading: median ${fl.median}, highest ${fl.highest} when a call finished`
         + measured + ".");
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
@@ -851,7 +852,7 @@ function movementAnswer(input, { a, b, groupChange: change }) {
     const rank = change?.status === "complete" ? match ?? (change.compared === 1 ? other : null) : null;
     const groups = rank?.groups ?? [];
     const tie = rank?.tied > 1 ? `${rank.tied} groups tied${rank.moreTied ? `; ${rank.moreTied} more not shown` : ""}.` : null;
-    const thin = groups.some(g => Math.min(g.a.calls, g.b.calls) < TOO_FEW);
+    const thin = groups.some(g => Math.min(g.a.calls, g.b.calls) < MIN_PERIOD_CALLS);
     const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ")
         : groups.length ? `Only one group was comparable, and its success rate ${down ? "rose" : "fell"} instead: ${groups[0].line}.` : none;
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
@@ -1075,15 +1076,16 @@ const guides = {
             if (result.splitBy !== "outcome" && input.countsAsked && !input.failedAsked && result.series.length && result.buckets?.length) {
                 const all = result.series.reduce((sum, series) => sum + series.calls, 0);
                 const share = (n, of) => `${pct(n, of)}% (${n} of ${of})`;
-                const finding = result.series.map(series => `${series.label}: ${share(series.calls, all)}`).join("; ");
-                const rows = result.buckets.map(bucket => {
+                const periods = result.buckets.map(bucket => {
                     const points = result.series.map(series => [series.label, series.points.find(point => point.bucket === bucket.from)?.calls ?? 0]);
                     const n = points.reduce((sum, [, count]) => sum + count, 0);
-                    return `- ${bucket.label}: ${n ? points.map(([label, count]) => `${label} ${share(count, n)}`).join("; ") : "no calls"}`;
+                    return { label: bucket.label, count: n, row: `- ${bucket.label}: ${n ? points.map(([label, count]) => `${label} ${share(count, n)}`).join("; ") : "no calls"}` };
                 });
+                const peak = periods.reduce((best, current) => current.count > best.count ? current : best);
+                const finding = all ? `${peak.label} accounted for ${share(peak.count, all)} of the period's calls` : "No calls recorded";
                 const reading = `Work IQ calls by ${result.splitBy}, per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
                     + (result.bucketAsked ? ` This period is too long to show by ${result.bucketAsked}.` : "") + instead(result);
-                return { finding, answerBlock: `${finding}. ${reading}\n\n${rows.join("\n")}`,
+                return { finding, answerBlock: `${finding}. ${reading}\n\n${periods.map(item => item.row).join("\n")}`,
                     answer: "Use the same dates and all sources. Compare totals with earlier reads; if they changed, name both totals rather than combining them." };
             }
             // A success rate over time names its lowest buckets in words, percentage first: the dips a reader would otherwise read off the line.
@@ -1251,7 +1253,7 @@ const guides = {
         const volume = before && after && (y <= x / 2 || y >= x * 2)
             ? `Call volume ${y < x ? "dropped" : "rose"} from ${perDay ? `${tenth(x)} to ${tenth(y)} calls a day` : `${before} to ${after} calls`}`
                 + (perDay ? "." : ` (${tenth(Math.abs(after - before) / before * 100)}% ${y < x ? "fewer" : "more"}).`) : null;
-        const thin = tooFew([[side(baseline), baseline], [side(later), later]]);
+        const thin = tooFew([[side(baseline), baseline], [side(later), later]], MIN_PERIOD_CALLS);
         // The answer to "did it go better?" rides in the reading line, so the reply's first line is both: never a verdict line above it.
         const rates = [baseline, later].map(period => period?.totals?.calls ? period.totals.successPercent ?? pct(period.totals.succeeded ?? 0, period.totals.calls) : null);
         const verdict = thin || rates.includes(null) ? "" : rates[1] === rates[0] ? "; your calls succeeded at the same rate in both" : `; your calls succeeded ${rates[1] > rates[0] ? "more" : "less"} often ${at(later)}`;
@@ -1296,7 +1298,7 @@ const guides = {
                 ? `Work IQ tool calls, ${dates(a)}, ${timeZoneName(a.period.timeZone)}.`
                 : `${dated(a)} against ${dated(b)}, counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
                 alternatives: [] },
-            suggestions: take([
+            suggestions: sides.some(([, side]) => side.filters?.promptAuthors?.length) ? [] : take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
                 (a.period.from !== a.period.to || b.period.from !== b.period.to || a.period.from !== b.period.from) && `How did my Work IQ problems trend ${when(a.period.from < b.period.from ? a.period.from : b.period.from, a.period.to > b.period.to ? a.period.to : b.period.to)}?`,
             ]),
@@ -2443,7 +2445,7 @@ const chartBlocks = {
         const points = empty < 0 ? Math.round((y - x) * 10) / 10 : null;
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
             title: empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
-                `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
+                `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < MIN_PERIOD_CALLS ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
     wire_compare(input, { a, b }) {

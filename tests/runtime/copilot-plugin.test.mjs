@@ -1744,7 +1744,8 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         // "Errors" read as failed calls names the other reading in the answer itself.
         assert.equal(flags("wire_find_failures", { days: 7 }, "What errors did I have last week?", monday).errorsAsked, true);
         assert.ok(midweek.nextBlock.includes('- "Compare my Work IQ reliability from Nov 30 to Dec 6 with Dec 7 to Dec 9." (other reading: the calendar weeks Nov 30 to Dec 6 (last week) and Dec 7 to Dec 9 (this week so far))'), midweek.nextBlock);
-        assert.match(sunday.reading.interpretation, /^This week so far \(Dec 7 to Dec 13\) against last week \(Nov 30 to Dec 6\), UTC;/);
+        assert.equal(sunday.reading.interpretation, "This week so far (Dec 7 to Dec 13) against last week (Nov 30 to Dec 6), UTC.");
+        assert.match(sunday.standout, /Too little data to judge.*5 Work IQ tool calls/);
         assert.doesNotMatch(sunday.reading.interpretation + sunday.nextBlock, /other reading/, "the same dates aren't offered again as another reading");
         assert.deepEqual(sunday.reading.alternatives, []);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
@@ -5960,6 +5961,7 @@ test("a failure list names each request's author, model and chat once, keeps sep
         data.analytics.copilotFacts.chats = { count: 2, kept: { count: 2 }, notKept: { count: 0 },
             copilotVersions: ["2.3.4", "2.3.5"].map(label => ({ label, count: 1, of: 2, text: "50% (1)" })) };
         const joined = await toolResult("wire_query", joint, () => evidence.queryPeriod(joint));
+        assert.doesNotMatch(joined.guided.nextBlock ?? "", /How did my Work IQ calls go/);
         assert.match(joined.textResultForLlm.split("\n\n")[1], /^Claude Opus 5\.5: 100% \(4 of 4\) of failed calls/);
         assert.match(joined.guided.closingSentence, /Claude Opus 5\.5.*Copilot version at chat start.*2\.3\.4/);
         assert.match(joined.guided.answerBlock, /2\.3\.4: 50% \(1 of 2\)/);

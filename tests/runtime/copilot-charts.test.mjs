@@ -70,6 +70,12 @@ test("the comparison and the tool change use the same two weeks, including the u
     assert.equal(comparison.semantic_types.n, "Count");
     assert.equal(change.semantic_types.n, "Percentage");
     assert.deepEqual(change.data.values.map(row => [row.series, row.n]), [["Dec 2 to Dec 8", 100], ["Dec 9 to Dec 15 (so far)", 50]]);
+    const small = await chartOf("wire_compare_periods", input, () => ({ timeZone,
+        baseline: { ...baseline, totals: { calls: 5, succeeded: 4, failed: 1 } },
+        later: { ...later, totals: { calls: 30, succeeded: 27, failed: 3 } } }));
+    assert.match(small.answer, /^.*Too little data.*5 Work IQ tool calls.*10 percentage points/s);
+    assert.doesNotMatch(small.answer, /succeeded more often/);
+    assert.doesNotMatch(small.chart_spec.title, /points higher/);
 });
 
 test("a call summary names the tools, separates returned statuses and keeps the requested chat", async () => {
@@ -170,6 +176,8 @@ test("prompt authors keep distinct success denominators and distinct links on th
     assert.match(answer, /Your prompts, Nov 16 to Dec 15 in WIRE\].*from=2026-11-16&to=2026-12-15&authors=user/);
     assert.match(answer, /Agent prompts, Nov 16 to Dec 15 in WIRE\].*from=2026-11-16&to=2026-12-15&authors=agent/);
     const measured = await evidence.compareScopes(input);
+    const scoped = await toolResult("wire_compare", input, () => measured);
+    assert.doesNotMatch(scoped.guided.nextBlock ?? "", /my Work IQ problems|What failed in Work IQ/);
     const empty = await toolResult("wire_compare", input, () => ({ ...measured,
         a: { ...measured.a, totals: { calls: 0, succeeded: 0, failed: 0 } } }));
     assert.match(empty.textResultForLlm, /no Work IQ tool calls for Your prompts/);
@@ -912,6 +920,9 @@ test("weekly activity by source keeps successful-only sources and quiet weeks", 
     assert.match(chart_spec.subtitle, /Nov 16 to Dec 15.*Los Angeles/);
     assert.match(chart_spec.title, /across all sources.*100% \(5 of 5\)/i);
     assert.match(answer, /80% \(4 of 5\).*20% \(1 of 5\)/s);
+    const weekly = await toolResult("wire_trends", input, () => evidence.trends(input));
+    assert.match(weekly.guided.answerBlock.split("\n")[0], /Dec 7–13.*100% \(5 of 5\)/);
+    assert.match(weekly.guided.closingSentence, /Dec 7–13.*100% \(5 of 5\)/);
     const failures = calendarWeek("wire_trends", split, "Show weekly failures by source.");
     const failed = await chartOf("wire_trends", failures, () => evidence.trends(failures));
     assert.equal(failed.field_display_names.n, "Failed Work IQ tool calls");
