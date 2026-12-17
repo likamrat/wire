@@ -1168,6 +1168,7 @@ function groupSummary(group) {
         label: group.label, ...totals(group),
         sharePercent: group.sharePercent == null ? null : Math.round(group.sharePercent * 10) / 10,
         medianMs: group.duration?.p50Ms ?? null, p95Ms: group.duration?.p95Ms ?? null,
+        ...(Number.isSafeInteger(group.duration?.sampleCount) && { timedCalls: group.duration.sampleCount }),
         ...(Number.isFinite(group.duration?.p50Ms) && { typical: readableDuration(group.duration.p50Ms), slowest5Percent: readableDuration(group.duration.p95Ms) }),
     };
 }

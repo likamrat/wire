@@ -34,7 +34,7 @@ Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 - No period given: the last 30 days for both sides.
 - Resolve relative dates to exact local dates silently and give them in the answer's reading line, never in a message of their own: "this week" is the last 7 days including today; "last week" is the 7 days before that, or the previous calendar week (see the answer patterns).
-- Prefer equal periods. If they differ, say so and compare rates, not counts.
+- Keep the periods the person named, even if they differ in length. "This year" runs from January 1 through today; "last year" is the full preceding January 1 through December 31. Only shorten it for a requested matching period or explicit dates. Compare rates, not raw counts, across unequal periods.
 
 ## 3. Read the result
 

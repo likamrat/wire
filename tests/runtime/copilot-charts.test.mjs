@@ -308,6 +308,13 @@ test("a year without calls has zero counts, not a zero success rate", async () =
     assert.match(chart_spec.title, /no (?:Work IQ tool )?calls/i);
     assert.doesNotMatch(chart_spec.title + answer, /0% \(0 of 0\)|points (higher|lower)/);
     assert.match(answer, /Too little data to judge/);
+    const aligned = { ...input, baseline: { ...input.baseline, to: "2025-12-15" } };
+    const matching = await toolResult("wire_compare_periods", aligned, () => evidence.comparePeriods(aligned));
+    const ready = matching.textResultForLlm.split(DATA_MARK)[0];
+    assert.match(ready, /not the full previous year/);
+    assert.match(ready, /from=2025-01-01&to=2025-12-15/);
+    assert.doesNotMatch(ready, /2025-12-31|Dec 31/);
+    assert.doesNotMatch(answer, /not the full previous year/);
 });
 
 test("a requested model and the slowest typical tool keep their finding through completion", async () => {

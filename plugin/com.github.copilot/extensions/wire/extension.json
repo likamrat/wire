@@ -616,7 +616,7 @@
         {
             "name": "wire_compare_periods",
             "title": "Compare two periods in WIRE",
-            "description": "First load the wire-compare skill, without a message about it. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
+            "description": "First load the wire-compare skill, without a message about it. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Keep the named dates: last year is the full previous calendar year unless matching dates are requested. Returns the matching WIRE Compare view. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,

@@ -162,22 +162,24 @@ const READING = "Required: the opening line gives the requested finding and this
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
 // Keep gaps with the requested measure, not the default service ranking or a different measure's coverage.
 const DIMENSION_LINE = { endings: /How they ended/, endedBy: /Who ended/, changes: /trimmed|switched/, agents: /^- Agents/ };
-function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }) {
+const amount = share => share?.of && Number.isSafeInteger(share.count) ? `${pct(share.count, share.of)}% (${share.count} of ${share.of})` : "unknown";
+function dimensionFinding({ dimension, afterAsked }, { fetchPatterns, runFacts }, { chart = false } = {}) {
     if (dimension === "fetch" && afterAsked) {
         const large = fetchPatterns?.afterLargeResult?.calls, trim = fetchPatterns?.afterHistoryTrim;
         if (!large?.of || large.of !== trim?.calls?.of || !large.text || !trim.calls.text) return null;
-        const gap = (trim.trimsPartial?.count ? `, with partial trim records for ${trim.trimsPartial.text}` : trim.trimsKept?.count < large.of ? ", with incomplete trim records" : "")
-            + (trim.timingUnknown?.count ? `; for ${trim.timingUnknown.text} WIRE can't tell whether a trim came between the calls, because the earlier call's completion time wasn't recorded` : "");
+        const gap = (trim.trimsPartial?.count ? `, with partial trim records for ${amount(trim.trimsPartial)}` : "")
+            + (trim.trimsKept?.count < large.of ? `; trim history kept for ${amount(trim.trimsKept)}` : "")
+            + (trim.timingUnknown?.count ? `; for ${amount(trim.timingUnknown)} WIRE can't tell whether a trim came between the calls, because the earlier call's completion time wasn't recorded` : "");
         const unclear = fetchPatterns.afterLargeResult.unclear;
         const pages = unclear && large.count ? ` (${pct(unclear, large.count)}% (${unclear} of ${large.count}) unclear whether next pages)` : "";
-        return `Excluding known next pages, ${large.text} of ${large.of} repeats followed a result too large for chat and saved to a file${pages}; ${trim.calls.text} followed a history trim${gap}.`;
+        return `Excluding known next pages, ${amount(large)} repeats followed a result too large for chat and saved to a file${pages}; ${amount(trim.calls)} followed a recorded history trim${gap}.`;
     }
     if (dimension === "changes" && runFacts?.trimmed && runFacts.modelSwitched?.of) {
         const { trimmed, modelSwitched, readWhole, notKept } = runFacts;
         const partial = readWhole?.of - readWhole?.count;
         const unresolved = readWhole?.count - trimmed.of;
-        const amount = share => share.of ? `${pct(share.count, share.of)}% (${share.count} of ${share.of})` : "unknown";
         const finding = `History trimmed where the outcome was known: ${amount(trimmed)}; models switched in requests read whole: ${amount(modelSwitched)}`;
+        if (chart) return finding;
         return finding + (unresolved > 0 ? `; ${unresolved} had an unresolved summary outcome` : "")
             + (partial > 0 ? `, while ${partial} more ${partial === 1 ? "wasn't" : "weren't"} read whole` : "")
             + (notKept?.count ? `; ${notKept.count} had no saved history` : "") + ".";
@@ -618,7 +620,11 @@ const UNITS = { week: { days: 7, this: "This week so far", last: "last week" }, 
 const unitStart = (day, unit) => unit === "week" ? shift(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
     : unit === "month" ? `${day.slice(0, 8)}01` : unit === "quarter" ? `${day.slice(0, 5)}${String(Math.floor((Number(day.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01` : `${day.slice(0, 4)}-01-01`;
 function periodsReading(baseline, later, today) {
-    if (![baseline?.from, baseline?.to, later?.from, later?.to].every(day => DAY.test(day ?? "")) || later.to !== today || shift(later.from, -1) !== baseline.to) return null;
+    if (![baseline?.from, baseline?.to, later?.from, later?.to].every(day => DAY.test(day ?? "")) || later.to !== today) return null;
+    if (later.from === unitStart(today, "year") && baseline.from === unitStart(shift(later.from, -1), "year")
+        && baseline.to.slice(5) === today.slice(5) && baseline.to < shift(later.from, -1))
+        return { lead: side => `This year so far (${side(later)}) against the same dates a year earlier (${side(baseline)}), not the full previous year` };
+    if (shift(later.from, -1) !== baseline.to) return null;
     const days = period => span(period), compare = (a, b) => `Compare my Work IQ reliability from ${periodLabel(a.from, a.to)} with ${periodLabel(b.from, b.to)}.`;
     for (const [unit, words] of Object.entries(UNITS)) {
         const start = unitStart(today, unit), before = unitStart(shift(start, -1), unit);
@@ -671,20 +677,21 @@ function copilotAnswer(input, result) {
     // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
     const lim = f.limits;
     if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
-        lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens${lim.recorded?.text ? `, recorded on ${lim.recorded.text} of the calls with Copilot's details` : ""}.` : "**Context window:** Copilot recorded none for these calls."].join("\n"));
+        lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens.` : "**Context window:** Copilot recorded none for these calls.",
+        lim?.recorded?.of && `Copilot recorded at least one limit for ${amount(lim.recorded)} of the calls with its details.`].filter(Boolean).join("\n"));
     const fileMeaning = asked.has("limits") && lim?.largeResult?.length ? null : sf?.meaning;
     if (asked.has("file") && f.kept.count && sf.count && fileMeaning && !yes) parts.push(fileMeaning);
     if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${pct(item.count, sf.count)}% (${item.count} of ${sf.count})`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
-        ...(sf.sizes ? [`Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest}${sf.sizes.withSize.count < sf.count ? ` (size recorded for ${sf.sizes.withSize.text} of them)` : ""}.`,
-            // A file's size is the whole result, never what stayed in the chat or how full the chat was.
-            sf.inChat ? `Those sizes are the full results in the files. The text those calls left in the chat: median ${sf.inChat.median}, largest ${sf.inChat.largest}${sf.inChat.withSize.count < sf.count ? ` (measured for ${sf.inChat.withSize.text} of them)` : ""}.`
-                : sf.inChat === null ? "Those sizes are the full results in the files; WIRE didn't measure the text those calls left in the chat."
-                : "Those sizes are the full results in the files, not text in the chat."] : []),
+        sf.sizes ? `Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest} (size recorded for ${amount(sf.sizes.withSize)} saved results).`
+            : sf.sizes === null && "File sizes were not recorded.",
+        sf.inChat ? `${sf.sizes ? "Those sizes are the full results in the files. " : ""}The text those calls left in the chat: median ${sf.inChat.median}, largest ${sf.inChat.largest} (measured for ${amount(sf.inChat.withSize)} saved results).`
+            : sf.inChat === null ? `${sf.sizes ? "Those sizes are the full results in the files; " : ""}WIRE didn't measure the text those calls left in the chat.`
+            : sf.sizes && "Those sizes are the full results in the files, not text in the chat.",
         ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
             ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
         yes && fileMeaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** ${unknownFiles ? `0 confirmed among ${sf.of} calls` : `none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details`}.`);
-    const measured = fl?.measured?.count < f.kept?.count ? ` (Copilot recorded it for ${pct(fl.measured.count, f.kept.count)}% (${fl.measured.count} of ${f.kept.count}) of the calls with its details)` : "";
+    const measured = fl?.measured?.of ? ` (Copilot recorded it for ${amount(fl.measured)} of the calls with its details)` : "";
     if (asked.has("file") && !asked.has("context") && f.kept.count && sf?.count && fl?.measured?.count) parts.push(`How full the chat was is a separate reading: median ${fl.median}, highest ${fl.highest} when a call finished`
         + measured + ".");
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
@@ -943,12 +950,13 @@ const guides = {
         const datesRead = rolling(input, period, result);
         const open = result.openDay && !datesRead.includes("so far") ? " (so far)" : "";
         const scope = `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`;
-        const noneLine = calls0 && !result.totals?.failed && !answered ? `None failed: 0% (0 of ${calls0} Work IQ tool call${calls0 === 1 ? "" : "s"}).`
-            + (week ? ` The last 7 days (${range(week)}): ${week.calls ? (week.failed ? week.failedPhrase : `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})`) : "no Work IQ tool calls"}.` : "") : null;
+        const noneLine = calls0 && result.totals?.failed === 0 && !answered ? `${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}${scopeOf(input, result)}: 0% (0 of ${calls0} ${result.hidden ? "visible " : ""}Work IQ tool call${calls0 === 1 ? "" : "s"}) failed.`
+            + (week ? ` The last 7 days (${range(week)}): ${week.calls ? (week.failed === 0 ? `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})` : week.failedPhrase ?? "failure count unavailable") : "no Work IQ tool calls"}.` : "") : null;
         if (noneLine) return {
             noneLine,
-            present: "Required: nothing failed, so the reply is `noneLine` as written (the finding, first), the reading line and `nextBlock`, and nothing else: no failure or report sections, JSON, or lines about what WIRE didn't record or can't establish.",
-            reading: { interpretation: scope, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
+            present: "Start with `noneLine` as written. It includes the dates and scope. Keep the view link, unreadChats and nextBlock when supplied, without a second reading line, diagnosis or report.",
+            reading: { interpretation: noneLine, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
+            readingRule: "The finding and scope are already together in noneLine. State it once.",
             suggestions: take([compare,
                 `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`]).filter(prompt => prompt !== failures),
         };
@@ -1030,7 +1038,11 @@ const guides = {
         const standout = worst && rate(worst) < okAll / whole ? `${worst.label}${worst.calls < TOO_FEW ? "" : " went worst"}: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded.${worst.calls < TOO_FEW ? " Too few calls to judge reliability." : ""}` : null;
         // Every group's call times in words, slowest first, for a question about how long calls take: the chart isn't the only place they are.
         const timed = groups.filter(group => group.typical).sort((p, q) => (q.medianMs ?? 0) - (p.medianMs ?? 0));
-        const timeLines = timed.length ? timed.map(group => `- ${group.label}: typical ${group.typical}, slowest 5% ${group.slowest5Percent} (${group.calls} call${group.calls === 1 ? "" : "s"})`).join("\n") : null;
+        const timeLines = [...timed.map(group => {
+            const base = group.timedCalls < group.calls ? `${amount({ count: group.timedCalls, of: group.calls })} timed`
+                : `${group.calls} call${group.calls === 1 ? "" : "s"}`;
+            return `- ${group.label}: typical ${group.typical}, slowest 5% ${group.slowest5Percent} (${base})`;
+        }), ...groups.filter(group => group.calls && group.timedCalls === 0).map(group => `- ${group.label}: no durations recorded.`)].join("\n") || null;
         // How failures changed over time: each bucket's failure rate in words, percentage first, so no month or week is given as a bare
         // count of failed calls. A run of buckets with no calls is one line.
         const points = result.timeSeries?.points ?? [], yearly = yearLong(period?.from, period?.to);
@@ -1075,7 +1087,8 @@ const guides = {
             ...(askedLine && { askedLine }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
-            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: `${timeLines}\nThe slowest 5% figure is a threshold, not the longest individual call.${timed.some(group => group.calls === 1) ? " With just one call, both times equal its duration." : ""}` } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
+            ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines + (timed.length
+                ? `\nThe slowest 5% figure is the 95th percentile, a threshold, not the measured share of slower calls.${timed.some(group => (group.timedCalls ?? group.calls) === 1) ? " With one timed call, both times equal its duration." : ""}` : "") } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result, input)} Last 7 days, ${range(period)}:`
                 : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
                     + (soleTool ? ` Tool: ${soleTool}.` : "")
@@ -2476,13 +2489,13 @@ function askedDimension(tool, input, result) {
             .filter(([, share]) => share.of).map(([k, share]) => ({ k, n: input.countAsked ? share.count : pct(share.count, share.of) }));
         return block({ rows, category: "Change in the chat", measure: input.countAsked ? "Requests" : "Share of requests (%)",
             type: input.countAsked ? "Count" : "Percentage", order: rows.map(row => row.k), horizontal: true, stacked: false,
-            title: dimensionFinding(input, result), subtitle: `Requests with a known outcome for each change, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
+            title: dimensionFinding(input, result, { chart: true }), subtitle: `Requests with a known outcome for each change, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
     }
     if (input.dimension !== "changes" || !whole) return null;
     const rows = [{ k: "Chat history trimmed", count: s.trimmed.count }, { k: "Model switched mid-chat", count: s.modelSwitched?.count ?? 0 }];
     return bars({ rows, of: whole, category: "Change in the chat", unit: "requests",
         title: `Chat history trimmed in ${of(rows[0].count, whole)} requests; model switched in ${of(rows[1].count, whole)}`,
-        subtitle: `Requests that called Work IQ, of those WIRE read whole${kept > whole ? ` (${kept - whole} more weren't read whole)` : ""}${notKept}` });
+        subtitle: "Requests that called Work IQ and that WIRE read whole" });
 }
 function volumeNote(periods) {
     const last = periods.at(-1), earlier = Math.min(...periods.slice(0, -1).map(p => p.calls));
@@ -3011,7 +3024,7 @@ export function guide(tool, input, result) {
     if (tool === "wire_eval_patterns" && input?.followUpAsked && !input.qualityAsked && !result.details && extra.opening && result.repeatLimit && (!input.retryAsked || !chartBlock))
         extra.opening += ` ${result.repeatLimit}`;
     // A failures answer opens with the failure rate, percentage first, never a bare count of failed calls.
-    if (tool === "wire_find_failures" && say?.phrases && result.totals?.calls) say.phrases.failed = `${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls} ${unitOf(result)}) failed`;
+    if (tool === "wire_find_failures" && say?.phrases && result.totals?.calls && Number.isFinite(result.totals.failed)) say.phrases.failed = `${pct(result.totals.failed, result.totals.calls)}% (${result.totals.failed} of ${result.totals.calls} ${unitOf(result)}) failed`;
     // Each group's share of the whole, ready to quote, when the groups are parts of it (the donut's condition).
     const total = result.totals?.calls;
     if (shareBlock && say?.phrases && total) for (const group of result.groups ?? []) if (Number.isSafeInteger(group.calls))

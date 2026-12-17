@@ -2076,7 +2076,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
     try {
         const failures = guide("wire_find_failures", {}, await wire.evidence.findFailures({}));
         assert.equal(failures.responseType, "value");
-        assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls, Nov 27 to Dec 3, UTC \("last 7 days" counts today/);
+        assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls, Nov 27 to Dec 3, UTC \(so far\) \("last 7 days" counts today/);
         assert.deepEqual(failures.reading.alternatives.map(item => item.prompt), [
             "How did my Work IQ problems trend from Nov 27 to Dec 3?",
             "What failed in Work IQ from Nov 23 to Nov 29?",
@@ -2093,7 +2093,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         // A period of a year or more repeats month-days, so it and the days named in it carry their years.
         const year = await wire.evidence.findFailures({ from: "2025-12-03", to: "2026-12-03" });
         const yearly = guide("wire_find_failures", { from: "2025-12-03", to: "2026-12-03" }, year);
-        assert.match(yearly.reading.interpretation, /^Failed Work IQ tool calls, Dec 3, 2025 to Dec 3, 2026, UTC\./);
+        assert.match(yearly.reading.interpretation, /^Failed Work IQ tool calls, Dec 3, 2025 to Dec 3, 2026, UTC \(so far\)\./);
         assert.deepEqual(yearly.suggestions, ["Why did workiq-fetch fail on Dec 3, 2026?", "Compare my Work IQ reliability from Dec 2, 2024 to Dec 2, 2025 with Dec 3, 2025 to Dec 3, 2026."]);
         assert.match(year.groups[0].when, /, 2026$/);
         assert.doesNotMatch(JSON.stringify(yearly), /Dec 3 to Dec 3|Dec 2 to Dec 2/);
@@ -2267,6 +2267,13 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.equal(timingOnly.shareBlock, undefined);
     assert.doesNotMatch(timingOnly.answerBlock, /Why calls failed|succeeded/);
     assert.match(timingOnly.answerBlock, /^workiq-ask had the longest typical time at 18\.6 s\. Work IQ tool calls, Dec 1 to Dec 6[^\n]*\n\n- workiq-ask: typical 18\.6 s, slowest 5% 1 min 30 s \(13 calls\)/);
+    assert.match(timingOnly.answerBlock, /95th percentile.*not.*share.*slower/i);
+    const sparse = guide("wire_query", { about: "timing" }, { period: timingOnly.period, totals: { calls: 6 },
+        groups: [{ label: "Read", calls: 4, timedCalls: 2, typical: "3 s", slowest5Percent: "6 s", medianMs: 3000, p95Ms: 6000 },
+            { label: "List", calls: 2, timedCalls: 0 }] });
+    assert.match(sparse.answerBlock, /Read: .*50% \(2 of 4\).*timed/);
+    assert.match(sparse.answerBlock, /List: no durations recorded/i);
+    assert.doesNotMatch(sparse.answerBlock, /List: .*0 s|5% of calls were/i);
     const { calendarWeek: weekOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     assert.equal(weekOf("wire_query", { groupBy: "tool" }, "How long do my Work IQ calls take, tool by tool?", {}).about, "timing");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
@@ -5542,7 +5549,14 @@ test("answers say each fact once: requests asked again name their own words and 
     // Nothing failed: one ready line, and none of a failure answer's sections to fill.
     const none = guide("wire_find_failures", { from: "2026-12-07", to: "2026-12-11" }, { period: { from: "2026-12-07", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 }, groups: [],
         lastSevenDays: { from: "2026-12-05", to: "2026-12-11", calls: 2, failed: 0, failedPhrase: "0% (0 of 2 Work IQ tool calls) failed" } });
-    assert.equal(none.noneLine, "None failed: 0% (0 of 1 Work IQ tool call). The last 7 days (Dec 5 to Dec 11): none failed either, 0% (0 of 2 Work IQ tool calls).");
+    assert.match(none.noneLine, /^Dec 7 to Dec 11, UTC.*0% \(0 of 1 Work IQ tool call\) failed\. The last 7 days \(Dec 5 to Dec 11\): none failed either, 0% \(0 of 2 Work IQ tool calls\)\./);
+    const counted = { period: { from: "2026-02-12", to: "2026-02-12", timeZone: "UTC" }, filters: { tool: "workiq-fetch" },
+        totals: { calls: 3, succeeded: 1, failed: 0, partial: 2 }, groups: [] };
+    const dated = guide("wire_find_failures", {}, counted);
+    assert.match(dated.noneLine, /^Feb 12, UTC.*workiq-fetch.*0% \(0 of 3 Work IQ tool calls\) failed/);
+    assert.doesNotMatch(dated.noneLine, /all.*succeeded/i);
+    assert.equal(guide("wire_find_failures", {}, { ...counted, totals: { calls: 3 } }).noneLine, undefined);
+    assert.equal(guide("wire_find_failures", {}, { ...counted, totals: { calls: 0, failed: 0 } }).noneLine, undefined);
     assert.doesNotMatch(none.present, /when explaining why something failed/, "no failure-diagnosis rules when nothing failed");
 });
 test("called again for a failed call reads WIRE's own fact for that failure; other problems count a later batched call that named the operation", async () => {
@@ -5727,16 +5741,19 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     const file = guide("wire_query", { days: 30, copilotAsked: ["file"] }, result);
     assert.match(file.answerBlock, /^Copilot puts results over 20 KB/);
     assert.match(file.answerBlock, /WIRE kept Copilot's details for 80% \(8\) of the 10 Work IQ tool calls; it read 20% \(2\) before it kept these details\./);
-    assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB\./);
+    assert.match(file.answerBlock, /\*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\) of the 8 calls with Copilot's details\.\n- All workiq-fetch\nSizes: smallest 24 KB, median 24 KB, largest 32 KB .*100% \(2 of 2\)/);
     assert.match(file.answerBlock, /\nThose sizes are the full results in the files, not text in the chat\.\n/);
-    assert.match(file.answerBlock, /How full the chat was is a separate reading: median 25\.6%, highest 40\.0% when a call finished\./, "chat fullness is named apart from file size");
+    assert.match(file.answerBlock, /How full the chat was is a separate reading: median 25\.6%, highest 40\.0% when a call finished .*100% \(8 of 8\)/, "chat fullness is named apart from file size");
     const limited = guide("wire_query", { days: 30, copilotAsked: ["file", "limits"] }, { ...result, copilotFacts: { ...copilotFacts,
         limits: { largeResult: ["20 KB"] }, chatFullness: { ...copilotFacts.chatFullness, measured: share(3, 8) } } });
     assert.equal(limited.answerBlock.match(/20 KB/g).length, 1);
     assert.match(limited.answerBlock, /37\.5% \(3 of 8\)/);
     const inChat = guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts,
         savedToFile: { ...copilotFacts.savedToFile, inChat: { median: "512 bytes", largest: "2 KB", withSize: share(1, 2) } } } });
-    assert.match(inChat.answerBlock, /Those sizes are the full results in the files\. The text those calls left in the chat: median 512 bytes, largest 2 KB \(measured for 50% \(1\) of them\)\./);
+    assert.match(inChat.answerBlock, /Those sizes are the full results in the files\. The text those calls left in the chat: median 512 bytes, largest 2 KB \(measured for 50% \(1 of 2\) saved results\)\./);
+    const noFileSize = guide("wire_query", { copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts,
+        savedToFile: { ...copilotFacts.savedToFile, sizes: null, inChat: { median: "0 bytes", largest: "0 bytes", withSize: share(1, 2) } } } });
+    assert.match(noFileSize.answerBlock, /file sizes.*not recorded.*median 0 bytes.*50% \(1 of 2\)/is);
     assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"] }, { ...result, copilotFacts: { ...copilotFacts, savedToFile: { ...copilotFacts.savedToFile, inChat: null } } }).answerBlock,
         /Those sizes are the full results in the files; WIRE didn't measure the text those calls left in the chat\./);
     assert.equal(file.chartBlock, undefined, "no chart of calls by tool for a question about files");
@@ -5751,7 +5768,7 @@ test("a question about Copilot's own record of a period's calls (saved to a file
     assert.match(incomplete.finding, /at least 25%/i);
     assert.match(guide("wire_query", { days: 30, copilotAsked: ["file"], copilotYesNo: true }, result).answerBlock, /^Yes: \*\*Saved to a file instead of shown in the chat:\*\* 25% \(2\)[^\n]* Work IQ tool calls and the chats they ran in, /, "the time window stays with the answer, before the list");
     const limits = guide("wire_query", { days: 30, copilotAsked: ["limits", "context"] }, { ...result, copilotFacts: { ...copilotFacts, limits: { largeResult: ["20 KB"], contextWindow: ["922,000 tokens", "952,000 tokens"], recorded: share(6, 8) } } });
-    assert.match(limits.answerBlock, /\*\*Large-result limit:\*\* 20 KB \(Copilot puts results over this in a file instead of in the chat\)\.[^\n]*Nov 12 to Dec 11[^\n]*\n\*\*Context window:\*\* 922,000 or 952,000 tokens, recorded on 75% \(6\) of the calls with Copilot's details\./);
+    assert.match(limits.answerBlock, /\*\*Large-result limit:\*\* 20 KB \(Copilot puts results over this in a file instead of in the chat\)\.[^\n]*Nov 12 to Dec 11[^\n]*\n\*\*Context window:\*\* 922,000 or 952,000 tokens\.\n.*at least one limit.*75% \(6 of 8\)/i);
     const effort = guide("wire_query", { days: 30, copilotAsked: ["effort"] }, result);
     assert.match(effort.answerBlock, /\*\*Effort setting at chat start\*\*, of the 2 chats whose setup WIRE kept \(WIRE read 1 more chat before it kept their setup\):\n- High effort: 50% \(1\)\n- Effort not recorded: 50% \(1\)\nBy model:\n- Claude Opus 5\.5 \(4 interactions\): High effort 75% \(3\), setup not kept 25% \(1\)/);
     assert.match(guide("wire_query", { days: 30, copilotAsked: ["failure"] }, result).answerBlock, /\*\*Copilot's failure types\*\*, of the 1 failed call with Copilot's details:\n- Server error, during the call: 100% \(1\)/, "each failure type by its name");
@@ -6005,9 +6022,9 @@ test("a closing sentence answers the question's own subject: a period's failures
     const refetch = calendarWeek("wire_query", { days: 30 }, "In the past 30 days, once a big result was put in a file or the chat history got trimmed, did Copilot then fetch that same Work IQ data again?", evidence);
     const refetched = guide("wire_query", refetch, { period: week, totals: { calls: 10, succeeded: 10, failed: 0 }, fetchPatterns: fetches, fetchLines: fetchLinesOf(fetches),
         copilotFacts: { version: 2, calls: 10, kept: share(10, 10), notKept: share(0, 10), notRecorded: share(0, 10), savedToFile: share(1, 10) } });
-    assert.match(refetched.answerBlock, /^Excluding known next pages, 0% \(0\) of 4 repeats.*saved to a file.*0% \(0\) followed a history trim.*partial.*\. Work IQ activity/);
+    assert.match(refetched.answerBlock, /^Excluding known next pages, 0% \(0 of 4\) repeats.*saved to a file.*0% \(0 of 4\) followed a recorded history trim.*partial.*\. Work IQ activity/);
     assert.doesNotMatch(refetched.answerBlock, /saved to a file instead|kept Copilot's details/i);
-    assert.equal(closingOf("wire_query", refetched, refetch), "Excluding known next pages, 0% (0) of 4 repeats followed a result too large for chat and saved to a file; 0% (0) followed a history trim, with partial trim records for 75% (3).");
+    assert.equal(closingOf("wire_query", refetched, refetch), "Excluding known next pages, 0% (0 of 4) repeats followed a result too large for chat and saved to a file; 0% (0 of 4) followed a recorded history trim, with partial trim records for 75% (3 of 4).");
     assert.match(runFactLinesOf({ interactions: 3, kept: share(3, 3), agents: { calls: 7, kept: share(6, 7), byAgent: [{ label: "Main agent", text: "100% (6)" }] } }),
         /- Agents behind the Work IQ calls, of the 6 with an agent kept: Main agent 100% \(6\); no agent kept for 14\.3% \(1\) of the 7 calls, so which agent made it isn't known$/);
     // Failures split by tool across weeks: the whole period's failed share and the week that failed most, never one tool's rate.
@@ -6071,10 +6088,12 @@ test("a closing sentence answers the question's own subject: a period's failures
     const query = { dimension: "changes" };
     const changed = guide("wire_query", query, { period: week, totals: one.totals, runFacts: changes, runFactLines: runFactLinesOf(changes) });
     assert.match(changed.answerBlock, /^History trimmed.*0% \(0 of 2\).*0% \(0 of 2\)[^.\n]*wasn't read whole\. Work IQ activity/);
+    assert.doesNotMatch(changed.chartBlock, /more weren't read whole|not kept for/, "history gaps are already beside the measured bases");
     assert.equal(closingOf("wire_query", changed, query), "History trimmed where the outcome was known: 0% (0 of 2); models switched in requests read whole: 0% (0 of 2), while 1 more wasn't read whole.");
     const pending = { ...changes, trimmed: share(1, 1), modelSwitched: share(1, 2) };
     const independent = guide("wire_query", query, { period: week, totals: one.totals, runFacts: pending, runFactLines: runFactLinesOf(pending) });
     assert.match(independent.answerBlock, /100% \(1 of 1\).*50% \(1 of 2\).*1 .*unresolved.*1 more wasn't read whole/);
+    assert.doesNotMatch(independent.chartBlock, /unresolved|wasn't read whole/);
     assert.match(closingOf("wire_query", independent, query), /100% \(1 of 1\).*50% \(1 of 2\)/);
     assert.deepEqual(JSON.parse(independent.chartBlock.split("\n")[1]).data.values.map(row => row.n), [100, 50]);
     pending.trimmed = { count: 0, of: 0, text: null };
@@ -6785,6 +6804,7 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         assert.match(after.answerBlock, /50% \(1 of 2\).*unclear/i);
         assert.match(after.answerBlock, /25% \(1 of 4\).*whether.*next page/i);
         assert.match(afterChart.chart_spec.title, /50% \(1 of 2\).*unclear/i);
+        assert.match(afterChart.chart_spec.title, /66\.7% \(2 of 3\).*33\.3% \(1 of 3\)/);
         const agents = guide("wire_query", { dimension: "agents" }, { ...result, runFacts: { ...runFacts,
             agents: { ...runFacts.agents, byAgent: [{ label: "Main agent", ...share(10, 10) }] } } });
         assert.deepEqual(JSON.parse(agents.chartBlock.split("\n")[1]).data.values, [{ k: "Main agent", n: 100 }]);
