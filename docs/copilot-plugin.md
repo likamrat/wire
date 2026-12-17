@@ -302,9 +302,10 @@ With the interaction open, you can also ask:
 
 - "Who sent this prompt and when? Give me the session and request IDs."
   Look for the recorded sender and prompt time for that interaction.
-  The Copilot session ID identifies the chat. The model request ID
-  identifies the model request that started a call. Work IQ may also
-  record its own request ID for the call.
+  For support, give the Copilot session ID and say where the chat started:
+  the app, the Windows CLI or the CLI in WSL. Different sources can share
+  the same ID. The model request ID identifies the model request that
+  started a call. Work IQ may also record its own request ID for the call.
 - "What was the prompt size and when was it recorded?" WIRE measures
   characters and bytes. For a partial prompt, the figures are minimums.
   The card may show the first timed call or when WIRE saved the
@@ -320,8 +321,9 @@ With the interaction open, you can also ask:
   record are separate facts. Neither tells you whether execution succeeded
   or what outcome the tool reported.
 - "How many bytes did each call put in the chat?" **Returned text** counts
-  bytes, not tokens. If Copilot saved the full result to a file, its
-  original size appears separately when recorded. Neither count reveals the contents.
+  bytes, not tokens. If Copilot saved the full result to a file, check its
+  size separately. WIRE can measure one without the other. **0 bytes** in
+  the chat is a measurement, not a missing value. Neither size reveals the contents.
 - "What did each returned entry report?" Each entry stays with its call
   and has its own service, operation, HTTP status and duration when recorded.
   A completed call can include an error. Check the affected entry for its
@@ -356,17 +358,20 @@ still collects to narrow the results.
   to files. Older calls with no saved page information fall outside this
   breakdown. An unclassified call doesn't mean there was no next page.
   See [Next page or fetched again](user-guide.md#next-page-or-fetched-again).
-- **Dates.** Dates you name are answered as asked, even with no activity. For
-  "last week" or "last month", the answer names the reading it used and the
-  other one, such as the calendar month or the last 30 days. When "this week"
-  or "this month" has almost no calls, the answer gives that period first, then
-  the last 7 days for context. A period that crosses January 1 or lasts a year or more names its
-  years, such as Dec 15, 2025 to Jan 15, 2026.
+- **Dates.** Check both dates, especially across January 1. "This year"
+  runs from January 1 through today. "Last year" means the full previous
+  calendar year. For a shorter comparison, ask for "the same dates last
+  year." Compare rates when the periods differ in length.
+  For "last week" or "last month", check whether the dates cover the
+  previous calendar week or month, or the last 7 or 30 days. If this week
+  or month has little activity, the last 7 days may appear separately for context.
 - **Failures.** In **Where they failed**, a tool's share is its portion of
   all failed calls. Its failure rate is the portion of its own calls that
   failed. A busy tool can account for most failures even with a low failure rate.
   A tool that was used but never failed stays listed as an empty row, such as
   **workiq-ask 0% (0 of 4): none of its 6 calls failed**.
+  **0 of 3 calls failed** doesn't mean all three succeeded. Some may have
+  returned partial results. With no calls, there's no failure rate.
   Each failure leads with its operation, status, recorded reason (or why the
   text is missing) and link, then how the other calls went and what to do
   next. Different errors stay separate even if they share a status.
@@ -418,8 +423,11 @@ still collects to narrow the results.
   side has no success rate, so there's no difference in percentage points.
   If both sides have measured rates but either has fewer than 5 calls,
   the difference describes those calls, not which side is more reliable.
-- **Timing.** The slowest 5% figure is a threshold, not the duration of
-  the longest call.
+- **Timing.** Check how many calls had a recorded duration. **Slowest 5%**
+  is a threshold, the 95th percentile of those durations. It doesn't mean
+  exactly 5% of calls took longer.
+  With one timed call, both the median and the threshold equal its duration.
+  With none, neither is available.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
   tokens.
 - **Next questions.** Check the dates and filters before comparing a
