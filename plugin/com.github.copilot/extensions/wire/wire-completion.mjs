@@ -98,7 +98,7 @@ const MEASURE_WORDS = /\b(?:rates?|percent(?:age)?s?|how often|proportion|shares
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 // A nested message doesn't establish that the parent chat displayed the answer or drew its chart.
 export const HANDED_BACK = "Post the WIRE agent's full answer once as your ordinary reply, including every chart block and link, in this same chat. "
-    + "Use no tool in that response. Never send it to another session or substitute a completion summary. Keep follow-up advice here too. ";
+    + "Use no tool in that response. Never send it to another session or substitute a completion summary. ";
 // Only a raw setup hand-back needs the parent to open the panel. Both paths need the same ordinary reply.
 export const SETTING_UP = /WIRE is being set up on this computer/;
 const SETUP_FIRST = String(TOOL_SETUP.started).split(/(?<=[.!?])\s/)[0];
@@ -108,7 +108,8 @@ export const SETUP_HANDED = "The WIRE agent's note was written to you, not the u
 const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
 export const HANDED_CHART = "Post the WIRE agent's answer in this chat as an ordinary reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
-    + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
+    + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first. "
+    + "For follow-up advice about these findings, reply here too, never in another session. Keep the relevant evidence links with your advice. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
 
 
 // A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the
@@ -202,12 +203,9 @@ export function createCompletionGuard() {
             const prompt = String(input.prompt ?? "");
             const advice = selected && saveAdvice && prompt.trim() && prompt.trim() !== UNPOSTED
                 && !input.isAutopilotContinuation && !prompt.startsWith("You have not yet marked the task as complete");
-            // A parent chat may answer a follow-up from the previous WIRE reply, without another tool step.
+            // Another session's turn gets no routing note; WIRE's answer guidance waits for its first WIRE step.
             if (NOT_TYPED.test(prompt)) {
                 if (RELAY.test(prompt)) { if (selected) rulesOwed = true; else owed = true; }
-                if (!selected && wireTurn && replies.trim() && RELAY.test(prompt)) return {
-                    additionalContext: "Only if this follows up on the previous WIRE answer, give the user an ordinary reply in this chat before closing. A message to another session cannot replace it. Keep the relevant evidence links with your advice. Distinguish a suggested next step from a recorded cause. Close with one finding already in the reply.",
-                };
                 return advice && RELAY.test(prompt) ? { additionalContext: SAVE_DECISION } : undefined;
             }
             const first = !prompted;
