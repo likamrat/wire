@@ -2616,29 +2616,32 @@ const VARIANTS = {
 // By WIRE's failure kind: one concrete next step. A message that gives its own advice is followed instead, and a service error
 // quotes Work IQ's request ID for support when WIRE recorded one.
 const RETRY = "Ask again in the original Copilot chat";
+const SUPPORT_DETAILS = "the available details (tool, operation, time and error)";
+const CONTACT = `Contact support with ${SUPPORT_DETAILS}.`;
 export function kindStep(item, retry = "Ask Copilot again") {
-    if (/contact support/i.test(item.recorded ?? "")) return `${retry}; if it fails again, contact support with the card's link, as the message says.`;
+    if (directSupport(item)) return CONTACT;
+    if (/contact support/i.test(item.recorded ?? "")) return `${retry}; if it fails again, contact support with ${SUPPORT_DETAILS}.`;
     switch (item.kind) {
         case "delivery": return `${retry}; if it keeps failing, reconnect Work IQ in Copilot.`;
-        case "service": return `${retry}; if it fails again, report it with the card's link.`;
+        case "service": return `${retry}; if it fails again, report ${SUPPORT_DETAILS}.`;
         case "timeout": return `${retry} later, or ask smaller questions.`;
-        case "access": return "Check that you can open the item yourself; if you should have access, report it with the card's link.";
+        case "access": return `Check that you can open the item yourself; if you should have access, report ${SUPPORT_DETAILS}.`;
         case "sign-in": return `Sign in to Work IQ again in Copilot, then ${retry.replace(/^Ask /, "ask ")}.`;
-        case "invalid": return "Report it with the card's link: the service didn't accept the request Work IQ sent.";
-        default: return `${retry}; if it keeps failing, report it with the card's link.`;
+        case "invalid": return `The service didn't accept the request Work IQ sent. Report ${SUPPORT_DETAILS}.`;
+        default: return `${retry}; if it keeps failing, report ${SUPPORT_DETAILS}.`;
     }
 }
 // Don't add a retry prerequisite when the message asks the person to contact support directly.
 const directSupport = item => /contact support/i.test(item.recorded ?? "") && !/\b(persists?|continues?|recurs?|again)\b/i.test(item.recorded);
-const stepFor = item => (directSupport(item) ? "Contact support as the message directs." : kindStep(item, RETRY)) + supportIds(item);
+const stepFor = item => kindStep(item, RETRY) + supportIds(item);
 const briefStep = item => {
-    if (directSupport(item)) return "Contact support as directed.";
-    if (/contact support/i.test(item.recorded ?? "")) return "Contact support if it persists.";
-    return ({ access: "Check your access.", "sign-in": "Sign in again.", invalid: "Report this with the link.",
+    if (directSupport(item)) return CONTACT;
+    if (/contact support/i.test(item.recorded ?? "")) return `If it persists, contact support with ${SUPPORT_DETAILS}.`;
+    return ({ access: "Check your access.", "sign-in": "Sign in again.", invalid: `Report ${SUPPORT_DETAILS}.`,
         timeout: "Narrow the question in that Copilot chat." })[item.kind] ?? "Retry in that Copilot chat.";
 };
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
-// to see them; one a message already quotes isn't repeated. A message that asks for an ID WIRE didn't record: what to give support instead.
+// to see them; one a message already quotes isn't repeated.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several
 // gives them all once, in its step, so that sentence comes out of the summary (a source's own message is never changed).
 const ONE_ID = /\s*Work IQ request ID for support: [0-9a-f-]{36}\./i;
@@ -2650,7 +2653,6 @@ function supportIds(item) {
     // An ID the line's request text already gives, beside its own request (a group from several requests), isn't listed again
     // beside the last of them.
     const unsaid = ids.filter(id => !text.includes(id) && !String(item.request ?? "").includes(id));
-    if (!ids.length) return /request id/i.test(text) ? ` For support, give the card's link and the time the call failed${item.failedAt ? ` (${item.failedAt})` : ""}.` : "";
     if (!unsaid.length) return "";
     const shown = unsaid.slice(0, 5), more = unsaid.length - shown.length;
     return ids.length === 1 ? ` Work IQ request ID for support: ${shown[0]}.`
@@ -2676,7 +2678,7 @@ const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
 export const unrecordedOf = item => {
     const text = `${item.recorded ?? ""} ${item.kindTitle ?? ""}`;
     const status = item.returnedStatuses?.length ? "call HTTP status" : !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status";
-    const missing = [item.httpStatus == null && status, !item.requestId && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
+    const missing = [item.httpStatus == null && status, !item.requestId && !item.requestIds?.length && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
     return missing.length ? `no ${missing.join(" or ")} recorded` : null;
 };
 
@@ -2830,9 +2832,10 @@ function incidentAnswer(result, item, input = {}) {
     const finding = `${operation} failed${status ? ` (${status})` : ""}.`;
     const when = item.failedAt ?? item.when ?? `Time not recorded for ${chartRange(result)}`;
     const entries = codesBefore({ returnedStatuses: item.returnedStatuses?.filter(code => code !== item.httpStatus) }, recorded);
-    const reason = entries + (item.message ? `"${recorded}"` : recorded);
+    const missing = unrecordedOf({ ...item, recorded });
+    const reason = entries + (item.message ? `"${recorded}"` : recorded) + (missing ? ` (${missing})` : "");
     const later = result.afterFailedCalls;
-    const action = directSupport({ recorded }) ? "Contact support as the message directs."
+    const action = directSupport({ recorded }) ? CONTACT
         : later?.completed ? "Check the result in the original Copilot chat before asking again."
         : item.kind === "throttled" ? "Wait before asking again in the original Copilot chat." : kindStep({ ...item, recorded }, RETRY);
     const request = [item.request, item.evidenceUrl && `[Open in WIRE](${item.evidenceUrl})`].filter(Boolean).join(" · ");
@@ -3056,7 +3059,7 @@ function askedOf(input, result) {
     if (asked.includes("requestId")) {
         const withIds = all.filter(group => ids(group).length), named = withIds.filter(asksForId);
         const chosen = named.length ? named : withIds, count = chosen.reduce((sum, group) => sum + ids(group).length, 0);
-        lines.push(!chosen.length ? "WIRE recorded no Work IQ request ID for these failed calls; for support, give the card's link and the time the call failed."
+        lines.push(!chosen.length ? `WIRE recorded no Work IQ request ID for these failed calls. For support, use ${SUPPORT_DETAILS}.`
             : chosen.length === 1 ? `**Work IQ request ID${count === 1 ? "" : "s"} WIRE recorded:** ${ids(chosen[0]).join(", ")} (${what(chosen[0])}).`
             : `**Work IQ request IDs WIRE recorded:**\n${chosen.map(group => `- ${what(group)}: ${ids(group).join(", ")}`).join("\n")}`);
     }

@@ -11,7 +11,7 @@ Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `fa
 | HTTP 404 recorded for the call's own result (not a transport error) | The item or path doesn't exist (anymore). | Check that the link or ID is current. |
 | HTTP 429, "throttled", "too many requests" | Rate limited. | Wait and retry; spread requests out. Check whether failures cluster in time. |
 | "took too long to respond", MCP error 1004, timeout | Work IQ didn't answer in time. | Retry later or narrow the request. Check whether it clusters in time or affects several tools. |
-| "could not be completed. Contact support" | Work IQ reported a service-side failure without detail. | Retry. If it persists, note the time and tool for a support report. |
+| "could not be completed. Contact support" | Work IQ reported a service-side failure without detail. | Contact support with the tool, operation, time, error and any recorded Work IQ request IDs. Only make this conditional on another failure if the message says so. |
 | HTTP 5xx | Server-side failure. | Retry later; note whether other tools failed at the same time. |
 | No message (`messageStatus`: `not-supplied`, `text-excluded`, `sensitive-excluded`, `size-excluded`) | WIRE has no usable reason text. | Say so. Rely on status, tool, operation and timing, and suggest reproducing while WIRE collects. |
 

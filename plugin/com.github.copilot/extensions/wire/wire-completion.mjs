@@ -66,7 +66,7 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
     + "however short the question. Send it with no tool call in the same response. Only a question asked as yes or no starts with the block's Yes or No; any other question (what, how much, which, show, write) never opens with Yes, No or \"No:\", but with what was asked for. Every link the block has stays a link in the reply. "
     + "State only shares and rates WIRE gave (its `say` phrases and ready text), labelled as WIRE labels them; never work out a share of your own. Each is percentage first with the count in parentheses (\"65% (13 of 20)\"), never the count first, and never a count of failures without its rate (\"18 calls failed\"). "
     + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, no line about what wasn't applied, filtered, checked or compared (never \"WIRE didn't compare this with…\"), nothing about a chart you don't draw, and each caveat said once; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
-    + "For follow-up advice, keep each relevant Work IQ failure's own action, conditions, support ID and evidence link. Address the person directly. A count of calls is not a count of requests. "
+    + "For follow-up advice, keep each relevant Work IQ failure's own action, conditions, support ID and evidence link. The local link is for the reader, not for support. Address the person directly. A count of calls is not a count of requests. "
     + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
     + SAVED_TRUSTED + "\n\n" + SHARED_RULES;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
@@ -109,7 +109,7 @@ const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
 export const HANDED_CHART = "Post the WIRE agent's answer in this chat as an ordinary reply, whole and character for character, with no sentence of your own:";
 export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
     + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first. "
-    + "For follow-up advice about these findings, reply here too, never in another session. Keep the relevant evidence links with your advice. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
+    + "For follow-up advice about these findings, reply here too, never in another session. Keep the relevant evidence links for the reader. Support needs the operation, time, error and recorded Work IQ request IDs, not a local link. A suggested step isn't a recorded cause. Close with one finding already in your reply.";
 
 
 // A request read says what the question asks about that request (`about`), and the read for "and the one before that?" says the
