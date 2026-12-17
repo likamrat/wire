@@ -2937,10 +2937,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ["lastFailure", status.lastFailure?.failedAt]].map(([key, iso]) => [key, at(iso)]).filter(([, value]) => value));
                 // Each checked source's Work IQ plugin, version and address, as WIRE's checks recorded them, as ready lines; the readings
                 // themselves stay out of the result.
+                // Local discovery and approved sources both carry machine paths. Only the status facts leave WIRE.
                 const sources = status.sources && Object.fromEntries(Object.entries(status.sources).map(([origin, entry]) => {
-                    if (!entry?.workIq) return [origin, entry];
-                    const { workIq: _workIq, ...rest } = entry;
-                    return [origin, rest];
+                    const { approved, paused, state, chats, interactions, detected } = entry ?? {};
+                    return [origin, { approved, paused, state, chats, interactions,
+                        detected: detected == null ? detected : { available: detected.available, reason: detected.reason } }];
                 }));
                 const sourceLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at, versionOnly)).filter(Boolean);
                 // Work IQ's SDK version is the same for every source: not reported. Said once, after the sources.

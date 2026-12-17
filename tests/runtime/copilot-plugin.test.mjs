@@ -6545,6 +6545,7 @@ test("named CLI histories keep their current detection and approval separate fro
         const sent = JSON.parse(result.textResultForLlm);
         const guard = createCompletionGuard();
         guard.userMessage({ content: question });
+        assert.doesNotMatch(result.textResultForLlm, /sessionRoot|invented|privateFolder/);
         guard.toolResult(JSON.stringify(result.guided), "wire_collection_status");
         guard.assistantMessage(sent.reading.interpretation);
         const close = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All sources were read." } });
@@ -6631,10 +6632,12 @@ test("setup and source questions distinguish an installed app from an actual his
         assert.match(sent.closingSentence, /not reported|approved and available/);
     }
     assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes/);
-    status = { ...live, lastCheck: { sourcesChecked: 2, eligibleSources: 2 }, sources: { app: live.sources.app,
-        "cli-windows": { approved: true, state: "available" }, "cli-wsl": { approved: true, state: "unavailable" } } };
+    status = { ...live, lastCheck: { sourcesChecked: 2, eligibleSources: 2 }, sources: { app: { ...live.sources.app, privateFolder: "invented-private" },
+        "cli-windows": { approved: true, state: "available", sessionRoot: "invented-local" },
+        "cli-wsl": { approved: true, state: "unavailable", sessionRoot: "invented-wsl" } } };
     const checked = await read("Did it read the Windows and WSL chats in the last check?", { asked: ["coverage"] });
     assert.match(checked.sent.opening, /Windows.*approved and available.*WSL.*approved.*folder unavailable/i);
+    assert.doesNotMatch(checked.result.textResultForLlm, /invented-|sessionRoot|privateFolder/);
     assert.match(checked.sent.reading.interpretation, /100% \(2 of 2\).*don't establish which sources were read/);
     assert.doesNotMatch(checked.sent.closingSentence, /all.*were read|Copilot app/i);
     for (const [entry, expected] of [
