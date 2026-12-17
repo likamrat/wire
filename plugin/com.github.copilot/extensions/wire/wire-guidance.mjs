@@ -142,6 +142,20 @@ function singleBucketTitle(input, result, day) {
     const count = input.failedAsked ? day.failed : day.succeeded;
     return `${pct(count, day.calls)}% (${count} of ${input.countsAsked ? total : day.calls}) ${input.failedAsked ? "failed" : "succeeded"} ${when}`;
 }
+function compareDailyOutcomes(days, busiest) {
+    // Compare the fractions before rounding, including ties with different call volumes.
+    const minimum = days.reduce((low, day) => day.succeeded * low.calls < low.succeeded * day.calls ? day : low);
+    const lowest = days.filter(day => day.succeeded * minimum.calls === minimum.succeeded * day.calls);
+    const both = busiest.filter(day => lowest.includes(day));
+    const title = !both.length ? "No day had both the most calls and the lowest success rate"
+        : both.length > 1 ? "Multiple days tied for both the most calls and the lowest success rate"
+        : `${both[0].label} ${busiest.length > 1 ? "tied for" : "had"} the most calls and ${lowest.length > 1 ? "tied for " : busiest.length > 1 ? "had " : ""}the lowest success rate`;
+    const roles = new Map(days.map(day => [day.label, [
+        busiest.includes(day) && `most calls${busiest.length > 1 ? " (tie)" : ""}`,
+        lowest.includes(day) && `lowest success rate${lowest.length > 1 ? " (tie)" : ""}`,
+    ].filter(Boolean).join(" and ")]));
+    return { title, roles };
+}
 // Dates that are a calendar week or month get its name too, so "this month" or "last week" isn't given only as dates. A period the
 // user named exactly (`named`: "in November", "the last 30 days") gets no other reading.
 const calendarName = (period, named = false) => {
@@ -1324,6 +1338,8 @@ const guides = {
             // Calls asked for: the total and the busiest period lead (the finding), then every period with its calls and how many succeeded,
             // partial and empty ones included.
             const most = Math.max(0, ...rated.map(day => day.calls)), busiestBuckets = rated.filter(day => day.calls === most);
+            const comparison = input.compareVolumeSuccess && result.bucket === "day" && rated.length > 1
+                ? compareDailyOutcomes(rated, busiestBuckets) : null;
             const busiestText = !most || busiestBuckets.length > 3 ? "" : busiestBuckets.length === 1 ? `; the busiest ${result.bucket} was ${busiestBuckets[0].label}, with ${pct(most, allCalls)}% (${most} of ${allCalls}) of them`
                 : `; the busiest ${result.bucket}s, tied, were ${busiestBuckets.map(day => day.label).join(" and ")}, each with ${pct(most, allCalls)}% (${most} of ${allCalls}) of them`;
             const countedLead = !allCalls ? null : input.failedAsked ? `Overall, ${pct(allBad, allCalls)}% (${allBad} of ${allCalls} Work IQ tool calls) failed.`
@@ -1341,11 +1357,17 @@ const guides = {
                 if (last && !last.closed) last.to = bucket.to ?? bucket.from; else quiet.push({ from: bucket.from, to: bucket.to ?? bucket.from, label: bucket.label });
             }
             const emptyRuns = quiet.length ? `No Work IQ tool calls: ${quiet.map(run => run.to === (result.buckets.find(bucket => bucket.from === run.from)?.to ?? run.from) ? run.label : periodLabel(run.from, run.to, result.bucket === "month" || yearLong(period.from, period.to))).join("; ")}.` : null;
-            const counted = result.splitBy === "outcome" && input.countsAsked ? [only ?? countedLead, (result.buckets ?? []).map(bucket => {
+            const countLead = comparison ? `${comparison.title}.` : only ?? countedLead;
+            const counted = result.splitBy === "outcome" && (input.countsAsked || comparison) ? [countLead, (result.buckets ?? []).map(bucket => {
                 const all = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.calls ?? 0), 0);
                 const ok = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.succeeded ?? 0), 0);
                 const bad = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.failed ?? 0), 0);
-                return `- ${bucket.label}: ${all ? `${all} Work IQ tool call${all === 1 ? "" : "s"}, ${input.failedAsked ? `${pct(bad, all)}% (${bad} of ${all}) failed` : `${pct(ok, all)}% (${ok} of ${all}) succeeded`}` : "no Work IQ tool calls"}`;
+                if (!all) return `- ${bucket.label}: no Work IQ tool calls`;
+                const role = comparison?.roles.get(bucket.label);
+                const volume = role ? `${role}: ${pct(all, allCalls)}% (${all} of ${allCalls}) of the period's calls; ` : "";
+                const success = `${pct(ok, all)}% (${ok} of ${all}) succeeded`;
+                const outcome = input.failedAsked ? `${pct(bad, all)}% (${bad} of ${all}) failed${comparison ? `; ${success}` : ""}` : success;
+                return `- ${bucket.label}: ${all} Work IQ tool call${all === 1 ? "" : "s"}, ${volume}${outcome}`;
             }).join("\n")].filter(Boolean).join("\n\n") : null;
             const seriesLines = counted ?? (result.splitBy === "outcome" ? [only ?? lowest, emptyRuns].filter(Boolean).join("\n\n") || null : result.series.map(series => {
                 const n = total(series.points), of = series.calls ?? calls(series.points);
@@ -1376,14 +1398,16 @@ const guides = {
                 ? `Overall, ${pct(wholeBad, wholeCalls)}% (${wholeBad} of ${wholeCalls} Work IQ tool calls) failed${peak ? `; the highest ${result.bucket} was ${peak.label}: ${pct(peak.bad, peak.all)}% (${peak.bad} of ${peak.all}) failed` : ""}.` : null;
             return {
                 ...(only && { finding: only }),
+                ...(comparison && { finding: `${comparison.title}.`, chartBlock: chartBlocks.wire_trends(input, result, comparison.title) }),
                 ...(seriesLines && { seriesLines: [overTime, seriesLines, bucketLines && `**By ${result.bucket}:**\n${bucketLines}`].filter(Boolean).join("\n\n"),
                     present: only ? "Give seriesLines as written. No other active period has a rate to compare. The bars show call counts, not rates."
+                        : comparison ? "Keep the comparison and all daily rows, including tied dates. Volume is a share of the period's calls; success is a share of that day's calls."
                         : counted ? `Required: write \`seriesLines\` as written: the total and busiest ${result.bucket} first, then every ${result.bucket} the chart shows, partial and empty ones included, each with its calls.` : result.splitBy === "outcome" ? `Required: write \`seriesLines\` as written (the overall rate, then ${input.failedAsked ? "each period's failed share" : "the lowest periods"} with their counts, percentage first) beside the chart.`
                         : `Required: the text covers every series and every ${result.bucket} the chart shows, not only the largest: write \`seriesLines\` as written (the whole period's failed share and the ${result.bucket} that failed most first when given, then each one's failure rate, percentage first, then each ${result.bucket}'s), and never mention filters that weren't applied.` }),
                 // The reading describes the chart drawn: for calls by result, that's the success rate per bucket, one line.
-                reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1 && !counted
-                    ? `${input.failedAsked ? "Failure" : "Success"} rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period, input.comparisonYears)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}, as one line; ${result.bucket}s without calls are left out.`
-                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${only ? "" : `, ${range(period, input.comparisonYears)}`}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}.`)
+                reading: { interpretation: (result.splitBy === "outcome" && rated.length > 1 && !input.countsAsked
+                    ? `${input.failedAsked ? "Failure" : "Success"} rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period, input.comparisonYears)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}, as one line; ${result.bucket}s without calls are left out${comparison ? " of the chart" : ""}.`
+                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${result.splitBy === "outcome" && result.bucket === "day" ? scopeOf(input, result) : ""}${only ? "" : `, ${range(period, input.comparisonYears)}`}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling({ ...input, days: input.days ?? 30 }, period, result)}.`)
                     + (result.bucketAsked ? ` Shown per ${result.bucket}: per ${result.bucketAsked}, this period is too long for one answer.` : "")
                     + instead(result),
                     // An empty period has no other reading worth asking for: per day or per week, it's still empty.
@@ -2548,7 +2572,8 @@ const scopeOf = (input, result) => {
     const filters = result.filters ?? {}, list = value => [].concat(value ?? []).filter(item => typeof item === "string" && item);
     const tools = list(input.tool ?? filters.tool ?? filters.tools), services = list(input.service ?? filters.service ?? filters.workloads);
     const author = { user: "your own prompts", you: "your own prompts", agent: "agent-written prompts", agents: "agent-written prompts" }[input.author ?? filters.author] ?? null;
-    return [...tools, ...services].map(name => `${name} only`).concat(author ? [`${author} only`] : []).map(part => `, ${part}`).join("") + chatScope(result);
+    const origins = result.splitBy === "outcome" && result.bucket === "day" ? list(filters.origins).map(key => SURFACES[key] ?? "Unknown history") : [];
+    return [...tools, ...services, origins.join(" or "), author].filter(Boolean).map(name => `, ${name} only`).join("") + chatScope(result);
 };
 // The share of calls per tool as a donut, with the slices the chart rule names (Other only for two or more).
 function donutBlock(result) {
@@ -2792,10 +2817,18 @@ function volumeNote(periods) {
     return periods.length > 1 && last.calls * 2 <= earlier
         ? ` ${last.label} had only ${last.calls} calls, compared with at least ${earlier} in each earlier active period.` : "";
 }
+function successRateBlock(input, result, days, title) {
+    const spec = { data: { values: days.map(day => ({ k: day.label, n: pct(day.succeeded, day.calls) })) },
+        semantic_types: { k: "Category", n: "Percentage" }, field_display_names: { k: bucketName(result.bucket), n: "Success rate (%)" },
+        chart_spec: { chartType: "Line Chart", title,
+            subtitle: `Success rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result, input.comparisonYears)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out`,
+            encodings: { x: { field: "k", sortBy: JSON.stringify(days.map(day => day.label)) }, y: { field: "n" } } } };
+    return "```chart\n" + JSON.stringify(spec) + "\n```";
+}
 const chartBlocks = {
     // Calls by result over time: each bucket's success rate as a line, the way a rate over time reads. A bucket with no calls has
     // no rate, so it's left out rather than drawn as 0; a bucket still running keeps its "(so far)" label.
-    wire_trends(input, result) {
+    wire_trends(input, result, comparisonTitle) {
         if (result.splitBy && result.splitBy !== "outcome" && result.series?.length && result.buckets?.length) return splitCallsBlock(input, result);
         if (!result.splitBy && !result.usageBy) return tokensPerDayBlock(input, result) ?? rhythmBlock(input, result);
         if (result.splitBy !== "outcome" || !result.series?.length || !result.buckets?.length) return null;
@@ -2814,7 +2847,7 @@ const chartBlocks = {
                 : `${all} Work IQ tool calls; most in ${busiest.label}: ${pct(busiest.calls, all)}% (${busiest.calls} of ${all})`;
             const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", n: "Count", result: "Category" },
                 field_display_names: { k: bucketName(result.bucket), n: "Work IQ tool calls", result: "Result" },
-                chart_spec: { chartType: "Stacked Bar Chart", title,
+                chart_spec: { chartType: "Stacked Bar Chart", title: comparisonTitle ?? title,
                     subtitle: `Work IQ tool calls by result, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(result.period, input.comparisonYears)}, ${timeZoneName(result.period.timeZone)}`,
                     encodings: { x: { field: "k", sortBy: JSON.stringify(result.buckets.map(bucket => bucket.label)) }, y: { field: "n" }, color: { field: "result", sortBy: JSON.stringify(result.series.map(series => series.label)) } },
                     ...(result.buckets.length <= 10 && { chartProperties: { showValueLabels: true } }) } };
@@ -2837,12 +2870,7 @@ const chartBlocks = {
             return "```chart\n" + JSON.stringify(spec) + "\n```";
         }
         const lowest = [...days].sort((a, b) => a.succeeded / a.calls - b.succeeded / b.calls)[0];
-        const spec = { data: { values: days.map(day => ({ k: day.label, n: pct(day.succeeded, day.calls) })) },
-            semantic_types: { k: "Category", n: "Percentage" }, field_display_names: { k: bucketName(result.bucket), n: "Success rate (%)" },
-            chart_spec: { chartType: "Line Chart", title: `${pct(succeeded, calls)}% (${succeeded} of ${calls}) of Work IQ tool calls succeeded; lowest ${lowest.label}: ${pct(lowest.succeeded, lowest.calls)}% (${lowest.succeeded} of ${lowest.calls})`,
-                subtitle: `Success rate of Work IQ tool calls per ${result.bucket}${scopeOf(input, result)}, ${chartRange(result, input.comparisonYears)}, ${timeZoneName(result.period.timeZone)}; ${result.bucket}s without calls left out`,
-                encodings: { x: { field: "k", sortBy: JSON.stringify(days.map(day => day.label)) }, y: { field: "n" } } } };
-        return "```chart\n" + JSON.stringify(spec) + "\n```";
+        return successRateBlock(input, result, days, comparisonTitle ?? `${pct(succeeded, calls)}% (${succeeded} of ${calls}) of Work IQ tool calls succeeded; lowest ${lowest.label}: ${pct(lowest.succeeded, lowest.calls)}% (${lowest.succeeded} of ${lowest.calls})`);
     },
     wire_compare_periods(input, result) {
         const { baseline, later, timeZone } = result;

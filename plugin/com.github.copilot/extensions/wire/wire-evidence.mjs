@@ -130,8 +130,9 @@ const DECLARED = {
             breakdownOnly: asked.has("breakdown") || undefined, failedAsked: asked.has("failures") || undefined, copilotAsked: copilot.length ? copilot : undefined };
     },
     // A usageBy the model passed is itself what was asked: it stays.
-    wire_trends: (asked, input) => ({ changeAsked: asked.has("change") || undefined, costAsked: asked.has("cost") || undefined,
-        countsAsked: asked.has("counts") || undefined, failedAsked: asked.has("failures") || undefined, tokenSplit: asked.has("tokenSplit") || undefined,
+    wire_trends: (asked, input, read) => ({ changeAsked: asked.has("change") || undefined, costAsked: asked.has("cost") || undefined,
+        countsAsked: asked.has("counts") || !asked.size && read.compareVolumeSuccess && read.countsAsked || undefined,
+        failedAsked: asked.has("failures") || undefined, tokenSplit: asked.has("tokenSplit") || undefined,
         usageBy: input.usageBy }),
     wire_compare: asked => ({ movement: asked.has("largestDecline") ? "largestDecline" : asked.has("largestRise") ? "largestRise" : undefined }),
     wire_collection_status: asked => ({ coverageAsked: asked.has("coverage") || undefined, setupAsked: asked.has("setup") || undefined,
@@ -407,6 +408,15 @@ function readWords(name, input, words, evidence) {
     // Failures over time asked for (not successes): a trend by result is read and charted as each period's failure rate.
     // Asked how many (a count, not a rate): each period's calls by result, counted, with the failed ones named.
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
+    if (name === "wire_trends" && (!input.splitBy || input.splitBy === "outcome") && (!input.bucket || input.bucket === "day")
+        && /\b(?:busiest|most (?:work iq |tool )?calls|highest (?:call count|volume))\b/i.test(words)
+        && /\b(?:least successful|(?:lowest|worst) success rates?)\b/i.test(words)) {
+        // A comparison in another clause doesn't turn a daily count request into a rate chart.
+        const dailyCounts = words.split(/[.?!;]/).some(part => /\b(?:daily|(?:by|per|each|every) day|day by day)\b/i.test(part)
+            && /\b(?:call counts?|calls)\b/i.test(part)
+            && !/\b(?:rates?|success\w*|succeed\w*)\b/i.test(part));
+        input = { ...input, compareVolumeSuccess: true, ...(dailyCounts && { countsAsked: true }) };
+    }
     if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && (words || input.splitMeasure)) {
         const rate = /\b(rates?|percent(?:age)?s?|how often|proportion|share)\b/i.test(words ?? "");
         const failures = input.failedAsked || /\bproblems?\b/i.test(words ?? "");

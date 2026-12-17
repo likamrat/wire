@@ -1754,6 +1754,73 @@ test("one active day gets rates over all its calls, never within outcome groups"
     assert.ok(chart.data.values.some(item => item.result === "Unknown" && item.n === 1));
 });
 
+test("daily call volume and the lowest success rate compare all active dates, including ties", async () => {
+    const read = async (rows, asked, words = "Did the day with the most calls also have the lowest success rate?", filters = {}) => {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: words });
+        const input = normalized(guard, "wire_trends", { ...later, filters, splitBy: "outcome", bucket: "day", ...(asked && { asked }) });
+        const base = await evidence.trends(input);
+        const series = ["success", "failure"].map(label => {
+            const points = rows.map(([total, ok], i) => {
+                const succeeded = label === "success" ? ok : 0, failed = label === "failure" ? total - ok : 0;
+                return { bucket: base.buckets[i].from, calls: succeeded + failed, succeeded, failed };
+            }).filter(point => point.calls);
+            return { label, points, calls: points.reduce((sum, point) => sum + point.calls, 0) };
+        });
+        const packet = await toolResult("wire_trends", input, () => ({ ...base, series }));
+        assert.ok(Buffer.byteLength(packet.textResultForLlm) <= 18000);
+        const ready = packet.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+        const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+        assert.ok(ready.includes("http://wire.invalid/trends?"));
+        return { ready, chart, close: packet.guided.closingSentence };
+    };
+    const dates = [[3, 3], [0, 0], [6, 2], [4, 3]];
+    const compare = "Was the busiest day also the least successful?";
+    for (const asked of [["counts"], undefined, []]) {
+        const counts = await read(dates, asked, `Chart my daily call counts. ${compare}`, { origins: ["app"], tool: "workiq-fetch" });
+        assert.equal(counts.chart.chart_spec.chartType, "Stacked Bar Chart");
+        assert.equal(counts.chart.semantic_types.n, "Count");
+        assert.deepEqual(counts.chart.data.values.map(row => row.n), [3, 0, 2, 4, 3, 1, 0, 0, 0]);
+        assert.match(counts.ready, /Dec 9: 3 Work IQ tool calls.*Dec 10: no Work IQ tool calls.*Dec 11: 6 Work IQ tool calls.*Dec 12: 4 Work IQ tool calls/is);
+        assert.match(counts.close, /Dec 11.*most calls.*lowest success rate/);
+        for (const text of [counts.ready.split("```")[0], counts.chart.chart_spec.subtitle]) {
+            assert.match(text, /Copilot app only/);
+            assert.match(text, /workiq-fetch only/);
+        }
+        assert.doesNotMatch(counts.ready, /0 of 0/);
+    }
+    for (const asked of [undefined, []]) {
+        const rates = await read(dates, asked, `Plot the success rate by day. ${compare}`, { origins: ["cli-wsl"] });
+        assert.equal(rates.chart.chart_spec.chartType, "Line Chart");
+        assert.deepEqual(rates.chart.data.values.map(row => row.n), [100, 33.3, 75]);
+        assert.match(rates.ready.split("```")[0], /Dec 9.*100% \(3 of 3\).*Dec 11.*33\.3% \(2 of 6\).*Dec 12.*75% \(3 of 4\)/is);
+        assert.match(rates.chart.chart_spec.subtitle, /Copilot CLI in WSL only/);
+        assert.doesNotMatch(rates.ready, /Copilot app|0 of 0/);
+    }
+    for (const asked of [undefined, [], ["counts"]]) {
+        const same = await read([[2, 2], [0, 0], [6, 3]], asked);
+        assert.match(same.ready, /^Dec 11 had the most calls and the lowest success rate/);
+        assert.match(same.ready, /75% \(6 of 8\).*50% \(3 of 6\) succeeded/);
+        assert.match(same.close, /Dec 11 had the most calls and the lowest success rate/);
+        assert.deepEqual(same.chart.data.values.map(row => row.n), asked?.includes("counts") ? [2, 0, 3, 3, 0, 0, 0, 0] : [100, 50]);
+        assert.match(same.chart.chart_spec.title, /Dec 11.*most calls.*lowest success rate/);
+        const different = await read([[6, 5], [2, 0]], asked, "Was the busiest day also the least successful?");
+        assert.doesNotMatch(different.ready, /Copilot app only|Copilot CLI/);
+        assert.match(different.close, /no day had both/i);
+        assert.match(different.ready, /Dec 9.*75% \(6 of 8\).*83\.3% \(5 of 6\).*Dec 10.*25% \(2 of 8\).*0% \(0 of 2\)/is);
+        assert.doesNotMatch(different.ready, /0 of 0/);
+    }
+    const tied = await read([[6, 6], [6, 2], [3, 1], [0, 0], [3, 1], [3, 1]], []);
+    assert.match(tied.close, /Dec 10 tied for the most calls and tied for the lowest success rate/);
+    for (const label of ["Dec 9", "Dec 10", "Dec 11", "Dec 13", "Dec 14"]) assert.ok(tied.ready.split("```")[0].includes(label));
+    assert.match(tied.ready.split("```")[0], /Dec 12: no Work IQ tool calls\n/);
+    const rounded = await read([[3001, 1501], [2, 1]], []);
+    assert.match(rounded.close, /no day had both/i, "displayed 50% rates are not necessarily tied");
+    const shared = await read([[2, 1], [2, 1], [1, 1]], []);
+    assert.match(shared.close, /multiple days tied for both/i);
+    assert.match(shared.ready, /Dec 9.*most calls \(tie\).*lowest success rate \(tie\).*Dec 10.*most calls \(tie\).*lowest success rate \(tie\)/is);
+});
+
 test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {
     const split = { days: 30, splitBy: "source", bucket: "week" };
     const input = calendarWeek("wire_trends", split, "Break all my calls down by source each week.");
