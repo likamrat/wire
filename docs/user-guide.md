@@ -121,7 +121,7 @@ the selected dates, and each of their rows narrows the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
-![Analyze's four figures, each with a share bar: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; Why calls failed with 4 calls, all from workiq-fetch at 100% (4), opened to show its reasons as a share of all 4 failed calls, each 25% (1): Not found with ErrorItemNotFound, Throttled with TooManyRequests, Timed out, and Service unavailable (HTTP 503) with ServiceUnavailable; and 1.01M tokens, 74.8% (752.3K) read from cache, 23.3% (234.75K) new input and 1.9% (18.95K) output, with Show most tokens first.](images/analyze-figures.png)
+![Analyze's four figures: 16 interactions, 62.5% (10) from Human prompts, 31.3% (5) from Agent prompts and one unknown sender. Of 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) had no recorded result. In Why calls failed, workiq-fetch accounts for all 4 failures. Its open row shows 25% (1) each for Not found (ErrorItemNotFound), Throttled (TooManyRequests), Timed out and Service unavailable (HTTP 503, ServiceUnavailable). The workiq-get_schema row shows 0% (0) with no arrow to open it. Of 1.01M tokens, 74.8% (752.3K) came from cache, 23.3% (234.75K) were new input and 1.9% (18.95K) were output. Show most tokens first appears below.](images/analyze-figures.png)
 
 ### Start from the figures
 
@@ -152,7 +152,7 @@ scroll down and **Go to top** while you scroll up.
 The charts build to their counts when Analyze opens; this isn't collection
 progress.
 
-![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
+![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. Nov 20 has a zero at the baseline. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
 
 - The number above a daily column is that day's calls. In the example,
   November 23 had three and November 20 had none.
@@ -630,7 +630,7 @@ WIRE open in another chat or in a browser doesn't count.
 Look for **Input added** and **Copilot output** in the answer. Ask about
 the preceding request in the same chat to see its own counts.
 
-<img src="images/interaction-tokens.png" alt="Input added: 5,980 tokens, including 5,200 for the prompt and attached context and 780 for other tools and context. Output: 800 tokens, including 680 for the final answer and 120 for working steps." width="523">
+<img src="images/interaction-tokens.png" alt="Input added: 5,980 tokens, including 5,200 for the prompt and attached context and 780 for other tools and context. WIRE couldn't measure the Work IQ results separately. Output: 800 tokens, including 680 for the final answer and 120 for working steps." width="523">
 
 A [missing count](#check-a-missing-count) doesn’t mean the prompt used zero
 tokens.

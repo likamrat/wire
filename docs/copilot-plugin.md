@@ -233,7 +233,7 @@ you ask a question that needs WIRE.
   next step: **Try again** in the panel, or ask again in the chat. If another
   program is using WIRE's port, it says so in about 15 seconds.
 
-<img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze: 16 interactions and 20 Work IQ tool calls, with why calls failed and tokens below." width="480">
+<img src="images/copilot-panel.png" alt="Analyze in the WIRE panel: 16 interactions and 20 Work IQ tool calls. Why calls failed shows four failures for workiq-fetch and none for workiq-get_schema." width="480">
 
 ### The first time
 

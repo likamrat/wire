@@ -32,7 +32,7 @@ Use those records to find patterns in your own work. If you're building an
 agent, a failed call or an unexpected follow-up can give you a concrete case
 to test that a synthetic evaluation might have missed.
 
-[![Analyze's figures for interactions, tool calls, why calls failed and tokens. In the open interaction, Result shows that one of two calls completed and the workiq-fetch call to Mail timed out.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
+[![Analyze's figures for interactions, tool calls, why calls failed and tokens. All four failures came from workiq-fetch. The workiq-get_schema row shows zero. In the open interaction, one of two calls completed and the workiq-fetch call to Mail timed out.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
 
 Search runs on-device without AI or provider calls. Reports save locally as
 HTML, PDF, JSON or Markdown, with detected personal details hidden by default.
