@@ -4072,6 +4072,9 @@ test("later activity keeps the requested failure population and only offers case
             const counts = item => chart.data.values.filter(row => row.k === item.caseId).map(row => row.n);
             const laterOnly = detail.details.find(item => item.tool === "workiq-retrieve");
             assert.deepEqual(counts(laterOnly), [0, 1, 0], "the same-request message preceded this failure; the next request is separate");
+            assert.match(chart.chart_spec.title, new RegExp(`Only ${laterOnly.caseId}.*confirmed.*completion`, "i"));
+            assert.match(chart.chart_spec.subtitle, /requests per case/i);
+            assert.match(detail.severityLine, /66\.7% \(2 of 3 cases\) high.*33\.3% \(1 of 3 cases\) medium/i);
             assert.match(laterOnly.afterward, /no later message.*same request.*next request.*both.*0 of 1/i);
             const notBoth = detail.details.find(item => item.interactions === 2);
             assert.deepEqual(counts(notBoth), [1, 0, 0]);
@@ -4096,6 +4099,12 @@ test("later activity keeps the requested failure population and only offers case
             assert.equal(joint.chartBlock, detail.chartBlock);
             assert.match(joint.details.find(row => row.interactions === 2).afterward, /no later completion was confirmed/);
             assert.match(joint.present, /across cases/i);
+            const byRequest = await rank(overlap, { asked: ["requests"], details: all.patterns.map(row => row.id) });
+            assert.equal(byRequest.chartBlock, detail.chartBlock);
+            assert.deepEqual((await rank(overlap, { asked: ["requests"] })).patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const none = await rank(overlap, { ...options, details: [detail.details.find(row => !row.followedUp && !row.laterCompleted).id] });
+            assert.match(JSON.parse(none.chartBlock.split("\n")[1]).chart_spec.title, /no .*follow-up.*completion.*confirmed/i);
+            assert.match(none.severityLine, /100% \(1 of 1 case\) high/i);
             const ordinary = await rank("Rank the cases by evidence. Give each recorded error.", { ...options, details: choices.patterns.map(row => row.id) });
             assert.ok(!ordinary.chartBlock && ordinary.details.every(item => item.both === undefined));
         }
@@ -4105,6 +4114,7 @@ test("later activity keeps the requested failure population and only offers case
             assert.equal(filtered.saveOffer, undefined);
             const restricted = await rank("Consider only cases with human follow-ups. Show later completions.", options);
             assert.deepEqual(restricted.patterns, []);
+            assert.equal(restricted.severityLine, undefined);
         }
         assert.doesNotMatch(list.textResultForLlm, /read details for the selected/);
         const details = await wire.evidence.evalPatterns({ ...follow, details: timeouts.patterns.map(row => row.id) });
@@ -5645,7 +5655,11 @@ test("later human activity survives ambiguous ordering without guessing the imme
         const sent = resultData(packet.textResultForLlm);
         const chart = JSON.parse(sent.chartBlock.split("\n")[1]);
         assert.deepEqual(chart.data.values.map(row => row.n), operation ? [1, 1, 1] : [1, 0, 0]);
+        assert.match(chart.chart_spec.title, operation ? /C1.*both.*same original request/i : /follow-up.*confirmed/i);
+        assert.doesNotMatch(chart.chart_spec.title, /never|disjoint|did not complete/i);
         assert.match(sent.details[0].afterward, operation ? /both.*1 of 1/i : /can't tell.*path is missing.*both.*0 of 1.*confirmed/i);
+        const unknown = await toolResult("wire_eval_patterns", input, () => ({ period: sent.period, details: [{ ...sent.details[0], both: null }] }));
+        assert.equal(resultData(unknown.textResultForLlm).chartBlock, undefined, "a missing overlap count is not zero confirmed");
     }
 });
 
@@ -7555,7 +7569,7 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
         experimentSignal: { on: share(2, 8), offOrNotReported: share(5, 8), notAvailable: share(1, 8), meaning: "Copilot records whether its service marked each AI request as part of an experiment, never which experiment." } };
     const period = { from: "2026-11-27", to: "2026-12-03", timeZone: "UTC" };
     const answer = guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts }).answerBlock;
-    assert.match(answer, /\*\*Copilot's experiment signal\*\*, of the 8 Work IQ tool calls whose Copilot details WIRE kept \(WIRE read 2 more calls before it kept these, so they aren't counted\):\n- Signal present: 25% \(2\)\n- Off or not reported: 62\.5% \(5\)\n- No signal recorded: 12\.5% \(1\)\n.*doesn't prove participation.*doesn't rule/i);
+    assert.match(answer, /25% \(2 of 8\).*experiment signal.*62\.5% \(5 of 8\).*12\.5% \(1 of 8\).*20% \(2 of 10\).*doesn't prove participation.*doesn't rule/is);
     assert.doesNotMatch(answer, /as part of an experiment/);
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const packet = await toolResult("wire_query", { days: 7, copilotAsked: ["experiment"] }, () => ({ period, copilotFacts }));
@@ -7568,15 +7582,35 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
             assert.ok(result.guided.chartRequired);
             assert.ok(result.textResultForLlm.includes(result.guided.chartBlock));
             assert.match(result.textResultForLlm, /doesn't prove participation.*doesn't rule/i);
+            assert.ok(result.guided.answerBlock.includes(`Details not kept: ${facts.notKept.count ? "20% (2 of 10)" : "0% (0 of 8)"} of all`));
+            assert.doesNotMatch(result.guided.closingSentence, /first three|last group|participated/i);
+            assert.match(result.guided.closingSentence, /of 8\).*kept.*positive experiment signal/i);
             return JSON.parse(result.guided.chartBlock.split("\n")[1]);
         };
         const chart = await read(copilotFacts);
         assert.deepEqual(chart.data.values.map(row => [row.k, row.n]), [["Signal present", 2], ["Off or not reported", 5], ["No signal recorded", 1], ["Details not kept", 2]]);
         assert.equal(chart.semantic_types.n, "Count");
-        assert.match(chart.chart_spec.subtitle, /8.*kept.*Nov 27 to Dec 3.*UTC/i);
+        assert.match(chart.chart_spec.title, /^25% \(2 of 8\).*kept.*experiment signal/i);
+        assert.match(chart.chart_spec.subtitle, /80% \(8 of 10\).*20% \(2 of 10\).*Nov 27 to Dec 3.*UTC/i);
+        assert.doesNotMatch(chart.chart_spec.subtitle, /first three|last group|outside that base/i);
         const all = await read({ ...copilotFacts, calls: 8, notKept: share(0, 8), kept: share(8, 8),
             experimentSignal: { on: share(8, 8), offOrNotReported: share(0, 8), notAvailable: share(0, 8) } });
         assert.deepEqual(all.data.values.map(row => row.n), [8, 0, 0, 0]);
+        assert.match(all.chart_spec.title, /^100% \(8 of 8\)/);
+        const off = await read({ ...copilotFacts, experimentSignal: { on: share(0, 8), offOrNotReported: share(5, 8), notAvailable: share(3, 8) } });
+        assert.match(off.chart_spec.title, /^0% \(0 of 8\).*experiment signal/i);
+        const unmeasured = { count: 0, of: 0, text: null };
+        const missing = await toolResult("wire_query", input, () => ({ period, copilotFacts: { ...copilotFacts, kept: share(0, 10), notKept: share(10, 10),
+            experimentSignal: { on: unmeasured, offOrNotReported: unmeasured, notAvailable: unmeasured } } }));
+        assert.equal(missing.guided.chartBlock, undefined);
+        assert.match(missing.guided.answerBlock, /100% \(10 of 10\).*not kept|not kept.*100% \(10 of 10\)/i);
+        assert.doesNotMatch(missing.textResultForLlm, /0 of 0|NaN/);
+        const incomplete = await toolResult("wire_query", input, () => ({ period, copilotFacts: { ...copilotFacts, experimentSignal: { ...copilotFacts.experimentSignal, on: null } } }));
+        assert.equal(incomplete.guided.chartBlock, undefined);
+        assert.match(incomplete.guided.answerBlock, /signal breakdown is unavailable/i);
+        const uncounted = await toolResult("wire_query", input, () => ({ period, copilotFacts: { ...copilotFacts, calls: null, notKept: null } }));
+        assert.match(uncounted.guided.answerBlock, /25% \(2 of 8\).*details not kept: unknown/is);
+        assert.equal(uncounted.guided.chartBlock, undefined);
     }
     assert.doesNotMatch(answer, /recorded none of them/, "calls with only the signal aren't said to have no Copilot details");
     const mixed = guide("wire_query", { days: 7, copilotAsked: ["file", "experiment"] }, { period,

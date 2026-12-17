@@ -1660,9 +1660,14 @@ test("one active day gets rates over all its calls, never within outcome groups"
     const read = async options => {
         const args = { ...input, ...options };
         const result = await toolResult("wire_trends", args, () => evidence.trends(args));
+        assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
         const ready = result.textResultForLlm.split(DATA_MARK)[0];
         assert.doesNotMatch(result.textResultForLlm, /0% \(0 of 2 Work IQ tool calls\) failed|100% \(3 of 3 Work IQ tool calls\) failed/);
-        return { ready, closing: result.guided.closingSentence, chart: JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]) };
+        const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+        assert.match(chart.chart_spec.title, options.failedAsked ? /^60% \(3 of 5\).*failed/ : /^40% \(2 of 5\).*succeeded/);
+        assert.match(chart.chart_spec.title, /Dec 11.*only day/);
+        assert.doesNotMatch(ready + result.guided.closingSentence, /busiest|most in|least successful|lowest day/i);
+        return { ready, closing: result.guided.closingSentence, chart };
     };
     for (const failedAsked of [false, true]) {
         const { ready, closing, chart } = await read({ failedAsked });
@@ -1670,6 +1675,7 @@ test("one active day gets rates over all its calls, never within outcome groups"
         assert.match(ready, /40% \(2 of 5\) succeeded/);
         assert.match(ready, /60% \(3 of 5\) failed/);
         assert.match(ready, /No Work IQ tool calls: Nov 16 to Dec 10; Dec 12 to Dec 15/);
+        assert.match(ready, /no other day.*compare/i);
         assert.match(closing, /Dec 11.*only day/i);
         assert.equal(chart.semantic_types.n, "Count");
         assert.equal(new Set(chart.data.values.map(row => row.k)).size, 30);
@@ -1678,6 +1684,15 @@ test("one active day gets rates over all its calls, never within outcome groups"
     }
     const counts = await read({ countsAsked: true });
     assert.match(counts.ready, /Dec 11: 5 Work IQ tool calls, 40% \(2 of 5\) succeeded/);
+    const base = await evidence.trends(input);
+    const series = ["Tool completed", "Unknown"].map((label, i) => ({
+        label, calls: 1, points: [{ bucket: "2026-12-11", calls: 1, succeeded: i ? 0 : 1, failed: 0 }],
+    }));
+    const zero = await toolResult("wire_trends", { ...input, failedAsked: true }, () => ({ ...base, series }));
+    const chart = JSON.parse(zero.textResultForLlm.split("```chart\n")[1].split("\n```")[0]);
+    assert.match(chart.chart_spec.title, /^0% \(0 of 2\) failed/);
+    assert.match(zero.guided.closingSentence, /50% \(1 of 2\) succeeded; 0% \(0 of 2\) failed/);
+    assert.ok(chart.data.values.some(item => item.result === "Unknown" && item.n === 1));
 });
 
 test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {

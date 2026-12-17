@@ -593,9 +593,14 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             const { request, ...rest } = entry;
             return { ...rest, sameRequestAs: first };
         };
+        const selected = found.map(pattern => detail(pattern, origin, caseAftermath));
+        const levels = tally(selected.map(item => item.severity));
+        const severityLine = selected.length && (selected.length < 4 || Object.keys(levels).length === 1)
+            && `Severity: ${SEVERITIES.filter(level => levels[level]).map(level => `${phraseOf(levels[level], selected.length, "case")} ${level}`).join(", ")}.`;
         return { ...base, ...(needsFollowUp && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
             ...(found.length && { problemLine: `${problemLine}.`, rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
-            details: found.map(pattern => detail(pattern, origin, caseAftermath)).map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
+            ...(severityLine && { severityLine }),
+            details: selected.map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
     for (const item of items) {

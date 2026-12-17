@@ -212,7 +212,7 @@ function readWords(name, input, words, evidence) {
         const describe = /\b(?:each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
         const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
         const later = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words);
-        if (ranking && (joint || describe && later) && !restrict && !input.repeatTimes && !input.asked?.length) {
+        if (ranking && (joint || describe && later) && !restrict && !input.repeatTimes && !input.asked?.some(topic => topic !== "requests")) {
             const { retryAsked: _retry, ...rest } = input;
             input = { ...rest, caseAftermath: true };
         } else if (followUp) input = { ...input, followUpAsked: true };

@@ -591,7 +591,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead w
     + "In the JSON, each case's observedFailure has `recorded`: every recorded error of its patterns, word for word, and `summary`: your plain-words description. "
     + "If the result has `chats`, say which chats were counted. In one reply, in this order: the overall line, the chart, the cases, then the cases by severity: with 4 or more cases whose severities differ, a second chart block "
     + "(a Bar Chart with one bar per severity, labelled High, Medium and Low, counts from your own cases and a percentage-first title such as \"High: 50% (2 of 4 cases)\", in chart-format's shape); "
-    + "otherwise one line such as \"Severity: 1 high, 1 medium, 1 low.\". Put the `saveOffer` line word for word before the final JSON block. Nothing follows the block. "
+    + "otherwise give `severityLine` for the same selected cases, percentage first out of cases, not calls. Put the `saveOffer` line word for word before the final JSON block. Nothing follows the block. "
     + "If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
     + "WIRE fills in counts, errors and links) and give the file's full path. Otherwise save only after the user says yes. If neither the summary nor the selected details contain any matching patterns, give no cases, JSON or save offer.";
 
@@ -767,20 +767,31 @@ function copilotAnswer(input, result) {
     if (yes && asked.has("file") && f.kept.count) { const at = parts.findIndex(part => part.startsWith(yes)); if (at > 1) parts.splice(1, 0, ...parts.splice(at, 1)); }
     // Copilot's per-request experiment signal: shares out of the calls WIRE kept Copilot's details for, the calls it read before then named
     // apart. Copilot never records which experiment, and "not marked" never rules one out.
-    const ex = f.experimentSignal;
-    if (asked.has("experiment") && ex && f.kept.count && !base.chartBlock) {
-        const rows = [{ k: "Signal present", n: ex.on.count }, { k: "Off or not reported", n: ex.offOrNotReported.count },
-            { k: "No signal recorded", n: ex.notAvailable.count }, { k: "Details not kept", n: f.notKept.count }];
-        countsChart(rows, "Signal or coverage", "Work IQ tool calls", "Copilot experiment signals and missing details",
-            `First three groups: ${plural(f.kept.count, "call")} with details kept; the last is outside that base`);
+    if (asked.has("experiment")) {
+        const ex = f.experimentSignal, kept = f.kept?.count;
+        const measured = Number.isSafeInteger(f.calls) && f.calls > 0 && Number.isSafeInteger(kept) && kept >= 0 && f.kept.of === f.calls && f.notKept?.of === f.calls
+            && Number.isSafeInteger(f.notKept.count) && f.notKept.count >= 0 && kept + f.notKept.count === f.calls;
+        const missing = measured ? `Details not kept: ${amount(f.notKept)} of all Work IQ tool calls` : "Details not kept: unknown";
+        if (!ex) parts.push("This WIRE doesn't keep Copilot's experiment signal for Work IQ calls.");
+        else if (f.calls === 0) parts.push("No Work IQ tool calls to check for an experiment signal.");
+        else if (kept === 0) parts.push(`${missing}. WIRE can't measure the experiment signal without those details.`);
+        else {
+            const states = [ex.on, ex.offOrNotReported, ex.notAvailable];
+            const known = kept > 0 && states.every(item => item?.of === kept && Number.isSafeInteger(item.count) && item.count >= 0)
+                && states.reduce((sum, item) => sum + item.count, 0) === kept;
+            const title = known ? `${amount(ex.on)} of calls with kept details had a positive experiment signal` : "The experiment signal breakdown is unavailable";
+            if (known && measured && !base.chartBlock) {
+                const rows = [{ k: "Signal present", n: ex.on.count }, { k: "Off or not reported", n: ex.offOrNotReported.count },
+                    { k: "No signal recorded", n: ex.notAvailable.count }, { k: "Details not kept", n: f.notKept.count }];
+                countsChart(rows, "Signal or coverage", "Work IQ tool calls", title,
+                    `Details kept for ${amount(f.kept)} of all Work IQ tool calls; not kept for ${amount(f.notKept)}`);
+            }
+            parts.push([`${title}.`, known && `- Off or not reported: ${amount(ex.offOrNotReported)}`,
+                known && `- No signal recorded: ${amount(ex.notAvailable)}`, `- ${missing}`,
+                "The signal doesn't prove participation or assignment to an experiment. Copilot doesn't record which experiment. No positive signal doesn't rule one out."].filter(Boolean).join("\n"));
+        }
     }
-    if (asked.has("experiment")) parts.push(!ex ? "This WIRE doesn't keep Copilot's experiment signal for Work IQ calls."
-        : !f.kept.count ? `WIRE read all ${plural(f.calls, "Work IQ tool call")} before it kept Copilot's details, so it has no experiment signal for them.`
-        : [`**Copilot's experiment signal**, of the ${plural(f.kept.count, "Work IQ tool call")} whose Copilot details WIRE kept${f.notKept.count ? ` (WIRE read ${plural(f.notKept.count, "more call")} before it kept these, so they aren't counted)` : ""}:`,
-            `- Signal present: ${ex.on.text}`, `- Off or not reported: ${ex.offOrNotReported.text}`,
-            `- No signal recorded: ${ex.notAvailable.text}`,
-            "The signal doesn't prove participation or assignment to an experiment. Copilot doesn't record which experiment. No positive signal doesn't rule one out."].join("\n"));
-    return { ...base, answerBlock: [...parts, coverageLine].filter(Boolean).join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6),
+    return { ...base, answerBlock: [...parts, coverageLine].filter(Boolean).join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*(?: of \d[\d,]*)?\)/g)].map(match => match[0]).slice(0, 6),
         // The answer's finding for the closing sentence: the first figure after the reading and coverage lines, never coverage itself. A
         // finding that is one item of a list (each Copilot version, each effort setting) is the whole list under its heading, never one item.
         ...((finding => finding && { finding })((() => {
@@ -1282,8 +1293,8 @@ const guides = {
                 : `; the busiest ${result.bucket}s, tied, were ${busiestBuckets.map(day => day.label).join(" and ")}, each with ${pct(most, allCalls)}% (${most} of ${allCalls}) of them`;
             const countedLead = !allCalls ? null : input.failedAsked ? `Overall, ${pct(allBad, allCalls)}% (${allBad} of ${allCalls} Work IQ tool calls) failed.`
                 : `Overall, ${allCalls} Work IQ tool call${allCalls === 1 ? "" : "s"}${busiestText}.`;
-            const only = !input.countsAsked && rated.length === 1 && result.buckets.length > 1
-                ? `${range(period, input.comparisonYears)}: ${rated[0].label} was the only ${result.bucket} with calls: ${pct(allOk, allCalls)}% (${allOk} of ${allCalls}) succeeded; ${pct(allBad, allCalls)}% (${allBad} of ${allCalls}) failed.` : null;
+            const only = rated.length === 1 && (result.buckets.length > 1 || input.countsAsked)
+                ? `${range(period, input.comparisonYears)}: ${rated[0].label} was the only ${result.bucket} with calls, so there's no other ${result.bucket} to compare: ${pct(allOk, allCalls)}% (${allOk} of ${allCalls}) succeeded; ${pct(allBad, allCalls)}% (${allBad} of ${allCalls}) failed.` : null;
             // Quiet stretches have no rate, unlike an active bucket with zero failures.
             const quiet = [];
             const showQuiet = only || result.bucket !== "day" && rated.length > 1;
@@ -1293,7 +1304,7 @@ const guides = {
                 if (last && !last.closed) last.to = bucket.to ?? bucket.from; else quiet.push({ from: bucket.from, to: bucket.to ?? bucket.from, label: bucket.label });
             }
             const emptyRuns = quiet.length ? `No Work IQ tool calls: ${quiet.map(run => run.to === (result.buckets.find(bucket => bucket.from === run.from)?.to ?? run.from) ? run.label : periodLabel(run.from, run.to, result.bucket === "month" || yearLong(period.from, period.to))).join("; ")}.` : null;
-            const counted = result.splitBy === "outcome" && input.countsAsked ? [countedLead, (result.buckets ?? []).map(bucket => {
+            const counted = result.splitBy === "outcome" && input.countsAsked ? [only ?? countedLead, (result.buckets ?? []).map(bucket => {
                 const all = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.calls ?? 0), 0);
                 const ok = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.succeeded ?? 0), 0);
                 const bad = result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.failed ?? 0), 0);
@@ -1782,16 +1793,11 @@ const guides = {
         if (result.details) {
             const finding = result.rankedCases && result.problemLine && !input.followUpAsked && !input.retryAsked && !input.qualityAsked
                 && `${chartRange(result)}, ${timeZoneName(period.timeZone)}: ${result.problemLine}`;
-            const outcomes = input.caseAftermath && result.details.length && result.details.flatMap(item => [
-                { k: item.caseId, series: "You wrote again in the same request", n: item.followedUp },
-                { k: item.caseId, series: "A later matching call completed", n: item.laterCompleted },
-                { k: item.caseId, series: "Both for the same original request", n: item.both },
-            ]);
+            const outcomes = input.caseAftermath && result.details.length && caseOutcomeChart(result);
             return { ...(finding && { finding, opening: `${finding} By evidence strength: ${result.rankedCases}.` }),
-                ...(outcomes && outcomes.every(row => Number.isSafeInteger(row.n)) && { chartBlock: groupedBlock(outcomes, "Count", "Interactions", "Confirmed activity",
-                    "Confirmed outcomes for each selected case", `A new request is not a follow-up within the original request. Later calls can be elsewhere in that chat. Counts can overlap. ${chartRange(result)}, ${timeZoneName(period.timeZone)}`, "Case") }),
+                ...(outcomes && { chartBlock: outcomes }),
                 present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.`
-                    + (outcomes ? " For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't sum across cases: they can share requests." : "") };
+                    + (outcomes ? " For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't assume overlap or add counts across cases." : "") };
         }
         if (input.outcomeRates && result.calls && result.classes) {
             const labels = { failed: "Failed calls", "completed-empty": "Empty reads", "no-result": "No recorded result", incomplete: "Partial results or connection failures" };
@@ -2454,6 +2460,24 @@ function failureBars(result) {
     // Tools used in this scope that never failed are empty bars, after every failure.
     return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : []), ...unfailedBars(result)];
 }
+function caseOutcomeChart(result) {
+    const rows = result.details.flatMap(item => [
+        { k: item.caseId, series: "You wrote again in the same request", n: item.followedUp },
+        { k: item.caseId, series: "A later matching call completed", n: item.laterCompleted },
+        { k: item.caseId, series: "Both for the same original request", n: item.both },
+    ]);
+    if (!rows.every(row => Number.isSafeInteger(row.n) && row.n >= 0)) return null;
+    const cases = key => result.details.filter(item => item[key] > 0).map(item => item.caseId);
+    const both = cases("both"), completed = cases("laterCompleted"), wrote = cases("followedUp");
+    const title = both.length > 1 ? `${both.join(", ")}: each case has a request with both outcomes confirmed`
+        : both.length ? `${both[0]}: both outcomes confirmed for the same original request`
+        : completed.length === 1 && result.details.length > 1 ? `Only ${completed[0]} had a confirmed later matching completion`
+        : completed.length ? `Later matching completions confirmed for ${completed.join(", ")}`
+        : wrote.length ? `Same-request follow-ups confirmed for ${wrote.join(", ")}; no later matching completion confirmed`
+        : "No same-request follow-up or later matching completion was confirmed";
+    return groupedBlock(rows, "Count", "Original requests", "Confirmed activity", title,
+        `Original requests per case. A new request is not a follow-up. Later calls can be elsewhere in that chat. Counts can overlap. ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}`, "Case");
+}
 function groupedBlock(rows, type, measure, group, title, subtitle, category = "Group") {
     const spec = { data: { values: rows }, semantic_types: { k: "Category", series: "Category", n: type },
         field_display_names: { k: category, series: group, n: measure },
@@ -2748,9 +2772,14 @@ const chartBlocks = {
             // Failed calls counted: titled by the failed calls and the period with the most of them, never by all calls.
             const failedIn = bucket => result.series.reduce((s, series) => s + (series.points.find(point => point.bucket === bucket.from)?.failed ?? 0), 0);
             const failedAll = result.buckets.reduce((s, bucket) => s + failedIn(bucket), 0), most = [...result.buckets].sort((p, q) => failedIn(q) - failedIn(p))[0];
+            const single = days.length === 1 && days[0];
+            const count = single && (input.failedAsked ? single.failed : single.succeeded);
+            const title = single ? `${pct(count, all)}% (${count} of ${all}) ${input.failedAsked ? "failed" : "succeeded"} on ${single.label}, the only ${result.bucket} with calls`
+                : input.failedAsked ? (failedAll ? `${failedAll} failed Work IQ tool call${failedAll === 1 ? "" : "s"} of ${all}; most in ${most.label}: ${pct(failedIn(most), failedAll)}% (${failedIn(most)} of ${failedAll})` : `No failed Work IQ tool calls of ${all}`)
+                : `${all} Work IQ tool calls; most in ${busiest.label}: ${pct(busiest.calls, all)}% (${busiest.calls} of ${all})`;
             const spec = { data: { values: stackedRows(rows) }, semantic_types: { k: "Category", n: "Count", result: "Category" },
                 field_display_names: { k: bucketName(result.bucket), n: "Work IQ tool calls", result: "Result" },
-                chart_spec: { chartType: "Stacked Bar Chart", title: input.failedAsked ? (failedAll ? `${failedAll} failed Work IQ tool call${failedAll === 1 ? "" : "s"} of ${all}; most in ${most.label}: ${pct(failedIn(most), failedAll)}% (${failedIn(most)} of ${failedAll})` : `No failed Work IQ tool calls of ${all}`) : `${all} Work IQ tool calls; most in ${busiest.label}: ${pct(busiest.calls, all)}% (${busiest.calls} of ${all})`,
+                chart_spec: { chartType: "Stacked Bar Chart", title,
                     subtitle: `Work IQ tool calls by result, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(result.period, input.comparisonYears)}, ${timeZoneName(result.period.timeZone)}`,
                     encodings: { x: { field: "k", sortBy: JSON.stringify(result.buckets.map(bucket => bucket.label)) }, y: { field: "n" }, color: { field: "result", sortBy: JSON.stringify(result.series.map(series => series.label)) } },
                     ...(result.buckets.length <= 10 && { chartProperties: { showValueLabels: true } }) } };
