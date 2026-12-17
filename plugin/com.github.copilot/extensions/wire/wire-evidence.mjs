@@ -105,13 +105,15 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
 // What the model says the person asked for (a tool's `asked`, or `about` for one request), in WIRE's own facet names. When it is
 // given, it decides these parts of the answer, whatever words the question used; WIRE reads the words only when it isn't.
 const DECLARED = {
-    wire_eval_patterns: (asked, _input, read) => {
-        // "calls" asks for records, not a failure filter. Keep the resolved kind even when the model omitted it.
-        const retry = asked.has("retry") || asked.has("rates") || (asked.has("calls") && (read.kind === "failed" || read.retryAsked));
+    wire_eval_patterns: (asked, input, read) => {
+        // Records and rates describe how to present the subject, not which calls to count.
+        const retry = asked.has("retry") || ((asked.has("calls") || asked.has("rates")) && read.retryAsked);
+        const byCall = !asked.has("followUp") && !asked.has("quality");
         return { retryAsked: retry || undefined, followUpAsked: asked.has("followUp") || undefined, qualityAsked: asked.has("quality") || undefined,
             requestRetryAsked: asked.has("requests") || undefined, clarifyRetryUnit: undefined,
-            retrySummary: retry && !asked.has("calls") && !asked.has("followUp") && !asked.has("quality") || undefined,
-            incidentAsked: (retry || asked.has("calls")) && !asked.has("rates") && !asked.has("followUp") && !asked.has("quality") || undefined };
+            outcomeRates: asked.has("rates") && !retry && byCall && !asked.has("requests") && !input.authors || undefined,
+            retrySummary: retry && byCall && !asked.has("calls") || undefined,
+            incidentAsked: retry && byCall && !asked.has("rates") || undefined };
     },
     wire_find_failures: asked => {
         const values = ["requestId", "code", "time"].filter(value => asked.has(value));
@@ -148,7 +150,7 @@ export function calendarWeek(name, input, words, evidence) {
     const read = readWords(name, input, words, evidence);
     if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
     const flags = DECLARED[name](new Set(input.asked), input, read);
-    const kind = name === "wire_eval_patterns" && flags.retryAsked && !read.kind ? { kind: "failed" } : {};
+    const kind = name === "wire_eval_patterns" && flags.retryAsked && !read.kind && !read.rateClasses ? { kind: "failed" } : {};
     // With a declared list, a split measure the model passed is the measure: its words no longer override it.
     const measure = name === "wire_trends" && input.splitMeasure ? { splitMeasure: input.splitMeasure, countsAsked: input.splitMeasure === "calls" || flags.countsAsked,
         failedAsked: ["failures", "failureRate"].includes(input.splitMeasure) || flags.failedAsked } : {};
@@ -197,6 +199,7 @@ function readWords(name, input, words, evidence) {
         if (!/\b(incomplete|partial|problems?|undelivered)\b/i.test(words)) {
             if (failed && !empty && !missing) input = { ...input, kind: "failed" };
             if (!failed && (empty || missing)) input = { ...input, kind: empty && missing ? "empty-or-missing" : empty ? "completed-empty" : "no-result" };
+            if (failed && (empty || missing)) input = { ...input, rateClasses: ["failed", ...(empty ? ["completed-empty"] : []), ...(missing ? ["no-result"] : [])] };
         }
     }
     if (name === "wire_eval_patterns" && /\b(?:answers?|responses?|replies)\b/i.test(words ?? "")

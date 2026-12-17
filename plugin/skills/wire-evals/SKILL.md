@@ -15,7 +15,7 @@ Load `wire-visualize` in the same step as this skill, before the first WIRE call
 
 ## 1. Find the patterns
 
-Call `wire_eval_patterns` once for the period meant (default: the last 30 days). It returns a compact summary of every kind of failed interaction WIRE records:
+Call `wire_eval_patterns` once for the period meant (default: the last 30 days). Use `kind` for the outcome. In `asked`, `calls` asks for records and `rates` asks for shares. Include `retry` only for questions about a later attempt.
 
 | What the user may call it | Where it is in the result |
 |---|---|

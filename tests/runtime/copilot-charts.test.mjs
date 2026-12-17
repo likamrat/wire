@@ -828,8 +828,12 @@ test("what the model declares the person asked decides the answer's parts, whate
             assert.equal(read("wire_get_interaction", { latest: true, about: ["ids"] }, words)[flag], undefined, words);
         }
     // Calls tried again: the short answer unless the records are declared; one failed call is said in words unless rates are declared.
-    const shape = asked => { const flags = read("wire_eval_patterns", { asked }, "Which ones, and how often?"); return [flags.retrySummary, flags.incidentAsked]; };
+    const shape = asked => { const flags = read("wire_eval_patterns", { asked }, "Which calls were tried again, and how often?"); return [flags.retrySummary, flags.incidentAsked]; };
     assert.deepEqual([shape(["retry"]), shape(["calls"]), shape(["rates"])], [[true, true], [undefined, true], [true, undefined]]);
+    for (const asked of [["rates"], ["calls"], ["calls", "rates"]]) {
+        const neutral = read("wire_eval_patterns", { asked }, "Which ones, and how often?");
+        assert.deepEqual([neutral.kind, neutral.retryAsked, neutral.retrySummary], [undefined, undefined, undefined]);
+    }
     // The rarer facets, on wordings the word lists missed.
     const pair = { a: { days: 7 }, b: { days: 7 }, groupBy: "tool" };
     for (const words of ["What fell the most between the two weeks?", "Where did reliability slip the most?", "Which tool lost the most ground?"])

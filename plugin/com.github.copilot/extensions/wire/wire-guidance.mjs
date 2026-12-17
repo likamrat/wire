@@ -415,6 +415,11 @@ export function forAgent(tool, full, input = {}) {
     }
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
+        if (input.outcomeRates && guided.answerBlock) {
+            const { period, filters, calls, classes, byKind, answerBlock, chartBlock, chartRequired, hidden, wireView, wireLink, unreadChats, closingSentence, updateNote } = guided;
+            return { reply: REPLY_FIRST, period, filters, calls, classes, byKind, answerBlock, chartBlock, chartRequired,
+                hidden, wireView, wireLink, unreadChats, closingSentence, updateNote, ...(input.asked?.includes("calls") && { patterns: guided.patterns, morePatterns: guided.morePatterns }) };
+        }
         if (guided.retrySummary) {
             // The filtered view is the evidence for the denominator, not a list of confirmed repeats.
             const { responseType, period, filters, afterFailedCalls, afterProblems, confirmedAfter, repeatLimit, opening,
@@ -1502,6 +1507,24 @@ const guides = {
         const readResults = empty && missing && result.calls && `Empty reads: ${pct(empty.calls, result.calls)}% (${empty.calls} of ${result.calls} calls); no recorded result: ${pct(missing.calls, result.calls)}% (${missing.calls} of ${result.calls} calls).`;
         if (result.details) return { ...(result.rankedCases && !input.followUpAsked && !input.retryAsked && !input.qualityAsked && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
             present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
+        if (input.outcomeRates && result.calls && result.classes) {
+            const labels = { failed: "Failed calls", "completed-empty": "Empty reads", "no-result": "No recorded result", incomplete: "Partial results or connection failures" };
+            const keys = input.kind === "empty-or-missing" ? ["completed-empty", "no-result"]
+                : input.kind ? [input.kind] : input.rateClasses ?? Object.keys(labels);
+            const rows = keys.map(key => {
+                const kind = result.byKind?.find(entry => entry.kind === key);
+                const count = result.classes[key]?.calls ?? kind?.calls;
+                return { k: labels[key] ?? kind?.label, count, n: pct(count, result.calls) };
+            });
+            if (rows.every(row => row.k && Number.isSafeInteger(row.count))) {
+                const finding = rows.map(row => `${row.k}: ${row.n}% (${row.count} of ${result.calls} ${result.calls === 1 ? "call" : "calls"})`).join("; ") + ".";
+                const dates = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}`;
+                return { finding, answerBlock: `${finding} ${dates}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
+                    chartBlock: block({ rows: rows.map(({ k, n }) => ({ k, n })), category: "Outcome", measure: "Share of calls (%)",
+                        type: "Percentage", horizontal: true, stacked: false, order: rows.map(row => row.k), title: finding, subtitle: `Share of all Work IQ calls checked, ${dates}` }),
+                    reading: { interpretation: dates }, suggestions: [] };
+            }
+        }
         if (!result.overall && input.kind) return {
             ...(input.kind === "empty-or-missing" && readResults && { finding: readResults }),
             answerBlock: `${input.kind === "empty-or-missing" && readResults ? readResults : `${scope ?? `Work IQ calls matching ${input.kind}`}: ${result.calls ? `0% (0 of ${result.calls} calls)` : "no calls recorded"}.`} ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,

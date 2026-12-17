@@ -3910,7 +3910,28 @@ test("later activity keeps the requested failure population and only offers case
         const failedOnly = await records("Show the failed calls.", { kind: "failed" });
         assert.equal(failedOnly.guided.classes["completed-empty"].calls, 0, "the failure filter does not measure empty results");
         assert.equal(failedOnly.guided.classes.failed.calls, 4);
-        assert.ok(failedOnly.guided.afterFailedCalls);
+        assert.deepEqual(failedOnly.guided.byKind.map(item => item.kind), ["timeout"]);
+        for (const [words, filters, rows] of [
+            ["What share had empty or missing results?", {}, [["Empty reads", 12.5], ["No recorded result", 12.5]]],
+            ["Compare failures with calls without a recorded result.", {}, [["Failed calls", 50], ["No recorded result", 12.5]]],
+            ["What share failed?", {}, [["Failed calls", 50]]],
+            ["What share had no result?", {}, [["No recorded result", 12.5]]],
+            ["Use the other category.", { kind: "completed-empty" }, [["Empty reads", 12.5]]],
+            ["Which calls had an error?", { kind: "timeout" }, [["Timed out", 50]]],
+        ]) {
+            const rate = await records(words, { asked: ["rates"], ...filters });
+            const ready = rate.textResultForLlm.split(DATA_MARK)[0];
+            assert.match(ready, /Nov 27 to Dec 3/);
+            assert.doesNotMatch(ready, /tried again|later match|later completion|saveOffer/i);
+            const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+            assert.deepEqual(chart.data.values.map(row => [row.k, row.n]), rows);
+            assert.equal(chart.semantic_types.n, "Percentage");
+            assert.ok(ready.includes(`${wire.origin}${rate.guided.wireView}`));
+            for (const [label, value] of rows) assert.ok(ready.split("```chart")[0].includes(`${label}: ${value}% (${value === 50 ? 4 : 1} of 8 calls)`));
+        }
+        const actualRetry = await records("How often were failed calls tried again?", { asked: ["rates"] });
+        assert.match(actualRetry.textResultForLlm.split(DATA_MARK)[0], /50% \(2 of 4 failed calls\).*tried again/);
+        assert.match(actualRetry.guided.wireLink, /result=failure/);
         for (const question of ["Which reads returned empty results or had missing results?", "List calls with no recorded result or an empty response.", "Which calls produced empty or missing results?"]) {
             const selected = await records(question);
             assert.equal(selected.guided.filters.kind, "empty-or-missing");
@@ -3937,6 +3958,10 @@ test("later activity keeps the requested failure population and only offers case
         assert.match(zero.guided.wireLink, /View all calls checked.*tool=workiq-retrieve/);
         assert.equal(zero.guided.closingSentence, "Empty reads: 0% (0 of 2 calls); no recorded result: 0% (0 of 2 calls).");
         assert.doesNotMatch(zero.textResultForLlm, /saveOffer|P1|none had a problem/);
+        const zeroRate = await records("How often did calls have empty or missing results?", { asked: ["rates"], tool: "workiq-retrieve" });
+        assert.deepEqual(JSON.parse(zeroRate.guided.chartBlock.split("\n")[1]).data.values,
+            [{ k: "Empty reads", n: 0 }, { k: "No recorded result", n: 0 }]);
+        assert.doesNotMatch(zeroRate.textResultForLlm.split(DATA_MARK)[0], /Timed out|later match|underlying failed calls/);
     } finally { await wire.close(); }
 });
 
