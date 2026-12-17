@@ -390,6 +390,20 @@ test("a failed call's position in a request uses only its linked prompt and reco
     }
     assert.equal(await phases(["timing"]), undefined);
     assert.equal(await phases(["failure", "elapsed"]), undefined);
+    const supportClock = await read("Which timestamp should I use for the error in a support ticket?", {
+        record: card.interactionBookmark, about: ["timing", "completion", "ids", "failure", "unkept"],
+    });
+    const clockReply = resultData(supportClock.textResultForLlm);
+    assert.match(clockReply.opening, /exact failure time.*not recorded separately.*call start or end/i);
+    assert.equal(clockReply.closingSentence, clockReply.opening);
+    assert.match(clockReply.present, /history.*doesn't predict/i);
+    assert.match(clockReply.idLines, /Copilot session ID: test-session/);
+    assert.match(clockReply.calls.find(item => item.outcome === "failure").ended, /06\.307/);
+    assert.doesNotMatch(duration.guided.opening ?? "", /exact failure time/i);
+    const promptClock = await read("What time did I send the prompt for the failed call?", {
+        record: card.interactionBookmark, about: ["timing", "failure", "ids", "requestContext"],
+    });
+    assert.match(promptClock.guided.opening, /^Prompt:/);
     const multiple = [...declared, "ids", "completion", "textSize"];
     const combined = JSON.parse((await lookup(multiple)).textResultForLlm);
     assert.match(combined.opening, /started 2\.325 s/);

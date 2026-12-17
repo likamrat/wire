@@ -154,7 +154,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_get_interaction") {
         // A failure timing read can supply both clocks without assuming which one the question starts from.
         const failure = input.failureAsked || input.copilotFailureAsked || read.failureMentioned;
-        const timing = input.timingAsked || input.elapsedAsked || read.timingAsked || /\b(?:interval|how far|seconds?|milliseconds?|minutes?|time)\b/i.test(words);
+        const timing = input.timingAsked || input.elapsedAsked || read.timingAsked || read.failureClock || /\b(?:interval|how far|seconds?|milliseconds?|minutes?|time)\b/i.test(words);
         const anchor = /\b(?:into|after|since|from|between)\b/i.test(words) && /\b(?:request|prompt|message|interaction|asking|asked|submitting|submitted)\b/i.test(words);
         if (failure && timing && !/\b(?:final (?:answer|response|reply)|end[- ]to[- ]end)\b/i.test(words)) {
             if (anchor && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
@@ -455,9 +455,12 @@ function readWords(name, input, words, evidence) {
     // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.
     if (name === "wire_query" && /\bfail(s|ed|ing|ures?)?\b/i.test(words ?? "") && /\b(share|percent(age)?|rate|proportion|fraction|how (many|much|often))\b/i.test(words ?? "")) input = { ...input, failedAsked: true };
     // A specific recorded value asked for (a request ID, a code or status, the time a call failed): the answer opens with it.
+    if ((name === "wire_find_failures" || name === "wire_get_interaction" && input.failureMentioned && !input.requestContextAsked && !input.chatErrorsAsked)
+        && /\b(?:timestamps?|what time|exact time|when exactly|(?:failure|error) time|time of (?:the )?(?:failure|error))\b/i.test(words ?? ""))
+        input = { ...input, failureClock: true };
     const values = name === "wire_find_failures" ? [/\brequest[ -]ids?\b|\bcorrelation ids?\b/i.test(words ?? "") && "requestId",
         /\b(error|status|http|response) codes?\b|\bhttp status\b|\b(what|which) (error )?codes?\b/i.test(words ?? "") && "code",
-        /\b(at )?what time\b|\bexact time\b|\bwhen exactly\b/i.test(words ?? "") && "time"].filter(Boolean) : [];
+        input.failureClock && "time"].filter(Boolean) : [];
     if (values.length) input = { ...input, valueAsked: values };
     if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
     if ((name === "wire_compare_periods" || name === "wire_compare") && /\breliab(?:le|ility)\b|\bsuccess(?:ful)?\s+rates?\b|\bhow often\b.*\bsucceed\w*/i.test(words ?? ""))

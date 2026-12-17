@@ -1006,6 +1006,7 @@ function elapsedLine(timing) {
 const unkeptLine = input => input.unkeptClock === "only" ? "WIRE can't verify whether the computer's clock was accurate."
     : input.unkeptClock === "also" ? "WIRE didn't record those settings or verify the computer's clock."
     : "WIRE didn't record those settings.";
+const FAILURE_CLOCK = "The exact failure time was not recorded separately; label a recorded timestamp as the call start or end.";
 function failureTiming(input, result) {
     const calls = result.calls ?? [];
     const selected = selectedFailureFor(input, result.interactionId, calls);
@@ -1597,7 +1598,8 @@ const guides = {
                 present: "Give the settings and the failed request together. A call start is not its failure time. Current settings cannot establish past values." };
         }
         const promptFirst = prompt && !ending && !chatErrors;
-        const opening = ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (promptFirst ? card : ids ? requestIds(ids)
+        const opening = input.failureClock && input.failureBoundaries && failed.length && !input.elapsedAsked ? FAILURE_CLOCK
+            : ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (promptFirst ? card : ids ? requestIds(ids)
             : input.effortAsked && result.effortLines ? [result.effortLines.split("\n")[0].replace(/^- /, ""), card].filter(Boolean).join(" · ")
             : input.experimentAsked ? experimentFinding(result)
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
@@ -1622,7 +1624,7 @@ const guides = {
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
                 details,
                 input.timingAsked && !input.elapsedAsked && "Use each call's own durationMs for tool timing, never the prompt-to-response interval.",
-                input.failureBoundaries && "For a comparison, label the baseline: promptOffsets.startMs is time from the linked prompt to call start, not time spent running or proof of a delay's cause. Null means unverified. No boundary dates the exact failure.",
+                input.failureBoundaries && "For a comparison, label the baseline: promptOffsets.startMs is time from the linked prompt to call start, not time spent running or proof of a delay's cause. Null means unverified. Neither boundary establishes the exact failure time. A tool's history doesn't predict whether this failure will recur.",
                 context ? "Use `failureContext` whole once, including the request and its evidence. Chat errors describe the run, not individual Work IQ calls." : focused ? "Answer only the requested fact with its evidence link. Do not add a failure diagnosis, unrelated identifiers, comparisons or troubleshooting." : failed.length && DIAGNOSIS,
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
@@ -2282,7 +2284,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare: () => out.finding ?? thin ?? p.change ?? null,
         wire_compare_periods: () => thin ?? out.finding ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
-        wire_get_interaction: () => input.failureOffsetAsked && out.finding ? out.finding : input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
+        wire_get_interaction: () => out.opening === FAILURE_CLOCK ? FAILURE_CLOCK : input.failureOffsetAsked && out.finding ? out.finding : input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
             : input.compareRequestSettings && input.workIqAsked && !input.sdkAsked ? NONE
             : input.modelDetailsAsked || input.usageDetailsAsked || input.completionAsked ? NONE
             : out.finding && out.failureContext && (input.unkeptAsked || input.workIqAsked) ? out.finding
@@ -3493,7 +3495,11 @@ function askedOf(input, result) {
         const coded = all.map(group => [group, [...(group.codes ?? []).filter(code => code !== "failure").map(code => `code ${code}`), group.httpStatus && `HTTP ${group.httpStatus}`].filter(Boolean)]).filter(([, codes]) => codes.length);
         lines.push(coded.length ? `**Recorded codes:**\n${coded.map(([group, codes]) => `- ${what(group)}: ${codes.join(", ")}`).join("\n")}` : "WIRE recorded no error code or HTTP status for these failed calls.");
     }
-    if (asked.includes("time")) lines.push(`**Exact failure time not recorded separately.**\n${all.map(group => `- ${[group.tool, group.kindTitle].filter(Boolean).join(", ")}: ${group.timing ?? (group.when ? `call starts: ${group.when}` : "start and end not recorded")}`).join("\n")}`);
+    if (asked.includes("time")) {
+        const times = all.map(group => `- ${[group.tool, group.kindTitle].filter(Boolean).join(", ")}: ${group.timing ?? (group.when ? `call starts: ${group.when}` : "start and end not recorded")}`).join("\n");
+        if (input.failureClock) lines.unshift(`**${FAILURE_CLOCK}**\n${times}`);
+        else lines.push(`**Exact failure time not recorded separately.**\n${times}`);
+    }
     return lines.join("\n\n") || null;
 }
 

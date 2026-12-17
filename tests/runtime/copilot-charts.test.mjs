@@ -1287,6 +1287,7 @@ test("reusing a support ID never attaches WIRE guidance to a non-WIRE tool, even
         const handoff = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } });
         assert.match(handoff.additionalContext, /follow-up advice.*reply directly here.*retry conditions.*links/);
         assert.match(handoff.additionalContext, /ID is a reference.*not a guarantee.*transport status alone doesn't identify.*component/is);
+        assert.match(handoff.additionalContext, /call start or end.*exact error time.*doesn't predict/i);
         guard.assistantMessage(answer);
         assert.equal(guard.userPrompt({ prompt: relay + content }), undefined);
         guard.userMessage({ content, transformedContent: relay + content });
@@ -1430,8 +1431,8 @@ test("failure replies distinguish the request, call start and recorded end witho
     const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
             ? { revision: 1, scenarios: [scenario], analytics: { calls: [row], totals: totals(1, 0) } } : {}) });
-    const read = async asked => {
-        const input = calendarWeek("wire_find_failures", { ...later, asked, details: true }, "What happened?", source);
+    const read = async (asked, words = "What happened?") => {
+        const input = calendarWeek("wire_find_failures", { ...later, asked, details: true }, words, source);
         const result = await toolResult("wire_find_failures", input, () => source.findFailures(input));
         return resultData(result.textResultForLlm);
     };
@@ -1442,6 +1443,9 @@ test("failure replies distinguish the request, call start and recorded end witho
     assert.equal(report.failures[0].completedAt, call.completedAt);
     assert.doesNotMatch(JSON.stringify(report), /failed at|failedAt/i);
     assert.match((await read(["time"])).opening, /failure time.*not recorded.*started Dec 11, 10:04:02 AM, ended Dec 11, 10:04:06 AM/is);
+    const clock = await read(["one", "time", "requestId"], "Which timestamp identifies the error?");
+    assert.match(clock.opening, /^\*\*The exact failure time.*not recorded separately.*call start or end.*id-a/is);
+    assert.match(clock.closingSentence, /exact failure time.*not recorded separately/i);
     scenario.toolCalls.push({ ...call, completedAt: "2026-12-11T10:14:00Z" });
     assert.doesNotMatch((await read(["time"])).opening, /ended|10:14|10:04:06/, "conflicting copies cannot supply an end");
     scenario.toolCalls.pop();
