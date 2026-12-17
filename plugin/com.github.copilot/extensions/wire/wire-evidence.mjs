@@ -656,6 +656,15 @@ function chatOf(item) {
     const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
     return origin && raw ? `${origin}\n${raw}` : null;
 }
+// Copilot displays the raw ID. Analyze filters on the exact retained key, which includes the CLI origin.
+function chatDayScope(scenario, sessionId, context, timeZone) {
+    const origin = context.chatOrigin;
+    if (!origin || !context.promptRecordedAt || !sessionId || scenario.sourceOrigin !== undefined && scenario.sourceOrigin !== origin) return null;
+    const key = scenario.sourceSessionId;
+    if (!key || key !== (origin === "app" ? sessionId : `${origin}.${sessionId}`) || /^(cli-windows|cli-wsl)\./.test(sessionId)) return null;
+    const day = civilDay(new Date(context.promptRecordedAt), timeZone);
+    return { from: day, to: day, filters: { sourceSessionIds: [key] } };
+}
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
 // With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once.
@@ -2212,10 +2221,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const kept = consent?.active ? intentions?.calls?.[id] ?? {} : {};
             const signalFor = call => call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details.";
             const sharedSignal = experimentAsked && own.length > 1 && own.every(call => signalFor(call) === signalFor(own[0]));
+            const ids = await clientIdsOf(id);
+            const clock = promptVisible ? cardTime(snapshot, scenario, own, input.requestContextAsked) : { recordedAt: null, recorded: null };
+            if (input.idsAsked && clock.requestContext)
+                clock.requestContext.chatDay = chatDayScope(scenario, ids?.sessionId, clock.requestContext, timeZone);
             return {
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
-                ...(promptVisible ? cardTime(snapshot, scenario, own, input.requestContextAsked) : { recordedAt: null, recorded: null }),
+                ...clock,
                 ...(input.replyAvailabilityAsked && { replyAvailability: "WIRE cannot verify whether a reply was saved or when it was sent from this card's timing record." }),
                 responseTiming: finalResponseTiming(snapshot.data.assessment, id),
                 timeZone: snapshot.context.timeZone,
@@ -2243,7 +2256,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(workIqAsked && { workIq: await workIqForRequest(scenario, input, own) }),
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
-                idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
+                idLines: idLinesOf(ids, own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
                 ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signalFor(own[0])}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${signalFor(call)}`).join("\n") }),

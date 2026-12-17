@@ -381,6 +381,11 @@ export function createCompletionGuard() {
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
                 if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
+                else if (toolName === "wire_get_interaction" && sent?.requestContext && Object.hasOwn(sent.requestContext, "chatDay"))
+                    pending = "If locating activity for the same chat and request day, this is an intermediate lookup. "
+                        + (sent.requestContext.chatDay ? "Use requestContext.chatDay unchanged in wire_query before replying, including its filters. Set asked to the measure requested."
+                            : "That scope isn't verified. Say so; don't query another chat or day.")
+                        + " Never post identifiers unless asked. For a direct question about this card, answer it here.";
                 else if (toolName === "wire_query" && sent?.linkReply)
                     pending = "Reply now with `linkReply` intact, including the clickable Markdown link. Do not open a panel or announce an opening. Include any unreadChats and updateNote. End the message without a tool call; a closing summary cannot deliver the link.";
                 else if (sent?.promptsBlock) pending = PROMPTS_REPLY;

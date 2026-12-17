@@ -226,14 +226,19 @@ test("a bookmarked chat and local day keep the exact call population in a capped
     const { runtime } = await searchFixture(t, { records, reply: false });
     const origin = new URL(runtime.url).origin;
     const source = createWireEvidence({ findWire: async () => ({ origin }), timeContext: () => ({ timeZone, locale: "en-US" }) });
-    const matches = await source.search({ query: "zircon sailings" });
-    const record = new URL(matches.matches[0].evidenceUrl).searchParams.get("record");
-    const card = await source.getInteraction({ record, requestContextAsked: true });
-    assert.equal(card.interactionId, records[0].scenarioId);
-    assert.equal(card.chatOrigin, "cli-wsl");
-    assert.ok(card.idLines.includes(`Copilot session ID: ${raw} `));
-    assert.match(card.recorded, /Sep 29, 11:54 PM/);
-    const input = calendarWeek("wire_query", { from: "2026-09-29", to: "2026-09-29", limit: 2, filters: { sourceSessionIds: [session] },
+    const scopeFor = async query => {
+        const search = await toolResult("wire_search", { query }, () => source.search({ query }));
+        const line = resultData(search.textResultForLlm).sections[0].lines[0];
+        const record = new URL(line.match(/\[Open in WIRE\]\(([^)]+)\)/)[1]).searchParams.get("record");
+        const lookup = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { record, about: ["ids", "requestContext"] }), "", source);
+        const card = await toolResult("wire_get_interaction", lookup, () => source.getInteraction(lookup));
+        assert.ok(card.textResultForLlm.includes(`Copilot session ID: ${raw} `));
+        assert.match(createCompletionGuard().postToolUse({ toolName: "wire_get_interaction", toolResult: card }).additionalContext, /chatDay unchanged in wire_query/);
+        return resultData(card.textResultForLlm).requestContext.chatDay;
+    };
+    const scope = await scopeFor("zircon sailings");
+    assert.deepEqual(scope, { from: "2026-09-29", to: "2026-09-29", filters: { sourceSessionIds: [session] } });
+    const input = calendarWeek("wire_query", { ...scope, limit: 2,
         groupBy: "tool", asked: ["failures"] }, "Check the failure share.", source);
     const result = await toolResult("wire_query", input, () => source.query(input));
     const ready = result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
@@ -247,8 +252,31 @@ test("a bookmarked chat and local day keep the exact call population in a capped
     assert.match(result.guided.closingSentence, /Sep 29, selected chat only: 20% \(1 of 5 Work IQ tool calls\) failed/);
     const adjacent = await source.query({ ...input, from: "2026-09-30", to: "2026-09-30" });
     assert.deepEqual(adjacent.groups.map(group => group.label), ["workiq-fetch_blob"]);
-    const neighbor = await source.query({ ...input, filters: { sourceSessionIds: [raw] } });
+    const appScope = await scopeFor("Other request 5");
+    assert.deepEqual(appScope.filters.sourceSessionIds, [raw]);
+    const neighbor = await source.query({ ...input, ...appScope });
     assert.deepEqual(neighbor.groups.map(group => group.label), ["workiq-search_paths"]);
+});
+
+test("an unresolved source or request day never substitutes the raw support ID or a call date for a bookmark", async () => {
+    const raw = "00000000-1111-4000-8000-000000000001", record = `interaction-bookmark-v2-${"b".repeat(32)}`;
+    const card = { scenarioId: "s", interactionBookmark: record, sourceSessionId: `cli-windows.${raw}`, sourceHost: "copilot-app",
+        sourceOrigin: "cli-windows", chatOrigin: "cli-windows", userPrompt: { sourceTimestamp: "2026-09-20T05:00:00Z" } };
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) }
+            : url.endsWith("/api/snapshot") ? { scenarios: [card], analytics: { calls: [{ scenarioId: "s", startedAt: "2026-09-20T07:00:00Z" }] } }
+            : url.endsWith("/api/interaction/client-ids") ? { sessionId: raw } : {}) });
+    for (const [origin, timestamp] of [[null, true], ["app", true], ["cli-wsl", true], ["cli-windows", false]]) {
+        card.chatOrigin = origin;
+        if (!timestamp) delete card.userPrompt.sourceTimestamp;
+        const input = askedAbout("wire_get_interaction", { record, about: ["ids", "requestContext"] });
+        const reply = await toolResult("wire_get_interaction", input, () => source.getInteraction(input));
+        const sent = resultData(reply.textResultForLlm);
+        assert.equal(sent.requestContext.chatDay, null);
+        assert.match(sent.present, /never substitute.*session ID/i);
+        assert.match(createCompletionGuard().postToolUse({ toolName: "wire_get_interaction", toolResult: reply }).additionalContext, /don't query another chat or day/);
+        assert.ok(reply.textResultForLlm.includes(`Copilot session ID: ${raw} `));
+    }
 });
 
 test("visible-only failure answers and charts never substitute unrestricted or nonfailure outcomes", async () => {

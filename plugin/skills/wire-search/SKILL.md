@@ -31,7 +31,8 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 
 ## 3. Follow up with the right skill
 
-- An interaction match has an `interactionId`: `wire-interaction`, or `wire-diagnostic` if it failed.
+- For an interaction match, use the `record` from its own Open in WIRE link with `wire_get_interaction`, not the surrounding chat or another match.
+- For activity in that chat on the request's day, read the bookmark with `about: ["ids", "requestContext"]`. Pass `requestContext.chatDay` unchanged to `wire_query` with the requested measure. If unavailable, say so; never substitute a title, raw session ID, quote time or broader period.
 - A tool or service match has a `wireView`: `wire-analyze` with the same tool or service.
 
 A table of category, title and link is usually enough; skip charts for search results.
