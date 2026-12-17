@@ -259,10 +259,14 @@ For a request with failed calls, the reader shows:
   **0.4 seconds**, and the quickest calls read **under 0.1 seconds**.
 
 If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
-couldn't deliver the call to Work IQ, for example because the connector
-answered **HTTP 404 Not Found**, the reader quotes Copilot instead. If no reason
-was saved, it says why, such as **Error text withheld as sensitive**. The
-reader shows the wording, code and status WIRE kept.
+couldn't deliver the call to Work IQ, the reader quotes Copilot instead.
+A transport error such as **HTTP 404 Not Found** doesn't tell you which
+component responded, why, or whether the requested item exists. A 404
+from an item lookup means the service couldn't find the item or path.
+If only one returned entry has a 404, it applies to that entry alone.
+If no reason was saved, the reader says why, such as
+**Error text withheld as sensitive**. It shows the wording, code and status
+WIRE kept.
 
 <a id="look-for-a-missing-result-again"></a>
 
