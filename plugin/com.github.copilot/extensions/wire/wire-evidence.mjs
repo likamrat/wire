@@ -193,8 +193,14 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_eval_patterns" && input.repeatTimes === true) input = { ...input, retryAsked: true, ...(!input.kind && { kind: "failed" }) };
     if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
     if (name === "wire_eval_patterns" && words && !input.kind) {
-        const missing = /\b(?:no|missing|without(?: a)?) (?:recorded )?results?\b/i.test(words);
-        const empty = /\bempty (?:read|result|response|answer)s?\b|\bno items\b/i.test(words) || (missing && /\bempty\b/i.test(words));
+        // Outcome words can modify the result on either side, including a coordinated pair sharing one noun.
+        const modifiers = [];
+        for (const match of words.matchAll(/\b(?:(\w+)\s+(?:and|or)\s+)?(\w+)\s+(?:reads?|results?|responses?|answers?)\b/gi))
+            modifiers.push(match[1], match[2]);
+        for (const match of words.matchAll(/\b(?:reads?|results?|responses?|answers?)\s+(?:(?:is|are|was|were)\s+)?(\w+)(?:\s+(?:and|or)\s+(\w+))?\b/gi))
+            modifiers.push(match[1], match[2]);
+        const missing = /\b(?:no|missing|without(?: a)?) (?:recorded )?results?\b/i.test(words) || modifiers.some(word => /^(missing|unrecorded)$/i.test(word));
+        const empty = /\bno items\b/i.test(words) || modifiers.some(word => /^empty$/i.test(word)) || (missing && /\bempty(?=\s*(?:[,.;?!]|$|and\b|or\b))/i.test(words));
         const failed = /\bfail(?:ed|ures?|s|ing)?\b/i.test(words);
         if (!/\b(incomplete|partial|problems?|undelivered)\b/i.test(words)) {
             if (failed && !empty && !missing) input = { ...input, kind: "failed" };

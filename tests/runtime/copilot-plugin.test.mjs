@@ -3938,6 +3938,11 @@ test("later activity keeps the requested failure population and only offers case
         assert.deepEqual(failedOnly.guided.byKind.map(item => item.kind), ["timeout"]);
         for (const [words, filters, rows] of [
             ["What share had empty or missing results?", {}, [["Empty reads", 12.5], ["No recorded result", 12.5]]],
+            ["How often were results empty or missing?", {}, [["Empty reads", 12.5], ["No recorded result", 12.5]]],
+            ["Which responses were unrecorded or empty?", {}, [["Empty reads", 12.5], ["No recorded result", 12.5]]],
+            ["What share of results were missing?", {}, [["No recorded result", 12.5]]],
+            ["Were the responses empty?", {}, [["Empty reads", 12.5]]],
+            ["How often were results empty or missing?", { kind: "failed" }, [["Failed calls", 50]]],
             ["Compare failures with calls without a recorded result.", {}, [["Failed calls", 50], ["No recorded result", 12.5]]],
             ["What share failed?", {}, [["Failed calls", 50]]],
             ["What share had no result?", {}, [["No recorded result", 12.5]]],
