@@ -239,8 +239,10 @@ For a request with failed calls, the reader shows:
   error keeps happening. **Call details** shows the request ID when WIRE has it.
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
-    in that chat completed, and how soon. For example: "100% (3 of 3) of the
-    later workiq-fetch calls to /chats/{id}/messages completed; the first came
+    completed. The gap runs from the start of the first failed call in the
+    group to the start of the first later call that completed.
+    For example: "100% (3 of 3) of the later workiq-fetch calls to
+    /chats/{id}/messages completed; the first came
     4 minutes after these, on the same path." When the same call failed the
     same way more than once, WIRE counts from the first failure and says so
     first: "Called again once after the first of these, failing the same way;
@@ -992,10 +994,11 @@ matched or whether any match completed, it leaves out the chart.
 A later call doesn't prove anyone intended to retry. A completed call can
 still return an error for one item.
 
-Ask the WIRE agent when failed calls ran again to see the time and outcome
-of the first match for each failure, when known. The list shows up to 10
-failed calls. This limit doesn't affect the totals. To narrow the list,
-ask about one tool or one day.
+Ask the WIRE agent when failed calls ran again to see the first repeat's
+start time and outcome, when known. The gap is between the two start times,
+even if the first repeat also failed. The list shows up to 10 failed calls.
+This limit doesn't affect the totals. To narrow the list, ask about one
+tool or one day.
 
 If you ask for cases where you wrote again, every request in a pattern
 must have a message from you after the problem in that same request.

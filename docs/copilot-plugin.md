@@ -365,11 +365,13 @@ still collects to narrow the results.
   Each failure leads with its operation, status, recorded reason (or why the
   text is missing) and link, then how the other calls went and what to do
   next. Different errors stay separate even if they share a status.
-- **Failure times.** Each request has its own times, Work IQ request IDs
-  and link. The list gives the prompt excerpt, author, model, effort and
-  chat once per request when available. If two calls show the same second
-  and a third shows a later time, that's still three calls. Check the
-  operations and request IDs when the time alone can't tell them apart.
+- **When a call failed.** Failure charts use the date each call started.
+  In the list, **asked** is the prompt time. **Started** and **ended**
+  refer to the tool call, when recorded. None of these times tells you
+  exactly when the error occurred.
+  The list gives the prompt excerpt, author, model, effort, chat and link
+  once per request when available. Two calls can start in the same second.
+  Use the operation and Work IQ request ID to tell them apart.
 - **Copilot version.** Ask which version Copilot recorded when the chat
   started. Version totals count chats whose setup WIRE kept. To check
   a particular failure, look for the version beside its request. The
