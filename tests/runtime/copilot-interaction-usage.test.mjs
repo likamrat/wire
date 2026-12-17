@@ -301,6 +301,49 @@ test("a failed call's position in a request uses only its linked prompt and reco
         assert.equal(finish?.modifiedArgs.summary, sent.opening);
     }
     const declared = ["failure", "timing"];
+    for (const about of [declared, [...declared, "elapsed"], [...declared, "elapsed", "requestContext"]]) {
+        const answer = await lookup(about);
+        const { evidenceUrl, opening, failureContext } = answer.guided;
+        assert.doesNotMatch(answer.textResultForLlm, /failureInterval/);
+        const link = `[View request](${evidenceUrl})`;
+        const statement = "The failed call started 2.325 s and ended 5.157 s after the prompt.";
+        const formatted = "The failed call started **2.325 seconds** and ended **5.157 seconds** after your prompt.";
+        const guard = createCompletionGuard();
+        const close = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary;
+        const post = text => {
+            guard.userMessage({ content: "How far into the request was the failure?" });
+            guard.toolResult(JSON.stringify(answer.guided), "wire_get_interaction");
+            if (about.includes("elapsed")) {
+                guard.assistantMessage(`${opening}\n${failureContext}`, { agentId: "worker" });
+                guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" } });
+                assert.equal(close("Done."), undefined);
+            }
+            guard.assistantMessage(text);
+        };
+        post(`${formatted} No precise failure time is available.\n${link}`);
+        assert.equal(close("The error occurred after 2.325 seconds."), statement);
+        assert.equal(close("The call took 2.832 seconds."), statement);
+        assert.equal(close(opening), undefined, "leave the verified closing alone");
+        assert.equal(guard.preToolUse({ toolName: "task_complete", agentId: "worker", toolArgs: { summary: "Done." } }), undefined);
+        post(`The failed call started 2.325 s and ended 5.157 s after you asked.\n${link}`);
+        assert.equal(close("The failed call ended 5.157 seconds after you asked."), undefined);
+        post(`${statement} ${link}`);
+        assert.equal(close("Done."), statement, "don't add an unposted qualification");
+        for (const other of [formatted.replace("2.325", "2.326"), formatted.replace("started", "ended"),
+            formatted.replace("your prompt", "the previous call"), `> ${formatted}`, "The call lasted 2.832 seconds."]) {
+            post(`${other}\n${link}`);
+            assert.equal(close("Done."), undefined);
+            assert.equal(close("The call lasted 2.832 seconds."), undefined);
+        }
+        post(`${formatted}\n[Other request](http://wire.invalid/request?record=other)`);
+        assert.equal(close("Done."), undefined);
+        post(`${formatted}\n${link}`);
+        guard.toolResult(JSON.stringify({ totals: { calls: 0 } }), "wire_query");
+        assert.equal(close("Done."), undefined, "a different lookup retires the interval");
+        guard.userMessage({ content: "Show another example." });
+        guard.assistantMessage(`${formatted}\n${link}`);
+        assert.equal(close("Done."), undefined);
+    }
     for (const about of [undefined, declared]) {
         const result = await read("What interval passed between asking and the tool call failing?",
             { record: card.interactionBookmark, ...(about && { about }) });
@@ -311,6 +354,11 @@ test("a failed call's position in a request uses only its linked prompt and reco
     }
     const duration = await read("How long did the failed call take?", { record: card.interactionBookmark, about: declared });
     assert.doesNotMatch(duration.guided.opening ?? "", /after the prompt/);
+    const durationGuard = createCompletionGuard();
+    durationGuard.userMessage({ content: "How long did the failed call take?" });
+    durationGuard.toolResult(JSON.stringify(duration.guided), "wire_get_interaction");
+    durationGuard.assistantMessage(`The call lasted 2.832 seconds. [View request](${duration.guided.evidenceUrl})`);
+    assert.equal(durationGuard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "The call lasted 2.832 seconds." } }), undefined);
     const phases = async about => {
         const packet = await read("Compare the delay ahead of the failed operation with its duration.",
             { record: card.interactionBookmark, ...(about && { about }) });

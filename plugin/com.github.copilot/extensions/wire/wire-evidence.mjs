@@ -328,7 +328,8 @@ function readWords(name, input, words, evidence) {
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
-    if (name === "wire_collection_status" && /\b(?:calls?|requests?|interactions?)\b/i.test(words) && /\b(?:since|chang\w*|differ\w*|same|compare\w*)\b/i.test(words)
+    if (["wire_get_interaction", "wire_collection_status"].includes(name) && /\b(?:calls?|requests?|interactions?)\b/i.test(words)
+        && /\b(?:since|now|today|current\w*|(?:last|latest) check)\b/i.test(words) && /\b(?:since|chang\w*|differ\w*|same|compare\w*)\b/i.test(words)
         && !/\b(?:sources|histories|per source|each source|every source|by source|across|breakdown)\b/i.test(words))
         input = { ...input, compareRequestSettings: true };
     if (input.sdkAsked && /\bplugins?\b/i.test(words ?? "")) input = { ...input, pluginAndSdk: true };

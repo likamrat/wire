@@ -416,6 +416,11 @@ const nextOnce = guided => {
     return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
 };
 export function forAgent(tool, full, input = {}) {
+    // The closing guard checks this clause separately. The agent already has it in the opening.
+    if (tool === "wire_get_interaction" && full?.failureInterval) {
+        const { failureInterval, ...rest } = full;
+        full = rest;
+    }
     if (full?.workIq?.sdk) {
         const { sdk: _sdk, ...workIq } = full.workIq;
         full = { ...full, workIq };
@@ -970,7 +975,7 @@ function failureTiming(input, result) {
     const entries = returnedEntries(call);
     const failureContext = [`${timeZoneName(result.timeZone)}:${offsets ? ` prompt recorded ${offsets.prompt}` : ""}`,
         callContext(result, failures), entries?.messageKept && entries.text].filter(Boolean).join("\n");
-    return { opening, finding: opening, failureContext,
+    return { opening, finding: opening, failureContext, ...(offsets?.endMs != null && { failureInterval: interval }),
         ...(input.idsAsked && { idLines: result.idLines }),
         ...(input.chatErrorsAsked && { chatErrors: result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n") }),
         ...(input.runAsked && { runLines: result.runLines, runEnding: result.runEnding }),
@@ -1020,6 +1025,9 @@ function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
 const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. Matching readings don't rule out a change between checks. For a past call's outcome use its interaction card, not Collection status. A call that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
+const COMPARE_SETTINGS = "Compare the request's call-start settings only with the latest recorded check for the same source in `workIqLines`. "
+    + "Lead and close with the observed difference, or say the readings match without ruling out changes between checks. If either reading is missing, say what is unknown. "
+    + "Keep both evidence links and check times. Don't use another source or the chat's starting effort as evidence about this request. " + WORKIQ_SETTINGS;
 function sourceState(source) {
     if (!source) return "status not reported";
     if (source.approved === false) {
@@ -1520,6 +1528,8 @@ const guides = {
             : clock && `Card: ${clock}`;
         const failureContext = context && callContext(result, failed, input.workIqAsked && selected && !chatErrors && ids);
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
+        if (onlySettings && input.workIqAsked && input.compareRequestSettings && !input.unkeptAsked)
+            return { focused: true, ...(failureContext && { failureContext }), present: COMPARE_SETTINGS };
         const unkept = unkeptLine(input);
         const settings = failureContext && [input.workIqAsked && result.workIq?.line, input.unkeptAsked && unkept].filter(Boolean).join("\n");
         if (settings && onlySettings && !(input.unkeptAsked && input.workIqAsked)) {
@@ -1666,11 +1676,8 @@ const guides = {
         const counted = Boolean(unread) && /\d/.test(unread);
         // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
         if (workIqFirst) {
-            if (input.supporting && input.compareRequestSettings && !input.sdkAsked) return {
-                present: "Compare the request's call-start settings only with the latest recorded check for the same source in `workIqLines`. "
-                    + "Lead and close with the observed difference, or say the readings match without ruling out changes between checks. If either reading is missing, say what is unknown. "
-                    + "Keep both evidence links and check times. Don't use another source or the chat's starting effort as evidence about this request. " + WORKIQ_SETTINGS,
-            };
+            // Either read can finish first. Neither snapshot is the comparison.
+            if (input.compareRequestSettings && !input.sdkAsked) return { noChart: true, present: COMPARE_SETTINGS };
             const lines = result.workIqLines.split("\n").filter(line => input.sdkAsked || !line.startsWith("- Work IQ SDK:")).join("\n");
             const versions = lines.split("\n").map(line => line.replace(/^- /, "").split(". Seen at WIRE's checks")[0]);
             const servers = versions.map(line => /^([^:]+): [^;]*?, MCP server \S+ at (\S+)(?: over \w+)?, (on|turned off) in Copilot's MCP settings\.?$/.exec(line));
@@ -2218,6 +2225,7 @@ export function closingOf(tool, out, input = {}) {
         wire_compare_periods: () => thin ?? out.finding ?? p.change ?? null,
         wire_eval_patterns: () => out.finding ?? NONE,
         wire_get_interaction: () => input.failureOffsetAsked && out.finding ? out.finding : input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
+            : input.compareRequestSettings && input.workIqAsked && !input.sdkAsked ? NONE
             : input.modelDetailsAsked || input.usageDetailsAsked || input.completionAsked ? NONE
             : out.finding && out.failureContext && (input.unkeptAsked || input.workIqAsked) ? out.finding
             : input.unkeptAsked || input.chatErrorsAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding

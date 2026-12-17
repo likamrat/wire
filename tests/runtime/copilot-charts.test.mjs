@@ -489,6 +489,40 @@ test("a posted plugin and SDK reading closes on configuration, never on which pl
     assert.equal(close(), undefined);
 });
 
+test("a settings comparison does not replace the posted conclusion with either snapshot in either completion order", async () => {
+    const request = "wire_get_interaction", status = "wire_collection_status";
+    const words = "Has the Work IQ plugin version changed since this request?";
+    const finding = "Copilot app: the configured Work IQ plugin version was 2.4.1.";
+    const card = { interactionId: "invented", evidenceUrl: "http://wire.invalid/request?record=one",
+        workIq: { source: "Copilot app", state: "recorded", finding, line: finding } };
+    const latest = { workIqLines: "- Copilot app: plugin 2.4.1.\n- Terminal: plugin 3.0.0.", wireUrl: "http://wire.invalid/collection-status" };
+    const conclusion = "The two app checks show the same version, not a continuous record.";
+    for (const order of [[request, status], [status, request]]) {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: words });
+        const packets = [];
+        for (const name of order) {
+            const fields = name === request ? { about: ["workIqPlugin"] } : { asked: ["version"] };
+            const input = calendarWeek(name, askedAbout(name, fields), words);
+            const packet = await toolResult(name, { ...input, supporting: guard.supporting(name) }, () => name === request ? card : latest);
+            guard.toolResult(JSON.stringify(packet.guided), name);
+            packets.push(resultData(packet.textResultForLlm));
+        }
+        guard.assistantMessage(`${conclusion}\n${finding}\n${latest.workIqLines}`);
+        for (const summary of [conclusion, "Done."])
+            assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } }), undefined);
+        for (const sent of packets) {
+            assert.equal(sent.closingSentence, undefined);
+            assert.equal(sent.opening, undefined);
+            assert.match(sent.present, /same source.*between checks/i);
+        }
+        assert.equal(packets[order.indexOf(request)].workIq.line, finding);
+        assert.equal(packets[order.indexOf(status)].workIqLines, latest.workIqLines);
+    }
+    const single = calendarWeek(request, askedAbout(request, { about: ["workIqPlugin"] }), "Was the same Work IQ plugin configured for every call in the request?");
+    assert.equal((await toolResult(request, single, () => card)).guided.closingSentence, finding);
+});
+
 test("a settings lookup keeps the failed request that selected it, never the preceding turn's failure", async () => {
     const guard = createCompletionGuard();
     const failure = { interactionId: "old", toolCallId: "call-b", outcome: "failure", started: "Oct 6, 1:04 PM", tool: "read", operation: "/items",

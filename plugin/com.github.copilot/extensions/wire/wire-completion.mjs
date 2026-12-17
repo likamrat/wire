@@ -119,6 +119,14 @@ function measureOf(tool, input) {
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
+// Compare the producer's entire start/end clause, not two numbers anywhere in a reply.
+function postedInterval(text, { interval, url, closing }) {
+    if (!interval || !url || !text.includes(`](${url})`)) return null;
+    const first = text.trim().split("\n", 1)[0].replace(/\*\*([^*\n]+)\*\*/g, "$1")
+        .replace(/\bseconds?\b/g, "s").replace(/\byour prompt\b/g, "the prompt");
+    if (first.startsWith(closing)) return closing;
+    return first.startsWith(`${interval};`) || first.startsWith(`${interval}.`) ? `${interval}.` : null;
+}
 // A hand-back may put the unit inside or just outside the counts. Match only an overall failed-call
 // sentence in the opening, never a chart, quoted error, subgroup, or a count derived by subtraction.
 function failureHeadline(text) {
@@ -196,7 +204,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
-    let closing = null, proof = null, requirePosted = false, selectedFailure = null, handedRate = null;
+    let closing = null, proof = null, requirePosted = false, selectedFailure = null, handedRate = null, windowProof = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
     let evalOffer = null, afterEvalOffer = false;
@@ -285,7 +293,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = requirePosted = false; pending = closing = proof = selectedFailure = handedRate = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = requirePosted = false; pending = closing = proof = selectedFailure = handedRate = windowProof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -293,6 +301,7 @@ export function createCompletionGuard() {
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
             if (event?.agentId) { handedText = content.trim(); return; }
+            if (windowProof) windowProof.posted = postedInterval(content, windowProof);
             replies += "\n" + content;
             pending = null;
         },
@@ -375,7 +384,7 @@ export function createCompletionGuard() {
             if (toolName === "wire_find_failures") selectedFailure = null;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
-                handedRate = null;
+                handedRate = windowProof = null;
                 if (toolName !== "wire_find_failures") proof = null;
             }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
@@ -399,6 +408,8 @@ export function createCompletionGuard() {
                 if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) proof = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
+                    windowProof = toolName === "wire_get_interaction" && result.failureInterval && closing.startsWith(`${result.failureInterval};`)
+                        ? { interval: result.failureInterval, url: result.evidenceUrl, closing } : null;
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
                     // share cannot be reassigned to a day, another cause or a different tool in the closing.
                     const rate = result.say?.phrases?.failed;
@@ -406,7 +417,7 @@ export function createCompletionGuard() {
                     const sdk = settings && result.workIq.sdk;
                     const settingsProof = sdk && closing === `${settings.replace(/\.$/, "")}; ${sdk}`;
                     const identifiers = toolName === "wire_get_interaction" && result.idLines && closing.startsWith("Copilot session ID:");
-                    requirePosted = Boolean(settingsProof || identifiers);
+                    requirePosted = Boolean(windowProof || settingsProof || identifiers);
                     const deckPrefix = `Your findings deck for ${result.period?.label}: `;
                     const deckFinding = toolName === "wire_save_findings_deck" && result.saved && result.period?.label && closing.startsWith(deckPrefix)
                         && closing.slice(deckPrefix.length).replace(/\.$/, "");
@@ -502,12 +513,14 @@ export function createCompletionGuard() {
         },
         // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
         // nothing, use the result's closingSentence. Otherwise use only a finding already posted for this question.
-        preToolUse({ toolName, toolArgs }) {
+        preToolUse({ toolName, toolArgs, agentId }) {
             // Echo only an already posted no-save confirmation. Never interpret consent or initiate a save.
             if (toolName === "task_complete" && selected && afterEvalOffer && hollow(toolArgs?.summary)
                 && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn || !replies.trim()) return undefined;
+            if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
+                ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;
             const complete = proof?.every(line => replies.includes(line)
                 || line.includes("\n") && withoutBlankLines(replies).includes(withoutBlankLines(line)));
             if (!complete && handedRate && failureHeadline(replies) === handedRate)
