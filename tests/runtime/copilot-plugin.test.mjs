@@ -5526,6 +5526,43 @@ test("pattern details count each request once per author, without guessing confl
     assert.deepEqual({ ...detail.promptAuthors }, { user: 1, agent: 1, unknown: 1 });
 });
 
+test("later human activity survives ambiguous ordering without guessing the immediate next request", async () => {
+    const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    const prompt = (id, sourceTimestamp, actor) => ({ scenarioId: id, sourceSessionId: "chat", userPrompt: { sourceTimestamp, authorship: { actor } } });
+    const first = prompt("first", "2026-04-11T02:01:00Z", "user");
+    const later = prompt("human", "2026-04-11T02:15:00Z", "user");
+    const tied = prompt("auto", "2026-04-10T22:15:00-04:00", "agent");
+    const undated = prompt("unknown", undefined, "agent");
+    const calls = [{ interactionId: "first", toolCallId: "c", tool: "workiq-fetch", operation: "/plans", startedAt: "2026-04-11T02:10:00Z", outcome: "failure" }];
+    const read = scenarios => {
+        const analysis = evalAnalysis({ snapshot: { scenarios }, calls, hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+        const { afterProblems } = evalSummary(analysis);
+        const [detail] = evalSummary(analysis, { details: ["P1"] }).details;
+        return { afterProblems, after: detail.afterward };
+    };
+    for (const list of [[first, undated, later], [first, tied, later], [first, later, tied]]) {
+        const { afterProblems, after } = read(list);
+        assert.equal(afterProblems.nextRequestSoon, undefined, "no unsupported share for a particular successor");
+        assert.match(after, /another request within 30 minutes.*can't tell.*next/i);
+        assert.doesNotMatch(after, /your next request came/i);
+    }
+    assert.match(read([first, later]).after, /your next request came within 30 minutes/i);
+    assert.doesNotMatch(read([first, undated]).after, /sent another request/i);
+    assert.doesNotMatch(read([first, prompt("late", "2026-04-11T02:41:00Z", "user")]).after, /within 30 minutes/i);
+    const other = [{ ...first, sourceSessionId: "other", scenarioId: "b" }, { ...later, sourceSessionId: "other", scenarioId: "c" }];
+    calls.push({ ...calls[0], interactionId: "b", toolCallId: "second" });
+    for (const list of [[first, undated, later], [first, tied, later], [first, later, tied]]) {
+        const { afterProblems, after } = read([...list, ...other]);
+        assert.equal(afterProblems.nextRequestSoon, undefined);
+        assert.match(after, /at least 50% \(1 of 2\).*another request within 30 minutes.*can't tell.*next/i);
+        assert.doesNotMatch(after, /came within 30 minutes in 50%/);
+    }
+    const known = read([first, later, ...other]);
+    assert.match(known.afterProblems.nextRequestSoon, /^100% \(2 of 2/);
+    assert.match(known.after, /in 100% \(2 of 2\)/);
+    assert.doesNotMatch(known.after, /at least|can't tell/i);
+});
+
 test("answers say each fact once: requests asked again name their own words and share their common facts once; links name their dates; nothing failed is one line", async t => {
     const { evalAnalysis, evalSummary } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
     const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");

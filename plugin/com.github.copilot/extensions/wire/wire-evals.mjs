@@ -121,7 +121,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     const chatOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.sourceSessionId ?? byId.get(call.interactionId)?.sourceSessionId ?? null;
     // The operations a batched call named (its own operation unrecorded), as WIRE recorded them.
     const targetsOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.targets ?? [];
-    const startOf = scenario => scenario.userPrompt?.sourceTimestamp ?? null;
+    const startOf = scenario => ms(scenario?.userPrompt?.sourceTimestamp);
 
     // Requests per chat in time order, for "did the user write again soon after?".
     const chats = new Map();
@@ -129,7 +129,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         if (!scenario.sourceSessionId) continue;
         chats.set(scenario.sourceSessionId, [...(chats.get(scenario.sourceSessionId) ?? []), scenario]);
     }
-    for (const list of chats.values()) list.sort((a, b) => String(startOf(a)).localeCompare(String(startOf(b))));
+    for (const list of chats.values()) list.sort((a, b) =>
+        (Number.isFinite(startOf(a)) ? startOf(a) : Infinity) - (Number.isFinite(startOf(b)) ? startOf(b) : Infinity));
     const human = prompt => prompt?.provenance !== "ui-action" && (prompt?.authorship === undefined
         ? prompt?.provenance === "human-authored" : prompt.authorship?.actor === "user");
     const callsInChat = new Map();
@@ -195,7 +196,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     function afterward(problemCalls) {
         const byInteraction = new Map();
         for (const call of problemCalls) byInteraction.set(call.interactionId, [...(byInteraction.get(call.interactionId) ?? []), call]);
-        let followUp = 0, nextSoon = 0, retried = 0, completed = 0, unresolved = 0;
+        let followUp = 0, nextSoon = 0, orderUnknown = 0, laterHuman = 0, retried = 0, completed = 0, unresolved = 0;
         const askedAgain = [];
         for (const [id, own] of byInteraction) {
             const scenario = byId.get(id);
@@ -203,9 +204,15 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             const last = Math.max(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
             if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => prompt.requestRelation === "same-request" && human(prompt) && ms(prompt.sourceTimestamp) > first)) { followUp++; askedAgain.push(own[0]); }
             const list = chats.get(scenario.sourceSessionId) ?? [];
-            const next = list[list.indexOf(scenario) + 1];
-            if (next && human(next.userPrompt) && Number.isFinite(ms(startOf(scenario))) && Number.isFinite(last)
-                && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) > last) nextSoon++;
+            const index = list.indexOf(scenario), next = list[index + 1];
+            const soon = item => item !== scenario && human(item.userPrompt) && startOf(item) > last && startOf(item) - last <= REASK_MINUTES * 60000;
+            // An undated prompt can fall anywhere; tied timestamps do not order their senders.
+            if (!Number.isFinite(startOf(list.at(-1))) || !Number.isFinite(last) || startOf(scenario) > last
+                || startOf(list[index - 1]) === startOf(scenario) || startOf(scenario) === startOf(next)
+                || startOf(next) === startOf(list[index + 2])) {
+                orderUnknown++;
+                if (list.some(soon)) laterHuman++;
+            } else if (next && soon(next)) nextSoon++;
             // The same tool and operation called again in the chat after this interaction's problem with it. For a failed call, WIRE's own fact
             // for that failure (laterInChat, counted from its first failed call, its own repeats included), so this agrees with every other
             // answer about that failure; for other problems (no result, incomplete, empty read), counted here from the target's first problem
@@ -237,16 +244,20 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
         // Not enumerable: the per-interaction list goes with the counts without being read as one of them.
         const matches = count => ({ ...share(count), ...(unresolved && { unresolved }) });
-        return Object.defineProperty({ followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: matches(retried), sameCallCompletedLater: matches(completed) },
+        const nextRequestSoon = { ...share(nextSoon), ...(orderUnknown && { unresolved: orderUnknown, laterHuman }) };
+        return Object.defineProperty({ followUpInRequest: share(followUp), nextRequestSoon, sameCallLater: matches(retried), sameCallCompletedLater: matches(completed) },
             "askedAgain", { value: askedAgain, enumerable: false });
     }
     // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
     function afterwardText(counts) {
         // The pattern's own counts, never vague: "in 66.7% (2 of 3) of interactions"; nothing to count with one interaction.
-        const how = ({ interactions, of }) => !interactions ? null : of === 1 ? "" : ` in ${ofInteractions(interactions, of)} of interactions`;
+        const how = ({ interactions, of, unresolved }) => !interactions ? null : of === 1 ? "" : ` in ${unresolved ? "at least " : ""}${ofInteractions(interactions, of)} of interactions`;
         const facts = [
             how(counts.followUpInRequest) !== null && `you wrote again in the same request${how(counts.followUpInRequest)}`,
             how(counts.nextRequestSoon) !== null && `your next request came within ${REASK_MINUTES} minutes${how(counts.nextRequestSoon)}`,
+            counts.nextRequestSoon.unresolved && (counts.nextRequestSoon.laterHuman
+                ? `you sent another request within ${REASK_MINUTES} minutes, but WIRE can't tell whether it was next`
+                : "WIRE can't tell which request came next"),
             counts.sameCallLater.unresolved ? `${counts.sameCallLater.interactions ? `at least one later call to the same operation ${counts.sameCallCompletedLater.interactions ? "completed" : "was recorded"}; ` : ""}WIRE can't tell whether every later call used the same operation because a path is missing`
             : how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
                 : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
