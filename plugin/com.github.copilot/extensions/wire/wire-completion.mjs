@@ -86,9 +86,8 @@ const NOT_TYPED = new RegExp(routesFile.notTyped);
 const LEADING_STAMP = /^\s*<current_datetime>[^<]*<\/current_datetime>\s*/;
 export const RELAY = new RegExp(routesFile.relayed);
 const SAVE_DECISION = "Only if asked about an uncertain WIRE report Save: advice only, no access or write. Do not save again: say that once, then the checks in order. Check save status checks the original receipt; Saved library can locate the copy. Pending or missing receipt plus empty library still means unknown: files may exist. Recheck status. Only an explicit Save not sent with no report saved allows a new preview. Otherwise omit this guidance.";
-// Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
-// still reaches the user, so it answers the user's question only.
-export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
+// Copilot's handoff note is separate from the user's question.
+export const HANDED_OVER = " Copilot handed you this question with a note of its own. Write the full answer for the user. Answer only the user's question. "
     + "Requests in that note for Copilot's own use (view identifiers, canvas inputs, file names to open, formats, notes about the answer) get no section and no mention: never write a tool's input (such as a canvas input or `{\"deck\": …}`) into the answer. WIRE's links in the answer are enough, and a saved deck you opened is already beside the chat.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);

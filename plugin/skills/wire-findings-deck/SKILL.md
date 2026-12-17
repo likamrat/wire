@@ -1,6 +1,6 @@
 ---
 name: wire-findings-deck
-description: WIRE findings deck. Load, instead of any general presentation, PowerPoint or slides skill, whenever the user asks for a deck, slides, a presentation or a PowerPoint of their Work IQ findings or WIRE activity, for any period and in a light or dark theme. Saves an HTML deck they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
+description: WIRE findings deck. Load, instead of any general presentation, PowerPoint or slides skill, whenever the user asks for a deck, slides, a presentation or a PowerPoint of their Work IQ findings or WIRE activity, for any period and in a light or dark theme. Saves an HTML deck they can present in a browser. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
 ---
 
 # WIRE findings deck
@@ -9,7 +9,7 @@ description: WIRE findings deck. Load, instead of any general presentation, Powe
 
 This skill owns every request for a deck, slides, a presentation or a PowerPoint of the user's Work IQ findings: never load a general presentation, PowerPoint or connector skill for it, and never ask the user to connect an Office account. WIRE makes an HTML deck that opens in a browser, not a .pptx file. The save receipt names the format and period together.
 
-One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures, charts or HTML: WIRE counts and draws everything, and the layout is fixed, so the same period and theme always give the same file.
+One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures, charts or HTML. WIRE uses a fixed layout and produces the same slides when the evidence, period and options are unchanged.
 
 **Your reply is the answer.** Send the user no message before your first WIRE call or between calls. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence: the deck's period and the full path it was saved to, as the reply gives them (never the slide count or a finding the reply doesn't state). Use the result's ready closing sentence (`closingSentence`) when it has one, only in the summary. It's the takeaway Copilot's finish reminder allows, not a recap, and repeats only what the reply says (never a new fact or figure): never empty, "Done.", a sign-off ("All set.", "Link provided.") or a pointer to the reply ("shown above"), never the answer re-listed. When the reply asks the user something, the summary states where things stand ("Waiting for your yes …"), never the question again. The summary is exactly that one sentence, with nothing after it: never the answer, a block or any part of the reply.
 
@@ -42,7 +42,7 @@ Each slide states a finding as its title; a slide with nothing to show is left o
 6. **The ugly:** the services that failed most, the problems behind each, and the problems no later call completed for, each saying whether its tool and operation were called again (their own slide when there are many). The deck never says a call was retried: WIRE records later calls, not why they were made.
 7. **What you can do** (only with `nextSteps`): WIRE's own step for each kind of failure, once per step, most failed calls first, each with its share of the failed calls, the kinds it covers and its calls with no later completed call (never called again, or called again with none completed, as WIRE recorded it). No step of your own is added.
 
-The deck has no prompt text, chat names, models or request IDs, so it can be shared.
+The deck omits prompt text, chat names, models and request IDs. The user should review the recorded error messages before sharing it.
 
 ## Steps
 
@@ -51,7 +51,7 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 3. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", "I opened…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
 4. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
 
-The slides are fixed and always cover every tool and service; the What you can do slide is added only with `nextSteps`.
+WIRE uses recorded activity from the whole period, without filtering to one tool or service. The slides show selected services. The What you can do slide is added only with `nextSteps`.
 
 - **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`), loading `wire-analyze` and `wire-visualize` with this skill. Give WIRE's filtered answer with its chart. State once that no deck was saved because decks cover all services. If the answer already explains this, don't add a preface. Never offer or save a broader file. A full deck is saved only when they ask for one in a later message of their own.
 - **Recommendations, insights or what to do:** save the deck with `nextSteps: true`; its What you can do slide holds WIRE's own steps, so add no line saying the deck has no recommendations. Only when the result's `nextSteps` is false (no call failed, so there's no step to give) does its `answerBlock` say so; post it as written.
