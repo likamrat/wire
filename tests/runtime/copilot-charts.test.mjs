@@ -68,14 +68,26 @@ test("the comparison and the tool change use the same two weeks, including the u
     }
     assert.deepEqual(comparison.data.values.map(row => row.n), [7, 1, 2, 1]);
     assert.equal(comparison.semantic_types.n, "Count");
-    assert.equal(change.semantic_types.n, "Percentage");
-    assert.deepEqual(change.data.values.map(row => [row.series, row.n]), [["Dec 2 to Dec 8", 100], ["Dec 9 to Dec 15 (so far)", 50]]);
+    assert.match(change.answer, /^Only one tool was comparable.*workiq-fetch.*down 50 percentage points.*100% \(1 of 1\).*50% \(1 of 2\)/);
+    assert.match(change.chart_spec.title, /workiq-fetch.*100%.*50%/);
+    assert.match(change.chart_spec.subtitle, /Dec 2 to Dec 8.*1 call.*Dec 9 to Dec 15 \(so far\).*2 calls/);
+    assert.equal(change.semantic_types.n, "Count");
+    assert.deepEqual(change.data.values.map(row => [row.k, row.series, row.n]), [
+        ["Dec 2 to Dec 8", "Succeeded", 1], ["Dec 2 to Dec 8", "Other outcomes", 0],
+        ["Dec 9 to Dec 15 (so far)", "Succeeded", 1], ["Dec 9 to Dec 15 (so far)", "Other outcomes", 1],
+    ]);
+    const movement = await toolResult("wire_compare", focus, () => evidence.compareScopes(focus));
+    assert.match(movement.guided.closingSentence, /Only one tool.*down 50 percentage points.*too few calls/i);
+    assert.doesNotMatch(movement.guided.answerBlock, /at least one period|groups/);
     for (const [calls, sensitivity, gap] of [[5, 20, 10], [6, 16.7, 6.7]]) {
         const small = await chartOf("wire_compare_periods", input, () => ({ timeZone,
             baseline: { ...baseline, totals: { calls, succeeded: calls - 1, failed: 1 } },
             later: { ...later, totals: { calls: 30, succeeded: 27, failed: 3 } } }));
         assert.ok(small.answer.split("\n")[0].includes(`${sensitivity} percentage points`));
+        assert.match(small.answer, /^Success rate, /);
         assert.ok(small.answer.includes(`${gap} percentage points higher`));
+        assert.equal(small.answer.split(`${gap} percentage points higher`).length, 2);
+        assert.match(small.answer, /Call volume rose/);
         assert.doesNotMatch(small.answer, /succeeded more often|more reliable/);
     }
 });

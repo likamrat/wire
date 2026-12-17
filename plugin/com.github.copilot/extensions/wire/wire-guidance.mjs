@@ -846,25 +846,44 @@ function elapsedLine(timing) {
     if (timing?.status === "measured") return `Prompt to final response: ${timing.durationMs.toLocaleString("en-US")} ms.`;
     return timing?.status === "error" ? "WIRE couldn't verify the time from prompt to final response." : "Time from prompt to final response: unavailable.";
 }
-function movementAnswer(input, { a, b, groupChange: change }) {
+function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
     const dates = comparisonDates(a, b);
-    const scope = `${timeZoneName(a.period.timeZone)}. Only groups with calls on both sides can be compared.`;
+    const unit = { tool: "tool", workload: "service", endpoint: "operation" }[groupBy ?? input.groupBy ?? "tool"];
+    const single = change?.status === "complete" && change.compared === 1;
+    const scope = `${timeZoneName(a.period.timeZone)}.${single ? "" : ` Only ${unit}s with calls in both periods can be compared.`}`;
     const reading = `${dates(a)} against ${dates(b)}, ${scope}`;
     const down = input.movement === "largestDecline";
     const match = change?.[input.movement];
     const none = change?.status !== "complete" ? "The full breakdown isn't available, so WIRE can't rank the changes."
-        : !change.compared ? "No group had calls on both sides." : `No comparable group's success rate ${down ? "declined" : "rose"}.`;
+        : !change.compared ? `No ${unit} had calls in both periods.` : single ? `Only one ${unit} was comparable; its success rate did not change.`
+        : `No comparable ${unit}'s success rate ${down ? "declined" : "rose"}.`;
     const other = change?.[down ? "largestRise" : "largestDecline"];
     const rank = change?.status === "complete" ? match ?? (change.compared === 1 ? other : null) : null;
     const groups = rank?.groups ?? [];
-    const tie = rank?.tied > 1 ? `${rank.tied} groups tied${rank.moreTied ? `; ${rank.moreTied} more not shown` : ""}.` : null;
-    const thin = groups.some(g => Math.min(g.a.calls, g.b.calls) < TOO_FEW);
-    const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ")
-        : groups.length ? `Only one group was comparable, and its success rate ${down ? "rose" : "fell"} instead: ${groups[0].line}.` : none;
+    const tie = rank?.tied > 1 ? `${rank.tied} ${unit}s tied${rank.moreTied ? `; ${rank.moreTied} more not shown` : ""}.` : null;
+    const samples = groups.flatMap(g => [a, b].flatMap((side, i) => {
+        const { calls } = i ? g.b : g.a;
+        return calls < TOO_FEW ? [`${groups.length > 1 ? `${g.label}, ` : ""}${dates(side)}: ${calls} call${calls === 1 ? "" : "s"}`] : [];
+    }));
+    const warning = samples.length ? `too few calls to judge reliability (${samples.join("; ")})` : "";
+    const one = single && groups[0];
+    const rate = side => `${side.successPercent}% (${side.succeeded} of ${side.calls})`;
+    const gap = one && `${rank.points < 0 ? "down" : "up"} ${Math.abs(rank.points)} percentage points${match ? "" : down ? " instead of declining" : " instead of rising"}`;
+    const measured = one ? `Only one ${unit} was comparable: ${one.label}'s success rate was ${gap}, from ${rate(one.a)} to ${rate(one.b)}${b.openDay ? " so far" : ""}`
+        : groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ") : none;
+    const finding = [measured, warning].filter(Boolean).join("; ");
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
-    const chart = groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side), n: (i ? g.b : g.a).successPercent }))),
-        "Percentage", "Success rate (%)", "Period", match ? `${rank.tied > 1 ? `${rank.tied} groups tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none, reading) : null;
-    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${groups.length && !a.openDay && !b.openDay ? scope : reading}${thin ? " Too few calls in at least one period to judge reliability." : ""}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
+    const title = one ? `Only comparable ${unit}: ${one.label}, ${gap} (${one.a.successPercent}% to ${one.b.successPercent}%)`
+        : match ? `${rank.tied > 1 ? `${rank.tied} ${unit}s tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none;
+    const subtitle = [reading, warning && sentenceCase(warning)].filter(Boolean).join(" ");
+    // One success in one call must not look like a large body of evidence. Other outcomes aren't necessarily failures.
+    const chart = one && warning ? groupedBlock([a, b].flatMap((side, i) => {
+        const { calls, succeeded } = i ? one.b : one.a;
+        return [{ k: dates(side), series: "Succeeded", n: succeeded }, { k: dates(side), series: "Other outcomes", n: calls - succeeded }];
+    }), "Count", "Work IQ tool calls", "Outcome", title, subtitle, "Period")
+        : groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side), n: (i ? g.b : g.a).successPercent }))),
+            "Percentage", "Success rate (%)", "Period", title, subtitle, sentenceCase(unit)) : null;
+    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${one || !groups.length || a.openDay || b.openDay ? reading : scope}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
@@ -1276,7 +1295,7 @@ const guides = {
         return {
             present: `${thin ? "Keep the sample warning. A measured difference between periods is not a reliability verdict or a cause." : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
             groupLines: [baseline, later].map(item => `${sideLine(side(item), item)}${item.wireUrl && viewDates(item.wireUrl) ? ` · [Open ${side(item)} in WIRE](${item.wireUrl})` : ""}`).join("\n"),
-            ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
+            ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" "), leadWithChange: !thin }),
             reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ ${at(later)}?`,
@@ -2161,9 +2180,9 @@ function failureBars(result) {
     // Tools used in this scope that never failed are empty bars, after every failure.
     return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : []), ...unfailedBars(result)];
 }
-function groupedBlock(rows, type, measure, group, title, subtitle) {
+function groupedBlock(rows, type, measure, group, title, subtitle, category = "Group") {
     const spec = { data: { values: rows }, semantic_types: { k: "Category", series: "Category", n: type },
-        field_display_names: { k: "Group", series: group, n: measure },
+        field_display_names: { k: category, series: group, n: measure },
         chart_spec: { chartType: "Grouped Bar Chart", title, subtitle, encodings: {
             x: { field: "k", sortBy: JSON.stringify([...new Set(rows.map(row => row.k))]) }, y: { field: "n" }, group: { field: "series" } } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
@@ -2972,7 +2991,7 @@ export function guide(tool, input, result) {
         ? [`WIRE recorded no Work IQ activity ${result.period.from === result.period.to ? `on ${label(result.period.from)}` : `between ${spanEnds(result.period.from, result.period.to).join(" and ")}`}, so there's nothing to count${tool === "wire_find_failures" ? " or explain" : ""} for it.`, extra.reading?.interpretation, next].filter(Boolean).join("\n\n") : null;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     const change = ["wire_compare", "wire_compare_periods"].includes(tool) && say?.phrases?.change && `${say.phrases.change}.`;
-    const leadChange = tool === "wire_compare" && !extra.standout && change;
+    const leadChange = ((tool === "wire_compare" && !extra.standout) || extra.leadWithChange) && change;
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines || (tool === "wire_query" && result.asked)) ? {

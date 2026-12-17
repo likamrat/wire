@@ -6215,12 +6215,26 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         assert.ok(ranked.answerBlock.startsWith(largestDecline.groups[0].line));
         assert.match(ranked.answerBlock, /too few calls/i);
         assert.match(ranked.closingSentence, /^k: down 100 percentage points/);
+        assert.doesNotMatch(ranked.answerBlock, /only one tool|at least one period/i);
+        assert.match(ranked.answerBlock, /Dec 1 to Dec 7.*2 calls.*Dec 8 to Dec 14.*2 calls/);
         assert.deepEqual(JSON.parse(ranked.chartBlock.split("\n")[1]).data.values.map(row => row.n), [100, 0]);
         const noDrop = (await toolResult("wire_compare", focus, () => ({ ...result, groupChange: { ...result.groupChange, largestDecline: null } }))).guided;
         assert.match(noDrop.answerBlock, /^No .*declined/);
         assert.doesNotMatch(noDrop.closingSentence, /Too little|Overall/);
         const single = (await toolResult("wire_compare", focus, () => ({ ...result, groupChange: { status: "complete", compared: 1, largestRise: { ...largestRise, tied: 1, groups: largestRise.groups.slice(0, 1) } } }))).guided;
-        assert.match(single.closingSentence, /^Only one group was comparable.*up 16\.7 percentage points/);
+        assert.match(single.closingSentence, /^Only one tool was comparable.*up 16\.7 percentage points.*too few calls/i);
+        assert.match(single.answerBlock, /instead of declining/);
+        assert.match(JSON.parse(single.chartBlock.split("\n")[1]).chart_spec.title, /only comparable tool.*up 16\.7/i);
+        sides["2026-12-01"] = [group("list", 20, 17), group("read", 40, 35)];
+        sides["2026-12-08"] = [group("list", 20, 12), group("read", 40, 34)];
+        const multiple = await toolResult("wire_compare", focus, () => evidence.compareScopes({
+            a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" },
+        }));
+        assert.match(multiple.guided.closingSentence, /^list: down 25 percentage points.*85% \(17 of 20\).*60% \(12 of 20\)/);
+        assert.doesNotMatch(multiple.guided.answerBlock, /only one tool|too few|at least one period/i);
+        const chart = JSON.parse(multiple.guided.chartBlock.split("\n")[1]);
+        assert.equal(chart.semantic_types.n, "Percentage");
+        assert.deepEqual(chart.data.values.map(row => row.n), [85, 60]);
         complete = false;
         assert.equal((await evidence.compareScopes({ a: { from: "2026-12-01", to: "2026-12-07" }, b: { from: "2026-12-08", to: "2026-12-14" } })).groupChange.status, "unavailable", "no claim from the listed ten alone");
     } finally { await server.close(); }
