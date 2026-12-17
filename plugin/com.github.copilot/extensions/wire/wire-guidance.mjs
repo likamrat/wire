@@ -966,7 +966,7 @@ const guides = {
         const groupLines = failuresOnly ? (groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole}) of the failed calls`
             + (group.allCalls ? `; ${Math.round(group.calls / group.allCalls * 1000) / 10}% (${group.calls} of ${group.allCalls}) of its calls failed` : "")).join("\n") : null)
             // Its share of the calls and how they went in one clause, so a line copied for "how much" keeps the success rate too.
-            : (groups.length > 1 || (groups.length && result.groupBy === "tool" && result.filters?.workloads?.length)) && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
+            : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
             + `${group.calls ? `of which ${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
             // A group with no failed call has no share of them to give ("0% (0 of 1) of the failed calls" reads as noise).
             + (allFailed && group.failed ? `; ${Math.round(group.failed / allFailed * 1000) / 10}% (${group.failed} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
@@ -1019,6 +1019,8 @@ const guides = {
             suggestions: take([failing && `What failed in Work IQ ${when(period.from, period.to)}?`]),
         };
         const asked = result.groupBy === "model" && groups.find(named);
+        const soleTool = !timing && !why && result.groupBy === "tool" && result.filters?.workloads?.length && !result.filters.tools?.length
+            && groups.length === 1 && whole && top.calls === whole && top.label;
         const leader = !timing && !failuresOnly && !input.bucket && (!input.failedAsked || input.breakdownOnly) && result.groupBy === "tool" && mostCalls(input, result);
         const slowest = timing && timed.length > 1 && timed[0].medianMs > timed[1].medianMs && !other?.calls
             ? `${timed[0].label} had the longest typical time at ${timed[0].typical}.` : null;
@@ -1030,6 +1032,7 @@ const guides = {
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: `${timeLines}\nThe slowest 5% figure is a threshold, not the longest individual call.${timed.some(group => group.calls === 1) ? " With just one call, both times equal its duration." : ""}` } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
             reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result, input)} Last 7 days, ${range(period)}:`
                 : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
+                    + (soleTool ? ` Tool: ${soleTool}.` : "")
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: chatScope(result) ? [] : [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
             suggestions: chatScope(result) ? [] : take([

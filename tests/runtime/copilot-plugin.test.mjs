@@ -5255,13 +5255,21 @@ test("a ready answer is whole on its own: the overall rate and then the reading 
     const text = (await toolResult("wire_query", { days: 30, filters: { workloads: ["Teams"] } }, async () => value)).textResultForLlm;
     const answer = text.slice(0, text.indexOf(DATA_MARK));
     assert.match(answer, /\n\nOverall, 100% \(1 of 1 Work IQ tool call to Teams\) succeeded\. Work IQ tool calls, Teams only, Nov 11 to Dec 10, UTC[^\n]*\n\n```chart\n/, "the finding and scope open the answer together");
+    assert.equal(answer.split("workiq-fetch").length - 1, 1);
+    assert.equal(answer.split("```chart")[0].split("100%").length - 1, 1);
+    assert.doesNotMatch(answer, /1 of 1 Work IQ tool calls/);
     const named = (await toolResult("wire_query", { days: 30, filters: { workloads: ["Teams"] }, periodNamed: true }, async () => value)).textResultForLlm;
-    assert.match(named, /UTC \("last 30 days" counts today as one of them\)\.\n/, "the last 30 days the user named have no other reading");
+    assert.match(named, /UTC \("last 30 days" counts today as one of them\)\. Tool: workiq-fetch\.\n\n```chart\n/, "the last 30 days the user named have no other reading and identify the tool before the chart");
     assert.doesNotMatch(named.slice(0, named.indexOf(DATA_MARK)), /other reading/);
     assert.equal(answer.split(unread).length - 1, 1, "the chats-not-read note, with its counts, once");
     assert.match(answer, /\*\*You could ask WIRE next:\*\*\n- "/, "the next prompts close it");
     const data = resultData(text);
     assert.ok(data.unreadChats !== unread && data.nextBlock !== value.nextBlock, "and the data doesn't repeat them");
+    const multiple = await toolResult("wire_query", { days: 30, filters: value.filters }, () => ({ ...value, timeSeries: null,
+        totals: { calls: 3, succeeded: 3, failed: 0 }, groups: [...value.groups, { label: "workiq-ask", calls: 2, succeeded: 2, failed: 0 }] }));
+    const breakdown = multiple.textResultForLlm.split("```chart")[0];
+    assert.match(breakdown, /workiq-fetch: 33\.3% \(1 of 3.*workiq-ask: 66\.7% \(2 of 3/s);
+    assert.doesNotMatch(breakdown, /Tool: /);
 });
 
 test("a call made again after a problem is counted from the first problem, so the whole period never counts fewer than one kind of problem", async () => {
