@@ -808,7 +808,7 @@ function callContext(result, failed) {
         const item = { ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes, requestId: call.failure?.requestId ?? fact?.requestId,
             recorded: message ?? call.failure?.summary ?? missingText(call.failure?.messageStatus ?? fact?.messageStatus), kind: fact?.kind };
         const value = message ? `"${message}"` : item.recorded;
-        return `- ${[call.tool, call.operation, call.started, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
+        return `- ${[call.tool, call.operation, call.started && `started ${call.started}`, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
             + `${codesBefore(item, item.recorded)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(item.recorded) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item)}`;
     });
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
@@ -1316,6 +1316,17 @@ const guides = {
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
         const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
         const ids = input.idsAsked && result.idLines;
+        const settings = failureContext && !ending && !ids && !chatErrors && !input.reasoningAsked && (input.unkeptAsked
+            ? "WIRE didn't record those settings or verify the computer's clock."
+            : input.workIqAsked && result.workIq?.line);
+        if (settings) {
+            const start = failed.length === 1 && failed[0].started;
+            const subject = start ? `${failed[0].tool ?? "The failed call"} started ${start}` : card;
+            const prefix = subject ? `${subject}: ` : "";
+            const finding = prefix + (input.unkeptAsked ? settings : result.workIq.finding ?? settings.split("\n")[0]);
+            return { focused, opening: finding, finding, failureContext, answerBlock: `${prefix}${settings}\n\n${failureContext}`,
+                present: "Give the settings and the failed request together. A call start is not its failure time. Current settings cannot establish past values." };
+        }
         const opening = ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (ids ? requestIds(ids)
             : input.effortAsked && result.effortLines ? [result.effortLines.split("\n")[0].replace(/^- /, ""), card].filter(Boolean).join(" · ")
             : input.experimentAsked ? experimentFinding(result)
@@ -1877,6 +1888,7 @@ export function closingOf(tool, out, input = {}) {
         wire_eval_patterns: () => out.finding ?? NONE,
         wire_get_interaction: () => input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
             : input.modelDetailsAsked || input.usageDetailsAsked || input.completionAsked ? NONE
+            : out.finding && out.failureContext && (input.unkeptAsked || input.workIqAsked) ? out.finding
             : input.unkeptAsked || input.chatErrorsAsked || input.runAsked && !input.failureAsked ? NONE : (out.workIq && (input.pluginAndSdk && sdk && out.workIq.finding
             ? `${out.workIq.finding.replace(/\.$/, "")}; ${sdk}` : sdk ?? out.workIq.finding ?? out.workIq.line)) ?? (typeof out.effortLines === "string" ? out.effortLines.split("\n")[0].replace(/^- /, "") : null)
             ?? (input.copilotFailureAsked ? (failedCalls.length === 1 ? failedCalls[0].copilotFacts?.plain?.copilotFailure ?? NONE : NONE) : null)

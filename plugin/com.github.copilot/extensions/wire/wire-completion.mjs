@@ -151,7 +151,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
-    let closing = null, proof = null;
+    let closing = null, proof = null, failedRequest = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
     let compared = null;
@@ -236,7 +236,7 @@ export function createCompletionGuard() {
             saveAdvice = false;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = false; pending = closing = proof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = false; pending = closing = proof = failedRequest = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -259,6 +259,11 @@ export function createCompletionGuard() {
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
         // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
         words() { return question; },
+        // The failure read selects the request. Its settings lookup still describes that failure, not the whole day.
+        withFailureContext(toolName, input) {
+            return toolName === "wire_get_interaction" && failedRequest && failedRequest === input.interactionId && (input.workIqAsked || input.unkeptAsked)
+                ? { ...input, failureMentioned: true } : input;
+        },
         // Check the final normalized scope, never the dates the model supplied before calendar resolution.
         withSourceCoverage(toolName, input) {
             if (compared?.turn !== turn - 1 || !["wire_query", "wire_compare"].includes(toolName)) return input;
@@ -306,6 +311,7 @@ export function createCompletionGuard() {
         confirmations() { return confirmed.map(item => ({ ...item })); },
         toolResult(text, toolName) {
             used = wireTurn = true;
+            if (toolName === "wire_find_failures") failedRequest = null;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
                 if (toolName !== "wire_find_failures") proof = null;
@@ -315,6 +321,8 @@ export function createCompletionGuard() {
             if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
+                if (toolName === "wire_find_failures" && result.totals?.failed === 1 && result.interactions?.length === 1)
+                    failedRequest = result.interactions[0].interactionId;
                 if (toolName === "wire_reference" && result?.name === "save-and-consent" && result.text) saveAdvice = true;
                 if (toolName === "wire_compare" && result?.a && result.b) {
                     const { a, b } = result, { from, to, timeZone } = a.period ?? {};

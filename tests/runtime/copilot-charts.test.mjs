@@ -135,6 +135,29 @@ test("a requested model and the slowest typical tool keep their finding through 
     }
 });
 
+test("a settings lookup keeps the failed request that selected it, never the preceding turn's failure", async () => {
+    const guard = createCompletionGuard();
+    const failure = { interactionId: "old", outcome: "failure", started: "Oct 6, 1:04 PM", tool: "read", operation: "/items",
+        failure: { message: "Service busy.", requestId: "sample-id" }, httpStatus: 503 };
+    const card = { interactionId: "old", request: '"Read the plan" · written by you · model Sample · "Plans" chat', recorded: "Oct 6, 1:03 PM",
+        evidenceUrl: "http://wire.invalid/request?record=test", calls: [{ tool: "list", outcome: "success" }, failure] };
+    for (const facet of ["workIqPlugin", "unkept"]) {
+        const lookup = id => calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { interactionId: id, about: [facet] }), "What was recorded?");
+        guard.userMessage({ content: "What settings were in place?" });
+        const selected = id => guard.withFailureContext("wire_get_interaction", lookup(id));
+        assert.ok(!selected("old").failureMentioned);
+        guard.toolResult(JSON.stringify({ totals: { failed: 1 }, interactions: [{ interactionId: "old" }] }), "wire_find_failures");
+        assert.ok(!selected("another").failureMentioned);
+        const result = await toolResult("wire_get_interaction", selected("old"), () => ({ ...card, ...(facet === "workIqPlugin" && {
+            workIq: { state: "before-recording", finding: "Version unknown.", line: "Version unknown.\nChecks started later." } }) }));
+        const ready = result.textResultForLlm.split(DATA_MARK)[0];
+        assert.match(ready, /Oct 6.*(unknown|didn't record)/i);
+        assert.match(ready, /Read the plan.*written by you.*Sample.*Plans.*read.*\/items.*started Oct 6.*503.*Service busy.*sample-id.*Open in WIRE/s);
+        assert.doesNotMatch(ready, /failed at 1:04/i);
+        assert.match(result.guided.closingSentence, /Oct 6/);
+    }
+});
+
 test("prompt authors keep distinct success denominators and distinct links on the same open dates", async () => {
     const input = { a: { label: "Your prompts", days: 30, filters: { promptAuthors: ["user"] } },
         b: { label: "Agent prompts", days: 30, filters: { promptAuthors: ["agent"] } } };
