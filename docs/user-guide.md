@@ -511,12 +511,12 @@ them beside WIRE's reading, never in its place.
 - **Model request ID:** **Call details** shows the ID of the model request
   that made the call. When it can't, it says why, such as **Not shown:
   Copilot's records don't tie this call to one model request**.
-- **Experiment signal:** in **Call details**, whether Copilot's service marked
-  the AI request behind the call as part of an experiment. **Signal present**
-  doesn't say which experiment; Copilot doesn't record that. **No positive
-  experiment signal reported** doesn't rule one out, because Copilot records
-  the same thing when the service sent no signal. **Not available** means WIRE
-  has no record of it for that call.
+- **Experiment signal:** in **Call details**, **Signal present** means
+  Copilot recorded a signal for the model request behind this call. It
+  doesn't name an experiment or tell you whether you were assigned to one
+  or took part. **No positive experiment signal reported** can mean the
+  service sent no signal. It doesn't rule out an experiment. **Not available**
+  means WIRE has no record of the signal for this call.
 
 A missing fact is never zero:
 
