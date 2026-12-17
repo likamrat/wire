@@ -29,7 +29,7 @@ Switch to `wire-diagnostic` for a diagnosis or a general review of a request wit
 - For elapsed time from prompt to final response, use only `responseTiming`. A call's duration measures that call alone.
 - Keep each `returnedEntries` result under its parent call, including in an overview or explanation. A single entry's status is still not the call's status. Use `callLines` when provided. A completed call can contain errors and a failed call can contain successful entries.
 - For an ending, distinguish the overall run from failed calls, chat errors, warnings and unfinished agents. Keep all four checks, including missing or partial records. For a chat-error follow-up, answer that question first using only the errors linked to this request and their own codes and IDs.
-- Identify a model or effort reading by the card time and link. An experiment signal describes the model request, not an assignment to the person. WIRE has no experiment name or variant to look up.
+- Identify a model or effort reading by the card time and link. An experiment signal alone confirms neither participation nor assignment, for the request or the person. No positive signal doesn't rule an experiment out. WIRE has no experiment name or variant to look up.
 - `returnedTextBytes` is the text in chat. When Copilot sent the full result to a file, give `copilotFacts.originalBytes` separately if known. Neither figure is a token count.
 - Name the request with its `request` line, as given (a short prompt excerpt, who wrote it, the model, the chat and when). Don't read the full prompt text to describe a request; the calls show what it did. Read it with `wire_get_prompt_text` only when the user asks what they wrote, and say why first.
 

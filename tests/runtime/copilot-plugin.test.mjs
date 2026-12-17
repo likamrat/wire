@@ -6598,6 +6598,33 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.doesNotMatch(answer.guided.closingSentence, /version 3|https:/, "the closing must not choose one reading");
         assert.equal(answer.guided.opening, answer.guided.closingSentence);
         assert.match(answer.guided.opening, /plugin version.*unknown for some calls/i);
+        const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+        for (const interactionId of ["1", "6"]) {
+            const options = { ...pair, interactionId };
+            const response = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
+            const { line, finding } = response.guided.workIq;
+            assert.equal(line.includes("\n"), interactionId === "6");
+            assert.ok(line.endsWith(noSdk));
+            const guard = createCompletionGuard();
+            const close = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+            const attempted = "Work IQ used version 3.1.0.";
+            guard.userMessage({ content: "Which versions applied?" });
+            guard.toolResult(JSON.stringify(response.guided), "wire_get_interaction");
+            guard.assistantMessage(line.slice(0, -noSdk.length));
+            assert.equal(close(attempted), undefined);
+            assert.equal(close("Done."), undefined, "no unposted SDK detail, even on a sign-off");
+            guard.userMessage({ content: "What about the plugin as well?" });
+            guard.toolResult(JSON.stringify(response.guided), "wire_get_interaction");
+            guard.assistantMessage(noSdk);
+            assert.equal(close(attempted), undefined, "an SDK statement alone does not prove the settings were posted");
+            guard.userMessage({ content: "Compare both readings." });
+            guard.toolResult(JSON.stringify(response.guided), "wire_get_interaction");
+            guard.assistantMessage(line);
+            assert.equal(close(attempted)?.modifiedArgs.summary, `${finding.slice(0, -1)}; ${noSdk}`);
+            guard.userMessage({ content: "Which version of my editor is installed?" });
+            guard.assistantMessage("Check About.");
+            assert.equal(close(attempted), undefined);
+        }
         mixed.toolCalls[0].toolCallId = "earlier";
         mixed.toolCalls[2].toolCallId = "selected";
         const one = await evidence.getInteraction({ ...select, selectedFailureId: "selected" });
@@ -6884,7 +6911,11 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
         experimentSignal: { on: share(2, 8), offOrNotReported: share(5, 8), notAvailable: share(1, 8), meaning: "Copilot records whether its service marked each AI request as part of an experiment, never which experiment." } };
     const period = { from: "2026-11-27", to: "2026-12-03", timeZone: "UTC" };
     const answer = guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts }).answerBlock;
-    assert.match(answer, /\*\*Copilot's experiment signal\*\*, of the 8 Work IQ tool calls whose Copilot details WIRE kept \(WIRE read 2 more calls before it kept these, so they aren't counted\):\n- Marked by Copilot's service as part of an experiment: 25% \(2\)\n- Not marked, or not reported: 62\.5% \(5\)\n- No signal recorded: 12\.5% \(1\)\n.*never which experiment\. "Not marked" doesn't rule one out\./);
+    assert.match(answer, /\*\*Copilot's experiment signal\*\*, of the 8 Work IQ tool calls whose Copilot details WIRE kept \(WIRE read 2 more calls before it kept these, so they aren't counted\):\n- Signal present: 25% \(2\)\n- Off or not reported: 62\.5% \(5\)\n- No signal recorded: 12\.5% \(1\)\n.*doesn't prove participation.*doesn't rule/i);
+    assert.doesNotMatch(answer, /as part of an experiment/);
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const packet = await toolResult("wire_query", { days: 7, copilotAsked: ["experiment"] }, () => ({ period, copilotFacts }));
+    assert.doesNotMatch(packet.textResultForLlm, /as part of an experiment/, "a legacy aggregate explanation cannot contradict the answer");
     assert.doesNotMatch(answer, /recorded none of them/, "calls with only the signal aren't said to have no Copilot details");
     const mixed = guide("wire_query", { days: 7, copilotAsked: ["file", "experiment"] }, { period,
         copilotFacts: { ...copilotFacts, savedToFile: share(0, 8) } });
@@ -6892,7 +6923,7 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
     assert.doesNotMatch(mixed.answerBlock, /supplied no details|started saving these details/);
     assert.match(guide("wire_query", { days: 7, copilotAsked: ["experiment"] }, { period, copilotFacts: { ...copilotFacts, experimentSignal: undefined } }).answerBlock, /This WIRE doesn't keep Copilot's experiment signal/);
     // One request: each call in WIRE's words, including a call whose only Copilot fact is the signal, and one WIRE read before it kept these.
-    const signalOnly = { kept: true, recorded: false, experimentSignal: "on", plain: { experimentSignal: "Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one." } };
+    const signalOnly = { kept: true, recorded: false, experimentSignal: "on", plain: { experimentSignal: "Signal present: Copilot's service sent its experiment signal for the AI request behind this call. Copilot doesn't record which experiment." } };
     const row = (toolCallId, startedAt, extra = {}) => ({ scenarioId: "1", sourceSessionId: "chat-1", toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome: "success", status: 200, workload: "Files", sourceOrigin: "app", ...extra });
     const data = { revision: 1, scenarios: [{ scenarioId: "1", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }], userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" } }],
         analytics: { unit: "Work IQ tool calls", totals: { total: 2, success: 2, failure: 0, unknown: 0 }, calls: [row("a1", "2026-12-03T10:00:00Z", { copilotFacts: signalOnly }), row("a2", "2026-12-03T10:01:00Z")] } };
@@ -6902,17 +6933,20 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
         assert.equal(calendarWeek("wire_get_interaction", {}, "Was this request part of a Copilot experiment?", evidence).experimentAsked, true);
         const read = await evidence.getInteraction({ interactionId: "1", experimentAsked: true });
-        assert.equal(read.experimentLines, ["- workiq-fetch, Dec 3, 10:00:00 AM: Copilot's service marked the AI request behind this call as part of an experiment. Copilot doesn't record which one.",
+        assert.equal(read.experimentLines, ["- workiq-fetch, Dec 3, 10:00:00 AM: Signal present: Copilot's service sent its experiment signal for the AI request behind this call. Copilot doesn't record which experiment.",
             "- workiq-fetch, Dec 3, 10:01:00 AM: Not kept: WIRE read this call before it kept Copilot's details."].join("\n"));
-        assert.match(guide("wire_get_interaction", {}, read).present, /give `experimentLines` as written.*never which experiment or variant.*"not reported" never means it wasn't in one/);
+        assert.match(guide("wire_get_interaction", {}, read).present, /give `experimentLines` as written.*neither participation nor assignment.*not reported.*doesn't rule/i);
         const experiment = { experimentAsked: true };
         const different = guide("wire_get_interaction", experiment, read);
         assert.match(different.opening, /vary.*doesn't identify/i);
         assert.equal(closingOf("wire_get_interaction", different, experiment), different.opening);
         data.analytics.calls[1].copilotFacts = signalOnly;
         const shared = await evidence.getInteraction({ interactionId: "1", experimentAsked: true });
-        assert.equal(shared.experimentLines.split("doesn't record which one").length, 2);
+        assert.equal(shared.experimentLines.split("doesn't record which experiment").length, 2);
         assert.match(shared.experimentLines, /each .*call/i);
+        const sent = guide("wire_get_interaction", experiment, shared);
+        assert.doesNotMatch(sent.opening + sent.present, /as part of an experiment/i);
+        assert.match(sent.opening, /signal present/i);
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).experimentLines, undefined);
     } finally { await server.close(); }
 });

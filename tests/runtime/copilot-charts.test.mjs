@@ -206,6 +206,71 @@ test("a call summary names the tools, separates returned statuses and keeps the 
     assert.match(split.answerBlock, /returned entry with HTTP 502.*no call HTTP status/);
 });
 
+test("a bookmarked chat and local day keep the exact call population in a capped failure answer", async t => {
+    const { searchFixture, searchRecords } = await import("../search/live-search-fixture.mjs");
+    const raw = "00000000-1111-4000-8000-000000000001", session = `cli-wsl.${raw}`;
+    const records = searchRecords(7);
+    const calls = [
+        ["fetch", "failure"], ["fetch", "success"], ["ask", "success"], ["ask", "success"], ["retrieve", "partial"],
+        ["search_paths", "failure"], ["fetch_blob", "failure"],
+    ];
+    for (const [i, row] of records.entries()) {
+        const [tool, outcome] = calls[i];
+        row.sourceSessionId = i === 5 ? raw : session;
+        row.sourceOrigin = i === 5 ? "app" : "cli-wsl";
+        row.userPrompt.sourceTimestamp = "2026-09-30T06:54:00Z";
+        row.userPrompt.text = i === 0 ? "Review zircon sailings" : `Other request ${i}`;
+        Object.assign(row.toolCalls[0], { tool: `workiq-${tool}`, startedAt: i === 6 ? "2026-09-30T07:00:00Z" : `2026-09-30T06:5${i + 4}:05Z`,
+            reportedOutcome: outcome === "success" ? "succeeded" : outcome === "failure" ? "failed" : outcome, toolSucceeded: outcome === "success" });
+    }
+    const { runtime } = await searchFixture(t, { records, reply: false });
+    const origin = new URL(runtime.url).origin;
+    const source = createWireEvidence({ findWire: async () => ({ origin }), timeContext: () => ({ timeZone, locale: "en-US" }) });
+    const matches = await source.search({ query: "zircon sailings" });
+    const record = new URL(matches.matches[0].evidenceUrl).searchParams.get("record");
+    const card = await source.getInteraction({ record, requestContextAsked: true });
+    assert.equal(card.interactionId, records[0].scenarioId);
+    assert.equal(card.chatOrigin, "cli-wsl");
+    assert.ok(card.idLines.includes(`Copilot session ID: ${raw} `));
+    assert.match(card.recorded, /Sep 29, 11:54 PM/);
+    const input = calendarWeek("wire_query", { from: "2026-09-29", to: "2026-09-29", limit: 2, filters: { sourceSessionIds: [session] },
+        groupBy: "tool", asked: ["failures"] }, "Check the failure share.", source);
+    const result = await toolResult("wire_query", input, () => source.query(input));
+    const ready = result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+    assert.match(ready, /^Overall, 20% \(1 of 5 Work IQ tool calls\) failed.*selected chat only, Sep 29, Los Angeles time/);
+    assert.ok(ready.includes(`session=${session}`));
+    assert.doesNotMatch(ready, /workiq-search_paths|workiq-fetch_blob|You could ask/);
+    const spec = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+    assert.equal(spec.data.values.reduce((n, row) => n + row.n, 0), 5);
+    assert.deepEqual(spec.data.values.filter(row => row.k === "Other").map(row => [row.result, row.n]), [["Succeeded", 0], ["Failed", 0], ["Partial", 1]]);
+    assert.match(ready, /Other \(every group not listed\).*0% \(0 of 1\) of the failed calls/);
+    assert.match(result.guided.closingSentence, /Sep 29, selected chat only: 20% \(1 of 5 Work IQ tool calls\) failed/);
+    const adjacent = await source.query({ ...input, from: "2026-09-30", to: "2026-09-30" });
+    assert.deepEqual(adjacent.groups.map(group => group.label), ["workiq-fetch_blob"]);
+    const neighbor = await source.query({ ...input, filters: { sourceSessionIds: [raw] } });
+    assert.deepEqual(neighbor.groups.map(group => group.label), ["workiq-search_paths"]);
+});
+
+test("visible-only failure answers and charts never substitute unrestricted or nonfailure outcomes", async () => {
+    const ref = `card-${"a".repeat(32)}`;
+    const rows = ["failure", "success", "partial", "unknown", "failure"].map((outcome, i) =>
+        ({ ...calls[i], outcome, tool: ["Read", "Read", "List", "List", "Private"][i] }));
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }),
+        hiddenCards: () => ({ refs: new Set([ref]), unknown: false }),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
+            ? { revision: 1, scenarios: scenarios.map((s, i) => i === 4 ? { ...s, cardVisibilityRef: ref } : s),
+                analytics: { calls: rows, totals: totals(5, 3), otherGroup: { label: "Private", ...totals(1, 0) } } } : {}) });
+    const input = calendarWeek("wire_query", { ...later, asked: ["failures"] }, "What failed?", source);
+    const result = await toolResult("wire_query", input, () => source.query(input));
+    const ready = result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+    const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+    for (const part of [ready.split("\n")[0], chart.chart_spec.title, result.guided.closingSentence])
+        assert.match(part, /25% \(1 of 4 visible Work IQ tool calls\) failed/);
+    assert.match(chart.chart_spec.subtitle, /visible/i);
+    assert.doesNotMatch(result.textResultForLlm, /Private|of 5 |went worst/);
+    assert.deepEqual(chart.data.values.filter(row => row.n).map(row => row.result).sort(), ["Failed", "No result", "Partial", "Succeeded"]);
+});
+
 test("a year without calls has zero counts, not a zero success rate", async () => {
     const input = { baseline: { from: "2025-01-01", to: "2025-12-31" }, later: { from: "2026-01-01", to: later.to } };
     const { data, chart_spec, semantic_types, answer } = await chartOf("wire_compare_periods", input, () => evidence.comparePeriods(input));
@@ -234,6 +299,25 @@ test("a requested model and the slowest typical tool keep their finding through 
         assert.equal(close?.modifiedArgs.summary, `Dec 9 to Dec 15: ${expected}`);
         assert.ok(result.textResultForLlm.endsWith(close.modifiedArgs.summary));
     }
+});
+
+test("a posted plugin and SDK reading closes on configuration, never on which plugin ran", async () => {
+    const finding = "Local settings at call start: Work IQ plugin sample version 1.2.3.";
+    const sdk = "Work IQ's SDK version isn't reported.";
+    const workIq = { state: "recorded", finding, sdk, line: `${finding} ${sdk}` };
+    const response = await toolResult("wire_get_interaction", { workIqAsked: true, sdkAsked: true, pluginAndSdk: true },
+        () => ({ workIq, interactionId: "invented", evidenceUrl: "http://wire.invalid/request?record=a" }));
+    const guard = createCompletionGuard();
+    const close = () => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "The request used plugin 1.2.3." } });
+    guard.userMessage({ content: "What versions can I verify?" });
+    guard.toolResult(JSON.stringify(response.guided), "wire_get_interaction");
+    guard.assistantMessage(finding);
+    assert.equal(close(), undefined, "do not introduce an unposted SDK detail");
+    guard.assistantMessage(sdk);
+    assert.equal(close()?.modifiedArgs.summary, "Local settings at call start: Work IQ plugin sample version 1.2.3; Work IQ's SDK version isn't reported.");
+    guard.userMessage({ content: "How do I change my editor font?" });
+    guard.assistantMessage("Open Settings.");
+    assert.equal(close(), undefined);
 });
 
 test("a settings lookup keeps the failed request that selected it, never the preceding turn's failure", async () => {

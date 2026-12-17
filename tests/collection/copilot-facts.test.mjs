@@ -229,6 +229,17 @@ test("a period's reading counts saved-to-file calls, failure types, versions and
     assert.equal(facts.chatFullness.median, "25.6%");
     assert.deepEqual([facts.limits.largeResult, facts.limits.contextWindow, facts.limits.recorded.text], [["20 KB"], ["200,000 tokens"], "66.7% (2)"]);
 });
+test("period signals count only kept calls and do not establish experiment participation", () => {
+    const rows = [true, false, null, undefined].map((signal, i) => ({ toolCallId: `c${i}`, scenarioId: "s", sourceSessionId: "chat",
+        tool: "workiq-fetch", outcome: "success", copilotFacts: callFactsReading({ copilotFacts: signal === undefined ? undefined : recordedCallFacts(undefined, signal) }) }));
+    const { experimentSignal, notKept } = summarizeCopilotFacts(rows);
+    assert.deepEqual([experimentSignal.on, experimentSignal.offOrNotReported, experimentSignal.notAvailable].map(item => [item.count, item.of]),
+        [[1, 3], [1, 3], [1, 3]]);
+    assert.equal(notKept.count, 1);
+    assert.match(experimentSignal.meaning, /signal.*doesn't prove participation/i);
+    assert.doesNotMatch(experimentSignal.meaning, /as part of an experiment/);
+});
+
 test("a period's reading names each list's five largest entries and counts the rest once", () => {
     // Eight chats, each on its own Copilot version and model, so every list is longer than six.
     const rows = Array.from({ length: 8 }, (_, n) => ({ toolCallId: `call-${n}`, scenarioId: `chat-${n}`, sourceSessionId: `chat-${n}`, tool: `workiq-tool-${n}`, outcome: "success",

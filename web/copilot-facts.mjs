@@ -231,7 +231,7 @@ export function createCopilotFacts() {
             experimentSignal: { on: share(kept.filter(row => row.copilotFacts.experimentSignal === "on").length, kept.length),
                 offOrNotReported: share(kept.filter(row => row.copilotFacts.experimentSignal === "off-or-not-reported").length, kept.length),
                 notAvailable: share(kept.filter(row => !row.copilotFacts.experimentSignal).length, kept.length),
-                meaning: "Copilot records whether its service marked each AI request as part of an experiment, never which experiment." },
+                meaning: "The signal doesn't prove participation or assignment to an experiment. Copilot doesn't record which experiment. No positive signal doesn't rule one out." },
             savedToFile: { ...share(saved.length, kept.length),
                 byTool: capped([...tools].sort((a, b) => b[1] - a[1]).map(([tool, n]) => ({ tool, ...share(n, saved.length) })), others("tool", "tools", saved.length)),
                 sizes: sizes.length ? { smallest: sizeText(Math.min(...sizes)), median: sizeText(median(sizes)), largest: sizeText(Math.max(...sizes)),

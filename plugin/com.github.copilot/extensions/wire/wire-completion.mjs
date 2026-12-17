@@ -162,7 +162,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
-    let closing = null, proof = null, selectedFailure = null;
+    let closing = null, proof = null, settingsProof = false, selectedFailure = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
     let compared = null;
@@ -247,7 +247,7 @@ export function createCompletionGuard() {
             saveAdvice = false;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = false; pending = closing = proof = selectedFailure = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = settingsProof = false; pending = closing = proof = selectedFailure = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -352,6 +352,9 @@ export function createCompletionGuard() {
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
                     // share cannot be reassigned to a day, another cause or a different tool in the closing.
                     const rate = result.say?.phrases?.failed;
+                    const settings = toolName === "wire_get_interaction" && result.workIq?.finding;
+                    const sdk = settings && result.workIq.sdk;
+                    settingsProof = Boolean(sdk && closing === `${settings.replace(/\.$/, "")}; ${sdk}`);
                     const deckPrefix = `Your findings deck for ${result.period?.label}: `;
                     const deckFinding = toolName === "wire_save_findings_deck" && result.saved && result.period?.label && closing.startsWith(deckPrefix)
                         && closing.slice(deckPrefix.length).replace(/\.$/, "");
@@ -359,6 +362,7 @@ export function createCompletionGuard() {
                         ? [rate, result.whereLine]
                         : deckFinding && result.answerBlock?.includes(deckFinding) ? [result.period.label, deckFinding]
                         : toolName === "wire_search" && result.found ? [result.found]
+                        : settingsProof ? [settings, sdk]
                         : toolName === "wire_suggest_prompts" && result.promptsBlock ? [result.promptsBlock]
                         : toolName === "wire_update" && result.updated === false && result.to && result.answer && !result.answer.includes("\n") ? [result.answer]
                         : toolName === "wire_query" && result.askedLine && result.reading?.interpretation && closing.endsWith(result.askedLine)
@@ -437,7 +441,7 @@ export function createCompletionGuard() {
         preToolUse({ toolName, toolArgs }) {
             if (toolName !== "task_complete" || !wireTurn || !closing || !replies.trim()) return undefined;
             const complete = proof?.every(line => replies.includes(line));
-            return complete || hollow(toolArgs?.summary) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
+            return complete || (!settingsProof && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };
 }

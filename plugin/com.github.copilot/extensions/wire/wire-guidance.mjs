@@ -396,6 +396,15 @@ const nextOnce = guided => {
     return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
 };
 export function forAgent(tool, full, input = {}) {
+    if (full?.workIq?.sdk) {
+        const { sdk: _sdk, ...workIq } = full.workIq;
+        full = { ...full, workIq };
+    }
+    // Older servers described the signal as participation. Keep the measurements, not that inference.
+    if (full?.copilotFacts?.experimentSignal?.meaning) {
+        const { meaning: _meaning, ...signal } = full.copilotFacts.experimentSignal;
+        full = { ...full, copilotFacts: { ...full.copilotFacts, experimentSignal: signal } };
+    }
     // Where failed calls came from reaches the agent once, as its ready line.
     if (full?.whereLine) { const { failedByTool: _byTool, ...rest } = full; full = rest; }
     // A chart's rows reach the agent once, in its ready block.
@@ -581,6 +590,11 @@ const filtersOf = (input, result) => {
 const toServices = (input, result) => { const { services } = filtersOf(input, result); return services.length ? ` to ${services.join(" and ")}` : ""; };
 const callsOf = (input, result) => { const { tools } = filtersOf(input, result); return `${tools.length ? tools.join(" and ") : "Work IQ"} calls${toServices(input, result)}`; };
 const scoped = (input, result) => callsOf(input, result) !== "Work IQ calls";
+function queryGroups(result) {
+    if (result.visibleOnly) return result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool;
+    const groups = result.groups ?? [];
+    return result.otherGroup?.calls ? [...groups, { ...result.otherGroup, label: "Other" }] : groups;
+}
 function mostCalls(input, result) {
     if (!input.groupBy || input.splitAsked === false || !result.totals?.calls || !Array.isArray(result.groups)) return null;
     const [first, second] = result.groups.filter(group => group && Number.isSafeInteger(group.calls) && typeof group.label === "string")
@@ -695,9 +709,9 @@ function copilotAnswer(input, result) {
     if (asked.has("experiment")) parts.push(!ex ? "This WIRE doesn't keep Copilot's experiment signal for Work IQ calls."
         : !f.kept.count ? `WIRE read all ${plural(f.calls, "Work IQ tool call")} before it kept Copilot's details, so it has no experiment signal for them.`
         : [`**Copilot's experiment signal**, of the ${plural(f.kept.count, "Work IQ tool call")} whose Copilot details WIRE kept${f.notKept.count ? ` (WIRE read ${plural(f.notKept.count, "more call")} before it kept these, so they aren't counted)` : ""}:`,
-            `- Marked by Copilot's service as part of an experiment: ${ex.on.text}`, `- Not marked, or not reported: ${ex.offOrNotReported.text}`,
+            `- Signal present: ${ex.on.text}`, `- Off or not reported: ${ex.offOrNotReported.text}`,
             ...(ex.notAvailable.count ? [`- No signal recorded: ${ex.notAvailable.text}`] : []),
-            `${ex.meaning ?? "Copilot records whether its service marked each AI request as part of an experiment, never which experiment."} "Not marked" doesn't rule one out.`].join("\n"));
+            "The signal doesn't prove participation or assignment to an experiment. Copilot doesn't record which experiment. No positive signal doesn't rule one out."].join("\n"));
     return { ...base, answerBlock: [...parts, coverageLine].filter(Boolean).join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6),
         // The answer's finding for the closing sentence: the first figure after the reading and coverage lines, never coverage itself. A
         // finding that is one item of a list (each Copilot version, each effort setting) is the whole list under its heading, never one item.
@@ -982,8 +996,8 @@ const guides = {
         const period = result.period;
         // A model the question names comes first, so the answer leads with the one asked about.
         const named = group => namedModel(input, group);
-        const groups = [...(result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [])].sort((a, b) => named(b) - named(a));
-        const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
+        const groups = queryGroups(result).toSorted((a, b) => named(b) - named(a));
+        const failing = groups.filter(group => group.failed > 0 && group.label !== "Other").sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         // A timing question gets times only: no failure list and no success rates it didn't ask for.
         const timing = input.about === "timing";
@@ -997,18 +1011,20 @@ const guides = {
         const allFailed = result.visibleOnly?.totals?.failed ?? result.totals?.failed ?? 0;
         // Failed calls only: each group's share of the failures once, then how often its own calls failed, when WIRE gave its calls.
         const failuresOnly = outcomesExcludeSuccess(result);
-        const groupLines = failuresOnly ? (groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole}) of the failed calls`
+        const other = result.visibleOnly ? null : result.otherGroup;
+        const groupLabel = group => other && group.label === "Other" ? "Other (every group not listed)" : group.label;
+        const groupLines = failuresOnly ? (groups.length > 1 && whole ? groups.map(group => `- ${groupLabel(group)}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole}) of the failed calls`
             + (group.allCalls ? `; ${Math.round(group.calls / group.allCalls * 1000) / 10}% (${group.calls} of ${group.allCalls}) of its calls failed` : "")).join("\n") : null)
             // Its share of the calls and how they went in one clause, so a line copied for "how much" keeps the success rate too.
-            : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
+            : groups.length > 1 && whole ? groups.map(group => `- ${groupLabel(group)}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
             + `${group.calls ? `of which ${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
             + (allFailed && (group.failed || input.failedAsked && group.calls && group.failed === 0)
                 ? `; ${pct(group.failed, allFailed)}% (${group.failed} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
         // The group whose calls went worst, named in words when it's below the whole: the line a reader would otherwise have to find in the chart.
         const okAll = result.visibleOnly?.totals?.succeeded ?? result.totals?.succeeded ?? 0, rate = g => g.calls ? (g.succeeded ?? 0) / g.calls : 1;
         // Only over every group: with the rest held in Other, the worst among those shown may not be the worst.
-        const other = result.visibleOnly ? null : result.otherGroup;
-        const worst = groupLines && allFailed && !failuresOnly && !other ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
+        const complete = groups.every(group => group.succeeded + group.failed === group.calls);
+        const worst = groupLines && allFailed && !failuresOnly && !other && complete ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
         // It joins the overall sentence in the ready answer, which every reply copies.
         const standout = worst && rate(worst) < okAll / whole ? `${worst.label}${worst.calls < TOO_FEW ? "" : " went worst"}: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded.${worst.calls < TOO_FEW ? " Too few calls to judge reliability." : ""}` : null;
         // Every group's call times in words, slowest first, for a question about how long calls take: the chart isn't the only place they are.
@@ -1034,12 +1050,7 @@ const guides = {
             result.fetchLines && "When the question is about paging, fetching the same data again, a large result or a trimmed chat history before a repeat: answer with `fetchLines` as written, under a short heading. They give order, never a cause: \"can't tell\" is never a loop, and a marker WIRE couldn't read is never \"no next page\".",
             result.runFactLines && "When the question is about how requests ended, who ended them, history trims, model switches or which agents made the calls: answer with `runFactLines` as written, under a short heading; \"not kept\" is never none.",
             (result.fetchPatternsWithheld || result.runFactsWithheld) && "While any card is hidden, WIRE doesn't give its period reading of paging and repeated fetches, or of how requests ended: if asked, say so plainly, with no figures of your own."].filter(Boolean);
-        // The rest of a limited breakdown, so the split adds up to the whole; when a bucket was asked for, the change over time leads.
-        const otherLine = groupLines && other?.calls ? (failuresOnly
-            ? `- Other (every group not listed): ${pct(other.calls, whole)}% (${other.calls} of ${whole}) of the failed calls`
-            : `- Other (every group not listed): ${pct(other.calls, whole)}% (${other.calls} of ${whole} Work IQ tool calls) of all calls, of which ${pct(other.succeeded ?? 0, other.calls)}% (${other.succeeded ?? 0} of ${other.calls}) succeeded`
-                + (allFailed && other.failed ? `; ${pct(other.failed, allFailed)}% (${other.failed} of ${allFailed}) of the failed calls` : "")) : null;
-        const split = groupLines && [bucketLines && `**By ${{ workload: "service", endpoint: "operation", model: "model", service: "service category" }[result.groupBy] ?? "tool"}:**`, groupLines, otherLine].filter(Boolean).join("\n");
+        const split = groupLines && [bucketLines && `**By ${{ workload: "service", endpoint: "operation", model: "model", service: "service category" }[result.groupBy] ?? "tool"}:**`, groupLines].filter(Boolean).join("\n");
         const countLines = counting ? periodCounts(points.map(point => ({ ...point, label: point.label ?? point.from })), result.timeSeries.bucket ?? "day", yearly,
             point => `${point.calls} Work IQ tool call${point.calls === 1 ? "" : "s"}, ${pct(point.succeeded ?? 0, point.calls)}% (${point.succeeded ?? 0} of ${point.calls}) succeeded`) : null;
         const lines = counting ? countLines : (input.bucket ? [bucketLines, split] : [split, bucketLines]).filter(Boolean).join("\n\n") || null;
@@ -1401,11 +1412,11 @@ const guides = {
                 // Copilot's file notes belong to a general question about the request, never to one about its plugin, IDs, effort, experiment or timing.
                 result.copilotNotes && (focused || input.failureAsked
                     ? "`copilotNotes` (results Copilot handed over as a file) aren't part of this answer: leave them out." : COPILOT_NOTES),
-                !input.unkeptAsked && result.workIq?.line && "Required: give `workIq.line` as written once, including all calls and coverage gaps. Its first sentence is the opening, not a separate preface. Settings belong to this source at each call's start, not the prompt time. " + WORKIQ_SETTINGS,
+                !input.unkeptAsked && result.workIq?.line && "Required: give `workIq.line` as written once, including all calls and coverage gaps. Its first sentence is the opening, not a separate preface. Settings belong to this source at each call's start, not the prompt time. In both reply and closing, say configured, not used: the check doesn't identify the plugin that ran. " + WORKIQ_SETTINGS,
                 chatErrors ? "Start with the chat errors for this request. Keep their codes and IDs separate from Work IQ failures. Do not repeat unrelated IDs." : result.idLines && (input.idsAsked ? "Required: the question asks for request or session IDs, so give `idLines` as written, each ID with its label: the Copilot session ID, each Work IQ call's model request ID and its Work IQ request ID, and each Copilot chat error's Copilot service request ID and provider call ID (those belong to that error, never to a Work IQ call). Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."
                     : "`idLines` holds this request's identifiers. When the question is about which chat, request or model call something belongs to (a call, an error), or about support or tracing, give the matching lines as written; otherwise leave them out. Never give a tool call, turn or event ID as a request ID, and never fill in an ID a line says WIRE doesn't have."),
                 input.copilotFailureAsked && "Give each matching failed call's `copilotFacts.plain.copilotFailure` as recorded, separate from the Work IQ error. Do not substitute the overall completion rate.",
-                result.experimentLines && "Required: give `experimentLines` as written, a shared reading once: Copilot records only whether its service marked the AI request behind a call as part of an experiment, never which experiment or variant, and \"not reported\" never means it wasn't in one.",
+                result.experimentLines && "Required: give `experimentLines` as written. A shared reading is already in the opening; don't repeat it. A signal establishes neither participation nor assignment for a request or person. No experiment or variant is identified; \"not reported\" doesn't rule one out.",
                 result.effortLines && !input.modelDetailsAsked && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 result.previousOf && `This is the visible Work IQ request just before the one read earlier, looked for ${result.previousOf.scope === "same chat" ? "in that request's own chat only" : `across all chats${result.previousOf.sameChat === true ? " (it is in the same chat)" : result.previousOf.sameChat === false ? " (it is in a different chat)" : " (WIRE didn't record whether it is the same chat)"}`}: say so in a few words with its time, then answer the same question about it.`,
                 reasoningBlock ? "Post `answerBlock` as written and stop: it already has the reasoning limit, the calls in order, the skills and the request with its link. Add no other detail, no reading of intent and no second summary."
@@ -1860,7 +1871,7 @@ export function closingOf(tool, out, input = {}) {
     if (out.sourceCoverage || out.incidentAnswer) return out.finding;
     const p = out.say?.phrases ?? {};
     // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
-    const sdk = input.sdkAsked ? (/Work IQ's SDK version isn't reported.*$/.exec(out.workIq?.line ?? "") ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? ""))?.at(-1) ?? null : null;
+    const sdk = input.sdkAsked ? out.workIq?.sdk ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? "")?.[1] ?? null : null;
     const when = out.period?.from && out.period?.to ? range(out.period) : null;
     const lead = text => when ? `${when}${chatScope(out)}: ${text}` : text;
     const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
@@ -2080,7 +2091,7 @@ const charts = {
         const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];
         const calls = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         if (!calls) return null;
-        if (groups.length > 1) {
+        if (groups.length > 1 || groups.length && !result.visibleOnly && result.otherGroup?.calls) {
             const exclusive = (result.groupBy ?? "tool") === "tool";
             const other = result.visibleOnly ? null : result.otherGroup;
             const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category", model: "Response model" }[result.groupBy ?? "tool"] ?? "Group";
@@ -2552,7 +2563,7 @@ const chartBlocks = {
             subtitle: `Work IQ tool calls, ${period}, ${timeZoneName(a.period.timeZone)}` });
     },
     wire_query(input, result) {
-        const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];
+        const groups = queryGroups(result);
         const total = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         // No breakdown to chart, or a bucket asked for: calls by result over time, every point kept in order (a chart drawn by hand can
         // drop days). Over time, the chart is the change over time, whatever breakdown came with it.
@@ -2598,9 +2609,9 @@ const chartBlocks = {
                 subtitle: `Work IQ call success rates by response model${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
         return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
             horizontal: order.some(label => String(label).length > 12),
-            title: failedFirst(input, result.visibleOnly ?? result) ?? (result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
+            title: failedFirst(input, result) ?? (result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
                 : `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`),
-            subtitle: `Work IQ tool calls by ${category.toLowerCase()}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
+            subtitle: `${result.visibleOnly ? "Visible " : ""}Work IQ tool calls by ${category.toLowerCase()}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
     },
     wire_find_failures(input, result) {
         const failed = result.totals?.failed ?? 0;
@@ -3147,8 +3158,12 @@ const unitOf = result => {
     return typeof tool === "string" ? `${tool} calls` : typeof service === "string" ? `Work IQ tool calls to ${service}` : result.countUnit ?? "Work IQ tool calls";
 };
 // A question about how many calls failed gets that share first, in its own words, before the success rate.
-const failedFirst = (input, result) => input?.failedAsked && result.totals?.calls && Number.isFinite(result.totals.failed)
-    ? `${pct(result.totals.failed, result.totals.calls)}% (${result.totals.failed} of ${result.totals.calls} ${result.totals.calls === 1 ? singular(unitOf(result)) : unitOf(result)}) failed` : null;
+function failedFirst(input, result) {
+    const totals = (result.visibleOnly ?? result).totals;
+    if (!input?.failedAsked || !totals?.calls || !Number.isFinite(totals.failed) || outcomesExcludeSuccess(result)) return null;
+    const unit = `${result.visibleOnly ? "visible " : ""}${unitOf(result)}`;
+    return `${pct(totals.failed, totals.calls)}% (${totals.failed} of ${totals.calls} ${totals.calls === 1 ? singular(unit) : unit}) failed`;
+}
 function rates(result, successRateAsked) {
     // A count limited to outcomes other than success has no success rate to give: "0% succeeded" would say nothing.
     if (outcomesExcludeSuccess(result)) return null;

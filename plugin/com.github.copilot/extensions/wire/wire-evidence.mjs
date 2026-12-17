@@ -1847,20 +1847,20 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const selected = selectedFailureFor(input, scenario.scenarioId, own);
         const selectedFailureId = selected?.id;
         // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
-        const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
+        const withSdk = line => sdkAsked ? { line: `${line} ${NO_SDK}`, sdk: NO_SDK } : { line };
         const origin = chatOrigin(scenario), source = SURFACES[origin];
         if (!origin) {
             const finding = "WIRE can't identify this chat's history source, so it can't match a Work IQ plugin check to this request.";
-            return { source: null, state: "unknown-source", finding, line: withSdk(finding) };
+            return { source: null, state: "unknown-source", finding, ...withSdk(finding) };
         }
         const calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-") && (!selectedFailureId || call.toolCallId === selectedFailureId));
         if (selected && (calls.length !== 1 || (input.bookmarkedFailure && !selected.call))) {
             const finding = `${source}: WIRE couldn't match the failed call to a unique start time, so its settings are unknown.`;
-            return { source, state: "unknown-time", finding, line: withSdk(finding) };
+            return { source, state: "unknown-time", finding, ...withSdk(finding) };
         }
         if (!calls.some(call => Number.isFinite(Date.parse(call.startedAt)))) {
             const finding = `${source}: WIRE has no Work IQ call start time to match to a settings check.`;
-            return { source, state: "unknown-time", finding, line: withSdk(finding) };
+            return { source, state: "unknown-time", finding, ...withSdk(finding) };
         }
         try {
             return await withSession(async session => {
@@ -1875,11 +1875,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // The selected failure line already gives its precise start. Keep the date in the finding and closing.
                 const callDate = selectedFailureId ? `${calls[0].tool}, ${dayLabel(civilDay(new Date(calls[0].startedAt), timeZone), true)}` : undefined;
                 const { state, finding, line } = workIqForCalls(source, calls, log, at, callDate);
-                return { source, state, finding, line: withSdk(line ?? finding) };
+                return { source, state, finding, ...withSdk(line ?? finding) };
             });
         } catch {
             const finding = `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.`;
-            return { source, state: "unread", finding, line: withSdk(finding) };
+            return { source, state: "unread", finding, ...withSdk(finding) };
         }
     }
     // Each failure group's request, from the group's own latest call, in list order. A request several groups come from (the same
