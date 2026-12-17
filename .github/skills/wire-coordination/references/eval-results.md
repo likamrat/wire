@@ -4,7 +4,31 @@ Use this for a **new** round's private Markdown page. Keep the approval,
 grading, calibration and reset rules in [eval rounds](eval-rounds.md).
 Leave active and sealed rounds alone. This tool never starts WIRE or a test.
 
-## One page per round
+## Start with the decision
+
+Open **results** first. A reader should be able to decide whether to trust
+the answers without scrolling through a single batch update. Use the title,
+one status line and link to **details**, then these sections in order:
+
+1. **The answer:** up to three short bullets. State what works, the biggest
+   remaining problem and its consequence. No timestamps or running commentary.
+2. **Scores:** pass rate, change in percentage points since the last comparable
+   round, known and hidden rates. Keep coverage distinct from pass rate.
+3. **What's still wrong:** up to eight causes by affected answers, with
+   one example question per cause. Write reasons in plain language.
+4. **What got better:** up to five matched answers that improved.
+5. **Not tested:** count exclusions separately from checks outside the plan.
+6. **Prompts safe to demo:** green first, up to five examples. The full
+   table ends the details page.
+
+Keep results within 60 lines and 400 words outside tables and charts.
+Use **details** for all prompt rows, run details, causes, exclusions, changes,
+evidence, Windows Sandbox, things that asked and logs. Never append a status
+paragraph or batch history to results. On the results page, details page and
+casebook, keep navigation to a short vertical list with one link per line.
+Never join links with middle dots.
+
+## One linked pair per round
 
 1. In the round owner's private folder, export `results.json` from the
    approved plan and the latest saved grades. Use the [invented example](../assets/example.json)
@@ -12,18 +36,21 @@ Leave active and sealed rounds alone. This tool never starts WIRE or a test.
    Reconcile prompt numbers and model labels with the plan, not just the total.
 2. Run the [offline checker](../scripts/eval-results.mjs) with Node.js 24+
    from the tooling checkout, **outside the answering chats**. The script
-   uses the [one page template](../assets/round-results-template.md).
+   uses [one template for both pages](../assets/round-results-template.md).
 
    ```powershell
    $tool = '.\.github\skills\wire-coordination\scripts\eval-results.mjs'
    node $tool $snapshot --write
    node $tool $snapshot $page
+   node $tool --check-navigation $casebook
    ```
 
-   `$snapshot` is the full path to `results.json`. `--write` checks a staged
-   page, replaces only the round's page beside the snapshot and checks it
-   again. `$page` is the printed path, `wire-eval-<build>-r<round>.md`.
-   The second command is read-only. On a nonzero exit, keep the previous
+   `$snapshot` is the full path to `results.json`. `--write` stages and checks
+   both pages beside it, updating `wire-eval-<build>-r<round>-details.md`
+   before `wire-eval-<build>-r<round>.md`. `$page` is the printed **results**
+   path. The second command checks both files without writing. If the round
+   has a casebook, run the last command on its path before opening or refreshing
+   it. This checks only navigation, never grades. On a nonzero exit, keep the previous
    view, correct the export or template and recheck. Never edit a score in
    Markdown to make a check pass.
 3. Before the first case, open the checked file in a **new Editor tab in the
@@ -31,9 +58,9 @@ Leave active and sealed rounds alone. This tool never starts WIRE or a test.
    open. After **every grade batch**, save the grades, export again, check
    and refresh that same file and tab. Do the same on resume, a change of
    status and closure. Don't save a stale Editor buffer over the file.
-4. Read the preview. Confirm the first sentence explains what works or
-   still goes wrong in everyday language. Keep the question list below the
-   scores. Check the rendered axes, labels, evidence links and the last
+4. Read the preview. Confirm the first bullet explains what works or
+   still goes wrong in everyday language. Follow the link to details and
+   back. Check the rendered axes, labels, evidence links and the last
    table. A file check cannot prove wording quality, screen rendering, that
    the Editor stayed open or that the export includes the newest batch.
 
@@ -52,9 +79,9 @@ Leave active and sealed rounds alone. This tool never starts WIRE or a test.
   cause per partial or failure. Only known prompts passing on every model
   are green in **Prompts safe to demo**.
 - Start with `state: "not started"` and all slots pending. For `"in progress"`,
-  supply a short `summary` and `activity` (what's running or waiting).
-  Set `calibrated: true` only after calibration. The `summary` is one line
-  of at most 280 characters, without a list or hand-calculated scores.
+  supply `summary` (one finding or an array of up to three, each a single
+  line of at most 280 characters) and `activity` (what's running or waiting, in
+  details only). Set `calibrated: true` only after calibration.
   For `"complete"` or `"stopped"`, supply the owner's actual `verdict`.
   Reconcile unrun slots with reasons before closing. Never invent a grade.
   Graded + excluded + pending = planned; at closure pending must be zero.
@@ -66,10 +93,16 @@ Leave active and sealed rounds alone. This tool never starts WIRE or a test.
 - `history` is optional. Include only completed, calibrated earlier results.
   Use the same nonempty `basis` only after verifying identical template,
   round type, selected cases, setups, model settings, graders and rubric.
-  Change it when any of these change. Each prior row gives its `round`,
-  `basis`, `passed` and `graded`. The line compares overall passes / graded,
-  never an average of model percentages. Omit history if unsure.
+  Change it when any of these change. Provide earlier snapshots in increasing
+  round order, omitting their nested history. Match the same prompt numbers,
+  labels, kinds and models. Use only the last comparable snapshot for model
+  changes and improvements (fail to partial or pass, partial to pass).
+  The line compares overall passes / graded, never an average of model
+  percentages. A prior record with only `round`, `basis`, `passed` and
+  `graded` can support the line but not individual changes. Omit if unsure.
 - `deferred` names unverified checks outside the plan, including any
   deferred setup. `questions` records who asked, what, the answer and likely
-  cause. Use empty arrays when none. Keep the private `evidence/grades.csv`
+  cause. `runDetails` and `logs` are optional arrays of single-line notes;
+  `sandbox` is a short description of the actual setup or deferral. Clear
+  attempt-specific entries on reset. Keep the private `evidence/grades.csv`
   and `transcripts/` links relative to this round. Don't paste transcripts.

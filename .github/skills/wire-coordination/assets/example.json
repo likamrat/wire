@@ -3,7 +3,10 @@
   "round": 2,
   "state": "complete",
   "verdict": "Stop",
-  "summary": "Both models found the busiest day. One left out the reason a request failed.",
+  "summary": [
+    "Both models now find the busiest day.",
+    "Model A still leaves out the reason a request failed."
+  ],
   "calibrated": true,
   "models": ["Model A", "Model B"],
   "planned": 6,
@@ -33,7 +36,46 @@
     }
   ],
   "basis": "invented-matched-plan",
-  "history": [{ "round": 1, "basis": "invented-matched-plan", "passed": 2, "graded": 5 }],
+  "history": [{
+    "build": "v9.9.0-test.1",
+    "round": 1,
+    "basis": "invented-matched-plan",
+    "state": "complete",
+    "calibrated": true,
+    "models": ["Model A", "Model B"],
+    "planned": 6,
+    "prompts": [
+      {
+        "number": 1,
+        "kind": "known",
+        "prompt": "Why did the request fail?",
+        "grades": {
+          "Model A": { "status": "partial", "reason": "Left out the recorded reason" },
+          "Model B": "pass"
+        }
+      },
+      {
+        "number": 2,
+        "kind": "known",
+        "prompt": "Which day was busiest?",
+        "grades": {
+          "Model A": { "status": "fail", "reason": "Compared the wrong dates" },
+          "Model B": "pass"
+        }
+      },
+      {
+        "number": 3,
+        "kind": "hidden",
+        "grades": {
+          "Model A": { "status": "fail", "reason": "No reply in the asking chat" },
+          "Model B": { "status": "excluded", "reason": "The required view was unavailable" }
+        }
+      }
+    ]
+  }],
+  "runDetails": ["The two models answered the same three questions."],
   "deferred": [{ "name": "Fresh installation", "reason": "Needs a separate machine" }],
+  "sandbox": "Deferred. No separate machine was available.",
+  "logs": ["09:30 · First grades saved.", "10:15 · Review finished."],
   "questions": []
 }

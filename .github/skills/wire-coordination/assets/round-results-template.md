@@ -1,24 +1,55 @@
 # WIRE evaluations · {{build}} · Round {{round}}
 
-{{summary}}
+{{status}}
 
-{{progress}}
+[Full results, evidence and run log]({{detailsName}})
 
-## Scores by model
+## The answer
+
+{{answer}}
+
+## Scores
+
+| Model | Passed | {{changeLabel}} | Known pass rate | Hidden pass rate |
+| --- | --- | --- | --- | --- |
+{{scores}}
 
 {{bars}}
 
 {{ungraded}}
 
-| Model | Pass rate | Coverage | Known pass rate | Hidden pass rate | 🟡 Partial | 🔴 Failed | ⚪ Excluded |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-{{scores}}
+{{trend}}
+
+## What's still wrong
+
+{{problems}}
+
+## What got better
+
+{{improvements}}
+
+## Not tested
+
+{{notTested}}
+
+## Prompts safe to demo
+
+{{demoPreview}}
+
+<!-- details -->
+# WIRE evaluation details · {{build}} · Round {{round}}
+
+[Back to results]({{name}})
+
+## Run details
+
+{{progress}}
+
+{{modelDetails}}
 
 Pass rate counts passes among graded conversations. Coverage counts graded conversations out of the plan.
 
-## Compared with earlier rounds
-
-{{trend}}
+{{runDetails}}
 
 ## Results by prompt
 
@@ -30,11 +61,19 @@ Pass rate counts passes among graded conversations. Coverage counts graded conve
 
 {{causes}}
 
+## Changes by prompt
+
+{{allImprovements}}
+
 ## Not scored
 
 {{excluded}}
 
 {{deferred}}
+
+## Windows Sandbox
+
+{{sandbox}}
 
 ## Evidence
 
@@ -44,10 +83,12 @@ Pass rate counts passes among graded conversations. Coverage counts graded conve
 
 {{questions}}
 
+## Run log
+
+{{logs}}
+
 ## Prompts safe to demo
 
 Only known prompts that passed on every model are green.
 
-| # | Prompt | Safe |
-| --- | --- | --- |
 {{demos}}
