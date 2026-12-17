@@ -129,11 +129,16 @@ response models and prompt authors. **Filters** narrows all of them.
 | --- | --- |
 | **Interactions** | **Human prompts** or **Agent prompts** shows only the interactions that person or agent asked. |
 | **Tool calls** | **Tool completed** or **Tool failed** shows the interactions with calls of that outcome. |
-| **Why calls failed** | The number beside the title is how many calls failed. Each row is a tool that failed, such as **workiq-fetch**, with its share of those calls. Tools that were used but never failed follow as empty rows at **0% (0)**. Open a tool to see why: each reason in the same words its cards use, such as **Service error**, with the codes its calls recorded beneath it, such as **InternalServerError**. Reasons are shares of all failed calls, so a tool's reasons add up to its own share. When WIRE has no reason to show, the line says why, such as **Error text not kept**, or **Source gave no reason** when the source sent none. If WIRE couldn't fully read some chats behind these failures, a line says the counts may be low. Choose a reason to see the interactions behind it. **Show N more tools** lists every tool. |
+| **Why calls failed** | The number beside the title is how many calls failed. Each row shows one tool's share of those failures. Open a tool with failures to see the reasons and recorded codes, such as **Service error** and **InternalServerError**. Choose a reason to see the interactions behind it. Tools you used without a failure appear last at **0% (0)**. Those rows don't open. **Show N more tools** lists every tool. |
 | **Tokens** | The verified token total, split into input read from cache, new input and output, each as a share of all tokens, and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
 
-Choosing a row again, or removing its chip, removes that filter. Rows combine,
-so **Agent prompts** with **Tool failed** shows agent interactions that had a
+Each reason's share uses all failed calls, so a tool's reasons add up to its
+share. If a reason is missing, look for **Error text not kept** or **Source
+gave no reason**. If WIRE could read some chats only in part, it warns that
+the counts may be low.
+
+Choose a filter row again or remove its chip to clear that filter. Combine
+**Agent prompts** with **Tool failed** to see agent interactions that had a
 failed call. With **Tool failed** chosen, the tools chart below becomes
 **Failed Work IQ tool calls** and still lists tools that were used without a
 failure, at **0% (0)**. In the list, interactions are grouped under their day, newest
@@ -983,6 +988,11 @@ matched or whether any match completed, it leaves out the chart.
 
 A later call doesn't prove anyone intended to retry. A completed call can
 still return an error for one item.
+
+Ask the WIRE agent when failed calls ran again to see the time and outcome
+of the first match for each failure, when known. The list shows up to 10
+failed calls. This limit doesn't affect the totals. To narrow the list,
+ask about one tool or one day.
 
 If you ask for cases where you wrote again, every request in a pattern
 must have a message from you after the problem in that same request.

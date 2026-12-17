@@ -55,8 +55,13 @@ doesn't say why a call failed, guessing a cause counts against the answer.
 ## What earns each rating
 
 The model that grades a conversation comes from a different family than
-the model that answered. To calibrate the reviewers, we give them the same
-sample answers to rate independently, without seeing each other's ratings.
+the model that answered. A second model from the same family as the one
+that answered checks the conversation independently. If the reviewers
+disagree, we settle the rating by checking what the reply said against
+the saved evidence and what the question required.
+
+To calibrate the reviewers, we give them the same sample answers to rate
+independently, without seeing each other's ratings.
 Grading waits until they can apply the rules consistently. If a rule needs
 clarification, all reviewers get the same explanation and repeat the check.
 
