@@ -6279,8 +6279,8 @@ test("a closing summary about a link, whatever its words, gives way to WIRE's cl
 });
 
 test("WIRE's recorded Work IQ plugin version and address reach answers per source and at each call's start, never backdated", async () => {
-    const { calendarWeek, workIqAt } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-    const { toolResult, closingOf, guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { calendarWeek, idLinesOf, workIqAt } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult, closingOf, guide, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const plugin = version => [{ id: "workiq@copilot-plugins", name: "workiq", marketplace: "copilot-plugins", version, enabled: true,
         servers: [{ name: "workiq", transport: "http", address: "https://workiq.example.test/mcp", enabled: true }] }];
     const span = (observedAt, confirmedAt, version) => ({ observedAt, confirmedAt, plugins: plugin(version) });
@@ -6341,7 +6341,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(await line("1"), "Copilot CLI in WSL, at this call's start (Dec 3, 2026, 12:00 PM UTC): Work IQ plugin workiq@copilot-plugins version 3.1.0 (plugin on), MCP server workiq at https://workiq.example.test/mcp over http, on in Copilot's MCP settings.", "a plugin-version answer carries no SDK sentence");
         assert.match(await line("2"), /^Copilot CLI in WSL: no check covered this call \(Dec 3, 2026, 9:30 AM UTC\); the check before, on Dec 3, 2026, 9:00 AM UTC, recorded [^;]*version 3\.0\.0[^;]*, and the check after, on Dec 3, 2026, 10:00 AM UTC, recorded [^;]*version 3\.1\.0/,
             "between checks: both readings, neither chosen");
-        assert.equal(await line("3"), "Copilot CLI in WSL: WIRE started recording its Work IQ plugin on Nov 1, 2026, 8:00 AM UTC, after this call (Oct 20, 2026, 12:00 PM UTC), so it has none for it.");
+        assert.equal(await line("3"), "The Work IQ plugin version is unknown for this call (Oct 20, 2026, 12:00 PM UTC); WIRE began checking plugin settings for Copilot CLI in WSL on Nov 1, 2026, 8:00 AM UTC.");
         asked.length = 0;
         assert.match(await line("4"), /, at this call's start \(Nov 1, 2026, 12:00 PM UTC\): Work IQ plugin workiq@copilot-plugins version 2\.9\.0/, "an older reading comes from the full record");
         assert.deepEqual(asked, [false, true]);
@@ -6364,7 +6364,31 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.equal(closingOf("wire_get_interaction", guide("wire_get_interaction", {}, { recordedAt: "2026-12-03T12:00:00Z", timeZone: "UTC", calls: [], workIq: sdk1 }), { sdkAsked: true }), noSdk, "an SDK question closes on the SDK sentence");
         const pair = calendarWeek("wire_get_interaction", {}, "What Work IQ plugin and SDK versions applied to this request?");
         const old = await evidence.getInteraction({ ...pair, interactionId: "3" });
-        assert.match(closingOf("wire_get_interaction", guide("wire_get_interaction", pair, old), pair), /plugin.*after this call.*SDK version isn't reported/);
+        assert.match(closingOf("wire_get_interaction", guide("wire_get_interaction", pair, old), pair), /plugin version is unknown.*Oct 20.*began checking.*Nov 1.*SDK version isn't reported/);
+        for (const interactionId of ["3", "1"]) {
+            const selectedFailureId = `c${interactionId}`;
+            const options = { interactionId, selectedFailureId, workIqAsked: true, failureMentioned: true };
+            const item = scenarios.find(row => row.scenarioId === interactionId);
+            item.userPrompt.sourceTimestamp = item.toolCalls[0].startedAt.replace("12:00", "11:58");
+            const card = await evidence.getInteraction(options);
+            const date = interactionId === "3" ? "Oct 20" : "Dec 3";
+            const call = { toolCallId: selectedFailureId, tool: "workiq-fetch", operation: "/items", started: `${date}, 12:00:00 PM`,
+                outcome: "failure", httpStatus: 503, failure: { message: "Unavailable.", requestId: "sample-id" } };
+            for (const idsAsked of [false, true]) {
+                const reply = await toolResult("wire_get_interaction", { ...options, idsAsked }, () => ({ ...card,
+                    calls: [call], idLines: idLinesOf(null, [call], "example-session") }));
+                const ready = reply.textResultForLlm.split(DATA_MARK)[0];
+                const finding = interactionId === "3" ? /The Work IQ plugin version is unknown.*Oct 20.*began checking.*Nov 1/ : /Dec 3.*version 3\.1\.0/;
+                assert.match(ready, finding);
+                if (!idsAsked) assert.match(reply.guided.closingSentence, finding);
+                if (idsAsked) assert.match(ready, /example-session.*workiq-fetch.*12:00:00 PM.*Work IQ request ID sample-id/s);
+                assert.match(ready, /asked .*11:58 AM/);
+                assert.equal(ready.match(/12:00/g)?.length, 1, ready);
+                if (!idsAsked) assert.match(ready, /workiq-fetch.*\/items.*started.*12:00:00 PM.*HTTP 503/);
+                assert.match(ready, /workiq-fetch.*\/items.*HTTP 503.*Unavailable.*sample-id.*Open in WIRE/s);
+                assert.doesNotMatch(ready, /PM: Copilot|none for it|no Work IQ plugin installed/);
+            }
+        }
         assert.equal(workIqAt({ recordedSince: spans[0].observedAt, spans }, "2026-12-05T00:00:00Z").state, "after-last-check");
         // The card's prompt is in the older span. Its calls cross a coverage gap and a settings change.
         const mixed = scenario("6", "cli-wsl", "2026-12-03T08:15:00Z");

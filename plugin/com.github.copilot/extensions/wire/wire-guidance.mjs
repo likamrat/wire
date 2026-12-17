@@ -802,14 +802,15 @@ function failedCallReading(counts, scope, compact) {
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
-function callContext(result, failed) {
+function callContext(result, failed, shownIds) {
     const lines = failed.map(call => {
         const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
         const message = call.failure?.message ?? fact?.message;
         const item = { ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes, requestId: call.failure?.requestId ?? fact?.requestId,
             recorded: message ?? call.failure?.summary ?? missingText(call.failure?.messageStatus ?? fact?.messageStatus), kind: fact?.kind };
         const value = message ? `"${message}"` : item.recorded;
-        return `- ${[call.tool, call.operation, call.started && `started ${call.started}`, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
+        const start = call.started && !(shownIds && shownIds.includes(`- ${call.tool}, ${call.started}: `)) && `started ${call.started}`;
+        return `- ${[call.tool, call.operation, start, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
             + `${codesBefore(item, item.recorded)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(item.recorded) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item)}`;
     });
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
@@ -1321,17 +1322,17 @@ const guides = {
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
         const ending = input.endingAsked && endingWithCalls(result);
         const context = focused && failed.length && ((!input.chatErrorsAsked && input.failureMentioned) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked || ending);
-        const failureContext = context && callContext(result, failed);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
         const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
         const ids = input.idsAsked && result.idLines;
+        const failureContext = context && callContext(result, failed, input.workIqAsked && input.selectedFailureId && !chatErrors && ids);
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
         const settings = failureContext && [input.workIqAsked && result.workIq?.line,
             input.unkeptAsked && "WIRE didn't record those settings or verify the computer's clock."].filter(Boolean).join("\n");
         if (settings && onlySettings && !(input.unkeptAsked && input.workIqAsked)) {
             const start = failed.length === 1 && failed[0].started;
             const subject = start ? `${failed[0].tool ?? "The failed call"} started ${start}` : card;
-            const prefix = subject ? `${subject}: ` : "";
+            const prefix = subject && !(input.workIqAsked && input.selectedFailureId) ? `${subject}: ` : "";
             const finding = prefix + (input.unkeptAsked ? settings : result.workIq.finding ?? settings.split("\n")[0]);
             return { focused, opening: finding, finding, failureContext, answerBlock: `${prefix}${settings}\n\n${failureContext}`,
                 present: "Give the settings and the failed request together. A call start is not its failure time. Current settings cannot establish past values." };

@@ -950,8 +950,8 @@ export function workIqStatusLine(label, workIq, at, versionOnly = false) {
     return `- ${label}: ${workIqReading(workIq.current, versionOnly)}. Seen at WIRE's checks ${observedAt === confirmedAt ? `on ${at(observedAt)}` : `from ${at(observedAt)} to ${at(confirmedAt)}`}.${problem}`;
 }
 // One call's own start time, never the time of the prompt or of collection.
-export function workIqRequestLine(label, workIq, iso, at) {
-    const when = at(iso);
+export function workIqRequestLine(label, workIq, iso, at, callDate) {
+    const when = callDate ?? at(iso);
     if (!when) return `${label}: WIRE has no call start time to match to a settings check.`;
     if (!workIq) return `${label}: WIRE has no record of its Work IQ plugin for this source.`;
     const found = workIqAt(workIq, iso);
@@ -959,16 +959,16 @@ export function workIqRequestLine(label, workIq, iso, at) {
         case "recorded": return `${label}, at this call's start (${when}): ${workIqReading(found.span, false, true)}.`;
         case "between-checks": return `${label}: no check covered this call (${when}); the check before, on ${at(found.before.confirmedAt)}, recorded ${workIqReading(found.before, false, true)}, and the check after, on ${at(found.after.observedAt)}, recorded ${workIqReading(found.after, false, true)}.`;
         case "after-last-check": return `${label}: no check covered this call (${when}); WIRE's last check was on ${at(found.before.confirmedAt)}.`;
-        case "before-recording": return `${label}: WIRE started recording its Work IQ plugin on ${at(found.recordedSince)}, after this call (${when}), so it has none for it.`;
+        case "before-recording": return `The Work IQ plugin version is unknown for this call (${when}); WIRE began checking plugin settings for ${label} on ${at(found.recordedSince)}.`;
         case "no-longer-kept": return `${label}: WIRE no longer keeps its Work IQ plugin readings from this call (${when}); the oldest it keeps is from ${at(found.keptSince)}.`;
         default: return `${label}: WIRE hasn't recorded its Work IQ plugin yet, so it has none for this call.`;
     }
 }
 
-function workIqForCalls(source, calls, log, at) {
+function workIqForCalls(source, calls, log, at, callDate) {
     if (calls.length === 1) {
         const iso = calls[0].startedAt;
-        return { state: workIqAt(log, iso).state, finding: workIqRequestLine(source, log, iso, at) };
+        return { state: workIqAt(log, iso).state, finding: workIqRequestLine(source, log, iso, at, callDate) };
     }
     const groups = new Map();
     for (const call of calls) {
@@ -1830,7 +1830,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
                 let log = await logOf(false);
                 if (log?.spanCount > log?.spans?.length && calls.some(call => workIqAt(log, call.startedAt).state === "no-longer-kept")) log = await logOf(true);
-                const { state, finding, line } = workIqForCalls(source, calls, log, at);
+                // The selected failure line already gives its precise start. Keep the date in the finding and closing.
+                const callDate = selectedFailureId ? `${calls[0].tool}, ${dayLabel(civilDay(new Date(calls[0].startedAt), timeZone), true)}` : undefined;
+                const { state, finding, line } = workIqForCalls(source, calls, log, at, callDate);
                 return { source, state, finding, line: withSdk(line ?? finding) };
             });
         } catch {

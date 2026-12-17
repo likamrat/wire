@@ -157,9 +157,9 @@ test("a settings lookup keeps the failed request that selected it, never the pre
         guard.toolResult(JSON.stringify({ totals: { failed: 1 }, failures: [failure], interactions: [{ interactionId: "old" }] }), "wire_find_failures");
         assert.ok(!selected("another").failureMentioned);
         const result = await toolResult("wire_get_interaction", selected("old"), () => ({ ...card, ...(facet === "workIqPlugin" && {
-            workIq: { state: "before-recording", finding: "Version unknown.", line: "Version unknown.\nChecks started later." } }) }));
+            workIq: { state: "before-recording", finding: "Version unknown for the Oct 6 call.", line: "Version unknown for the Oct 6 call.\nChecks started later." } }) }));
         const ready = result.textResultForLlm.split(DATA_MARK)[0];
-        assert.match(ready, /Oct 6.*(unknown|didn't record)/i);
+        assert.match(ready, facet === "workIqPlugin" ? /Version unknown for the Oct 6 call/ : /Oct 6.*didn't record/);
         assert.match(ready, /Read the plan.*written by you.*Sample.*Plans.*read.*\/items.*started Oct 6.*503.*Service busy.*sample-id.*Open in WIRE/s);
         assert.doesNotMatch(ready, /failed at 1:04/i);
         assert.match(result.guided.closingSentence, /Oct 6/);
