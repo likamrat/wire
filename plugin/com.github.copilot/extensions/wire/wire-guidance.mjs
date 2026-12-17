@@ -1609,12 +1609,16 @@ const guides = {
             : status.connected === false ? "WIRE is installed, but a connection to Copilot history isn't confirmed."
             : status.state === "collecting-on-interval" ? "WIRE is installed and checks for Work IQ calls in connected Copilot histories on schedule."
             : "WIRE is installed, but its collection state is unavailable.");
+        const share = (value, total) => Number.isSafeInteger(value) && value >= 0 && Number.isSafeInteger(total) && total > 0 && value <= total
+            ? `${pct(value, total)}% (${n(value)} of ${n(total)})` : null;
         const current = input.coverageAsked && input.bySource && input.origins?.length
             && `Current sources: ${input.origins.map(origin => {
                 const source = status.sources?.[origin];
                 // Discovery counts are today's inventory, never a breakdown of a saved check.
-                const chats = input.sourceReadAsked && source?.approved && source.state === "available" && !source.paused
-                    && Number.isSafeInteger(source.chats) && source.chats > 0 ? `, ${n(source.chats)} ${source.chats === 1 ? "chat" : "chats"} listed` : "";
+                const portion = share(source?.chats, result.savedChats);
+                const listed = input.sourceCounts && source?.approved && source.state === "available" && !source.paused
+                    && Number.isSafeInteger(source.chats) && source.chats >= 0;
+                const chats = !listed ? "" : portion ? `, ${portion} of today's saved chats` : `, ${n(source.chats)} chats listed`;
                 return `${SURFACES[origin]}: ${sourceState(source)}${chats}`;
             }).join("; ")}.`;
         const reading = setup ? [setup, error && failure?.code && plainFailure(failure),
@@ -1629,8 +1633,9 @@ const guides = {
         const exclusions = Object.entries(coverage?.excluded ?? {}).filter(([, count]) => Number.isInteger(count) && count > 0)
             .map(([reason, count]) => `${n(count)} ${reason.replaceAll("-", " ")}`).join(", ");
         const checked = check?.sourcesChecked, eligible = check?.eligibleSources;
+        const checkedShare = share(checked, eligible);
         const checkedChats = eligible === 0 ? "The saved check had no eligible chats."
-            : Number.isSafeInteger(checked) && Number.isSafeInteger(eligible) && eligible > 0 ? `WIRE checked ${pct(checked, eligible)}% (${n(checked)} of ${n(eligible)}) of eligible chats.` : null;
+            : checkedShare ? `WIRE checked ${checkedShare} of eligible chats.` : null;
         const sourceLimit = input.coverageAsked && (input.bySource || status.sources) && (current && Object.hasOwn(status, "lastCheck") && !check
             ? "There is no saved check to establish which sources were read."
             : "Source availability and combined chat counts don't establish which sources were read.");
@@ -1672,28 +1677,46 @@ const guides = {
                 + "Leave chat coverage out: the store-wide counts here aren't scoped to the period you're answering; that period's own result says when its chats weren't fully read.",
             suggestions: [],
         };
-        if (current && !setup && (input.sourceReadAsked || input.availabilityAsked)) {
+        const compareChats = input.coverageAsked && input.compareChatTotals;
+        if (!setup && (compareChats || current && (input.sourceReadAsked || input.availabilityAsked))) {
             const missing = Object.hasOwn(status, "lastCheck") && !check;
-            const opening = input.availabilityAsked ? current : input.sourceGap
+            const opening = compareChats ? `${input.proofAsked ? "No, the" : "The"} difference between the two totals doesn't tell you how many chats WIRE missed.`
+                : input.availabilityAsked ? current : input.sourceGap
                 ? `${input.proofAsked ? "No, availability" : "Availability"} alone can't identify which source had unread or partly read chats.`
                 : missing
                 ? `${input.proofAsked ? "No, there" : "There"} is no saved check to show which histories WIRE read.`
-                : `${input.proofAsked ? "No, the" : "The"} check doesn't show which histories WIRE read.`;
-            const savedLine = check && `Saved check${times.lastSavedCheck ? ` on ${times.lastSavedCheck}` : ""}: ` + [
-                checkedChats ?? "The number of chats checked isn't recorded.",
-                check.outcome === "partial" && "That check was partial.",
-                checkedChats && eligible > 0 && "The count combines histories.",
-            ].filter(Boolean).join(" ");
-            const latest = times.windowStart && times.windowEnd ? `Latest check window: ${times.windowStart} to ${times.windowEnd}.`
-                : times.lastChecked && times.lastChecked !== times.lastSavedCheck && `Latest check: ${times.lastChecked}.`;
-            const interpretation = input.availabilityAsked ? opening : [opening, savedLine, latest, current].filter(Boolean).join("\n\n");
-            const gap = input.sourceReadAsked && counted && ("historyGap" in status
-                ? `The current total of saved chats is separate. ${unread}` : `For the saved check only: ${unread}`);
+                : `${input.proofAsked ? "No, the" : "The"} ${checkedShare ? "combined chat count" : "check"} doesn't show which histories WIRE read.`;
+            const partial = [["limited", "only partly read"], ["unavailable", "unreadable"]].flatMap(([key, label]) => {
+                const value = coverage?.[key], portion = share(value, coverage?.eligible);
+                return value && portion ? [`${portion} ${value === 1 ? "was" : "were"} ${label}`] : [];
+            });
+            const latest = times.lastChecked && times.lastChecked !== times.lastSavedCheck && `WIRE last checked for activity on ${times.lastChecked}.`;
+            const savedLine = check ? `The counts come from the saved check${times.lastSavedCheck ? ` on ${times.lastSavedCheck}` : ""} (manual refresh). ` + [
+                checkedShare ? `WIRE checked ${checkedShare} of the chats that met its rules then.` : checkedChats ?? "The number of chats checked isn't recorded.",
+                check.outcome === "partial" && `Checking a chat doesn't mean reading it in full. The result was partial${partial.length ? `: ${partial.join("; ")}` : ""}.`,
+                input.exclusionsAsked && exclusions && `Excluded from that check: ${exclusions}.`,
+            ].filter(Boolean).join(" ") : compareChats && (missing ? "There is no saved check to compare." : "The saved check isn't available.");
+            const retained = check && input.origins?.every(origin => status.sources?.[origin]?.interactions > 0)
+                && `WIRE has activity from ${input.origins.length === 1 ? "this source" : "each of these sources"}, but not necessarily from that check.`;
+            const attempt = !failure?.nextCompletedAt && typeof status.error === "string" && status.error
+                && `Failed attempt${times.lastFailure ? ` on ${times.lastFailure}` : ""}${failure?.code ? ` (${failure.code})` : ""}: ${status.error}`;
+            const gap = (compareChats || input.sourceReadAsked) && status.historyGap && `**Current list:** ${unread}`;
+            const inventory = compareChats && !gap && (Number.isSafeInteger(result.savedChats)
+                ? `Current list: ${n(result.savedChats)} saved chats.` : "The current saved chat count isn't available.");
+            let interpretation = opening;
+            if (compareChats || input.sourceReadAsked && !input.sourceGap) {
+                const basis = compareChats && check && "Today's list can include a different set of chats.";
+                const sourcesNow = compareChats ? input.sourceCounts && current : [current, retained].filter(Boolean).join(" ");
+                interpretation = [[opening, basis].filter(Boolean).join(" "), [latest, savedLine].filter(Boolean).join(" "),
+                    attempt, inventory, sourcesNow].filter(Boolean).join("\n\n");
+            } else if (input.sourceGap) {
+                interpretation = [opening, gap && "WIRE reports gaps for all saved chats together, not by source.", input.sourceCounts && current].filter(Boolean).join(" ");
+            }
             return { opening, answerBlock: `${interpretation}\n${gap || link}`, mustContain: [opening, result.wireUrl].filter(Boolean),
                 noChart: true, reading: { interpretation, alternatives: [] }, readingRule: "The reading already starts with the answer. Give it once.",
                 ...(gap && { coverageLine: gap, coverage: "The saved check and the current saved chats are separate counts. Never infer which sources were read." }),
                 answer: `Post reading.interpretation as written, then ${gap ? "coverageLine with its link" : "the [Collection status](wireUrl) link"} once.`,
-                present: "Use closingSentence only for task_complete. Don't add schedule, settings, exclusions or unrelated failures. Current source counts are not counts read at the check." };
+                present: "Use closingSentence only for task_complete. Keep any failed attempt and its recorded error verbatim. Don't infer which chats changed or which histories were skipped. Current counts aren't counts read at the saved check." };
         }
         return {
             answerBlock, mustContain, ...((setup || current) && { opening: setup || current }),

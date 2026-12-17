@@ -6895,12 +6895,13 @@ test("setup and source questions distinguish an installed app from an actual his
         assert.match(sent.closingSentence, expected);
         assert.doesNotMatch(sent.closingSentence, /Windows|Copilot app/);
     }
-    const available = chats => ({ approved: true, state: "available", chats });
+    const available = chats => ({ approved: true, state: "available", chats, interactions: 1 });
     status = { ...live, lastCheckedAt: "2026-05-20T18:00:00Z", lastNewDataAt: "2026-05-19T18:00:00Z",
         checkedWindow: { since: "2026-04-20T18:00:00Z", until: "2026-05-20T18:00:00Z" },
         lastCheck: { completedAt: "2026-05-10T18:00:00Z", outcome: "partial", sourcesChecked: 6, eligibleSources: 6,
             coverage: { eligible: 6, limited: 1, unavailable: 0, excluded: { "unmapped-workspace-session": 9 } } },
-        lastFailure: { causeCodes: ["COLLECTION_SOURCE_CHANGED"], nextCompletedAt: "2026-05-18T18:00:00Z" },
+        lastFailure: { causeCodes: ["COLLECTION_SOURCE_CHANGED"], failedAt: "2026-05-17T18:00:00Z", nextCompletedAt: "2026-05-18T18:00:00Z" },
+        historyCoverage: { eligible: 10, limited: 3, unavailable: 0 },
         historyGap: "Of your 10 saved chats, 3 were only partly read, so some of their activity may be missing.",
         sources: { app: available(5), "cli-windows": available(3), "cli-wsl": available(2) } };
     for (const fields of [{}, { asked: ["coverage"] }]) {
@@ -6911,9 +6912,11 @@ test("setup and source questions distinguish an installed app from an actual his
         assert.ok(text.startsWith(sent.closingSentence));
         assert.ok(result.guided.answerBlock.startsWith(sent.opening));
         assert.equal(result.guided.answerBlock.split(sent.wireUrl).length, 2);
-        assert.match(text, /May 10.*100% \(6 of 6\).*eligible chats.*partial/is);
-        assert.match(text, /May 20/);
-        assert.match(text, /Copilot app.*5 chats.*Windows.*3 chats.*WSL.*2 chats/is);
+        assert.match(text, /last checked.*May 20.*saved check.*May 10.*100% \(6 of 6\).*partial.*16\.7% \(1 of 6\)/is);
+        assert.match(text, /checking a chat doesn't mean reading it in full/i);
+        assert.match(text, /Copilot app.*Windows.*WSL/is);
+        assert.match(text, /activity.*not.*that check/i);
+        assert.doesNotMatch(text, /chats listed|\bwindow\b|May 17|stopped the save/i);
         assert.match(sent.coverageLine, /10 saved chats.*3 were only partly read.*Collection status/);
         assert.doesNotMatch(text, /unmapped|on schedule|last found|earlier failure|last new|3 of 6|6 of 10|5 (were )?read/i);
         assert.ok(!sent.chartRequired);
@@ -6932,18 +6935,57 @@ test("setup and source questions distinguish an installed app from an actual his
         const canRead = (await read("Can WIRE read the Windows CLI history now?", fields)).sent;
         assert.match(canRead.opening, /^Current sources: .*Windows.*approved and available/);
         assert.doesNotMatch(canRead.opening, /WSL|Copilot app|^Yes/);
+        const split = (await read("Did the check read all histories? Include today's chat counts by source.", fields)).sent;
+        assert.match(split.reading.interpretation, /Copilot app.*50% \(5 of 10\).*Windows.*30% \(3 of 10\).*WSL.*20% \(2 of 10\)/is);
+        const exclusions = (await read("Which histories were read? Include the exclusions from that check.", fields)).sent;
+        assert.match(exclusions.reading.interpretation, /Excluded from that check: 9 /);
         for (const question of ["Can available sources tell me where the unread chats originated?",
             "Which source accounts for the missing chats? The app and terminal are available."]) {
             const gap = (await read(question, fields)).sent;
             assert.match(gap.opening, /availability.*(?:cannot|can't|doesn't).*source.*chats/i);
             assert.equal(gap.closingSentence, gap.opening);
             assert.ok(gap.reading.interpretation.startsWith(gap.opening));
-            assert.match(gap.reading.interpretation, /6 of 6.*eligible chats.*Copilot app.*Windows.*WSL/is);
+            assert.match(gap.reading.interpretation, /all.*together.*not by source/is);
+            assert.doesNotMatch(gap.reading.interpretation, /chats listed|6 of 6|May 10/);
             assert.match(gap.coverageLine, /10 saved chats.*3 were only partly read.*Collection status/);
             assert.doesNotMatch(gap.reading.interpretation, /3 of 6|6 of 10|3 unread.*Windows/);
         }
     }
     assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes\. Collecting on schedule/);
+    const stopped = "The chat index changed during the save. That save stopped; the next check starts from the saved data.";
+    status = { ...status, connected: false, error: stopped,
+        lastFailure: { code: "write_stopped", failedAt: "2026-05-21T18:00:00Z", retrying: true, causeCodes: ["COLLECTION_SOURCE_CHANGED"] },
+        lastCheck: { ...status.lastCheck, coverage: { ...status.lastCheck.coverage, unavailable: 2 } } };
+    for (const fields of [{}, { asked: ["coverage"] }]) {
+        const question = "Today's chat list is longer than the saved check. Does that difference measure missed chats?";
+        const { result, sent } = await read(question, fields);
+        const text = sent.reading.interpretation;
+        assert.match(text, /^No\b.*difference.*missed/i);
+        assert.equal(sent.closingSentence, sent.opening);
+        assert.ok(text.startsWith(sent.opening));
+        assert.match(text, /May 10.*6 of 6.*16\.7% \(1 of 6\).*33\.3% \(2 of 6\).*unreadable/is);
+        assert.match(text, /May 21.*write_stopped/is);
+        assert.ok(text.includes(stopped));
+        assert.match(sent.coverageLine, /10 saved chats.*3 were only partly read.*Collection status/);
+        assert.ok(result.guided.answerBlock.startsWith(sent.opening));
+        assert.equal(result.guided.answerBlock.split(sent.wireUrl).length, 2);
+        assert.doesNotMatch(text, /unmapped|archived|connection|which sources|4 chats|created since|on schedule|skipped/i);
+        assert.equal(sent.chart, undefined);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: question });
+        guard.toolResult(JSON.stringify(result.guided), "wire_collection_status");
+        guard.assistantMessage(result.guided.answerBlock);
+        assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Four chats were missed." } }).modifiedArgs.summary, sent.opening);
+    }
+    status = { ...status, connected: true, error: null, lastFailure: { ...status.lastFailure, nextCompletedAt: "2026-05-22T18:00:00Z" },
+        lastCheckedAt: "2026-05-22T18:00:00Z", historyGap: null };
+    const reconciled = (await read("Compare the eligible chat count at refresh with the number saved now.", { asked: ["coverage"] })).sent;
+    assert.match(reconciled.reading.interpretation, /difference.*missed.*May 22.*May 10.*10 saved chats/is);
+    assert.doesNotMatch(reconciled.reading.interpretation, /write_stopped|May 21|fully read|no gaps/);
+    status = { ...live, lastCheck: null };
+    const absent = (await read("Can I subtract the saved check total from today's chat total?", {})).sent;
+    assert.match(absent.reading.interpretation, /no saved check/i);
+    assert.doesNotMatch(absent.reading.interpretation, /0 saved chats|0 of 0|100%|undefined|null/);
 });
 
 test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {

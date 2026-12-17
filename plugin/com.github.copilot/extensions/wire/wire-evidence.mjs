@@ -307,12 +307,21 @@ function readWords(name, input, words, evidence) {
             || /\b(?:did|last|latest|saved)\b[^.?!]*\b(?:check|cover|collect|include|scan|skip)\b/i.test(words);
         const availability = canRead || /\b(?:available|unavailable|detect\w*|found|approved|paused|connected|see)\b/i.test(words);
         const sourceGap = bySource && /\b(?:unread\w*|missing chats?|gaps?|partly read|partially read)\b/i.test(words);
-        if (sourceGap || /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
+        const inventory = /\b(?:today|now|current\w*|listed|list|saved chats?)\b/i.test(words);
+        const sourceCounts = bySource && (!sourceGap || /\b(?:listed|saved|current)\s+chats?\b/i.test(words)) && (inventory || !read)
+            && /\b(?:chat (?:counts?|totals?)|how many (?:saved )?chats|chats (?:per|by) source)\b/i.test(words);
+        const compareChatTotals = inventory && /\bchats?\b/i.test(words) && /\b(?:check(?:ed)?|refresh|eligible)\b/i.test(words)
+            && /\b(?:counts?|totals?|numbers?|how many|miss\w*|subtract\w*|eligible)\b/i.test(words)
+            && /\b(?:differ\w*|compar\w*|subtract\w*|mismatch\w*)\b/i.test(words);
+        if (compareChatTotals || sourceGap || sourceCounts || /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
             || bySource && (input.asked?.includes("coverage") || read || availability || /\b(read\w*|check\w*|collect\w*|includ\w*|skip\w*)\b/i.test(words))) {
             const origins = [app && "app", (windows || cli && !wsl) && "cli-windows", (wsl || cli && !windows) && "cli-wsl"].filter(Boolean);
             const focus = sourceGap ? { sourceReadAsked: true, sourceGap: true, proofAsked: input.yesNo || /^\s*(?:can|could) (?:I|we)\b/i.test(words) }
-                : read ? { sourceReadAsked: true, proofAsked: proof } : availability && { availabilityAsked: true };
-            input = { ...input, coverageAsked: true, ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES), ...focus }) };
+                : read ? { sourceReadAsked: true, proofAsked: proof } : (availability || sourceCounts) && { availabilityAsked: true };
+            input = { ...input, coverageAsked: true,
+                ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES), ...(sourceCounts && { sourceCounts }), ...focus }),
+                ...(compareChatTotals && { compareChatTotals, proofAsked: /(?:^|[.?!]\s+)(?:can|could|does|do|is|are|would)\b[^.?!]*\b(?:miss\w*|subtract\w*)\b/i.test(words) }),
+                ...(/\bexclu\w*\b/i.test(words) && { exclusionsAsked: true }) };
         }
     }
     if (name === "wire_collection_status" && /\b(set ?up|install)\b/i.test(words ?? "")) input = { ...input, setupAsked: true };
@@ -3002,7 +3011,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async collectionStatus({ versionOnly } = {}) {
+        async collectionStatus({ versionOnly, sourceCounts, compareChatTotals } = {}) {
             return withSession(async session => {
                 const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");
                 const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources", "historyGap"];
@@ -3025,7 +3034,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const sourceLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at, versionOnly)).filter(Boolean);
                 // Work IQ's SDK version is the same for every source: not reported. Said once, after the sources.
                 const workIqLines = sourceLines.length ? [...sourceLines, `- Work IQ SDK: ${NO_SDK}`].join("\n") : "";
+                const savedChats = status.historyCoverage?.eligible;
                 return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, key === "sources" ? sources : status[key]]))), times,
+                    ...((sourceCounts || compareChatTotals) && Number.isSafeInteger(savedChats) && savedChats >= 0 && { savedChats }),
                     ...(workIqLines && { workIqLines }), wireUrl: `${session.origin}${views.collection()}` };
             });
         },
