@@ -4021,7 +4021,7 @@ test("later activity keeps the requested failure population and only offers case
         const [ready, data] = retry.textResultForLlm.split(DATA_MARK);
         const closing = data.split(CLOSING_MARK)[1];
         const [opening, chart] = ready.split("```chart");
-        assert.match(opening.split("\n").find(line => line.includes("tried again")), /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*completed/i);
+        assert.match(opening.split("\n").find(line => line.includes("later match")), /50% \(2 of 4 failed calls\).*25% \(1 of 4\).*completed/i);
         assert.match(opening, /first matching call.*100% \(1 of 1\).*unknown.*1 of 2/is);
         assert.match(closing, /50% \(2 of 4 failed calls\).*same tool and operation.*25% \(1 of 4\)/);
         assert.doesNotMatch(closing, /interaction|retry succeeded/);
@@ -4047,7 +4047,9 @@ test("later activity keeps the requested failure population and only offers case
         assert.equal(list.guided.saveOffer, undefined);
         const rank = async (words, options = {}) => {
             const input = calendarWeek("wire_eval_patterns", { days: 7, kind: "failed", ...options }, words, wire.evidence);
-            return resultData((await toolResult("wire_eval_patterns", input, () => wire.evidence.evalPatterns(input))).textResultForLlm);
+            const packet = await toolResult("wire_eval_patterns", input, () => wire.evidence.evalPatterns(input));
+            assert.ok(Buffer.byteLength(packet.textResultForLlm) <= 18000);
+            return resultData(packet.textResultForLlm);
         };
         const all = await rank("Rank the strongest cases.");
         const limited = await rank("Suggest only three cases. For each, was the operation tried again and did I follow up?");
@@ -4057,9 +4059,23 @@ test("later activity keeps the requested failure population and only offers case
         for (const options of [{}, { asked: [] }]) {
             const ranked = await rank(broadWords, options);
             assert.deepEqual(ranked.patterns.map(row => row.id), all.patterns.map(row => row.id));
+            assert.ok(!ranked.chartBlock && !ranked.askedAgainBlock, "the selected cases, not the entire problem pool, supply the chart");
             const detail = await rank(broadWords, { ...options, details: all.patterns.map(row => row.id) });
             assert.match(detail.opening, /By evidence strength/);
+            assert.equal(detail.chartRequired, true);
             assert.ok(detail.details.some(row => row.afterward.includes("50% (1 of 2)")));
+            const chart = JSON.parse(detail.chartBlock.split("\n")[1]);
+            assert.deepEqual([...new Set(chart.data.values.map(row => row.k))], detail.details.map(item => item.caseId));
+            assert.equal(chart.semantic_types.n, "Count");
+            assert.match(chart.chart_spec.subtitle, /new request.*not/i);
+            const counts = item => chart.data.values.filter(row => row.k === item.caseId).map(row => row.n);
+            const laterOnly = detail.details.find(item => item.tool === "workiq-retrieve");
+            assert.deepEqual(counts(laterOnly), [0, 1, 0], "the same-request message preceded this failure; the next request is separate");
+            assert.match(laterOnly.afterward, /no later message.*same request.*next request.*both.*0 of 1/i);
+            const notBoth = detail.details.find(item => item.interactions === 2);
+            assert.deepEqual(counts(notBoth), [1, 0, 0]);
+            assert.match(notBoth.afterward, /both.*0 of 2/i);
+            assert.doesNotMatch(detail.chartBlock, /quarterly planning|http:|by kind/);
         }
         for (const options of [{}, { asked: ["followUp"] }]) {
             const filtered = await rank("Rank only cases where I wrote again in the same request.", options);
@@ -4104,7 +4120,7 @@ test("later activity keeps the requested failure population and only offers case
             for (const [label, value] of rows) assert.ok(ready.split("```chart")[0].includes(`${label}: ${value}% (${value === 50 ? 4 : 1} of 8 calls)`));
         }
         const actualRetry = await records("How often were failed calls tried again?", { asked: ["rates"] });
-        assert.match(actualRetry.textResultForLlm.split(DATA_MARK)[0], /50% \(2 of 4 failed calls\).*tried again/);
+        assert.match(actualRetry.textResultForLlm.split(DATA_MARK)[0], /50% \(2 of 4 failed calls\).*later match/);
         assert.match(actualRetry.guided.wireLink, /result=failure/);
         for (const question of ["Which reads returned empty results or had missing results?", "List calls with no recorded result or an empty response.", "Which calls produced empty or missing results?"]) {
             const selected = await records(question);
@@ -5582,6 +5598,17 @@ test("later human activity survives ambiguous ordering without guessing the imme
     assert.match(known.afterProblems.nextRequestSoon, /^100% \(2 of 2/);
     assert.match(known.after, /in 100% \(2 of 2\)/);
     assert.doesNotMatch(known.after, /at least|can't tell/i);
+    const done = { ...calls[0], interactionId: later.scenarioId, toolCallId: "later-op", startedAt: "2026-04-11T02:16:00Z", outcome: "success" };
+    const selected = scenarios => {
+        const analysis = evalAnalysis({ snapshot: { scenarios }, calls: [calls[0], done], hidden: new Set(), timeZone: "UTC", locale: "en-US" });
+        return evalSummary(analysis, { details: ["P1"], caseAftermath: true }).details[0];
+    };
+    const separate = selected([first, later]);
+    assert.deepEqual([separate.followedUp, separate.laterCompleted, separate.both], [0, 1, 0]);
+    assert.match(separate.afterward, /no.*same request.*next request.*later call.*completed.*both.*0 of 1/i);
+    const within = { requestRelation: "same-request", sourceTimestamp: "2026-04-11T02:11:00Z", authorship: { actor: "user" } };
+    assert.equal(selected([{ ...first, followUpPrompts: [within] }, later]).both, 1);
+    assert.equal(selected([{ ...first, followUpPrompts: [{ ...within, authorship: { actor: "agent" } }] }, later]).both, 0);
 });
 
 test("answers say each fact once: requests asked again name their own words and share their common facts once; links name their dates; nothing failed is one line", async t => {

@@ -40,7 +40,7 @@ Count the unit the user asked about. A request with several failed calls is one 
 
 Keep the period and filters when the user asks for cases from those results. Change them only when asked. `classes` counts only the selected kinds. A zero outside that filter tells you nothing about other kinds. Distinguish an empty read from a missing result, including when both counts are zero. Keep the dates and any other reading in the opening.
 
-For a shortlist with what happened afterward, keep all candidates. Use `asked: []` in both the initial and details reads, then use each case's `afterward`. Do not use `followUp` or `retry` merely to explain a case.
+For a shortlist with what happened afterward, keep all candidates. Use `asked: []` in both the initial and details reads, then use each case's `afterward` and the selected cases' chart. A new request is not a follow-up within the original request. Say both happened only when the same interaction has a confirmed human follow-up and a later matching completion. Do not use `followUp` or `retry` merely to explain a case.
 
 When the person restricts the cases to follow-ups, use `asked: ["followUp"]`. Only confirmed human messages in the same request after the problem count. A whole pattern qualifies only if every request in it meets that condition. When none qualify, give the matching evidence and stop: no unrelated cases, JSON or save offer.
 

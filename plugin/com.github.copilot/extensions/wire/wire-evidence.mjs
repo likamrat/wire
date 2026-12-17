@@ -201,9 +201,9 @@ function readWords(name, input, words, evidence) {
         const ranking = /\b(?:rank\w*|strongest|shortlist|top|suggest\w*|recommend\w*|prioriti[sz]\w*)\b/i.test(words) && /\b(?:cases?|patterns?|scenarios?)\b/i.test(words);
         const describe = /\b(?:for each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
         const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
-        if (ranking && describe && !restrict && !input.repeatTimes && !input.asked) {
+        if (ranking && describe && !restrict && !input.repeatTimes && !input.asked?.length) {
             const { retryAsked: _retry, ...rest } = input;
-            input = rest;
+            input = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words) ? { ...rest, caseAftermath: true } : rest;
         } else if (/\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words)) input = { ...input, followUpAsked: true };
     }
     if (name === "wire_eval_patterns" && words && !input.kind) {
@@ -2368,13 +2368,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, repeatTimes, retryAsked, retrySummary, incidentAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked } = {}) {
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, repeatTimes, retryAsked, retrySummary, incidentAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked, caseAftermath } = {}) {
             if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
                 opening: "Should I count each failed call, or each request with at least one failed call?" };
             const { snapshot, analysis, period } = await evalRead({ days, from, to });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
-                followUpAsked, qualityAsked, origin: snapshot.origin, rows }));
+                followUpAsked, qualityAsked, caseAftermath, origin: snapshot.origin, rows }));
             // Empty reads are successful calls. A view limited to problem outcomes would exclude the very records being counted.
             const failures = kind === "failed" || summary.afterFailedCalls;
             const wireView = views.analyze(failures ? { ...scope, outcomes: ["failure"] } : scope);

@@ -921,7 +921,7 @@ test("each failed call has its own next outcome within the visible period, even 
     const request = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Which failures did I follow up on?"));
     assert.equal(request.afterProblems.sameCallCompletedLater, "100% (1 of 1 interaction)");
     const repeated = await read([done, second, first]);
-    assert.match(repeated.opening.split("\n")[0], /tried again.*100% \(2 of 2\).*completed/i);
+    assert.match(repeated.opening.split("\n")[0], /later match.*100% \(2 of 2\).*completed/i);
     assert.match(repeated.opening, /100% \(2 of 2 failed calls\).*100% \(2 of 2\).*first matching call.*50% \(1 of 2\).*known/is);
     assert.match(repeated.closingSentence, /100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2\)/i);
     assert.deepEqual(chart(repeated).data.values.map(item => item.n), [100, 100]);
@@ -982,7 +982,8 @@ test("each failed call has its own next outcome within the visible period, even 
         const follow = await read(incomplete, calendarWeek("wire_eval_patterns", { days: 30, asked: withRetry ? ["followUp", "retry"] : ["followUp"] }, words));
         assert.match(follow.repeatLimit, /missing the operation name/);
         const plot = chart(follow);
-        assert.deepEqual(plot.data.values.map(item => item.n), [0, 0, 50, 50]);
+        assert.deepEqual(plot.data.values.map(item => item.n), [0, 50, 50]);
+        assert.doesNotMatch(follow.chartBlock, /next request/i, "without prompt timestamps the next-request share is unknown, not zero");
         assert.equal(plot.chart_spec.subtitle.includes(follow.repeatLimit), withRetry);
         assert.equal(follow.opening.includes(follow.repeatLimit), !withRetry);
         assert.match(follow.opening, /^You wrote again in 0% \(0 of 2 interactions\)/);
@@ -1040,8 +1041,12 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     assert.match(summary, /underlying failed calls.*http:\/\/wire\.invalid\/analyze\?from=2026-12-09&to=2026-12-15&tool=workiq-fetch&result=failure/);
     assert.doesNotMatch(full, /RegistryBusy|conveyor inventory|Equipment checks|Work IQ request ID|00000000-0000|Recorded:|read details for the selected/);
     assert.deepEqual(JSON.parse(summary.split("```chart\n")[1].split("\n```")[0]).data.values.map(row => row.n), [66.7, 66.7]);
+    assert.match(summary, /had a later match.*same tool and operation/i);
+    assert.doesNotMatch(summary, /were tried again|successful retr/i);
+    assert.match(full.slice(full.lastIndexOf(DATA_MARK)), /first later match completed in 50% \(1 of 2\).*known first outcome/i);
+    assert.equal(resultData(full).afterFailedCalls.each, undefined, "a frequency answer isn't an incident list");
     // Several failed calls and no request for their records: the short answer, whatever the words point at.
-    assert.match((await read("Was this failed call tried again?")).split(DATA_MARK)[0], /were tried again.*underlying failed calls/s);
+    assert.match((await read("Was this failed call tried again?")).split(DATA_MARK)[0], /had a later match.*underlying failed calls/s);
     for (const words of [`${ask} Include the error codes and request IDs.`, "Which failed calls were repeated?", "List the failures that were retried.", "Show me each retried failure with its error."]) {
         const ready = (await read(words)).split(DATA_MARK)[0];
         assert.match(ready, /workiq-fetch.*\/register.*HTTP 503/s);
@@ -1112,8 +1117,8 @@ test("a past period's failed call repeated after the period ends counts as tried
     const rate = await ask("How often were failed calls repeated?");
     assert.deepEqual([rate.data.afterFailedCalls.failed, rate.data.afterFailedCalls.repeated, rate.data.afterFailedCalls.afterPeriod, rate.data.afterFailedCalls.completed], [1, 1, 1, 1],
         "the period keeps its one failed call; the later read only shows it was tried again");
-    assert.match(rate.ready, /After the period:\*\* 100% \(1 of 1\) of the repeated calls were first tried again after it, read through Dec 16\./);
-    assert.match(rate.ready, /tried again, meaning a later call to the same tool and operation in that chat, in the period or after it through Dec 16/);
+    assert.match(rate.ready, /After the period:\*\* 100% \(1 of 1\) of the matched calls had their first match after it, read through Dec 16\./);
+    assert.match(rate.ready, /had a later match for the same tool and operation in that chat, in the period or after it through Dec 16/);
     const subtitle = JSON.parse(rate.ready.split("```chart\n")[1].split("\n```")[0]).chart_spec.subtitle;
     assert.match(subtitle, /same chat and period or after it through Dec 16, same tool and operation/);
     // The skill that guides these answers says the same span, never only "the chat and period".
@@ -1168,8 +1173,8 @@ test("asked when a past period's failed calls were tried again, each one gives i
         "When a Work IQ call failed last week, how often was the same call tried again, and did it work the second time?",
         "When is a failed call usually tried again?", "How often were failed calls tried again last week?"]) {
         const { ready, data } = await ask(words, { ...period, kind: "failed" });
-        assert.match(ready, /50% \(1 of 2 failed calls\) were tried again/, words);
-        assert.match(ready, /After the period:\*\* 100% \(1 of 1\) of the repeated calls were first tried again after it, read through Dec 16\./, words);
+        assert.match(ready, /50% \(1 of 2 failed calls\) had a later match/, words);
+        assert.match(ready, /After the period:\*\* 100% \(1 of 1\) of the matched calls had their first match after it, read through Dec 16\./, words);
         assert.doesNotMatch(ready, /Each failed call:|failed Dec 9|Dec 15, 9:30/, words);
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
     }
@@ -1179,7 +1184,7 @@ test("asked when a past period's failed calls were tried again, each one gives i
         "Did my failed Work IQ calls last week get tried again, and if so, when?", "How long after each failure was the same call tried again?",
         "When were my failed calls tried again last week?", "What time was the failed fetch tried again?", "On which days were failed calls repeated?"]) {
         const { ready, data } = await ask(words, { ...period, repeatTimes: true });
-        assert.match(ready, /50% \(1 of 2 failed calls\) were tried again[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
+        assert.match(ready, /50% \(1 of 2 failed calls\) had a later match[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
         assert.match(ready, /\n- workiq-fetch \/plans, started Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h between starts\), after the period asked about; the first repeat completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
         assert.match(ready, /\n- workiq-fetch \/plans, started Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*First matching call/, `${words}: a later call in chat C isn't chat B's repeat`);
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
@@ -1441,7 +1446,7 @@ test("one failed call reads as that call, and a question about when keeps the sh
     }
     rows = [call(0, "workiq-fetch", "failure", "00"), call(1, "workiq-fetch", "failure", "02"), call(2, "workiq-fetch", "success", "05")];
     const times = (await ready("wire_eval_patterns", "How long after each failure was the same call tried again?", { repeatTimes: true })).split(DATA_MARK)[0];
-    assert.match(times, /were tried again.*\*\*Each failed call:\*\*.*started Dec 11, 2:00:00 AM/s);
+    assert.match(times, /had a later match.*\*\*Each failed call:\*\*.*started Dec 11, 2:00:00 AM/s);
     assert.doesNotMatch(times, /PlanBusy|The plan store is busy|Work IQ request ID/, "times, not a failure log");
 });
 

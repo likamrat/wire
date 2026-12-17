@@ -443,6 +443,11 @@ export function forAgent(tool, full, input = {}) {
             linkReply: answerBlock, hidden, unreadChats, updateNote };
     }
     // Discovery isn't a finished answer. Keep space for the ranked choices; the selected details carry the case format.
+    if (tool === "wire_eval_patterns" && input.caseAftermath && guided?.details) {
+        // The chart belongs beside the selected cases, not in a standalone chart-only reply.
+        const { reply: _reply, ...selected } = guided;
+        return selected;
+    }
     if (tool === "wire_eval_patterns" && guided?.evalAnswer) {
         if (input.outcomeRates && guided.answerBlock) {
             const { period, filters, calls, classes, byKind, answerBlock, chartBlock, chartRequired, hidden, wireView, wireLink, unreadChats, closingSentence, updateNote } = guided;
@@ -458,6 +463,8 @@ export function forAgent(tool, full, input = {}) {
                 present: "Give only this frequency finding, with each failed call's repeat line when it lists them, its limits, supplied chart and evidence link. Don't add a diagnosis or suggest cases." };
         }
         const { reply: _reply, problemLine: _line, ...summary } = guided;
+        if (input.caseAftermath && summary.patterns?.length)
+            return { ...summary, present: "Read details for the selected cases in rank order. Use their aftermath and chart, not totals across all problems." };
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
             present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
         if (input.followUpAsked && summary.repeatLimit && summary.chartBlock?.includes(summary.repeatLimit))
@@ -823,7 +830,7 @@ function repeatLines({ each, eachMore }) {
     return ["**Each failed call:**", ...lines, ...(eachMore ? [`- ${eachMore} more failed call${eachMore === 1 ? "" : "s"}: ask about one tool or day to list them.`] : [])].join("\n");
 }
 
-function failedCallReading(counts, scope, compact) {
+function failedCallReading(counts, scope) {
     const { failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed } = counts;
     const share = (n, of = failed, unit = "") => `${pct(n, of)}% (${n} of ${of}${unit})`;
     const known = firstCompleted + firstFailed;
@@ -834,7 +841,7 @@ function failedCallReading(counts, scope, compact) {
     }
     const match = `${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")}`;
     const done = `${completionUnknown ? "at least " : ""}${share(completed)}`;
-    const lead = `${scope}: ${match} ${failed === 1 && !matchUnknown ? "was" : "were"} tried again, meaning a later call to the same tool and operation in that chat${counts.readThrough ? `, in the period or after it through ${label(counts.readThrough)}` : ""}`;
+    const lead = `${scope}: ${match} had a later match for the same tool and operation in that chat${counts.readThrough ? `, in the period or after it through ${label(counts.readThrough)}` : ""}`;
     const eventual = completionUnknown && !completed ? "no later completion was confirmed" : `for ${done} a later match completed`;
     const first = known ? `the first later match completed in ${share(firstCompleted, known)} of the matches with a known first outcome`
         : repeated ? "the first later match's outcome is unknown" : null;
@@ -843,11 +850,11 @@ function failedCallReading(counts, scope, compact) {
     const detail = [
         [known && `- **First matching call:** ${share(firstCompleted, known)} completed among those with a known outcome.`,
             // "Tried again" reaches past a past period: say how many first repeats came after it, and through when WIRE read.
-            counts.afterPeriod && `- **After the period:** ${share(counts.afterPeriod, repeated)} of the repeated calls were first tried again after it${counts.readThrough ? `, read through ${label(counts.readThrough)}` : ""}.`].filter(Boolean).join("\n"),
+            counts.afterPeriod && `- **After the period:** ${share(counts.afterPeriod, repeated)} of the matched calls had their first match after it${counts.readThrough ? `, read through ${label(counts.readThrough)}` : ""}.`].filter(Boolean).join("\n"),
         gaps.length && `**Unknown:** ${gaps.join("; ")}.`,
         repeated && "A repeat isn't necessarily the next thing that happened, or deliberate. Completion doesn't prove the requested item succeeded.",
     ].filter(Boolean).join("\n\n");
-    return { finding: [lead, eventual, !compact && first].filter(Boolean).join("; ") + ".", detail, opening: `${lead}; ${eventual}.\n\n${detail}` };
+    return { finding: [lead, eventual, first].filter(Boolean).join("; ") + ".", detail, opening: `${lead}; ${eventual}.\n\n${detail}` };
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
@@ -1705,7 +1712,14 @@ const guides = {
         if (result.details) {
             const finding = result.rankedCases && result.problemLine && !input.followUpAsked && !input.retryAsked && !input.qualityAsked
                 && `${chartRange(result)}, ${timeZoneName(period.timeZone)}: ${result.problemLine}`;
+            const outcomes = input.caseAftermath && result.details.length && result.details.flatMap(item => [
+                { k: item.caseId, series: "You wrote again in the same request", n: item.followedUp },
+                { k: item.caseId, series: "A later matching call completed", n: item.laterCompleted },
+                { k: item.caseId, series: "Both for the same original request", n: item.both },
+            ]);
             return { ...(finding && { finding, opening: `${finding} By evidence strength: ${result.rankedCases}.` }),
+                ...(outcomes && outcomes.every(row => Number.isSafeInteger(row.n)) && { chartBlock: groupedBlock(outcomes, "Count", "Interactions", "Confirmed activity",
+                    "Confirmed outcomes for each selected case", `A new request is not a follow-up within the original request. Later calls can be elsewhere in that chat. Counts overlap. ${chartRange(result)}, ${timeZoneName(period.timeZone)}`, "Case") }),
                 present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
         }
         if (input.outcomeRates && result.calls && result.classes) {
@@ -1744,7 +1758,7 @@ const guides = {
         const after = { ...result.afterProblems, ...result.confirmedAfter };
         if (result.afterFailedCalls) {
             const scope = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}`;
-            const { finding, detail, opening } = failedCallReading(result.afterFailedCalls, scope, result.retrySummary);
+            const { finding, detail, opening } = failedCallReading(result.afterFailedCalls, scope);
             // Asked when it was tried again: each failed call's own repeat time and outcome, right after the finding and before its
             // uncertainty. A how-often or whether question keeps the short finding.
             const each = input.repeatTimes === true && repeatLines(result.afterFailedCalls);
@@ -2574,6 +2588,7 @@ function askedDimension(tool, input, result) {
     };
     const of = (n, whole) => `${pct(n, whole)}% (${n} of ${whole})`;
     if (tool === "wire_eval_patterns") {
+        if (input.caseAftermath) return null;
         if (input.followUpAsked && !result.details && result.overall) return afterBlock(input, result);
         if (!input.retryAsked || result.details || !result.overall) return undefined;
         if (result.afterFailedCalls) {
