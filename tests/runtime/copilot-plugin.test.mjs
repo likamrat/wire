@@ -5898,6 +5898,103 @@ test("a comparison's first line names the other reading for every period kind: c
     assert.match(read(`${Number(today.slice(0, 4)) - 1}-01-01`, sh(year, -1), year, today).interpretation, /^This year so far .*; the other reading is the last 365 days /);
     assert.deepEqual(read("2026-10-01", "2026-10-31", "2026-11-01", "2026-11-30").alternatives, [], "dates the user named have no other reading");
 });
+test("saved-result counts compare measured and missing file sizes, not tools or text left in chat", async () => {
+    const { summarizeCopilotFacts } = await import("../../web/copilot-facts.mjs");
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult, ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const period = { from: "2026-02-03", to: "2026-02-11", timeZone: "UTC" };
+    const facts = bytes => summarizeCopilotFacts(bytes.map((originalBytes, index) => ({
+        toolCallId: `c${index}`, sourceSessionId: "session", scenarioId: "card", tool: index ? "list" : "read", outcome: "success",
+        copilotFacts: { kept: true, recorded: true, savedToFile: originalBytes !== false, originalBytes,
+            largeResultLimitBytes: 30000, inChatBytes: 0, contextTokens: 7, contextTokenLimit: 10 },
+    })));
+    const answer = async (copilotFacts, asked, words = "How many saved results had a measured file size?") => {
+        const input = calendarWeek("wire_query", { ...period, asked }, words);
+        const result = await toolResult("wire_query", input, () => ({ period, copilotFacts, wireUrl: "http://wire.invalid/analyze?from=2026-02-03&to=2026-02-11" }));
+        assert.equal(result.resultType, "success");
+        assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
+        const ready = result.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+        return { ready, close: result.guided.closingSentence, chart: ready.includes("```chart") ? JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]) : null };
+    };
+    for (const asked of [undefined, ["file"]]) {
+        const mixed = await answer(facts([0, 64000, null, false]), asked);
+        assert.match(mixed.ready.split("\n")[0], /66\.7% \(2 of 3\).*saved results/i);
+        assert.match(mixed.close, /Feb 3 to Feb 11.*66\.7% \(2 of 3\)/);
+        assert.deepEqual(mixed.chart.data.values, [{ k: "Size recorded", n: 2 }, { k: "Size not recorded", n: 1 }]);
+        assert.doesNotMatch(mixed.ready, /by tool|chat was|puts results over|Examples of calls/i);
+        const full = await answer(facts([1200, 6000]), asked);
+        assert.match(full.ready, /100% \(2 of 2\)/);
+        assert.deepEqual(full.chart.data.values.map(row => row.n), [2, 0]);
+        const none = await answer(facts([null, null]), asked);
+        assert.deepEqual(none.chart.data.values.map(row => row.n), [0, 2]);
+        const missing = facts([null]);
+        delete missing.savedToFile.sizes;
+        assert.equal((await answer(missing, asked)).chart, null);
+        const empty = await answer(facts([false]), asked);
+        assert.equal(empty.chart, null);
+        assert.doesNotMatch(empty.ready, /0 of 0|100% \(0/);
+    }
+    const wider = await answer(facts([64000, null]), ["file", "context"], "How many saved results have measured file sizes, what text was left in chat, and how full was it?");
+    assert.match(wider.ready, /50% \(1 of 2\).*median 0 bytes.*How full the chat was/is);
+    const sizes = facts([0, 700, 2048, null]);
+    sizes.savedToFile.inChat = { median: "61 bytes", largest: "802 bytes", withSize: { count: 3, of: 4 } };
+    for (const asked of [undefined, ["file"]]) {
+        for (const [words, expected] of [
+            ["How many bytes were the saved results?", /median 700 bytes.*largest 2 KB/i],
+            ["How many bytes of the saved results stayed in the conversation?", /median 61 bytes.*largest 802 bytes/i],
+            ["For saved results, how many bytes remained in chat?", /median 61 bytes/i],
+        ]) {
+            const measured = await answer(sizes, asked, words);
+            assert.match(measured.ready.split("\n")[0], expected);
+            assert.match(measured.close, expected);
+            assert.doesNotMatch(measured.ready, /counts differ|by tool|puts results over|How full the chat was/);
+        }
+        const both = await answer(sizes, asked, "What were the largest saved results and median bytes left in chat?");
+        assert.match(both.ready, /largest 2 KB.*median 61 bytes/is);
+        for (const words of ["How many bytes were in the saved files and how many stayed in chat?",
+            "How many bytes stayed in the conversation versus in the files?",
+            "Compare file and chat sizes for saved results.", "How many bytes were in chat and how many were in saved files?"]) {
+            const paired = await answer(sizes, asked, words);
+            assert.match(paired.ready, /median 700 bytes/i, words);
+            assert.match(paired.ready, /median 61 bytes/i, words);
+            assert.doesNotMatch(paired.ready, /counts differ|by tool|puts results over/i);
+        }
+        assert.doesNotMatch((await answer(sizes, asked, "For saved results, how many bytes remained in chat?")).ready, /median 700 bytes/);
+        assert.doesNotMatch((await answer(sizes, asked, "How many bytes were in the saved files?")).ready, /median 61 bytes/);
+        const tools = await answer(sizes, asked, "Which tools saved results to files?");
+        assert.equal(tools.chart.field_display_names.k, "Tool");
+        const zero = await answer(facts([0]), asked, "How many bytes were the saved results?");
+        assert.match(zero.close, /median 0 bytes/i);
+        for (const words of ["With no text in chat, can I tell how big the saved result was?",
+            "Is the original size of a saved result available when the conversation has zero bytes?"]) {
+            const known = await answer(facts([49152]), asked, words);
+            const unknown = await answer(facts([null]), asked, words);
+            assert.match(known.ready.split("\n")[0], /48 KB/);
+            assert.match(known.close, /48 KB/);
+            assert.match(unknown.ready.split("\n")[0], /file size.*unavailable/i);
+            assert.match(unknown.close, /file size.*unavailable/i);
+            for (const response of [known, unknown]) {
+                assert.match(response.ready, /chat.*0 bytes/is);
+                assert.match(response.ready, /chat.*doesn't (?:tell|determine|establish).*file size/i);
+            }
+        }
+        const separate = facts([49152, null]);
+        separate.savedToFile.inChat.withSize = { count: 1, of: 2 };
+        const unpaired = await answer(separate, asked, "How large was the saved result when the text in chat was empty?");
+        assert.match(unpaired.ready, /48 KB.*0 bytes.*(?:can't|don't).*same result/is);
+        assert.doesNotMatch(unpaired.ready, /0 bytes.*(?:means|implies) 48 KB/i);
+    }
+    const all = ["file", "context", "experiment"];
+    const words = "How many saved results have measured sizes? How many bytes stayed in the conversation? Include context fullness and experiment signals.";
+    const mixed = await answer(sizes, all, words);
+    assert.match(mixed.ready, /75% \(3 of 4\).*median 61 bytes.*How full the chat was.*experiment signal/is);
+    assert.match(mixed.close, /75% \(3 of 4\)/);
+    const legacy = await answer({ ...sizes, savedToFile: undefined }, all, words);
+    assert.match(legacy.ready, /can't verify.*How full the chat was.*experiment signal/is);
+    assert.doesNotMatch(legacy.ready, /undefined|NaN|0 of 0|median 61 bytes/);
+    assert.equal(legacy.chart.data.values.length, 4);
+});
+
 test("a question about Copilot's own record of a period's calls (saved to a file, effort) is answered from WIRE's reading of those facts, not-kept and not-recorded said apart", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
@@ -7331,6 +7428,24 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const packet = await toolResult("wire_query", { days: 7, copilotAsked: ["experiment"] }, () => ({ period, copilotFacts }));
     assert.doesNotMatch(packet.textResultForLlm, /as part of an experiment/, "a legacy aggregate explanation cannot contradict the answer");
+    for (const asked of [undefined, ["experiment"]]) {
+        const input = calendarWeek("wire_query", { days: 7, asked }, "Which experiment signals are missing?", {});
+        const read = async facts => {
+            const result = await toolResult("wire_query", input, () => ({ period, copilotFacts: facts, wireUrl: "http://wire.invalid/analyze?from=2026-11-27&to=2026-12-03" }));
+            assert.ok(Buffer.byteLength(result.textResultForLlm) <= 18000);
+            assert.ok(result.guided.chartRequired);
+            assert.ok(result.textResultForLlm.includes(result.guided.chartBlock));
+            assert.match(result.textResultForLlm, /doesn't prove participation.*doesn't rule/i);
+            return JSON.parse(result.guided.chartBlock.split("\n")[1]);
+        };
+        const chart = await read(copilotFacts);
+        assert.deepEqual(chart.data.values.map(row => [row.k, row.n]), [["Signal present", 2], ["Off or not reported", 5], ["No signal recorded", 1], ["Details not kept", 2]]);
+        assert.equal(chart.semantic_types.n, "Count");
+        assert.match(chart.chart_spec.subtitle, /8.*kept.*Nov 27 to Dec 3.*UTC/i);
+        const all = await read({ ...copilotFacts, calls: 8, notKept: share(0, 8), kept: share(8, 8),
+            experimentSignal: { on: share(8, 8), offOrNotReported: share(0, 8), notAvailable: share(0, 8) } });
+        assert.deepEqual(all.data.values.map(row => row.n), [8, 0, 0, 0]);
+    }
     assert.doesNotMatch(answer, /recorded none of them/, "calls with only the signal aren't said to have no Copilot details");
     const mixed = guide("wire_query", { days: 7, copilotAsked: ["file", "experiment"] }, { period,
         copilotFacts: { ...copilotFacts, savedToFile: share(0, 8) } });

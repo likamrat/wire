@@ -258,6 +258,20 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
         const asked = Object.entries(COPILOT_WORDS).filter(([, pattern]) => pattern.test(words ?? "")).map(([topic]) => topic);
+        if (/\b(?:files?|saved results?)\b/i.test(words) && /\b(?:sizes?|bytes?|largest|smallest|how large|how big)\b/i.test(words)) {
+            if (!asked.includes("file")) asked.push("file");
+            // File size, chat residue and coverage are independent. A shared byte unit can qualify both locations.
+            const clauses = words.split(/[.?!;]|\b(?:and|versus|vs|compared with)\b/i);
+            const coverage = part => /\bsizes?\b/i.test(part) && /\b(?:measur\w*|recorded|known|missing|coverage|unmeasured|every|all|how many (?:saved )?(?:results?|files?)|number of|count of)\b/i.test(part);
+            const sizeCoverageAsked = clauses.some(coverage);
+            const amounts = clauses.filter(part => !coverage(part) || /\b(?:bytes?|text|median|largest|smallest|average|how large|how big)\b/i.test(part));
+            const chatSizeAsked = amounts.some(part => /\b(?:chat|conversation)\b/i.test(part));
+            const fileSizeAsked = amounts.some(part => /\bfiles?\b|\b(?:original|full|saved result) (?:sizes?|bytes?)\b/i.test(part)
+                || /\bsaved results?\b/i.test(part) && /\b(?:sizes?|how large|how big|largest|smallest)\b/i.test(part))
+                || !sizeCoverageAsked && !chatSizeAsked;
+            input = { ...input, sizeCoverageAsked, chatSizeAsked, fileSizeAsked,
+                fileDetailsAsked: /\b(?:by tool|which tools?|examples?)\b/i.test(words) };
+        }
         // A yes-or-no question gets its yes or no first, from the same figures.
         // Settings that change rarely (Copilot's limits, version, effort) asked with no period: the last 30 days, not whatever short window
         // was picked, so the answer rests on enough calls; the reading line names the period.

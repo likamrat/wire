@@ -260,6 +260,23 @@ test("a period's saved results keep the file's size apart from the text those ca
     const facts = summarizeCopilotFacts([row(1, saved), row(2, callFactsReading({ copilotFacts: recordedCallFacts(spilled) })), row(3, callFactsReading({ returnedTextBytes: 4000, copilotFacts: recordedCallFacts(failed) }))]).savedToFile;
     assert.deepEqual([facts.sizes.largest, facts.inChat.median, facts.inChat.largest, facts.inChat.withSize.text], ["102 KB", "512 bytes", "512 bytes", "50% (1)"]);
     assert.equal(summarizeCopilotFacts([row(2, callFactsReading({ copilotFacts: recordedCallFacts(spilled) }))]).savedToFile.inChat, null, "unmeasured is not zero");
+    const readings = [0, 1, 719, 1024, null].map(originalBytes => callFactsReading({ copilotFacts: {
+        ...recordedCallFacts(spilled), savedToFile: { originalBytes } } }));
+    for (const [i, size] of ["0 bytes", "1 byte", "719 bytes", "1 KB"].entries()) {
+        assert.ok(readings[i].plain.file.includes(`(${size})`));
+        assert.ok(readings[i].plain.largeResult.includes(`(${size})`));
+        assert.doesNotMatch(readings[i].plain.largeResult, /large|instead of/i);
+        assert.match(readings[i].plain.whyFile, /20 KB.*doesn't say why/i);
+    }
+    assert.doesNotMatch(readings[4].plain.file, /bytes|KB/);
+    assert.doesNotMatch(readings[4].plain.largeResult, /large|instead of|bytes|KB/i);
+    assert.match(readings[4].plain.largeResult, /saved.*file/i);
+    const above = callFactsReading({ returnedTextBytes: 91, copilotFacts: recordedCallFacts(spilled) });
+    assert.match(above.plain.largeResult, /Large \(102 KB\).*full result.*file/);
+    assert.doesNotMatch(above.plain.largeResult, /instead of/);
+    assert.equal(above.inChatBytes, 91);
+    const { sizes } = summarizeCopilotFacts(readings.map((reading, i) => row(i, reading))).savedToFile;
+    assert.deepEqual([sizes.smallest, sizes.median, sizes.largest, sizes.withSize.count, sizes.withSize.of], ["0 bytes", "1 byte", "1 KB", 4, 5]);
 });
 
 test("a completion larger than one page gives its facts on first collection only", async t => {

@@ -689,34 +689,65 @@ function copilotAnswer(input, result) {
             + (f.notKept.count ? `; it read ${f.notKept.text} before it kept these details` : "")
             + (f.notRecorded.count ? `; Copilot recorded none of them for ${f.notRecorded.text} of the kept calls` : "") + ".");
     const sf = f.savedToFile, fl = f.chatFullness, fa = f.failures, ch = f.chats;
-    const fileShare = sf && (unknownFiles ? `at least ${sf.text} of the ${plural(sf.of, "call")} WIRE checked` : `${sf.text} of the ${plural(sf.of, "call")} with Copilot's details`);
-    if (asked.has("file") && sf?.count && sf.byTool?.length > 1 && sf.byTool.every(item => Number.isSafeInteger(item.count))) {
+    const countsChart = (rows, category, measure, title, basis) => {
         base.noChart = false;
-        base.answer = "Give the saved-result figures and matching calls with the chart of saved results by tool.";
-        base.chartBlock = block({ rows: sf.byTool.map(item => ({ k: item.tool, n: item.count })), category: "Tool", measure: "Results saved to a file",
-            stacked: false, order: sf.byTool.map(item => item.tool), title: `${sentenceCase(fileShare)} had results saved to a file`,
-            subtitle: `Saved results by tool${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(period.timeZone)}` });
+        base.answer = "Keep the requested counts, their measurement base and the chart together. Use the supplied labels.";
+        base.chartBlock = block({ rows, category, measure, title, stacked: false, order: rows.map(row => row.k),
+            subtitle: `${basis}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(period.timeZone)}` });
+    };
+    const fileShare = sf && (unknownFiles ? `at least ${sf.text} of the ${plural(sf.of, "call")} WIRE checked` : `${sf.text} of the ${plural(sf.of, "call")} with Copilot's details`);
+    const sizeCoverage = asked.has("file") && input.sizeCoverageAsked;
+    const sizesAsked = asked.has("file") && (sizeCoverage || input.fileSizeAsked || input.chatSizeAsked);
+    const fileSizes = sf?.sizes && `smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest} (size recorded for ${amount(sf.sizes.withSize)} saved results).`;
+    const chatSizes = sf?.inChat && `median ${sf.inChat.median}, largest ${sf.inChat.largest} (measured for ${amount(sf.inChat.withSize)} saved results).`;
+    let sizeFinding;
+    if (asked.has("file") && (!f.kept.count || !Number.isSafeInteger(sf?.count))) {
+        sizeFinding = "WIRE can't verify the number of saved results or how many had a recorded size.";
+        parts.push(sizeFinding);
+    } else if (sizesAsked) {
+        // An explicit null means no saved result had an original size. Older packets can lack this measure altogether.
+        const measured = sf?.sizes === null ? 0 : sf?.sizes?.withSize?.count;
+        if (!sf.count) sizeFinding = "No saved results were confirmed, so there's no file-size measurement rate.";
+        else if (sizeCoverage && (!Number.isSafeInteger(measured) || measured < 0 || measured > sf.count || sf.sizes && sf.sizes.withSize?.of !== sf.count))
+            sizeFinding = "The number of saved results with a recorded file size is unavailable.";
+        else if (sizeCoverage) {
+            const share = amount({ count: measured, of: sf.count });
+            sizeFinding = `${share} of confirmed saved results had a recorded file size; ${measured === sf.count ? "the counts match here, but saving alone doesn't guarantee a measurement" : "the counts differ"}.`;
+            countsChart([{ k: "Size recorded", n: measured }, { k: "Size not recorded", n: sf.count - measured }],
+                "File size", "Saved results", `${share} of saved results had a recorded size`, "Confirmed saved results");
+        }
+        const lines = [sizeFinding, sf.count && input.fileSizeAsked && (fileSizes ? `Saved file sizes: ${fileSizes}` : "Saved file sizes are unavailable."),
+            sf.count && input.chatSizeAsked && (chatSizes ? `Text left in the chat: ${chatSizes}` : "The size of the text left in the chat is unavailable.")].filter(Boolean);
+        sizeFinding = lines[0];
+        parts.push(...lines);
+        if (sf.count && input.fileSizeAsked && input.chatSizeAsked) {
+            parts.push("The amount of text in chat doesn't determine the file size, even when the chat text is empty."
+                + (sf.count > 1 ? " These summaries don't show which measurements belong to the same result." : ""));
+        }
+    } else if (asked.has("file") && sf?.count && sf.byTool?.length > 1 && sf.byTool.every(item => Number.isSafeInteger(item.count))) {
+        countsChart(sf.byTool.map(item => ({ k: item.tool, n: item.count })), "Tool", "Results saved to a file",
+            `${sentenceCase(fileShare)} had results saved to a file`, "Saved results by tool");
     }
-    const yes = input.copilotYesNo && asked.has("file") ? (sf.count ? "Yes: " : unknownFiles || f.notKept.count ? "None confirmed: " : "No: ") : "";
+    const yes = input.copilotYesNo && asked.has("file") && !sizeFinding ? (sf.count ? "Yes: " : unknownFiles || f.notKept.count ? "None confirmed: " : "No: ") : "";
     // The limits Copilot recorded: results over the large-result limit go to a file; the context window is how much the chat can hold.
     const lim = f.limits;
     if (asked.has("limits") && f.kept.count) parts.push([lim?.largeResult?.length ? `**Large-result limit:** ${lim.largeResult.join(" or ")} (Copilot puts results over this in a file instead of in the chat).` : "**Large-result limit:** Copilot recorded none for these calls.",
         lim?.contextWindow?.length ? `**Context window:** ${lim.contextWindow.map(size => String(size).replace(/ tokens$/, "")).join(" or ")} tokens.` : "**Context window:** Copilot recorded none for these calls.",
         lim?.recorded?.of && `Copilot recorded at least one limit for ${amount(lim.recorded)} of the calls with its details.`].filter(Boolean).join("\n"));
-    const fileMeaning = asked.has("limits") && lim?.largeResult?.length ? null : sf?.meaning;
-    if (asked.has("file") && f.kept.count && sf.count && fileMeaning && !yes) parts.push(fileMeaning);
-    if (asked.has("file") && f.kept.count) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
+    const fileMeaning = sizeFinding || asked.has("limits") && lim?.largeResult?.length ? null : sf?.meaning;
+    if (asked.has("file") && f.kept.count && sf?.count && fileMeaning && !yes) parts.push(fileMeaning);
+    if (asked.has("file") && f.kept.count && sf && (!sizesAsked || input.fileDetailsAsked || input.breakdownOnly)) parts.push(sf.count ? [`${yes}**Saved to a file instead of shown in the chat:** ${fileShare}.`,
         ...(sf.byTool?.length > 1 ? sf.byTool.map(item => `- ${item.tool}: ${pct(item.count, sf.count)}% (${item.count} of ${sf.count})`) : sf.byTool?.length ? [`- All ${sf.byTool[0].tool}`] : []),
-        sf.sizes ? `Sizes: smallest ${sf.sizes.smallest}, median ${sf.sizes.median}, largest ${sf.sizes.largest} (size recorded for ${amount(sf.sizes.withSize)} saved results).`
-            : sf.sizes === null && "File sizes were not recorded.",
-        sf.inChat ? `${sf.sizes ? "Those sizes are the full results in the files. " : ""}The text those calls left in the chat: median ${sf.inChat.median}, largest ${sf.inChat.largest} (measured for ${amount(sf.inChat.withSize)} saved results).`
+        !sizesAsked && (fileSizes ? `Sizes: ${fileSizes}`
+            : sf.sizes === null && "File sizes were not recorded."),
+        !sizesAsked && (chatSizes ? `${sf.sizes ? "Those sizes are the full results in the files. " : ""}The text those calls left in the chat: ${chatSizes}`
             : sf.inChat === null ? `${sf.sizes ? "Those sizes are the full results in the files; " : ""}WIRE didn't measure the text those calls left in the chat.`
-            : sf.sizes && "Those sizes are the full results in the files, not text in the chat.",
+            : sf.sizes && "Those sizes are the full results in the files, not text in the chat."),
         ...(sf.examples?.length ? [sf.examples.length < sf.count ? "Examples of calls with saved results:" : "Calls with saved results:",
             ...sf.examples.map(call => `- ${call.tool}, ${call.started ?? "start time not recorded"} · [Open in WIRE](${call.evidenceUrl})`)] : []),
         yes && fileMeaning].filter(Boolean).join("\n") : `${yes}**Saved to a file instead of shown in the chat:** ${unknownFiles ? `0 confirmed among ${sf.of} calls` : `none, 0% (0) of the ${plural(sf.of, "call")} with Copilot's details`}.`);
     const measured = fl?.measured?.of ? ` (Copilot recorded it for ${amount(fl.measured)} of the calls with its details)` : "";
-    if (asked.has("file") && !asked.has("context") && f.kept.count && sf?.count && fl?.measured?.count) parts.push(`How full the chat was is a separate reading: median ${fl.median}, highest ${fl.highest} when a call finished`
+    if (asked.has("file") && !sizesAsked && !asked.has("context") && f.kept.count && sf?.count && fl?.measured?.count) parts.push(`How full the chat was is a separate reading: median ${fl.median}, highest ${fl.highest} when a call finished`
         + measured + ".");
     if (asked.has("context") && f.kept.count) parts.push(fl.measured.count ? `**How full the chat was when a call finished:** median ${fl.median}, highest ${fl.highest}; over half full for ${fl.overHalf.text} of the ${plural(fl.measured.count, "call")} measured`
         + measured + "."
@@ -737,16 +768,23 @@ function copilotAnswer(input, result) {
     // Copilot's per-request experiment signal: shares out of the calls WIRE kept Copilot's details for, the calls it read before then named
     // apart. Copilot never records which experiment, and "not marked" never rules one out.
     const ex = f.experimentSignal;
+    if (asked.has("experiment") && ex && f.kept.count && !base.chartBlock) {
+        const rows = [{ k: "Signal present", n: ex.on.count }, { k: "Off or not reported", n: ex.offOrNotReported.count },
+            { k: "No signal recorded", n: ex.notAvailable.count }, { k: "Details not kept", n: f.notKept.count }];
+        countsChart(rows, "Signal or coverage", "Work IQ tool calls", "Copilot experiment signals and missing details",
+            `First three groups: ${plural(f.kept.count, "call")} with details kept; the last is outside that base`);
+    }
     if (asked.has("experiment")) parts.push(!ex ? "This WIRE doesn't keep Copilot's experiment signal for Work IQ calls."
         : !f.kept.count ? `WIRE read all ${plural(f.calls, "Work IQ tool call")} before it kept Copilot's details, so it has no experiment signal for them.`
         : [`**Copilot's experiment signal**, of the ${plural(f.kept.count, "Work IQ tool call")} whose Copilot details WIRE kept${f.notKept.count ? ` (WIRE read ${plural(f.notKept.count, "more call")} before it kept these, so they aren't counted)` : ""}:`,
             `- Signal present: ${ex.on.text}`, `- Off or not reported: ${ex.offOrNotReported.text}`,
-            ...(ex.notAvailable.count ? [`- No signal recorded: ${ex.notAvailable.text}`] : []),
+            `- No signal recorded: ${ex.notAvailable.text}`,
             "The signal doesn't prove participation or assignment to an experiment. Copilot doesn't record which experiment. No positive signal doesn't rule one out."].join("\n"));
     return { ...base, answerBlock: [...parts, coverageLine].filter(Boolean).join("\n\n"), mustContain: [...parts.join("\n").matchAll(/\d+(?:\.\d+)?% \(\d[\d,]*\)/g)].map(match => match[0]).slice(0, 6),
         // The answer's finding for the closing sentence: the first figure after the reading and coverage lines, never coverage itself. A
         // finding that is one item of a list (each Copilot version, each effort setting) is the whole list under its heading, never one item.
         ...((finding => finding && { finding })((() => {
+            if (sizeFinding) return sizeFinding;
             const plainLine = line => line.replace(/\*\*/g, "").replace(/^[-•]\s*/, "").trim();
             if (asked.has("file") && sf?.count && sf.meaning) {
                 const cause = sf.meaning.split(/(?<=\.)\s/)[0].replace(/\.$/, "");

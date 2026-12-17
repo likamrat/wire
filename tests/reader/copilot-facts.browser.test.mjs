@@ -47,7 +47,7 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(page.locator("#activityList")).not.toContainText(/as a file|effort/i);
     await open("facts-kept");
     const reader = page.locator("#requestContent"), large = reader.locator('[data-tool-call-id="large"]'), failed = reader.locator('[data-tool-call-id="failed"]');
-    await expect(large.locator(".reader-large-result")).toHaveText(/Result\s*Large \(32 KB\) · the AI got it as a file instead of reading it in the chat/);
+    await expect(large.locator(".reader-large-result")).toHaveText(/Result\s*Large \(32 KB\) · Copilot saved the full result to a file/);
     await expect(failed.locator(".reader-large-result")).toHaveCount(0);
     await expect(failed.locator(".reader-failure-kind")).toContainText("· Copilot recorded a server error during the call");
     for (const call of [large, failed]) if (await call.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call.locator(".reader-call-toggle").click();
