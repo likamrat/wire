@@ -397,8 +397,11 @@ still collects to narrow the results.
   Copilot reached it or identify which server handled the call.
   See [Calls and results](user-guide.md#calls-and-results).
 - **Search.** The agent gives the number of matches, even if it lists
-  only the first few. It marks shortened quotes with "…". If some items
-  couldn't be searched, the count covers only the items WIRE could read.
+  only the first few. A match can be in your prompt, an agent's message,
+  Copilot's reply or a label. An unverified sender stays unverified. The
+  time is the interaction's, not necessarily the quoted message's. "…"
+  marks shortened quotes. If some items couldn't be searched, the count
+  covers only the items WIRE could read.
 - **Comparisons.** With no calls on one side, compare counts only. That
   side has no success rate, so there's no difference in percentage points.
   If both sides have measured rates but either has fewer than 5 calls,

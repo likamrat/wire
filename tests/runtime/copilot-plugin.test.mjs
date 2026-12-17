@@ -3634,6 +3634,84 @@ test("in WSL the plugin reaches the Windows WIRE through Windows curl when loopb
     await assert.rejects(createWireFetch({ wsl: true, direct: refused, interop: () => createInteropFetch({ run, curl: "curl.exe" }) })("https://example.com/"));
 });
 
+test("Search reply lines keep the matched sender, not the author of the surrounding request", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { textSearchHit } = await import("../../lib/search-text.mjs");
+    const query = "harbor", text = "I marked the harbor", target = { kind: "route", href: "#request?request=history-a-b" };
+    const hit = (type, category, author, title = text, field = "title", content = title, excerptEnd = title.length) => {
+        const source = { label: text };
+        const start = text.indexOf(query);
+        const { content: _body, ...result } = textSearchHit({ type, category, title, content, target, source, coverage: { author } },
+            { textMatch: { field, start, end: start + query.length, excerptStart: 0 }, excerptEnd });
+        return result;
+    };
+    const follow = author => hit("context", "Conversation context", author);
+    const clipped = text + " west".repeat(18);
+    const hits = [hit("interaction", "Interactions", "user"), follow("user"), follow("agent"), follow("agent"), follow("unknown"),
+        hit("reply", "Retained replies", "assistant", clipped, "title", clipped + " beyondthebreakwater"),
+        hit("reply", "Retained replies", "assistant", clipped),
+        hit("interaction", "Interactions", "user", text, "source"),
+        hit("interaction", "Interactions", "user", text, "title", ""),
+        hit("reply", "Retained replies", "assistant", "Field notes", "content", clipped + " beyondthebreakwater", clipped.length)];
+    const events = [{ event: "connected" }, { event: "results", requestId: 1, matches: { total: hits.length, hits } },
+        { event: "status", requestId: 1, state: "complete" }];
+    const origin = "http://wire.invalid";
+    const evidence = createWireEvidence({ findWire: async () => ({ origin }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), fetchImpl: async url => {
+        if (url.endsWith("/api/session")) return Response.json({ capability: CAPABILITY });
+        if (url.endsWith("/api/search/events")) return new Response(events.map(event => JSON.stringify(event) + "\n").join(""));
+        if (url.endsWith("/api/snapshot")) return Response.json({ scenarios: [{ scenarioId: "history-a-b", interactionBookmark: BOOKMARK,
+            userPrompt: { sourceTimestamp: "2026-12-03T17:01:00Z", authorship: { actor: "user", basis: "source-user" } } }] });
+        assert.ok(url.endsWith("/api/search/query") || url.endsWith("/api/session/release"));
+        return Response.json({});
+    } });
+    const result = await toolResult("wire_search", { query }, () => evidence.search({ query }));
+    const sent = JSON.parse(result.textResultForLlm);
+    const [prompts, context, replies] = sent.sections;
+    assert.deepEqual(sent.sections.map(section => section.lines.length), [3, 3, 3],
+        "separate fields, senders and cut titles, but combine repeats from the same sender");
+    assert.match(prompts.lines[0], /Prompt you sent/);
+    assert.doesNotMatch(prompts.lines[1], /you sent/i);
+    assert.match(prompts.lines[1], /source label/i);
+    assert.match(prompts.lines[2], /Record label/);
+    assert.match(context.lines[0], /Follow-up you sent/);
+    assert.match(context.lines[1], /Follow-up from an agent .*matched 2 times/);
+    assert.match(context.lines[2], /sender unverified/);
+    assert.ok(replies.lines[0].includes(`"${clipped}…"`));
+    assert.ok(replies.lines[1].includes(`"${clipped}"`));
+    assert.ok(replies.lines[2].includes(`in the content · "${clipped}…"`));
+    for (const line of replies.lines) assert.match(line, /Copilot reply .*Interaction: Dec 3, 5:01 PM/);
+    assert.match(sent.found, /10 matches .* in 1 interaction\./);
+    for (const line of sent.sections.flatMap(section => section.lines)) {
+        assert.ok(line.endsWith(`[Open in WIRE](${origin}/request?record=${BOOKMARK})`));
+        assert.ok(result.guided.listBlock.includes(line));
+    }
+    assert.doesNotMatch(result.textResultForLlm, /beyondthebreakwater/);
+});
+
+test("Search uses the retained match range in the selected message, including formatted or normalized words", async t => {
+    const { searchFixture, searchRecords } = await import("../search/live-search-fixture.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const records = searchRecords(1);
+    const note = "Notes on **port** Ｌｉｍａ";
+    records[0].userPrompt = { ...records[0].userPrompt, text: `${note} ${"winds ".repeat(18)}beyond`,
+        authorship: { actor: "user", basis: "source-user" } };
+    records[0].followUpPrompts = [{ text: `First line\n${note}\nOther details`, status: "full",
+        authorship: { actor: "agent", basis: "source-agent" } }, { text: note, status: "partial" }];
+    const { runtime } = await searchFixture(t, { records, reply: false });
+    const origin = new URL(runtime.url).origin;
+    const evidence = createWireEvidence({ findWire: async () => ({ origin }) });
+    const input = { query: "port lima" };
+    const result = await toolResult("wire_search", input, () => evidence.search(input));
+    const { sections } = JSON.parse(result.textResultForLlm);
+    const lines = sections.flatMap(section => section.lines);
+    assert.equal(lines.length, 3);
+    assert.ok(lines.some(line => line.includes("Prompt you sent") && line.includes(`"${note} winds`) && line.includes('winds…"')), lines.join("\n"));
+    assert.ok(lines.some(line => line.includes("Follow-up from an agent") && line.includes(`"…${note}…"`)), lines.join("\n"));
+    assert.ok(lines.some(line => line.includes("sender unverified") && line.includes("partial text") && line.includes(`"${note}"`)), lines.join("\n"));
+    for (const line of lines) assert.ok(line.includes(`[Open in WIRE](${origin}/request?record=`));
+    assert.doesNotMatch(result.textResultForLlm, /beyond/);
+});
+
 test("WIRE agent Search runs WIRE's own literal search and says what it couldn't read", async () => {
     const seen = [];
     let streamResponse;

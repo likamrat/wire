@@ -1213,16 +1213,32 @@ export function searchGap(unreadable) {
     return rest ? `Search couldn't read ${rest} saved ${rest === 1 ? "item" : "items"}, so there may be more matches.` : null;
 }
 
-// WIRE titles a retained message (an interaction, context or reply) by its first 120 characters (graphemes), less any spaces it
-// ends on, which can stop inside a word ("Kelly’s sha") or mid-sentence. Such a title ends instead on its last whole word, marked
-// "…", as WIRE's Search excerpts do; `keep` is where a match in the title ends, so the match itself is never cut. `end` is where
-// WIRE's own text stops.
+function searchProvenance(hit) {
+    if (!["interaction", "context", "reply"].includes(hit.type)) return null;
+    const field = hit.textMatch?.field;
+    if (field === "source") return "Source label";
+    if (field === "title" && hit.titleExtent === "label") return "Record label";
+    if (field !== "title" && field !== "content") return "Match location unverified";
+    const { author, authorBasis, activityState, completeness } = hit.coverage ?? {};
+    const limit = completeness === "partial" ? " · partial text" : "";
+    if (hit.type === "reply") return `Copilot reply${limit}`;
+    if (activityState === "automatic") return "Automatic continuation";
+    if (authorBasis === "wire-settings-action") return "Settings action";
+    if (completeness === "unavailable") return "Record label";
+    const kind = hit.type === "interaction" ? "Prompt" : "Follow-up";
+    const sender = author === "user" ? "you sent" : author === "agent" ? "from an agent" : "(sender unverified)";
+    return `${kind} ${sender}${limit}`;
+}
+
+// Older runtimes don't mark clipped titles and may end inside a word. Never cut the match itself.
 const TITLE_GRAPHEMES = 120;
 // The context WIRE's Search keeps on each side of a match (lib/search-text.mjs), before widening it to a whole word.
 const EXCERPT_CONTEXT = 96;
 const titleGraphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
 const WORD = /[\p{L}\p{N}\p{M}_'’-]/u;
-export function wholeWordTitle(title, keep = 0) {
+export function wholeWordTitle(title, keep = 0, extent) {
+    if (extent) return { text: extent === "prefix" && !title.endsWith("…") ? `${title}…` : title,
+        end: title.length, shortened: extent === "prefix" };
     const length = [...titleGraphemes.segment(title)].length;
     // A title a few characters short of the limit was cut where WIRE dropped trailing spaces, unless it ends a sentence.
     if (length < TITLE_GRAPHEMES - 2 || (length < TITLE_GRAPHEMES && /[.!?…:;)"”]$/u.test(title))) return { text: title, end: title.length, shortened: false };
@@ -2758,28 +2774,31 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const merged = [];
                 for (const hit of visibleHits) {
                     const { href, interactionId } = target(hit);
-                    const key = [interactionId ?? href, hit.type, hit.title, hit.excerpt].join("\n");
+                    const provenance = searchProvenance(hit);
+                    const key = JSON.stringify([interactionId ?? (href || hit.id), hit.type, provenance, hit.textMatch?.field, hit.title, hit.excerpt,
+                        hit.titleExtent, hit.excerptTruncated, hit.textMatch?.excerptStart]);
                     const same = merged.find(item => item.key === key);
                     if (same) { same.count++; continue; }
                     const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
                     const card = interactionId ? cards.get(interactionId) : null;
                     // A retained message's title, and a match in it, end on a whole word; the excerpt of a title match is that title.
                     const inTitle = hit.textMatch?.field === "title", start = hit.textMatch?.excerptStart ?? 0;
-                    const cut = ["interaction", "context", "reply"].includes(hit.type) && typeof hit.title === "string"
-                        ? wholeWordTitle(hit.title, inTitle ? hit.textMatch.end ?? 0 : 0) : null;
+                    const cut = provenance && typeof hit.title === "string"
+                        ? wholeWordTitle(hit.title, inTitle ? hit.textMatch.end ?? 0 : 0, hit.titleExtent) : null;
                     const words = cut?.shortened && inTitle && start + String(hit.excerpt ?? "").length >= cut.end ? String(hit.excerpt).slice(0, Math.max(0, cut.end - start)) : null;
-                    const excerpt = words === null ? hit.excerpt : `${words}…`;
-                    // The line of the excerpt that holds the words searched, whole, so a quote of it is WIRE's text exactly, marked "…"
-                    // where WIRE's excerpt cut it: after a start inside the text, or before an end WIRE's excerpt context (96 characters
-                    // past the match, then on to a whole word) reached rather than the text's own end.
-                    const lines = String(excerpt ?? "").split("\n"), line = lines.findIndex(text => text.toLowerCase().includes(String(query).toLowerCase()));
-                    let quote = line < 0 ? null : lines[line].trim();
-                    if (quote && (line > 0 || start > 0) && !quote.startsWith("…")) quote = `…${quote}`;
-                    const clipped = line < lines.length - 1 || (Number.isInteger(hit.textMatch?.end)
-                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT);
+                    const excerpt = words === null ? hit.excerpt : words.replace(/…?$/u, "…");
+                    // Search maps displayed and normalized words back to the original field. Don't match the query again.
+                    const text = String(excerpt ?? ""), from = hit.textMatch?.start - start, to = hit.textMatch?.end - start;
+                    const located = from >= 0 && to > from && to <= text.length;
+                    const left = located && from ? text.lastIndexOf("\n", from - 1) + 1 : 0;
+                    const right = located ? text.indexOf("\n", to) : -1;
+                    let quote = text.slice(left, right < 0 ? text.length : right).trim().replace(/\r?\n/g, " ");
+                    if (quote && (left || start) && !quote.startsWith("…")) quote = `…${quote}`;
+                    const clipped = right >= 0 || (hit.excerptTruncated ?? (Number.isInteger(hit.textMatch?.end)
+                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT));
                     if (quote && clipped && !quote.endsWith("…")) quote = `${quote}…`;
                     merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: cut ? cut.text.replace(/\s+/gu, " ") : hit.title, excerpt, ...(quote && { quote }), field: hit.textMatch?.field ?? null,
-                        ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
+                        ...(provenance && { provenance }), ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
                         ...(card?.evidenceUrl ? { evidenceUrl: card.evidenceUrl } : view && { wireView: view, wireUrl: `${session.origin}${view}` }) } });
                 }
                 const lines = merged.map(({ count, match }) => ({ ...match, ...(count > 1 && { count }) }));

@@ -1517,7 +1517,10 @@ const guides = {
         // The match list ready to paste: a heading per category with its count, one line per match with its time and link. A title that
         // is the quoted text itself isn't written twice.
         const same = (a, b) => String(a ?? "").replace(/\s+/gu, " ").replace(/…$/u, "").trim() === String(b ?? "").replace(/\s+/gu, " ").replace(/…$/u, "").trim();
-        const line = match => `- ${[!(match.quote && same(match.title, match.quote)) && match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `matched ${match.count} times in this interaction`, match.quote && `"${match.quote}"`].filter(Boolean).join(" · ")}`
+        const line = match => `- ${[match.provenance, !(match.quote && same(match.title, match.quote)) && match.title,
+            match.recorded && (match.provenance ? `Interaction: ${match.recorded}` : match.recorded),
+            match.field && !(match.field === "source" && match.provenance) && `in the ${match.field}`,
+            match.count > 1 && `matched ${match.count} times in this interaction`, match.quote && `"${match.quote}"`].filter(Boolean).join(" · ")}`
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [found, ...[...byCategory].map(([category, list]) => `**${category} (${tally(list)})**\n${list.map(line).join("\n")}`)].join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");
@@ -1525,6 +1528,7 @@ const guides = {
         const sections = [...byCategory].map(([category, list]) => ({ heading: `**${category} (${tally(list)})**`, lines: list.map(line) }));
         return { listBlock, listMark: [...byCategory.keys()][0], found, sections, present: "Required: write the reply yourself: open with `found` as written (matches, not calls or requests: one interaction can match more than once), then every entry in `sections`, in order, before you complete: "
             + "its `heading` as written, then each of its `lines` written whole, exactly as given, one per match: its time, where the text appears, its quote (in quote marks, WIRE's text ending on a whole word, with \"…\" where WIRE's text was cut) and its link are WIRE's own, never retyped, reworded, shortened or left out. "
+            + "Only a prompt or follow-up marked 'you sent' shows the person sent those words. A Copilot reply, a source label or an agent's text does not. Don't generalize from a partial list. "
             + (result.unsearched ? "Then `unsearched` as written." : "") };
     },
 

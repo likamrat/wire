@@ -45,6 +45,9 @@ with canonical ID ties. Return the complete admitted matching population
 before display paging. Interaction/context/reply titles are bounded original
 slices of up to 120 graphemes, not summaries; full admitted content remains
 searchable. IDs, hashes, paths and target descriptors are not query text.
+Before removing the body from these message hits, Search marks `titleExtent`
+(`full`, `prefix` or fallback `label`) and `excerptTruncated` (the excerpt
+ends before the matched field does). Both refer to retained text only.
 
 Every hit has `match: "text"` and a closed range:
 
