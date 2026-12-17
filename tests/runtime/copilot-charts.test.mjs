@@ -1586,6 +1586,95 @@ test("a weekly follow-up keeps the measure of the answer it follows, not an earl
         assert.equal(after(true, words).splitMeasure, measure, words);
 });
 
+test("an explicit weekly outcome rate keeps both full calendar windows, quiet weeks and tied rates", async () => {
+    const periods = { baseline: { from: "2024-01-01", to: "2024-12-18" }, later: { from: "2025-01-01", to: "2025-12-18" } };
+    const calls = [];
+    const add = (day, outcomes) => {
+        for (const outcome of outcomes) calls.push({ scenarioId: `sample-${calls.length}`, toolCallId: `c-${calls.length}`,
+            startedAt: `${day}T18:00:00Z`, tool: "read", outcome });
+    };
+    add("2024-12-26", ["failure"]); // Between the two windows.
+    add("2025-01-01", ["failure", "success"]);
+    add("2025-01-06", ["success", "partial"]);
+    add("2025-12-18", ["failure", "unknown"]);
+    for (let i = 0; i < 13; i++) add(new Date(Date.UTC(2025, 8, 1 + i * 7)).toISOString().slice(0, 10), ["failure", "success", "success"]);
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }),
+        timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2025-12-18T21:00:00Z"),
+        fetchImpl: async (url, { body }) => {
+            if (!url.endsWith("/api/snapshot")) return Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : {});
+            const { filters } = JSON.parse(body);
+            const rows = calls.filter(call => call.startedAt.slice(0, 10) >= filters.from && call.startedAt.slice(0, 10) <= filters.to);
+            return Response.json({ revision: 1, scenarios: [], analytics: { calls: rows.reverse() } });
+        } });
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Compare failure rates." });
+    normalized(guard, "wire_compare_periods", periods, source);
+    guard.userMessage({ content: "By week, please." });
+    const read = async (period, extra = {}) => {
+        const input = normalized(guard, "wire_trends", { ...period, bucket: "week", splitBy: "outcome", ...extra }, source);
+        const output = await toolResult("wire_trends", input, () => source.trends(input));
+        assert.equal(output.resultType, "success");
+        assert.ok(Buffer.byteLength(output.textResultForLlm) <= 18000);
+        return { ...output.guided, ready: output.textResultForLlm.split(DATA_MARK)[0] };
+    };
+    const active = await read(periods.later);
+    assert.equal(active.bucket, "week");
+    assert.equal(active.buckets.length, 51);
+    assert.match(active.ready, /33\.3% \(15 of 45 Work IQ tool calls\) failed/);
+    assert.match(active.ready, /No Work IQ tool calls: Jan 13 to Aug 31/);
+    assert.match(active.ready, /Jan 6–12: 0% \(0 of 2/);
+    assert.equal(active.ready.match(/33\.3% \(1 of 3 Work IQ tool calls\) failed/g)?.length, 13);
+    const chart = JSON.parse(active.ready.split("```chart\n")[1].split("\n```")[0]);
+    assert.match(chart.chart_spec.title, /tied.*50%|50%.*tied/i);
+    assert.deepEqual(chart.data.values.map(row => row.n), [50, 0, ...Array(13).fill(33.3), 50]);
+    assert.deepEqual(JSON.parse(chart.chart_spec.encodings.x.sortBy), chart.data.values.map(row => row.k));
+    assert.equal(chart.data.values[0].k, "Jan 1–5 (partial)");
+    assert.equal(chart.data.values.at(-1).k, "Dec 15–18 (so far)");
+    assert.match(active.ready, /from=2025-01-01&to=2025-12-18/);
+    assert.match(active.closingSentence, /Jan 1 to Dec 18, 2025.*15 of 45/);
+    const quiet = await read(periods.baseline, { asked: ["failures"] });
+    assert.equal(quiet.bucket, "week");
+    assert.match(quiet.ready, /no Work IQ activity between Jan 1 and Dec 18, 2024/);
+    assert.doesNotMatch(quiet.ready, /0%|```chart|per month/);
+    assert.match(quiet.ready, /from=2024-01-01&to=2024-12-18/);
+    for (const extra of [{ bucket: undefined }, { bucket: "month" }, { splitBy: "tool" }, { asked: ["counts"] }])
+        assert.equal((await read(periods.later, extra)).bucket, "month");
+    const recent = await read({ from: "2025-12-01", to: periods.later.to }, { asked: ["counts"] });
+    assert.equal(recent.bucket, "week");
+    assert.equal(JSON.parse(recent.chartBlock.split("\n")[1]).semantic_types.n, "Count");
+    const sparse = await read({ from: "2025-01-06", to: "2025-08-31" }, { asked: ["failures"] });
+    assert.match(sparse.closingSentence, /Jan 6 to Aug 31.*0% \(0 of 2\) failed/);
+    for (let i = 0; i < 53; i++) add(new Date(Date.UTC(2024, 0, 1 + i * 7)).toISOString().slice(0, 10), ["success", "failure", "partial", "unknown"]);
+    const dense = await read({ ...periods.baseline, to: "2024-12-31" }, { asked: ["failures"] });
+    assert.equal(JSON.parse(dense.ready.split("```chart\n")[1].split("\n```")[0]).data.values.length, 53);
+    assert.equal(dense.ready.match(/^- .* Work IQ tool calls\) failed$/gm)?.length, 53);
+});
+
+test("one active day gets rates over all its calls, never within outcome groups", async () => {
+    const input = { days: 30, splitBy: "outcome", bucket: "day" };
+    const read = async options => {
+        const args = { ...input, ...options };
+        const result = await toolResult("wire_trends", args, () => evidence.trends(args));
+        const ready = result.textResultForLlm.split(DATA_MARK)[0];
+        assert.doesNotMatch(result.textResultForLlm, /0% \(0 of 2 Work IQ tool calls\) failed|100% \(3 of 3 Work IQ tool calls\) failed/);
+        return { ready, closing: result.guided.closingSentence, chart: JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]) };
+    };
+    for (const failedAsked of [false, true]) {
+        const { ready, closing, chart } = await read({ failedAsked });
+        assert.match(ready, /Dec 11.*only day.*calls/i);
+        assert.match(ready, /40% \(2 of 5\) succeeded/);
+        assert.match(ready, /60% \(3 of 5\) failed/);
+        assert.match(ready, /No Work IQ tool calls: Nov 16 to Dec 10; Dec 12 to Dec 15/);
+        assert.match(closing, /Dec 11.*only day/i);
+        assert.equal(chart.semantic_types.n, "Count");
+        assert.equal(new Set(chart.data.values.map(row => row.k)).size, 30);
+        assert.equal(chart.data.values.reduce((sum, row) => sum + row.n, 0), 5);
+        assert.doesNotMatch(ready, /0 of 0/);
+    }
+    const counts = await read({ countsAsked: true });
+    assert.match(counts.ready, /Dec 11: 5 Work IQ tool calls, 40% \(2 of 5\) succeeded/);
+});
+
 test("weekly activity by source keeps successful-only sources and quiet weeks", async () => {
     const split = { days: 30, splitBy: "source", bucket: "week" };
     const input = calendarWeek("wire_trends", split, "Break all my calls down by source each week.");

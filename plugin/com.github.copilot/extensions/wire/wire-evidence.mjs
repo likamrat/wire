@@ -2562,13 +2562,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trendsPeriod({ days = 30, from, to, measures, filters: given = {}, splitBy, bucket, usageBy } = {}) {
+        async trendsPeriod({ days = 30, from, to, measures, filters: given = {}, splitBy, bucket, usageBy, countsAsked } = {}) {
             // Dates in filters are the period (Trends itself takes only its supported filters).
             const { from: _from, to: _to, ...filters } = given;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
             if (splitBy) {
-                const used = splitBucket(period, bucket);
+                const used = splitBucket(period, bucket, { splitBy, countsAsked });
                 return { ...await splitTrends({ period, filters, splitBy, bucket: used }), ...(bucket && bucket !== used && { bucketAsked: bucket }) };
             }
             // Without named measures, the two that answer most questions; each other measure is one request away.

@@ -39,7 +39,9 @@ When the user wants a trend broken down ("failures by tool over the weeks", "eac
 
 For a split other than outcome, pass `splitMeasure`: `calls`, `failures`, `successRate` or `failureRate`. When only the interval or grouping changes, carry forward the measure, dates and filters. For a new question, use its own measure and dates instead. Declare `counts` only for counts, not rates. A group's share of calls isn't its success rate. If the earlier measure isn't clear, clarify it rather than changing the question. If a new read has a different total, name the change; don't reconcile across reads.
 
-For a rate comparison regrouped by time alone, use `splitBy: "outcome"` with the requested `bucket`. Include `failures` in `asked` for failure rates. Keep both original periods: read separated windows individually, not the intervening dates. Keep each period's year, link and chart together. If WIRE returns a coarser interval, say which one it used.
+For a rate comparison regrouped by time alone, use `splitBy: "outcome"` with the requested `bucket`. Include `failures` in `asked` for failure rates. Keep both original periods: read separated windows individually, not the intervening dates. Each explicit weekly outcome rate can cover up to 366 days. Keep each period's year, link and chart together. Don't shorten the dates to the active weeks. If WIRE returns a coarser interval, say which one it used.
+
+Use the whole bucket's calls as the base of its success and failure rates, not the calls in a single outcome group. A bucket with no calls has no rate. With one active bucket, give its rates beside the counts chart; there's no second rate to compare. Keep ties, including equal rates with different counts.
 
 | The user says… | `splitBy` | Add |
 |---|---|---|
