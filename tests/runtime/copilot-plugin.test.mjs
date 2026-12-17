@@ -5596,7 +5596,7 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
             { tool: "workiq-ask", count: 4, reasons: [{ title: "Service error", count: 4, codes: ["PolicyUnavailable"], codedCalls: 2 }] }] };
     const guided = guide("wire_find_failures", { from: "2026-11-01", to: "2026-11-30" }, result);
     assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls):\n- Main reasons: Rejected as invalid 40% (4), Service error 40% (4), Sign-in needed 20% (2)\nBy tool:\n"
-        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 2 of 4 calls)", "a code only some calls recorded says how many");
+        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 50% (2 of 4) of these calls)", "code coverage uses its own reason group, not all failures");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
     const overview = guide("wire_find_failures", { overviewAsked: true }, result);
     assert.match(overview.whereLine, /not each tool's failure rate/);

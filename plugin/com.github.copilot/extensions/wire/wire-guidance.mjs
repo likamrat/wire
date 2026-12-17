@@ -1002,8 +1002,8 @@ const guides = {
             // Its share of the calls and how they went in one clause, so a line copied for "how much" keeps the success rate too.
             : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
             + `${group.calls ? `of which ${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
-            // A group with no failed call has no share of them to give ("0% (0 of 1) of the failed calls" reads as noise).
-            + (allFailed && group.failed ? `; ${Math.round(group.failed / allFailed * 1000) / 10}% (${group.failed} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
+            + (allFailed && group.failed ? `; ${Math.round(group.failed / allFailed * 1000) / 10}% (${group.failed} of ${allFailed}) of the failed calls`
+                : input.failedAsked && group.calls && group.failed === 0 ? `; 0% (0 of ${group.calls}) failed` : "")).join("\n") : null;
         // The group whose calls went worst, named in words when it's below the whole: the line a reader would otherwise have to find in the chart.
         const okAll = result.visibleOnly?.totals?.succeeded ?? result.totals?.succeeded ?? 0, rate = g => g.calls ? (g.succeeded ?? 0) / g.calls : 1;
         // Only over every group: with the rest held in Other, the worst among those shown may not be the worst.
@@ -2598,8 +2598,8 @@ const chartBlocks = {
                 subtitle: `Work IQ call success rates by response model${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
         return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
             horizontal: order.some(label => String(label).length > 12),
-            title: result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
-                : `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`,
+            title: failedFirst(input, result.visibleOnly ?? result) ?? (result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
+                : `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`),
             subtitle: `Work IQ tool calls by ${category.toLowerCase()}${scopeOf(input, result)}, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}` });
     },
     wire_find_failures(input, result) {
@@ -2978,7 +2978,7 @@ export function guide(tool, input, result) {
     try { chartBlock = asked !== undefined ? asked : chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
     // A token question about input and output gets that split as its chart; any other token question, tokens per day.
     if (tool === "wire_trends" && input?.tokenSplit && extra.splitBlock) chartBlock = extra.splitBlock;
-    try { shareBlock = chart && asked === undefined && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    try { shareBlock = chart && asked === undefined && responseType === "value" && tool === "wire_query" && !input?.failedAsked ? donutBlock(result) : null; } catch { shareBlock = null; }
     // A counts answer that comes with no chart (one pattern, one group, one request): nothing is said about a chart at all.
     const noChart = responseType === "value" && !laterPage && !chart && ["wire_query", "wire_trends", "wire_find_failures", "wire_compare", "wire_compare_periods", "wire_eval_patterns"].includes(tool) ? NO_CHART : null;
     // Failed calls by model, ready, for a question about which model was behind them.
@@ -3042,7 +3042,7 @@ export function guide(tool, input, result) {
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
     // A tool used in this scope that never failed is an empty row, said as such, never left out.
     const unfailed = item => `${item.tool} 0% (0 of ${allBad}): none of its ${item.calls} call${item.calls === 1 ? "" : "s"} failed`;
-    const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${coded} of ${count} calls` : ""}` : ""})`;
+    const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${pct(coded, count)}% (${coded} of ${count}) of these calls` : ""}` : ""})`;
     const whereLine = !failed || week ? null : byTool.some(item => item.reasons?.length) && (byTool.length > 1 || byTool[0].reasons.length > 1)
         ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}):`,
             // The main reasons across every tool first, each with its share, so no reason is named without one.
