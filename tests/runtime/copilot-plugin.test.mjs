@@ -4052,6 +4052,7 @@ test("later activity keeps the requested failure population and only offers case
             return resultData(packet.textResultForLlm);
         };
         const all = await rank("Rank the strongest cases.");
+        assert.ok(all.chartBlock, "a plain ranking retains its problem chart");
         const limited = await rank("Suggest only three cases. For each, was the operation tried again and did I follow up?");
         assert.deepEqual(limited.patterns?.map(row => row.id), all.patterns.map(row => row.id));
         assert.ok(limited.saveOffer);
@@ -4076,6 +4077,19 @@ test("later activity keeps the requested failure population and only offers case
             assert.deepEqual(counts(notBoth), [1, 0, 0]);
             assert.match(notBoth.afterward, /both.*0 of 2/i);
             assert.doesNotMatch(detail.chartBlock, /quarterly planning|http:|by kind/);
+            const separated = "Choose three test cases in evidence order. What does each show about later messages versus later calls?";
+            const choices = await rank(separated, options);
+            assert.deepEqual(choices.patterns.map(row => row.id), all.patterns.map(row => row.id));
+            assert.ok(!choices.chartBlock && !choices.askedAgainBlock);
+            const selected = await rank(separated, { ...options, details: choices.patterns.map(row => row.id).reverse() });
+            assert.deepEqual(selected.details.map(row => row.afterward), detail.details.map(row => row.afterward));
+            assert.equal(selected.chartBlock, detail.chartBlock);
+            const byEvidence = "Put the problems in order of evidence. For each, compare later calls and messages.";
+            const problems = await rank(byEvidence, options);
+            assert.ok(!problems.chartBlock && !problems.askedAgainBlock);
+            assert.deepEqual(problems.patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const ordinary = await rank("Rank the cases by evidence. Give each recorded error.", { ...options, details: choices.patterns.map(row => row.id) });
+            assert.ok(!ordinary.chartBlock && ordinary.details.every(item => item.both === undefined));
         }
         for (const options of [{}, { asked: ["followUp"] }]) {
             const filtered = await rank("Rank only cases where I wrote again in the same request.", options);
@@ -6894,6 +6908,16 @@ test("setup and source questions distinguish an installed app from an actual his
         const canRead = (await read("Can WIRE read the Windows CLI history now?", fields)).sent;
         assert.match(canRead.opening, /^Current sources: .*Windows.*approved and available/);
         assert.doesNotMatch(canRead.opening, /WSL|Copilot app|^Yes/);
+        for (const question of ["Can available sources tell me where the unread chats originated?",
+            "Which source accounts for the missing chats? The app and terminal are available."]) {
+            const gap = (await read(question, fields)).sent;
+            assert.match(gap.opening, /availability.*(?:cannot|can't|doesn't).*source.*chats/i);
+            assert.equal(gap.closingSentence, gap.opening);
+            assert.ok(gap.reading.interpretation.startsWith(gap.opening));
+            assert.match(gap.reading.interpretation, /6 of 6.*eligible chats.*Copilot app.*Windows.*WSL/is);
+            assert.match(gap.coverageLine, /10 saved chats.*3 were only partly read.*Collection status/);
+            assert.doesNotMatch(gap.reading.interpretation, /3 of 6|6 of 10|3 unread.*Windows/);
+        }
     }
     assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes\. Collecting on schedule/);
 });

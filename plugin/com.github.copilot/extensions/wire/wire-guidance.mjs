@@ -1673,7 +1673,9 @@ const guides = {
         };
         if (current && !setup && (input.sourceReadAsked || input.availabilityAsked)) {
             const missing = Object.hasOwn(status, "lastCheck") && !check;
-            const opening = input.availabilityAsked ? current : missing
+            const opening = input.availabilityAsked ? current : input.sourceGap
+                ? `${input.proofAsked ? "No, availability" : "Availability"} alone can't identify which source had unread or partly read chats.`
+                : missing
                 ? `${input.proofAsked ? "No, there" : "There"} is no saved check to show which histories WIRE read.`
                 : `${input.proofAsked ? "No, the" : "The"} check doesn't show which histories WIRE read.`;
             const savedLine = check && `Saved check${times.lastSavedCheck ? ` on ${times.lastSavedCheck}` : ""}: ` + [

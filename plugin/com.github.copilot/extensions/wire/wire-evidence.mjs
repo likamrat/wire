@@ -148,11 +148,15 @@ const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "wor
     usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function calendarWeek(name, input, words, evidence) {
     let read = readWords(name, input, words, evidence);
-    if (name === "wire_get_interaction" && /\b(?:fail\w*|errors?)\b/i.test(words)
-        && /\b(?:how (?:far|long)|seconds?|milliseconds?|minutes?|elapsed|time)\b[^?!.]*\b(?:into|after|since|from)\b[^?!.]*\b(?:request|prompt|message|interaction)\b/i.test(words)
-        && !/\bto (?:the |your |my )?final (?:answer|response|reply)\b/i.test(words)
-        && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
-        read = { ...read, failureOffsetAsked: true };
+    if (name === "wire_get_interaction" && words) {
+        // A failed call's own duration is not an offset. Require a request anchor as well as the failure.
+        const failure = input.failureAsked || input.copilotFailureAsked || read.failureMentioned;
+        const timing = input.timingAsked || input.elapsedAsked || read.timingAsked || /\b(?:interval|how far|seconds?|milliseconds?|minutes?|time)\b/i.test(words);
+        const anchor = /\b(?:into|after|since|from|between)\b/i.test(words) && /\b(?:request|prompt|message|interaction|asking|asked|submitting|submitted)\b/i.test(words);
+        if (failure && timing && anchor && !/\b(?:final (?:answer|response|reply)|end[- ]to[- ]end)\b/i.test(words)
+            && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
+            read = { ...read, failureOffsetAsked: true };
+    }
     if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
     const flags = DECLARED[name](new Set(input.asked), input, read);
     const kind = name === "wire_eval_patterns" && flags.retryAsked && !read.kind && !read.rateClasses ? { kind: "failed" } : {};
@@ -198,12 +202,14 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_eval_patterns" && input.repeatTimes === true) input = { ...input, retryAsked: true, ...(!input.kind && { kind: "failed" }) };
     if (name === "wire_eval_patterns" && words) {
         // Asking for each candidate's aftermath doesn't restrict which candidates qualify.
-        const ranking = /\b(?:rank\w*|strongest|shortlist|top|suggest\w*|recommend\w*|prioriti[sz]\w*)\b/i.test(words) && /\b(?:cases?|patterns?|scenarios?)\b/i.test(words);
-        const describe = /\b(?:for each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
+        const ranking = input.details?.length || /\b(?:cases?|patterns?|scenarios?|candidates?)\b/i.test(words)
+            || /\bevidence\b/i.test(words) && /\b(?:rank\w*|order\w*|strongest|shortlist|top)\b/i.test(words);
+        const describe = /\b(?:each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
         const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
-        if (ranking && describe && !restrict && !input.repeatTimes && !input.asked?.length) {
+        const later = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words);
+        if (ranking && describe && later && !restrict && !input.repeatTimes && !input.asked?.length) {
             const { retryAsked: _retry, ...rest } = input;
-            input = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words) ? { ...rest, caseAftermath: true } : rest;
+            input = { ...rest, caseAftermath: true };
         } else if (/\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words)) input = { ...input, followUpAsked: true };
     }
     if (name === "wire_eval_patterns" && words && !input.kind) {
@@ -295,10 +301,12 @@ function readWords(name, input, words, evidence) {
         const read = (!canRead && /\b(?:read|checked|collected|included|scanned|covered|skipped)\b/i.test(words))
             || /\b(?:did|last|latest|saved)\b[^.?!]*\b(?:check|cover|collect|include|scan|skip)\b/i.test(words);
         const availability = canRead || /\b(?:available|unavailable|detect\w*|found|approved|paused|connected|see)\b/i.test(words);
-        if (/\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
+        const sourceGap = bySource && /\b(?:unread\w*|missing chats?|gaps?|partly read|partially read)\b/i.test(words);
+        if (sourceGap || /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
             || bySource && (input.asked?.includes("coverage") || read || availability || /\b(read\w*|check\w*|collect\w*|includ\w*|skip\w*)\b/i.test(words))) {
             const origins = [app && "app", (windows || cli && !wsl) && "cli-windows", (wsl || cli && !windows) && "cli-wsl"].filter(Boolean);
-            const focus = read ? { sourceReadAsked: true, proofAsked: proof } : availability && { availabilityAsked: true };
+            const focus = sourceGap ? { sourceReadAsked: true, sourceGap: true, proofAsked: input.yesNo || /^\s*(?:can|could) (?:I|we)\b/i.test(words) }
+                : read ? { sourceReadAsked: true, proofAsked: proof } : availability && { availabilityAsked: true };
             input = { ...input, coverageAsked: true, ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES), ...focus }) };
         }
     }

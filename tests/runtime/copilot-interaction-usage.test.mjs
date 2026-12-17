@@ -301,6 +301,16 @@ test("a failed call's position in a request uses only its linked prompt and reco
         assert.equal(finish?.modifiedArgs.summary, sent.opening);
     }
     const declared = ["failure", "timing"];
+    for (const about of [undefined, declared]) {
+        const result = await read("What interval passed between asking and the tool call failing?",
+            { record: card.interactionBookmark, ...(about && { about }) });
+        const sent = JSON.parse(result.textResultForLlm);
+        assert.match(sent.opening, /started 2\.325 s.*ended 5\.157 s.*exact failure instant was not recorded/);
+        assert.equal(sent.closingSentence, sent.opening);
+        assert.ok(sent.failureContext.includes(support));
+    }
+    const duration = await read("How long did the failed call take?", { record: card.interactionBookmark, about: declared });
+    assert.doesNotMatch(duration.guided.opening ?? "", /after the prompt/);
     const multiple = [...declared, "ids", "completion", "textSize"];
     const combined = JSON.parse((await lookup(multiple)).textResultForLlm);
     assert.match(combined.opening, /started 2\.325 s/);
