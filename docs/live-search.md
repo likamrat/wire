@@ -42,14 +42,15 @@ correction.
 
 Rank whole-title matches before title substrings, then content/source matches,
 with canonical ID ties. Return the complete admitted matching population
-before display paging. Interaction/context/reply titles are bounded original
-slices of up to 120 graphemes, not summaries; full admitted content remains
-searchable. IDs, hashes, paths and target descriptors are not query text.
+before display paging. Interaction, context and reply titles show up to 120
+graphemes of the original text. If the first word alone exceeds that limit,
+the title cuts it short. The full admitted content remains searchable.
+IDs, hashes, paths and target descriptors are not query text.
 Before removing the body from these message hits, Search marks `titleExtent`
 (`full`, `prefix` or fallback `label`) and `excerptTruncated` (the excerpt
 ends before the matched field does). Both refer to retained text only.
 
-Every hit has `match: "text"` and a closed range:
+Every hit has `match: "text"` and a range in the original text:
 
 ```js
 textMatch: {
@@ -60,13 +61,16 @@ textMatch: {
 }
 ```
 
-Offsets are original-field UTF-16, end-exclusive. `source` means `source.label`.
+`start` marks the first character of the match. `end` points just past the last:
+`Power` in `PowerPoint` has `start: 0` and `end: 5`, so the second `P` stays
+outside the highlight. Offsets count UTF-16 code units in the original field.
+`source` means `source.label`.
 Length-changing normalization maps back to whole original graphemes and
 surrogate pairs. An excerpt surrounds the actual match and retains the
 normalization context; it cannot substitute an unrelated leading paragraph.
-Its edges fall between words: a cut inside a word widens to that word's edge,
-at most 32 more characters, or else trims back to the nearest break outside
-the match.
+Search tries to keep whole words at the excerpt edges. It can extend an edge
+by up to 32 UTF-16 code units or trim back to a break outside the match.
+If neither fits, the excerpt can cut a long word but keeps the match intact.
 The browser validates bounds and uses inert text nodes/marks, never another
 matcher or injected HTML.
 
