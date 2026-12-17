@@ -5897,7 +5897,7 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
     assert.doesNotMatch(why.opening, /before saving started|had none recorded/);
     // Asked for the reasoning, the answer is ready and short: the limit, the calls in order, the request and its link, then one closing sentence.
     assert.ok(why.answerBlock.startsWith(why.opening), why.answerBlock);
-    assert.match(why.answerBlock, /What Copilot did, in order:\*\*\n- workiq-retrieve · Dec 3, 9:01:02 AM · failed.*Find the report.*Open in WIRE/s);
+    assert.match(why.answerBlock, /What Copilot did, in order:\*\*\n- workiq-retrieve · started Dec 3, 9:01:02 AM · failed.*Find the report.*Open in WIRE/s);
     assert.equal(why.finding, closingOf("wire_get_interaction", why, { reasoningAsked: true }), "the closing sentence is the posted limit, once");
     const atFailure = calendarWeek("wire_get_interaction", {}, "What Work IQ version was active when that call failed?");
     assert.ok(guide("wire_get_interaction", atFailure, card).failureContext);
