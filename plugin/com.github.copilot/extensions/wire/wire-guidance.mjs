@@ -273,9 +273,8 @@ const sideLine = (name, side) => {
 const SIDES = "Required: write `groupLines` as written, one line per side (its success and failure rates, and its call times when given), ahead of the chart; the chart only supports them.";
 // A side with only a handful of calls can't settle which side did better: the answer says so first and gives no verdict.
 const TOO_FEW = 5;
-const MIN_PERIOD_CALLS = 6;
-const tooFew = (sides, minimum = TOO_FEW) => {
-    const thin = sides.filter(([, side]) => (side?.totals?.calls ?? 0) < minimum);
+const tooFew = sides => {
+    const thin = sides.filter(([, side]) => (side?.totals?.calls ?? 0) < TOO_FEW);
     if (!thin.length) return null;
     const counted = thin.map(([name, side]) => side?.totals?.calls ? `only ${side.totals.calls} Work IQ tool call${side.totals.calls === 1 ? "" : "s"} for ${name}` : `no Work IQ tool calls for ${name}`);
     return `**Too little data to judge.** WIRE recorded ${counted.join(" and ")}, so these figures can't show which did better.`;
@@ -852,7 +851,7 @@ function movementAnswer(input, { a, b, groupChange: change }) {
     const rank = change?.status === "complete" ? match ?? (change.compared === 1 ? other : null) : null;
     const groups = rank?.groups ?? [];
     const tie = rank?.tied > 1 ? `${rank.tied} groups tied${rank.moreTied ? `; ${rank.moreTied} more not shown` : ""}.` : null;
-    const thin = groups.some(g => Math.min(g.a.calls, g.b.calls) < MIN_PERIOD_CALLS);
+    const thin = groups.some(g => Math.min(g.a.calls, g.b.calls) < TOO_FEW);
     const finding = match && groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ")
         : groups.length ? `Only one group was comparable, and its success rate ${down ? "rose" : "fell"} instead: ${groups[0].line}.` : none;
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
@@ -1253,10 +1252,13 @@ const guides = {
         const volume = before && after && (y <= x / 2 || y >= x * 2)
             ? `Call volume ${y < x ? "dropped" : "rose"} from ${perDay ? `${tenth(x)} to ${tenth(y)} calls a day` : `${before} to ${after} calls`}`
                 + (perDay ? "." : ` (${tenth(Math.abs(after - before) / before * 100)}% ${y < x ? "fewer" : "more"}).`) : null;
-        const thin = tooFew([[side(baseline), baseline], [side(later), later]], MIN_PERIOD_CALLS);
+        const thin = tooFew([[side(baseline), baseline], [side(later), later]]);
         // The answer to "did it go better?" rides in the reading line, so the reply's first line is both: never a verdict line above it.
         const rates = [baseline, later].map(period => period?.totals?.calls ? period.totals.successPercent ?? pct(period.totals.succeeded ?? 0, period.totals.calls) : null);
-        const verdict = thin || rates.includes(null) ? "" : rates[1] === rates[0] ? "; your calls succeeded at the same rate in both" : `; your calls succeeded ${rates[1] > rates[0] ? "more" : "less"} often ${at(later)}`;
+        const smaller = Math.min(before, after);
+        const verdict = thin || rates.includes(null) ? "" : rates[1] === rates[0] ? "; your calls succeeded at the same rate in both"
+            : volume && !perDay ? `; with ${smaller} calls ${at(before < after ? baseline : later)}, each success is worth ${tenth(100 / smaller) || "less than 0.1"} percentage points. The gap alone can't establish a change in reliability`
+            : `; your calls succeeded ${rates[1] > rates[0] ? "more" : "less"} often ${at(later)}`;
         // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
         // An earlier period that overlapped the later one was moved to the days just before it: said once, in the reading line.
         const moved = result.overlap?.asked ? ` ${side(result.overlap.asked)} shares days with ${side(later)}, so the earlier period is the ${lengths[0]} days just before it.` : "";
@@ -1320,10 +1322,9 @@ const guides = {
         const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
         const ids = input.idsAsked && result.idLines;
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
-        const settings = failureContext && onlySettings && !(input.unkeptAsked && input.workIqAsked) && (input.unkeptAsked
-            ? "WIRE didn't record those settings or verify the computer's clock."
-            : input.workIqAsked && result.workIq?.line);
-        if (settings) {
+        const settings = failureContext && [input.workIqAsked && result.workIq?.line,
+            input.unkeptAsked && "WIRE didn't record those settings or verify the computer's clock."].filter(Boolean).join("\n");
+        if (settings && onlySettings && !(input.unkeptAsked && input.workIqAsked)) {
             const start = failed.length === 1 && failed[0].started;
             const subject = start ? `${failed[0].tool ?? "The failed call"} started ${start}` : card;
             const prefix = subject ? `${subject}: ` : "";
@@ -1341,7 +1342,7 @@ const guides = {
         const skills = input.reasoningAsked && result.runLines?.split("\n").filter(line => /^- Skills /.test(line)).join("\n");
         const reasoningBlock = input.reasoningAsked && !ending && !chatErrors && !ids && [opening,
             result.calls?.length && `**What Copilot did, in order:**\n${callSequence(result.calls, input.entriesAsked)}`, skills,
-            failureContext || [result.request && `**Request:** ${result.request}`, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join(" · ")]
+            settings, failureContext || [result.request && `**Request:** ${result.request}`, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join(" · ")]
             .filter(Boolean).join("\n\n");
         return {
             focused,
@@ -1350,7 +1351,7 @@ const guides = {
             ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls, input.entriesAsked) }),
             ...(reasoningBlock && { answerBlock: reasoningBlock }),
             ...(focused && (ending || chatErrors || ids) && { answerBlock: [ending || chatErrors || ids,
-                ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), card,
+                ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), card, settings,
                 failureContext || (result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`)].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
                 result.tokenLines && "Give `tokenLines` as written for this request, not period usage or per-call estimates.",
@@ -2447,7 +2448,7 @@ const chartBlocks = {
         const points = empty < 0 ? Math.round((y - x) * 10) / 10 : null;
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
             title: empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
-                `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < MIN_PERIOD_CALLS ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
+                `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`,
             subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
     wire_compare(input, { a, b }) {

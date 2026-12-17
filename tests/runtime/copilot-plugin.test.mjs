@@ -1744,8 +1744,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         // "Errors" read as failed calls names the other reading in the answer itself.
         assert.equal(flags("wire_find_failures", { days: 7 }, "What errors did I have last week?", monday).errorsAsked, true);
         assert.ok(midweek.nextBlock.includes('- "Compare my Work IQ reliability from Nov 30 to Dec 6 with Dec 7 to Dec 9." (other reading: the calendar weeks Nov 30 to Dec 6 (last week) and Dec 7 to Dec 9 (this week so far))'), midweek.nextBlock);
-        assert.equal(sunday.reading.interpretation, "This week so far (Dec 7 to Dec 13) against last week (Nov 30 to Dec 6), UTC.");
-        assert.match(sunday.standout, /Too little data to judge.*5 Work IQ tool calls/);
+        assert.match(sunday.reading.interpretation, /^This week so far \(Dec 7 to Dec 13\) against last week \(Nov 30 to Dec 6\), UTC;/);
         assert.doesNotMatch(sunday.reading.interpretation + sunday.nextBlock, /other reading/, "the same dates aren't offered again as another reading");
         assert.deepEqual(sunday.reading.alternatives, []);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.

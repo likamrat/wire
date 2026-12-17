@@ -70,12 +70,14 @@ test("the comparison and the tool change use the same two weeks, including the u
     assert.equal(comparison.semantic_types.n, "Count");
     assert.equal(change.semantic_types.n, "Percentage");
     assert.deepEqual(change.data.values.map(row => [row.series, row.n]), [["Dec 2 to Dec 8", 100], ["Dec 9 to Dec 15 (so far)", 50]]);
-    const small = await chartOf("wire_compare_periods", input, () => ({ timeZone,
-        baseline: { ...baseline, totals: { calls: 5, succeeded: 4, failed: 1 } },
-        later: { ...later, totals: { calls: 30, succeeded: 27, failed: 3 } } }));
-    assert.match(small.answer, /^.*Too little data.*5 Work IQ tool calls.*10 percentage points/s);
-    assert.doesNotMatch(small.answer, /succeeded more often/);
-    assert.doesNotMatch(small.chart_spec.title, /points higher/);
+    for (const [calls, sensitivity, gap] of [[5, 20, 10], [6, 16.7, 6.7]]) {
+        const small = await chartOf("wire_compare_periods", input, () => ({ timeZone,
+            baseline: { ...baseline, totals: { calls, succeeded: calls - 1, failed: 1 } },
+            later: { ...later, totals: { calls: 30, succeeded: 27, failed: 3 } } }));
+        assert.ok(small.answer.split("\n")[0].includes(`${sensitivity} percentage points`));
+        assert.ok(small.answer.includes(`${gap} percentage points higher`));
+        assert.doesNotMatch(small.answer, /succeeded more often|more reliable/);
+    }
 });
 
 test("a call summary names the tools, separates returned statuses and keeps the requested chat", async () => {
@@ -166,7 +168,11 @@ test("a settings lookup keeps the failed request that selected it, never the pre
         const both = await toolResult("wire_get_interaction", { ...selected("old"), idsAsked: true }, () => multi);
         assert.match(both.guided.failureContext, /read.*\/items/);
         assert.doesNotMatch(both.guided.failureContext, /unrelated/);
-        assert.match(both.guided.answerBlock, /sample-session/);
+        const mixedReply = both.textResultForLlm.split(DATA_MARK)[0];
+        assert.match(mixedReply, /sample-session/);
+        assert.match(mixedReply, facet === "workIqPlugin" ? /Version unknown/ : /didn't record those settings/);
+        assert.match(mixedReply, /Service busy.*sample-id/);
+        assert.doesNotMatch(mixedReply, /unrelated/);
         const ambiguous = await toolResult("wire_get_interaction", selected("old"), () => ({ ...multi, calls: [failure, failure] }));
         assert.equal(ambiguous.guided.failureContext, undefined);
     }
