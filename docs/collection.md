@@ -630,8 +630,8 @@ WIRE keeps a few facts Copilot records about each Work IQ call and chat. It
 keeps only sizes, limits, codes and versions, never result text.
 
 - **Per Work IQ call**, from the completion's telemetry:
-  - whether Copilot saved the result to a file instead of handing it to the
-    model, with the result's original size;
+  - whether Copilot saved the full result to a file and its original size
+    when recorded, separate from the text left in the chat;
   - the large-result limit;
   - the chat context in use and its limit;
   - for a failed call, Copilot's failure type and the step it failed at.

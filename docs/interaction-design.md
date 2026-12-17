@@ -791,7 +791,9 @@ without claiming the answer was correct or the overall task succeeded.
 When Copilot sent a call's full result to a file, **Returned text** and the
 token timeline keep two sizes apart: the text the call put in the chat (or
 "Not measured in the chat") and Copilot's recorded original size of the file's
-result, matching the call's **Large** line. The file's size never takes the
+result. The call's **Result** line says **Large** only when the recorded size
+exceeds the recorded limit. Otherwise it says **Saved to a file** with the
+size if known, including zero. The file's size never takes the
 chat text's place or its token estimate, and the row never reads "Size
 unavailable" for such a call.
 

@@ -484,10 +484,14 @@ turning on reply saving doesn't restore replies already omitted.
 Copilot keeps a few facts of its own about each call and chat. The reader shows
 them beside WIRE's reading, never in its place.
 
-- **Result too large for the chat:** the call's row adds a **Result** line,
-  such as **Large (32 KB) · the AI got it as a file instead of reading it in
-  the chat**. **Why the AI got a file** in **Call details** explains
-  Copilot's size limit.
+- **Result saved to a file:** if the full result exceeded the recorded
+  limit, the call's **Result** line reads, for example,
+  **Large (32 KB) · Copilot saved the full result to a file**.
+  If the size was at or below the limit, or either value is missing,
+  **Saved to a file** shows the size when known, including **0 bytes**.
+  In those cases, Copilot doesn't say why it saved the file. Check
+  **Why the AI got a file** in **Call details** for the limit.
+  **Returned text** measures the text left in the chat separately.
 - **How full the chat was:** for example **19.1% (38,211 of 200,000 tokens)
   when this call finished**.
 - **Copilot's failure record:** for a failed call, Copilot's own failure type
