@@ -6529,6 +6529,49 @@ test("a failure group in brief from several requests names its latest request in
     } finally { await server.close(); }
 });
 
+test("named CLI histories keep their current detection and approval separate from the last check", async t => {
+    const { searchFixture } = await import("../search/live-search-fixture.mjs");
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const cliDetection = { "cli-windows": { available: true, sessionRoot: "C:\\invented\\history" },
+        "cli-wsl": { available: false, reason: "not-found", sessionRoot: null } };
+    const { runtime } = await searchFixture(t, { records: [], reply: false, cliDetection });
+    const origin = new URL(runtime.url).origin;
+    const source = createWireEvidence({ findWire: async () => ({ origin }) });
+    const read = async (question, options = {}) => {
+        const input = calendarWeek("wire_collection_status", options, question, source);
+        const result = await toolResult("wire_collection_status", input, () => source.collectionStatus(input));
+        const sent = JSON.parse(result.textResultForLlm);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: question });
+        guard.toolResult(JSON.stringify(result.guided), "wire_collection_status");
+        guard.assistantMessage(sent.reading.interpretation);
+        const close = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All sources were read." } });
+        assert.equal(close?.modifiedArgs.summary, sent.opening);
+        assert.ok(sent.reading.interpretation.startsWith(sent.opening));
+        assert.doesNotMatch(sent.reading.interpretation, /invented|sessionRoot|activate|reinstall/);
+        return sent;
+    };
+    for (const options of [{}, { asked: ["coverage"] }]) {
+        const windows = await read("Is the Windows CLI available?", options);
+        assert.match(windows.closingSentence, /Windows.*detected.*not approved/i);
+        assert.doesNotMatch(windows.closingSentence, /WSL/);
+        const wsl = await read("Is WSL available?", options);
+        assert.match(wsl.closingSentence, /WSL.*not found.*not approved/i);
+        assert.doesNotMatch(wsl.closingSentence, /Windows/);
+        const cli = await read("Is WIRE reading my command-line chats?", options);
+        assert.match(cli.opening, /Windows.*detected.*not approved.*WSL.*not found.*not approved/i);
+        assert.doesNotMatch(cli.opening, /Copilot app/);
+        const app = await read("Is my Copilot app on Windows available?", options);
+        assert.match(app.opening, /Copilot app.*approved and available/);
+        assert.doesNotMatch(app.opening, /CLI/);
+        const prior = await read("Which sources were checked?", options);
+        assert.match(prior.reading.interpretation, /Copilot app.*approved.*Windows.*WSL/);
+        assert.match(prior.reading.interpretation, /no saved check/i);
+    }
+});
+
 test("setup and source questions distinguish an installed app from an actual history check", async () => {
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
@@ -6572,9 +6615,28 @@ test("setup and source questions distinguish an installed app from an actual his
         assert.equal(input.coverageAsked, true);
         assert.doesNotMatch(sent.reading.interpretation, /^Yes/);
         assert.match(sent.reading.interpretation, /don't establish which sources were read/);
-        assert.match(sent.closingSentence, /don't establish which sources were read/);
+        assert.match(sent.closingSentence, /not reported|approved and available/);
     }
     assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes/);
+    status = { ...live, lastCheck: { sourcesChecked: 2, eligibleSources: 2 }, sources: { app: live.sources.app,
+        "cli-windows": { approved: true, state: "available" }, "cli-wsl": { approved: true, state: "unavailable" } } };
+    const checked = await read("Did it read the Windows and WSL chats in the last check?", { asked: ["coverage"] });
+    assert.match(checked.sent.opening, /Windows.*approved and available.*WSL.*approved.*folder unavailable/i);
+    assert.match(checked.sent.reading.interpretation, /100% \(2 of 2\).*don't establish which sources were read/);
+    assert.doesNotMatch(checked.sent.closingSentence, /all.*were read|Copilot app/i);
+    for (const [entry, expected] of [
+        [{ approved: true, paused: true, state: "available" }, /approved.*paused/],
+        [{ approved: true, state: "pending" }, /approved.*pending/],
+        [{ approved: true, state: "not-running" }, /approved.*isn't running/],
+        [{ approved: false, detected: null }, /detection pending.*not approved/],
+        [{ approved: false, detected: { available: false, reason: "wsl-unavailable" } }, /couldn't check.*not approved/],
+        [{ state: "available" }, /approval not reported/],
+    ]) {
+        status.sources["cli-wsl"] = entry;
+        const { sent } = await read("Can WIRE see WSL?", { asked: ["coverage"] });
+        assert.match(sent.closingSentence, expected);
+        assert.doesNotMatch(sent.closingSentence, /Windows|Copilot app/);
+    }
 });
 
 test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {

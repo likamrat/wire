@@ -917,6 +917,28 @@ function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
 const WORKIQ_SETTINGS = "These lines are Copilot's Work IQ settings as WIRE read them at its checks; reading them doesn't contact or test the configured server. Never say from them that it is or was reachable, connected, up or working, or which server handled a call. For a past call's outcome use its interaction card, not Collection status. A call that failed on Copilot's side, was blocked or didn't finish doesn't show the Work IQ service was reached.";
+function sourceState(source) {
+    if (!source) return "status not reported";
+    if (source.approved === false) {
+        const found = source.detected;
+        if (found === undefined) return "not approved";
+        const detection = found === null ? "detection pending" : found.available === true ? "detected"
+            : found.reason === "wsl-not-running" ? "WSL isn't running"
+            : found.reason === "wsl-unavailable" ? "couldn't check WSL"
+            : found.available === false ? "not found" : "detection unknown";
+        return `${detection}, not approved`;
+    }
+    if (source.approved !== true) return "approval not reported";
+    if (source.paused || source.state === "paused") return "approved, paused";
+    switch (source.state) {
+        case "available": return "approved and available";
+        case "pending": return "approved, check pending";
+        case "not-running": return "approved, WSL isn't running";
+        case "unavailable": return "approved, folder unavailable";
+        case "app-list-incomplete": return "approved, waiting for the app's chat list";
+        default: return "approved, availability unknown";
+    }
+}
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -1453,7 +1475,9 @@ const guides = {
         const n = value => Number.isFinite(value) ? value.toLocaleString("en-US") : null;
         // The answer to post: a plain verdict with both times first, then one line on unread chats with where to look. Its times must stay.
         const times = result.times ?? {}, clock = text => /\d{1,2}:\d{2}\s?[AP]M/.exec(text ?? "")?.[0];
-        const seen = `it last checked on ${times.lastChecked ?? "a time WIRE didn't record"} and last found new Work IQ activity on ${times.lastNewActivity ?? "a date WIRE didn't record"}`;
+        const seen = times.lastChecked || times.lastNewActivity
+            ? `it last checked on ${times.lastChecked ?? "a time WIRE didn't record"} and last found new Work IQ activity on ${times.lastNewActivity ?? "a date WIRE didn't record"}`
+            : "no check or new activity time is recorded";
         // A chat still being written stops checks for a while; WIRE reads it again on its own, so collection carries on.
         const retrying = failure?.retrying === true && !failure.nextCompletedAt;
         // Only a question asked as yes or no gets Yes or No first; any other (set up WIRE, when did it last check) opens with what WIRE found.
@@ -1485,8 +1509,11 @@ const guides = {
             : status.connected === false ? "WIRE is installed, but a connection to Copilot history isn't confirmed."
             : status.state === "collecting-on-interval" ? "WIRE is installed and checks for Work IQ calls in connected Copilot histories on schedule."
             : "WIRE is installed, but its collection state is unavailable.");
+        const current = input.coverageAsked && input.bySource && input.origins?.length
+            && `Current sources: ${input.origins.map(origin => `${SURFACES[origin]}: ${sourceState(status.sources?.[origin])}`).join("; ")}.`;
         const reading = setup ? [setup, error && failure?.code && plainFailure(failure),
-            retrying && "A chat was changing while WIRE read it.", `${sentenceCase(seen)}.`].filter(Boolean).join(" ") : verdict;
+            retrying && "A chat was changing while WIRE read it.", `${sentenceCase(seen)}.`].filter(Boolean).join(" ")
+            : current ? `${current} ${verdict}` : verdict;
         const lead = `${reading} ${link}`;
         // WIRE's own gap line when it serves one (null: nothing to say); else the plugin's count from the last check.
         const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : null
@@ -1498,7 +1525,9 @@ const guides = {
         const checked = check?.sourcesChecked, eligible = check?.eligibleSources;
         const checkedChats = eligible === 0 ? "The saved check had no eligible chats."
             : Number.isSafeInteger(checked) && Number.isSafeInteger(eligible) && eligible > 0 ? `WIRE checked ${amount({ count: checked, of: eligible })} of eligible chats.` : null;
-        const sourceLimit = input.coverageAsked && (input.bySource || status.sources) && "Source availability and combined chat counts don't establish which sources were read.";
+        const sourceLimit = input.coverageAsked && (input.bySource || status.sources) && (current && Object.hasOwn(status, "lastCheck") && !check
+            ? "There is no saved check to establish which sources were read."
+            : "Source availability and combined chat counts don't establish which sources were read.");
         const checkDetails = input.coverageAsked && [
             times.windowStart && times.windowEnd && `Window checked: ${times.windowStart} to ${times.windowEnd}.`,
             times.lastSavedCheck && `Saved check: ${times.lastSavedCheck}.`,
@@ -1533,7 +1562,7 @@ const guides = {
             suggestions: [],
         };
         return {
-            answerBlock, mustContain, ...((setup || input.bySource && sourceLimit) && { opening: setup || sourceLimit }),
+            answerBlock, mustContain, ...((setup || current) && { opening: setup || current }),
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
             // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.

@@ -256,10 +256,16 @@ function readWords(name, input, words, evidence) {
     // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
     if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
     if (name === "wire_collection_status") {
-        const bySource = /\b(sources?|histories|cli|wsl|terminal|command[- ]line|Copilot app)\b/i.test(words ?? "");
+        const app = /\b(?:Copilot app|desktop app)\b/i.test(words);
+        const wsl = /\b(?:WSL|Windows Subsystem for Linux)\b/i.test(words);
+        const cli = /\b(?:CLIs?|terminals?|command[- ]line)\b/i.test(words);
+        const windows = (!app || cli || wsl) && /\bWindows\b(?! Subsystem for Linux)/i.test(words);
+        const bySource = app || cli || wsl || windows || /\b(?:sources?|histories)\b/i.test(words);
         if (/\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
-            || bySource && /\b(read\w*|check\w*|collect\w*|includ\w*|scanned|skip\w*)\b/i.test(words ?? ""))
-            input = { ...input, coverageAsked: true, ...(bySource && { bySource: true }) };
+            || bySource && (input.asked?.includes("coverage") || /\b(read\w*|check\w*|collect\w*|includ\w*|scanned|skip\w*|available|unavailable|detect\w*|found|approved|paused|connected|see)\b/i.test(words))) {
+            const origins = [app && "app", (windows || cli && !wsl) && "cli-windows", (wsl || cli && !windows) && "cli-wsl"].filter(Boolean);
+            input = { ...input, coverageAsked: true, ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES) }) };
+        }
     }
     if (name === "wire_collection_status" && /\b(set ?up|install)\b/i.test(words ?? "")) input = { ...input, setupAsked: true };
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
