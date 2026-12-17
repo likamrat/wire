@@ -42,8 +42,9 @@ artifacts. The Copilot picker binds them to the retained store and, for an
 approved source, its database identity, configured locations and selected
 GitHub account. Without a configured source, a draft belongs to the retained
 store. Signing in to WIRE again, restarting or updating never changes draft
-ownership. Drafts that v0.2.14 and earlier kept under one local WIRE sign-in
-appear with the store's drafts and move into them on the next edit.
+ownership. When no source is configured, the picker also shows older drafts
+saved before the first WIRE sign-in (`initial`) or under any completed local
+sign-in. The next edit moves those drafts into the store's partition.
 Unverified configured accounts and older generation-only partitions are not
 adopted by guessing. The picker stores membership references, not chat text.
 Prepare checks the exact draft identity, revision and Selected IDs
@@ -550,12 +551,13 @@ verified reading, not just the file inventory or download. A separately built
 reader is not the installation's fallback until the supported updater can
 select it and it is actually in place before the new writer.
 
-An unmodified v0.1.8 reader refuses Report view for these saves when they have
-no HTML file, including JSON with Markdown or PDF. It doesn't fall back or
-rewrite anything: its JSON file view and Download return the original bytes,
-and a later compatible reader opens the same report verified. Saved HTML still
-opens in v0.1.8. Format choice states this limit when JSON is chosen without
-HTML; WIRE never adds HTML for the user.
+If an older reader rejects `presentation.promptSizeVersion: 1`, it can't
+open Report view from JSON, even when the save includes Markdown or PDF.
+It doesn't rewrite the report or switch to another format. The JSON file
+view and Download return the original bytes. A compatible reader can verify
+and open the same report. Saved HTML still opens without rebuilding the
+report from JSON. WIRE warns you when you choose JSON without HTML and
+never adds HTML for you.
 
 ### Finding-first reading
 

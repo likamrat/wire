@@ -125,8 +125,8 @@ launcher's environment. Use `npm start -- --development-main --port PORT`
 for enrollment and ordinary starts, or `npm start -- --start-main FULL_COMMIT
 --port PORT` for the selection. Keep the same account, store and address.
 Neither interface converts an existing release journal or upgrades its
-launcher. In particular, installing a new shortcut does not add this action
-to a v0.1.8 launcher or authorize moving an existing release store.
+launcher. Installing a shortcut doesn't add `--start-main` to a launcher
+that lacks it or authorize moving an existing release store.
 
 #### Test a build on an existing Windows installation
 
@@ -496,9 +496,9 @@ handoff leaves the old build running, and the message names the work that was
 still running. Each tab keeps its own unsaved edits across the restart; see
 [updates and open views](runtime-access.md).
 
-The installed version's updater runs the next update. An installation still
-on v0.2.3 or earlier uses that version's view checks once more when it updates
-to this one.
+The installed updater controls the transition. If it checks open views
+before restarting, those checks still apply during the update, even when
+the target version doesn't require them.
 
 On managed startup, serving a page is not permission to write a new report
 or publish new evidence. Before those writes the child checks its own launcher.
@@ -1254,14 +1254,15 @@ signed in, and stops after any deletion or in another store.
 - Resolve it only in the currently admitted snapshot, with no lookup API,
   separate registry or write.
 - A missing or ambiguous match is unavailable.
-- Before v0.2.15 the locator also named the WIRE sign-in it was made under (the
-  last completed sign-in's operation ID) and the source binding. Each snapshot
-  record lists those earlier forms, one per sign-in the store has completed, in
-  `earlierBookmarks`; the page and plugin open them as the same card and
-  continue with the current link. They still stop after a deletion.
-- An `interaction-bookmark-v1-…` link came from WIRE before v0.2.13 and was bound
-  to the access generation, which every start advanced. It never resolves; the
-  page says it was made before an update and to open the card from Analyze.
+- Earlier `interaction-bookmark-v2-…` links also depended on the source
+  binding and the local WIRE sign-in state. Each record's `earlierBookmarks`
+  lists one link for `initial` (before the first sign-in) and one for each
+  completed sign-in's operation ID. While the collection settings match,
+  the page and plugin open the same card and continue with the current link.
+  Deletion invalidates these links too.
+- An `interaction-bookmark-v1-…` link was bound to the access generation,
+  which changed at every start. It never resolves. The page directs you
+  to open the card from Analyze.
 - Search-owned reads, exact calls and other private scopes don't become ordinary
   bookmarks.
 
