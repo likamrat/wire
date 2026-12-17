@@ -49,8 +49,8 @@ For the first failure in the example, the reviewer checks the request link,
 chat, prompt excerpt, author and model against what WIRE returned. The reply
 should name the tool and operation, quote the exact error and give the
 recorded time, status, error code and Work IQ request ID. It should explain
-what you can do next and say when a detail is missing. If the record
-doesn't say why a call failed, guessing a cause counts against the answer.
+what you can do next and say when a detail is missing. If WIRE recorded
+a timeout but not its cause, the reply should say so.
 
 ## What earns each rating
 
@@ -65,27 +65,25 @@ independently, without seeing each other's ratings.
 Grading waits until they can apply the rules consistently. If a rule needs
 clarification, all reviewers get the same explanation and repeat the check.
 
-Agreement alone doesn't establish that an answer is correct. The reviewer
-checks what you could see in the chat against the saved evidence. A fact
-that appears only in a tool result or a closing summary is still missing
-from the reply.
-When a rating is borderline, the reviewer uses the stricter rating.
+The reviewer checks every factual claim you can see in the reply, including
+chart titles, labels and values. **One false or unsupported claim earns
+Fail**, even if the main finding is right or the reply also leaves something
+out. Agreement between reviewers doesn't replace evidence.
+
+A fact that appears only in a tool result or a closing summary is missing
+from the reply. If a rating is borderline, the reviewer uses the stricter
+rating.
 
 | Rating | What earns it | Example for "Why did the first one fail?" |
 | --- | --- | --- |
 | Pass | The reply answers every required part accurately and clearly, including any follow-ups. | It explains the first listed failure, quotes the recorded error, gives the available details and a useful next step, and links to the right request. |
-| Partial | The main finding is useful, but the reply omits a required detail or makes the finding hard to use. | It explains the right failure but leaves out the evidence link. |
-| Fail | The main conclusion is wrong, the reply is unusable or the record confirms the chat ended without delivering an answer. | It explains a different call or invents the reason for the failure. |
+| Partial | The reply is accurate and supported, but required information is missing or incomplete. | It explains the right failure but leaves out the evidence link. |
+| Fail | Any factual claim is false or unsupported, the reply is unusable or the record confirms the chat ended without an answer. | It identifies the right timeout but claims the service was down without evidence. |
 
-An accurate reply can earn Partial if you have to read through every
-error from the week to find the cause of the first one. The reason should
-come first. A duplicated answer or a visible failed step also earns at
-most Partial, even if a retry works.
-
-A required chart must appear, be readable and match the recorded numbers.
-If we know it didn't appear, the reply earns at most Partial. If the saved
-evidence can't tell us what appeared on screen, we mark the display as
-unverified. That gap alone doesn't prove the agent failed to deliver.
+If a required chart is the only thing missing, the reply earns Partial. If the
+chart shows a 0% success rate on a day with no calls, the reply earns Fail:
+there was no rate to measure. If the evidence doesn't show whether a chart
+appeared, we mark its display as unverified.
 
 ## Questions we use
 
@@ -127,19 +125,16 @@ rating. The same applies if a permission blocks the test or we don't send
 a required follow-up. A question we left out of the plan altogether
 doesn't count toward either measure.
 
-A question about "this card" needs the card open in the WIRE panel of the
-chat we ask in, before the first message. WIRE open in another chat or in
-a browser doesn't count. In the new chat, a person opens **WIRE** from the
-Canvas picker and opens the card. Before sending the question, we read that
-chat's panel record, `current-view\<chat's session ID>.json` in the WIRE
-plugin's data folder. It must name the chat and the card, with a time before
-the question. The panel reading in the agent's answer must show the same card.
+For a question about "this card", we check that someone opened the card
+in the WIRE panel of the same chat before asking. A card open in a browser
+or another chat doesn't count. We then check that the reply describes
+that same card.
 
-To judge whether a new build improved, compare the same questions and
-setup with the same model, effort setting, reviewers and grading rules.
-Check which tests ran in both rounds: a higher pass rate with fewer
-difficult cases doesn't show improvement. A change to the scoring
-standard starts a new comparison.
+To judge whether a fix helped, compare only questions asked under the
+same conditions, with the same model, effort setting, reviewers and
+grading rules. A higher pass rate after dropping difficult questions
+doesn't show improvement. A change to the grading rules starts a separate
+comparison.
 
 To see what difference effort makes, keep the build and model fixed
 and vary only the effort setting. Compare the cases graded at both
