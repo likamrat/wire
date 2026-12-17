@@ -4,6 +4,17 @@ Use this reference when you own, brief or change how a WIRE plugin eval round
 runs: test chats, grading, the round report, voids and resets. It neither
 starts a round nor grants an operation; the user approves each round.
 
+## Before each nomination (development only)
+
+For each weak capability, write a few fresh questions from its description
+and add them to the quick test. Vary the situation or decision; paraphrases
+don't count. Never request or use hidden questions. Never run the quick test
+while an evaluation round holds the installation.
+
+In the nomination, list every question the quick test covered, new or retained,
+with its capability and expected pass or fail. Keep these predictions separate
+from independent grades. They don't change the approved round or its results.
+
 ## Before the first case
 
 For a new round, use the [results template and check](eval-results.md) before
