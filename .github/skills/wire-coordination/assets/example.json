@@ -1,0 +1,39 @@
+{
+  "build": "v9.9.0-test.2",
+  "round": 2,
+  "state": "complete",
+  "verdict": "Stop",
+  "summary": "Both models found the busiest day. One left out the reason a request failed.",
+  "calibrated": true,
+  "models": ["Model A", "Model B"],
+  "planned": 6,
+  "prompts": [
+    {
+      "number": 1,
+      "kind": "known",
+      "prompt": "Why did the request fail?",
+      "grades": {
+        "Model A": { "status": "partial", "reason": "Left out the recorded reason" },
+        "Model B": "pass"
+      }
+    },
+    {
+      "number": 2,
+      "kind": "known",
+      "prompt": "Which day was busiest?",
+      "grades": { "Model A": "pass", "Model B": "pass" }
+    },
+    {
+      "number": 3,
+      "kind": "hidden",
+      "grades": {
+        "Model A": { "status": "fail", "reason": "No reply in the asking chat" },
+        "Model B": { "status": "excluded", "reason": "The required view was unavailable" }
+      }
+    }
+  ],
+  "basis": "invented-matched-plan",
+  "history": [{ "round": 1, "basis": "invented-matched-plan", "passed": 2, "graded": 5 }],
+  "deferred": [{ "name": "Fresh installation", "reason": "Needs a separate machine" }],
+  "questions": []
+}

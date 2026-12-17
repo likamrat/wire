@@ -7,6 +7,7 @@ a skill by name, or let it select one that matches the task.
 | --- | --- |
 | Who owns a result, whether a handoff arrived, or what blocks integration | [wire-coordination](wire-coordination/SKILL.md) |
 | How a plugin eval round runs, is graded, reported, voided or changed | [eval rounds](wire-coordination/references/eval-rounds.md) in wire-coordination |
+| Creating or refreshing the Markdown results page from a round's grades | [evaluation results](wire-coordination/references/eval-results.md) in wire-coordination |
 | Reproducing a bug, delivering a feature, auditing regression coverage or qualifying a build | [wire-end-to-end-delivery](wire-end-to-end-delivery/SKILL.md) |
 | What a count, outcome, author, service or time interval actually measures | [wire-evidence-semantics](wire-evidence-semantics/SKILL.md) |
 | Finding retained text on-device, highlighting the match or opening that exact record | [wire-local-search](wire-local-search/SKILL.md) |

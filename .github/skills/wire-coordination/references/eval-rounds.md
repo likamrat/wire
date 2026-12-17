@@ -6,6 +6,10 @@ starts a round nor grants an operation; the user approves each round.
 
 ## Before the first case
 
+For a new round, use the [results template and check](eval-results.md) before
+opening the page, after each grade batch and at closure. Never switch formats
+partway through a round or replace an explicitly approved round template.
+
 1. **Prove the exact installed candidate.** The build owner already ran the
    [plugin load preflight](../../wire-end-to-end-delivery/references/build-delivery.md#plugin-skills-and-agents-load)
    (metadata and load by name). Before the first case, the round owner proves the
