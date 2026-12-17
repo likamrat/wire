@@ -4045,6 +4045,27 @@ test("later activity keeps the requested failure population and only offers case
         assert.equal(posted.kindLines, undefined);
         assert.deepEqual(list.guided.patterns, [], "one request qualifies but its whole pattern does not");
         assert.equal(list.guided.saveOffer, undefined);
+        const rank = async (words, options = {}) => {
+            const input = calendarWeek("wire_eval_patterns", { days: 7, kind: "failed", ...options }, words, wire.evidence);
+            return resultData((await toolResult("wire_eval_patterns", input, () => wire.evidence.evalPatterns(input))).textResultForLlm);
+        };
+        const all = await rank("Rank the strongest cases.");
+        const limited = await rank("Suggest only three cases. For each, was the operation tried again and did I follow up?");
+        assert.deepEqual(limited.patterns?.map(row => row.id), all.patterns.map(row => row.id));
+        assert.ok(limited.saveOffer);
+        const broadWords = "Rank the strongest cases. For each, did I write again, and did the tool run again?";
+        for (const options of [{}, { asked: [] }]) {
+            const ranked = await rank(broadWords, options);
+            assert.deepEqual(ranked.patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const detail = await rank(broadWords, { ...options, details: all.patterns.map(row => row.id) });
+            assert.match(detail.opening, /By evidence strength/);
+            assert.ok(detail.details.some(row => row.afterward.includes("50% (1 of 2)")));
+        }
+        for (const options of [{}, { asked: ["followUp"] }]) {
+            const filtered = await rank("Rank only cases where I wrote again in the same request.", options);
+            assert.deepEqual(filtered.patterns, []);
+            assert.equal(filtered.saveOffer, undefined);
+        }
         assert.doesNotMatch(list.textResultForLlm, /read details for the selected/);
         const details = await wire.evidence.evalPatterns({ ...follow, details: timeouts.patterns.map(row => row.id) });
         assert.deepEqual(details.details, []);

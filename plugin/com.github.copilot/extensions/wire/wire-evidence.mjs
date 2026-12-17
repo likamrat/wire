@@ -191,7 +191,16 @@ function readWords(name, input, words, evidence) {
     // The model says, by its repeatTimes argument, that the person asked when the failed calls were tried again (the times or dates
     // of the repeats): that is a question about calls tried again after a failure, whatever its words.
     if (name === "wire_eval_patterns" && input.repeatTimes === true) input = { ...input, retryAsked: true, ...(!input.kind && { kind: "failed" }) };
-    if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
+    if (name === "wire_eval_patterns" && words) {
+        // Asking for each candidate's aftermath doesn't restrict which candidates qualify.
+        const ranking = /\b(?:rank\w*|strongest|shortlist|top|suggest\w*|recommend\w*|prioriti[sz]\w*)\b/i.test(words) && /\b(?:cases?|patterns?|scenarios?)\b/i.test(words);
+        const describe = /\b(?:for each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
+        const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
+        if (ranking && describe && !restrict && !input.repeatTimes && !input.asked) {
+            const { retryAsked: _retry, ...rest } = input;
+            input = rest;
+        } else if (/\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words)) input = { ...input, followUpAsked: true };
+    }
     if (name === "wire_eval_patterns" && words && !input.kind) {
         // Outcome words can modify the result on either side, including a coordinated pair sharing one noun.
         const modifiers = [];

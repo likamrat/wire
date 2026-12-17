@@ -1418,7 +1418,7 @@
                                 "quality"
                             ]
                         },
-                        "description": "Use kind for the outcome, asked for what to show. calls: which calls, with each one's recorded error, status, codes, times and links. rates: shares of the requested outcomes, with a chart even for one call. Neither calls nor rates means retry. Include retry when the question asks how often a failed call was tried again (a short answer; one failed call in scope is said in words). followUp: requests where the user wrote again. requests: count requests, not calls. quality: answers that looked wrong."
+                        "description": "Use kind for the outcome, asked for what to show. calls: which calls, with each one's recorded error, status, codes, times and links. rates: shares of the requested outcomes, with a chart even for one call. Neither calls nor rates means retry. Include retry when the question asks how often a failed call was tried again (a short answer; one failed call in scope is said in words). followUp: restrict cases to requests where the user wrote again. For a general shortlist with later activity per case, use asked: [] and read the selected details instead. requests: count requests, not calls. quality: answers that looked wrong."
                     }
                 }
             },
