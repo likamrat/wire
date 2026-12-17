@@ -1368,8 +1368,11 @@ const guides = {
         const ending = input.endingAsked && endingWithCalls(result);
         const context = focused && failed.length && ((!input.chatErrorsAsked && (input.failureMentioned || selected)) || input.copilotFailureAsked || input.pageAsked || input.reasoningAsked || ending);
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
-        const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
         const ids = input.idsAsked && result.idLines;
+        const clock = result.recorded && `${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
+        const prompt = ids && input.requestContextAsked && result.requestContext;
+        const card = prompt ? `Prompt: ${prompt.author} · ${prompt.promptRecordedAt && clock ? `asked ${clock}` : "prompt time not recorded"}`
+            : clock && `Card: ${clock}`;
         const failureContext = context && callContext(result, failed, input.workIqAsked && selected && !chatErrors && ids);
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
         const unkept = input.unkeptClock === "only" ? "WIRE can't verify whether the computer's clock was accurate."

@@ -6870,6 +6870,23 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
         assert.equal(guided.closingSentence, `Copilot session ID: ${session} (this chat's own ID in Copilot); workiq-fetch, Dec 3, 10:01:00 AM: Work IQ request ID ${workIqId}.`,
             "asked for the request and session IDs, the closing sentence gives both: the session ID and every Work IQ request ID WIRE has");
+        const { createCompletionGuard, askedAbout } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+        const { ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const target = data.scenarios[0];
+        target.chatOrigin = "cli-wsl";
+        target.userPrompt.authorship = { actor: "agent", basis: "source-agent" };
+        const options = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction",
+            { record: target.interactionBookmark, about: ["ids", "requestContext"] }), "Who sent this prompt and when? Give the session and request IDs.", evidence);
+        const unavailable = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
+        assert.doesNotMatch(unavailable.textResultForLlm, /written by an agent|9:59 AM|"chatDay":/, "an unverifiable hidden overlap stays withheld");
+        target.userPrompt.sourceEventId = "visible-prompt";
+        const direct = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
+        const ready = direct.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length);
+        assert.ok(ready.includes(read.idLines) && ready.includes(target.interactionBookmark));
+        assert.match(ready, /written by an agent.*asked Dec 3, 9:59 AM.*UTC/);
+        assert.doesNotMatch(ready, /cli-wsl\.|sourceSessionIds|chatDay|wire_query/);
+        const note = createCompletionGuard().postToolUse({ toolName: "wire_get_interaction", toolResult: direct }).additionalContext;
+        assert.match(note, /explicitly requested IDs.*without another lookup/);
         // Not asked by name: the IDs are still there for a question about which request or chat something belongs to, but not required
         // and not the closing sentence. Hidden: refused before any ID is read.
         asked.length = 0;
