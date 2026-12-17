@@ -885,18 +885,20 @@ const guides = {
         // Nothing failed: the answer is that, in one ready line (with the last 7 days when they're the other reading), and none of a
         // failure answer's sections, so no line is left to fill with what WIRE didn't record.
         const calls0 = result.totals?.calls ?? 0;
+        const datesRead = rolling(input, period, result);
+        const scope = `Failed Work IQ tool calls${scopeOf(input, result)}, ${datesRead.includes("so far") ? range(period) : chartRange(result)}, ${timeZoneName(period.timeZone)}${datesRead}.`;
         const noneLine = calls0 && !result.totals?.failed && !answered ? `None failed: 0% (0 of ${calls0} Work IQ tool call${calls0 === 1 ? "" : "s"}).`
             + (week ? ` The last 7 days (${range(week)}): ${week.calls ? (week.failed ? week.failedPhrase : `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})`) : "no Work IQ tool calls"}.` : "") : null;
         if (noneLine) return {
             noneLine,
             present: "Required: nothing failed, so the reply is `noneLine` as written (the finding, first), the reading line and `nextBlock`, and nothing else: no failure or report sections, JSON, or lines about what WIRE didn't record or can't establish.",
-            reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
+            reading: { interpretation: scope, alternatives: alternatives.filter(item => item.prompt !== weekPrompt) },
             suggestions: take([compare,
                 `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`]).filter(prompt => prompt !== failures),
         };
         return {
             present: `A failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.copilotNotes ? `${COPILOT_NOTES} ` : ""}${result.otherGroups ? "The smaller groups come as `otherParts`: each one's line written whole, under a short heading, with the same parts as the others; never an unnamed \"Other\"." : ""}${weekLine}`,
-            reading: { interpretation: `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.${input.errorsAsked || input.overviewAsked && !week ? " The other reading is interactions with any problem." : ""}`, alternatives },
+            reading: { interpretation: scope + (input.errorsAsked || input.overviewAsked && !week ? " The other reading is interactions with any problem." : ""), alternatives },
             suggestions: take([
                 weekPrompt,
                 // A one-day answer already explains that day's failures in full, so asking why one of them failed that day repeats the question.
@@ -2072,6 +2074,7 @@ function reasonsByCount(byTool) {
     for (const tool of byTool) for (const reason of tool.reasons ?? []) counts.set(reason.title, (counts.get(reason.title) ?? 0) + reason.count);
     return [...counts].sort((a, b) => b[1] - a[1]);
 }
+const unfailedBars = result => (result.failedByTool ?? []).filter(item => item.count === 0).map(item => ({ label: `${item.tool} · no failures`, count: 0 }));
 function failureBars(result) {
     const failed = result.totals?.failed ?? 0;
     const pool = (result.groups?.length ?? 0) >= 2 ? result.groups : [...(result.groups ?? []), ...(result.otherGroups ?? [])];
@@ -2080,8 +2083,7 @@ function failureBars(result) {
     const shown = labelled.slice(0, labelled.length > named + 1 ? named : named + 1);
     const rest = failed - shown.reduce((sum, group) => sum + group.count, 0);
     // Tools used in this scope that never failed are empty bars, after every failure.
-    const unfailed = (result.failedByTool ?? []).filter(item => item.count === 0).map(item => ({ label: `${item.tool} · no failures`, count: 0 }));
-    return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : []), ...unfailed];
+    return [...shown, ...(rest > 0 ? [{ label: "Other", count: rest }] : []), ...unfailedBars(result)];
 }
 function groupedBlock(rows, type, measure, group, title, subtitle) {
     const spec = { data: { values: rows }, semantic_types: { k: "Category", series: "Category", n: type },
@@ -2131,14 +2133,8 @@ function splitCallsBlock(input, result) {
     const volume = input.countsAsked && !input.failedAsked, measure = volume ? "calls" : "failed";
     const size = series => series.points.reduce((sum, point) => sum + (point[measure] ?? 0), 0);
     const total = result.series.reduce((sum, series) => sum + size(series), 0);
-    // Keep each measured all-zero series once, in a bucket where it actually had calls.
-    const zeros = new Map();
-    for (const series of result.series) {
-        if (size(series)) continue;
-        const observed = series.points.find(point => point.calls > 0 && point[measure] === 0);
-        if (observed) zeros.set(series, observed.bucket);
-    }
-    const ranked = result.series.filter(series => size(series) || zeros.has(series))
+    const measured = point => point.calls > 0 && point[measure] === 0;
+    const ranked = result.series.filter(series => size(series) || series.points.some(measured))
         .sort((p, q) => (p.label === "Other") - (q.label === "Other") || size(q) - size(p));
     if (!ranked.length) return null;
     const count = (series, bucket) => series.points.find(point => point.bucket === bucket.from)?.[measure] ?? 0;
@@ -2147,7 +2143,7 @@ function splitCallsBlock(input, result) {
     const top = ranked.reduce((best, series) => size(series) > size(best) ? series : best);
     const quiet = [];
     const rows = perBucket.flatMap(bucket => {
-        const shown = ranked.filter(series => count(series, bucket) || zeros.get(series) === bucket.from);
+        const shown = ranked.filter(series => count(series, bucket) || series.points.some(point => point.bucket === bucket.from && measured(point)));
         if (shown.length) return shown.map(series => ({ k: bucket.label, s: series.label, n: count(series, bucket) }));
         const active = ranked.find(series => series.points.some(point => point.bucket === bucket.from && point.calls > 0));
         if (!active) quiet.push(bucket.label);
@@ -2481,11 +2477,12 @@ const chartBlocks = {
         const reasons = input.overviewAsked ? reasonsByCount(result.failedByTool ?? []) : [];
         if (reasons.length > 1 && reasons.reduce((sum, [, n]) => sum + n, 0) === failed) {
             const [top, count] = reasons[0];
-            return block({ rows: reasons.map(([k, n]) => ({ k, n })), category: "Reason", measure: "Failed Work IQ tool calls",
-                order: reasons.map(([label]) => label), horizontal: true, stacked: false,
+            const rows = [...reasons.map(([k, n]) => ({ k, n })), ...unfailedBars(result).map(({ label }) => ({ k: label, n: 0 }))];
+            return block({ rows, category: "Reason", measure: "Failed Work IQ tool calls",
+                order: rows.map(row => row.k), horizontal: true, stacked: false,
                 title: `${top}: ${pct(count, failed)}% (${count} of ${failed}) of failures`, subtitle: `Failed ${subtitle}` });
         }
-        if (failed < 2 || (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0) < 2) {
+        if ((failed < 2 || (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0) < 2) && !unfailedBars(result).length) {
             return block({ rows: outcomeRows("", result.totals).map(({ result: name, n }) => ({ k: name, n, result: name })), category: "Result", measure: "Work IQ tool calls",
                 order: outcomeRows("", result.totals).map(row => row.result), stacked: true,
                 title: `${result.totals.successPercent ?? pct(result.totals.succeeded, result.totals.calls)}% (${result.totals.succeeded} of ${result.totals.calls}) of Work IQ tool calls succeeded`, subtitle });

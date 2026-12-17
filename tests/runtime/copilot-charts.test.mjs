@@ -632,6 +632,13 @@ test("weekly failure counts retain measured zero groups without filling a grid o
     assert.match(zero.chart_spec.title, /no .*failed/i);
     assert.doesNotMatch(zero.chart_spec.title, /0 of 0|NaN/);
     assert.ok(zero.data.values.every(row => row.n === 0));
+    const [first, second] = base.buckets;
+    const repeated = await read([
+        series[0], { label: "find", calls: 4, points: [first, second].map(bucket => ({ bucket: bucket.from, calls: 2, failed: 0 })) },
+        { label: "read-more", calls: 4, points: [first, second].map((bucket, i) => ({ bucket: bucket.from, calls: 2, failed: i })) },
+    ]);
+    assert.deepEqual(repeated.data.values.filter(row => !row.n && [first.label, second.label].includes(row.k)),
+        [{ k: first.label, s: "read-more", n: 0 }, { k: first.label, s: "find", n: 0 }, { k: second.label, s: "find", n: 0 }]);
     for (const failed of [0, 1]) {
         const [a, b] = base.buckets;
         const split = await read([
@@ -642,6 +649,7 @@ test("weekly failure counts retain measured zero groups without filling a grid o
         assert.ok(split.chart_spec.title.startsWith(`${failed ? "read" : "Other"}: 100% (1 of 1)`));
         assert.deepEqual(JSON.parse(split.chart_spec.encodings.color.sortBy), ["read", "Other"]);
         assert.deepEqual(split.data.values.filter(row => row.k === b.label), [{ k: b.label, s: "Other", n: 0 }]);
+        assert.deepEqual(split.data.values.filter(row => row.k === a.label && !row.n), [{ k: a.label, s: failed ? "Other" : "read", n: 0 }]);
         assert.match(split.chart_spec.subtitle, /no calls/i);
     }
 });
@@ -745,13 +753,25 @@ test("a failure list keeps tools that were used but never failed as empty rows",
             outcome, startedAt: `2026-12-11T10:0${i}:00Z`, ...(status && { status, failureReading: { status, message: `Recorded ${status}.` } }) }));
     const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
-            ? { revision: 1, scenarios: rows.map(({ scenarioId, toolCallId }) => ({ scenarioId, toolCalls: [{ toolCallId }] })), analytics: { calls: rows, totals: totals(5, 2) } } : {}) });
+            ? { revision: 1, scenarios: rows.map(({ scenarioId, toolCallId }) => ({ scenarioId, toolCalls: [{ toolCallId }] })), analytics: { calls: rows, totals: totals(rows.length, 2) } } : {}) });
     const input = calendarWeek("wire_find_failures", later, "Which calls failed and why?");
     const { guided } = await toolResult("wire_find_failures", input, () => source.findFailures(input));
     assert.match(guided.whereLine, /workiq-fetch 66\.7% \(2 of 3.*workiq-ask 33\.3% \(1 of 3.*workiq-search_paths 0% \(0 of 3\): none of its 2 calls failed\.$/);
     const bars = JSON.parse(guided.chartBlock.split("\n")[1]).data.values;
     assert.deepEqual(bars.at(-1), { k: "workiq-search_paths · no failures", n: 0 }, "the never-failed tool is the last, empty bar");
     assert.match(guided.closingSentence, /66\.7% \(2 of 3\) of failures/, "an empty row never changes which tool had the most failures");
+    for (const row of rows.filter(row => row.status)) Object.assign(row, { failureReason: `reason-${row.status}`, failureTitle: `Recorded ${row.status}` });
+    for (const asked of [["overview"], ["report"]]) {
+        if (asked[0] === "report") rows.splice(0, 2);
+        const request = calendarWeek("wire_find_failures", { ...later, asked }, "What happened?");
+        const { textResultForLlm } = await toolResult("wire_find_failures", request, () => source.findFailures(request));
+        const answer = resultData(textResultForLlm);
+        const spec = JSON.parse(answer.chartBlock.split("\n")[1]);
+        assert.deepEqual(spec.data.values.at(-1), { k: "workiq-search_paths · no failures", n: 0 });
+        assert.equal(spec.data.values.reduce((n, row) => n + row.n, 0), rows.length - 2);
+        assert.match(spec.chart_spec.subtitle, /Dec 15 \(so far\)/);
+        assert.match(answer.opening, /so far|isn't over/);
+    }
 });
 
 test("a weekly follow-up keeps the measure of the answer it follows, not an earlier turn's", () => {

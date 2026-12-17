@@ -1940,7 +1940,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
         async findFailuresPeriod({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = {}) {
             const context = timeContext();
-            const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
+            const instant = now();
+            const period = periodFilters({ days, from, to }, { now: instant, timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const snapshot = await read(filters);
             const hiding = anyHidden(), hidden = hiddenIds(snapshot.data);
@@ -2039,6 +2040,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 .map(([label, count]) => ({ label, count })).sort((a, b) => (a.label === "Model not recorded") - (b.label === "Model not recorded") || b.count - a.count);
             const result = {
                 period: { ...period, timeZone: context.timeZone },
+                ...(period.to === civilDay(instant, context.timeZone) && { openDay: period.to }),
                 filters: { tool: tool ?? null, service: service ?? null },
                 ...(details && at === 1 && byModel.length > 1 && { byModel }),
                 // Where the failed calls came from, by tool, over every group (not only this part's), for the summary above the lines.
