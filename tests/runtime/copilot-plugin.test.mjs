@@ -4121,7 +4121,16 @@ test("later activity keeps the requested failure population and only offers case
             const comparedDetails = await rank(distinct, { ...combined, details: ids });
             assert.equal(comparedDetails.chartBlock, (await rank(distinct, { kind: undefined, asked: [], details: ids })).chartBlock);
             assert.match(comparedDetails.present, /both.*only once.*across cases/i);
+            const buckets = "Rank the cases. Do requests with a follow-up overlap with later matching completions?";
+            for (const asked of [[], combined.asked]) {
+                const selection = { kind: undefined, asked };
+                assert.deepEqual((await rank(buckets, selection)).patterns.map(row => row.id), unfiltered.patterns.map(row => row.id));
+                assert.equal((await rank(buckets, { ...selection, details: ids })).chartBlock, comparedDetails.chartBlock);
+            }
             assert.deepEqual((await rank(distinct, { ...combined, kind: "failed" })).patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const subset = await rank("Rank cases with a follow-up. Is there overlap with later completions?", combined);
+            assert.deepEqual(subset.patterns, []);
+            assert.equal(subset.saveOffer, undefined);
             const eligible = await rank("Rank only cases I followed up on. How many distinct requests had a later completion?", combined);
             assert.deepEqual(eligible.patterns, []);
             assert.equal(eligible.saveOffer, undefined);
