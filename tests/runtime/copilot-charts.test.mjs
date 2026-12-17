@@ -107,7 +107,8 @@ test("the same period comparison plots reliability as rates and call volume as c
     const rate = await ask("How did reliability compare?");
     assert.equal(rate.chart.semantic_types.n, "Percentage");
     assert.deepEqual(rate.chart.data.values.map(row => row.n), [87.5, 66.7]);
-    assert.match(rate.chart.chart_spec.title, /66\.7% \(2 of 3\).*87\.5% \(7 of 8\)/);
+    assert.match(rate.chart.chart_spec.title, /87\.5% \(7 of 8\) earlier.*66\.7% \(2 of 3\) later/);
+    assert.doesNotMatch(rate.chart.chart_spec.title, /points|no change/);
     assert.match(rate.chart.chart_spec.subtitle, /success rate.*read only.*so far.*Los Angeles/i);
     assert.match(rate.ready, /Too little data to judge/);
     assert.match(rate.ready, /Call volume dropped 62\.5% \(from 8 to 3 calls\)/);
@@ -124,9 +125,25 @@ test("the same period comparison plots reliability as rates and call volume as c
     assert.equal(rising.ready.match(/other reading/g)?.length, 1);
     assert.match(rising.ready, /Compare my Work IQ reliability from/);
     assert.match(rising.ready, /Call volume rose 540% \(from 5 to 32 calls\)/);
+    assert.match(rising.chart.chart_spec.title, /80% \(4 of 5\) earlier.*93\.8% \(30 of 32\) later.*13\.8 points higher/);
+    for (const calls of [10, 30, 2]) {
+        const equal = await ask("Compare reliability.", { ...result,
+            baseline: { ...result.baseline, totals: { calls: 10, succeeded: 5, failed: 5 } },
+            later: { ...result.later, totals: { calls, succeeded: calls / 2, failed: calls / 2 } } });
+        assert.deepEqual(equal.chart.data.values.map(row => row.n), [50, 50]);
+        assert.ok(equal.chart.chart_spec.title.includes(`50% (5 of 10) earlier, 50% (${calls / 2} of ${calls}) later`));
+        assert.doesNotMatch(equal.ready, /points (higher|lower)/);
+        if (calls === 2) {
+            assert.match(equal.ready, /Too little data to judge/);
+            assert.doesNotMatch(equal.chart.chart_spec.title, /no change/);
+        } else {
+            assert.match(equal.chart.chart_spec.title, /no change/);
+            assert.match(equal.ready.split("```chart")[0], /no change \(50% in both\)/);
+        }
+    }
     const quiet = await ask("Compare reliability.", { ...result, baseline: { ...result.baseline, totals: { calls: 0, succeeded: 0, failed: 0 } } });
     assert.equal(quiet.chart.semantic_types.n, "Count");
-    assert.doesNotMatch(quiet.ready, /0 of 0|points higher/);
+    assert.doesNotMatch(quiet.ready, /0 of 0|points higher|no change/);
 });
 
 test("a call summary names the tools, separates returned statuses and keeps the requested chat", async () => {

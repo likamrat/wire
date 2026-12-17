@@ -2514,8 +2514,10 @@ const chartBlocks = {
         const empty = [baseline, later].findIndex(side => !side.totals.calls);
         const [x, y] = [baseline, later].map(side => side.totals.calls ? side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls) : null);
         const points = empty < 0 ? Math.round((y - x) * 10) / 10 : null;
+        const change = Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? ""
+            : points === 0 ? ", no change" : `, ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`;
         const title = empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
-            `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls})${Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? "" : `: ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`}`;
+            `Success rate: ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls}) earlier, ${y}% (${later.totals.succeeded} of ${later.totals.calls}) later${change}`;
         if (input.successRateAsked && empty < 0 && Number.isFinite(x) && Number.isFinite(y))
             return block({ rows: [{ k: names[0], n: x }, { k: names[1], n: y }], category: "Period", measure: "Success rate (%)",
                 order: names, type: "Percentage", stacked: false, title,

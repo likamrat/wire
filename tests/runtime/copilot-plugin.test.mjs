@@ -2657,7 +2657,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
-    assert.match(result.chartBlock, /^```chart\n.*"title":"70% \(14 of 20\) succeeded, against 98.7% \(75 of 76\): 28.7 points lower".*Los Angeles time".*\n```$/s, "a ready chart block, percentage first");
+    assert.match(result.chartBlock, /^```chart\n.*"title":"Success rate: 98.7% \(75 of 76\) earlier, 70% \(14 of 20\) later, 28.7 points lower".*Los Angeles time".*\n```$/s, "a ready chart block, percentage first and in bar order");
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
