@@ -441,13 +441,14 @@ advancing.
 
 Add `--draft` only when you intend to create a draft in `likamrat/wire` with
 the signed-in GitHub CLI account. Review the version, target and wording on
-GitHub, then publish explicitly. Write the notes as a plain open-source
-changelog: `### Added`, `### Changed`, `### Fixed` and `### Removed`, in that
-order and only when they have entries. Don't add other or themed headings.
-Each entry is one plain line that says what changed, biggest user-visible
-change first, such as `- New Analyze home page that opens on your activity.`
-Put documentation changes under the section that fits, and prefix plugin-only
-entries with `WIRE plugin:`. The reviewed GitHub body supplies the in-app notes. After an uncertain create or a conflicting tag, inspect the
+GitHub, then publish explicitly. The generated commit list is an inventory,
+not the public changelog. Documentation and Build follow the
+[release-notes guide](../.github/skills/wire-end-to-end-delivery/references/release-notes.md)
+before drafting or revising the notes. Open with a short summary. Keep `### Added`,
+`### Changed`, `### Fixed` and `### Removed` for change types that have entries.
+Within each, group the entries under short area headings such as
+`#### Screens and design (UI/UX)`. The reviewed GitHub body supplies the
+in-app notes. After an uncertain create or a conflicting tag, inspect the
 existing draft and its target; do not re-tag or publish blindly.
 
 The optional `scripts/release-workflow.yml.example` is **not an active workflow**.

@@ -4,6 +4,9 @@ Use for composition and release, not every local edit. When coordination is
 delegated, the active coordinator assigns one build owner; feature owners
 continue their independent outcomes. A single-owner delivery needs no new worker.
 
+Before drafting, revising or handing off public notes, follow
+[release notes](release-notes.md). The commit list is not release copy.
+
 ## Compose the agreed batch
 
 Recover the actual runtime/endpoint, process custody, current source and store
