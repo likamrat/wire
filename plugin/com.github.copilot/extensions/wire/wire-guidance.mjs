@@ -1528,7 +1528,13 @@ const guides = {
             : status.state === "collecting-on-interval" ? "WIRE is installed and checks for Work IQ calls in connected Copilot histories on schedule."
             : "WIRE is installed, but its collection state is unavailable.");
         const current = input.coverageAsked && input.bySource && input.origins?.length
-            && `Current sources: ${input.origins.map(origin => `${SURFACES[origin]}: ${sourceState(status.sources?.[origin])}`).join("; ")}.`;
+            && `Current sources: ${input.origins.map(origin => {
+                const source = status.sources?.[origin];
+                // Discovery counts are today's inventory, never a breakdown of a saved check.
+                const chats = input.sourceReadAsked && source?.approved && source.state === "available" && !source.paused
+                    && Number.isSafeInteger(source.chats) && source.chats > 0 ? `, ${n(source.chats)} ${source.chats === 1 ? "chat" : "chats"} listed` : "";
+                return `${SURFACES[origin]}: ${sourceState(source)}${chats}`;
+            }).join("; ")}.`;
         const reading = setup ? [setup, error && failure?.code && plainFailure(failure),
             retrying && "A chat was changing while WIRE read it.", `${sentenceCase(seen)}.`].filter(Boolean).join(" ")
             : current ? `${current} ${verdict}` : verdict;
@@ -1542,7 +1548,7 @@ const guides = {
             .map(([reason, count]) => `${n(count)} ${reason.replaceAll("-", " ")}`).join(", ");
         const checked = check?.sourcesChecked, eligible = check?.eligibleSources;
         const checkedChats = eligible === 0 ? "The saved check had no eligible chats."
-            : Number.isSafeInteger(checked) && Number.isSafeInteger(eligible) && eligible > 0 ? `WIRE checked ${amount({ count: checked, of: eligible })} of eligible chats.` : null;
+            : Number.isSafeInteger(checked) && Number.isSafeInteger(eligible) && eligible > 0 ? `WIRE checked ${pct(checked, eligible)}% (${n(checked)} of ${n(eligible)}) of eligible chats.` : null;
         const sourceLimit = input.coverageAsked && (input.bySource || status.sources) && (current && Object.hasOwn(status, "lastCheck") && !check
             ? "There is no saved check to establish which sources were read."
             : "Source availability and combined chat counts don't establish which sources were read.");
@@ -1579,6 +1585,27 @@ const guides = {
                 + "Leave chat coverage out: the store-wide counts here aren't scoped to the period you're answering; that period's own result says when its chats weren't fully read.",
             suggestions: [],
         };
+        if (current && !setup && (input.sourceReadAsked || input.availabilityAsked)) {
+            const missing = Object.hasOwn(status, "lastCheck") && !check;
+            const opening = input.availabilityAsked ? current : missing
+                ? `${input.proofAsked ? "No, there" : "There"} is no saved check to show which histories WIRE read.`
+                : `${input.proofAsked ? "No, the" : "The"} check doesn't show which histories WIRE read.`;
+            const savedLine = check && `Saved check${times.lastSavedCheck ? ` on ${times.lastSavedCheck}` : ""}: ` + [
+                checkedChats ?? "The number of chats checked isn't recorded.",
+                check.outcome === "partial" && "That check was partial.",
+                checkedChats && eligible > 0 && "The count combines histories.",
+            ].filter(Boolean).join(" ");
+            const latest = times.windowStart && times.windowEnd ? `Latest check window: ${times.windowStart} to ${times.windowEnd}.`
+                : times.lastChecked && times.lastChecked !== times.lastSavedCheck && `Latest check: ${times.lastChecked}.`;
+            const interpretation = input.availabilityAsked ? opening : [opening, savedLine, latest, current].filter(Boolean).join("\n\n");
+            const gap = input.sourceReadAsked && counted && ("historyGap" in status
+                ? `The current total of saved chats is separate. ${unread}` : `For the saved check only: ${unread}`);
+            return { opening, answerBlock: `${interpretation}\n${gap || link}`, mustContain: [opening, result.wireUrl].filter(Boolean),
+                noChart: true, reading: { interpretation, alternatives: [] }, readingRule: "The reading already starts with the answer. Give it once.",
+                ...(gap && { coverageLine: gap, coverage: "The saved check and the current saved chats are separate counts. Never infer which sources were read." }),
+                answer: `Post reading.interpretation as written, then ${gap ? "coverageLine with its link" : "the [Collection status](wireUrl) link"} once.`,
+                present: "Use closingSentence only for task_complete. Don't add schedule, settings, exclusions or unrelated failures. Current source counts are not counts read at the check." };
+        }
         return {
             answerBlock, mustContain, ...((setup || current) && { opening: setup || current }),
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).

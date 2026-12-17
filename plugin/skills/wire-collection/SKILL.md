@@ -36,7 +36,9 @@ For setup, keep installation and collection state together in the first line and
 
 Give WIRE's own values and its time zone. Say what each state means for the user's question, for example "paused: WIRE isn't checking for new activity until collection is turned back on in WIRE".
 
-**Say only what the status proves.** Open with the result's `reading.interpretation`. When the last check result is `partial`, say so and name what it couldn't read (WIRE's `unavailable` and `limited` counts and reasons). A failure followed by a completed check means collection carried on, not that the check succeeded in full or that nothing was missed. Never say "nothing is lost", "fully up to date" or "resolved" unless WIRE's status says it; say instead what the user can check or do on the Collection status page.
+**Say only what the status proves.** Open with the result's `reading.interpretation`. For a question about proof of a read, lead and close with what the check establishes. A combined count of eligible chats doesn't identify which histories were read. The current saved chats and the list for each source aren't a breakdown of that check. For availability alone, give the current source states. Keep the Collection status link once.
+
+When explaining a partial check, use that check's `unavailable` and `limited` counts and reasons. A failure followed by a completed check means collection carried on, not that the check succeeded in full or that nothing was missed. Never say "nothing is lost", "fully up to date" or "resolved" unless WIRE's status says it.
 
 ## 3. What the user can do
 

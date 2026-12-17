@@ -119,6 +119,17 @@ function measureOf(tool, input) {
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
+// A hand-back may put the unit inside or just outside the counts. Match only an overall failed-call
+// sentence in the opening, never a chart, quoted error, subgroup, or a count derived by subtraction.
+function failureHeadline(text) {
+    const first = text.trim().split("\n", 1)[0];
+    const rates = [...first.matchAll(/(?:^|[.,]\s+)(?:\*\*)?(\d+(?:\.\d+)?% \(\d+ of \d+)(?: Work IQ tool calls\)|\) of (?:your |the )?Work IQ tool calls) failed\.(?=\*{2}| |$)/g)];
+    if (rates.length !== 1) return null;
+    const lead = first.slice(0, rates[0].index);
+    if (lead && !/^(?:Overall|(?:In|Over|During|For) (?:the )?(?:last|past|previous) \w+ (?:days?|weeks?|months?|years?))$/i.test(lead)
+        && !/^[^>"`]+: \d+(?:\.\d+)?% \(\d+ of \d+\) of failures(?: each)?$/.test(lead)) return null;
+    return `${rates[0][1]} Work IQ tool calls) failed`;
+}
 // A nested message doesn't establish that the parent chat displayed the answer or drew its chart.
 export const HANDED_BACK = "Post the WIRE agent's full answer once as your ordinary reply, including every chart block and link, in this same chat. "
     + "Use no tool in that response. Never send it to another session or substitute a completion summary. ";
@@ -185,7 +196,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
-    let closing = null, proof = null, settingsProof = false, selectedFailure = null;
+    let closing = null, proof = null, settingsProof = false, selectedFailure = null, handedRate = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
     let evalOffer = null, afterEvalOffer = false;
@@ -274,7 +285,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = settingsProof = false; pending = closing = proof = selectedFailure = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = settingsProof = false; pending = closing = proof = selectedFailure = handedRate = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -364,6 +375,7 @@ export function createCompletionGuard() {
             if (toolName === "wire_find_failures") selectedFailure = null;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
+                handedRate = null;
                 if (toolName !== "wire_find_failures") proof = null;
             }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
@@ -460,8 +472,13 @@ export function createCompletionGuard() {
             if (toolName === "open_canvas" && pending === SETUP_TURN) return { additionalContext: SETUP_TURN };
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) {
                 const answer = handedText || String(toolResult?.textResultForLlm ?? "").trim();
+                const rate = failureHeadline(answer);
+                // A nested message alone has no agent provenance. Require the tool's own fact or the WIRE task's return.
+                const confirmed = closing ? proof?.[0] : failureHeadline(String(toolResult?.textResultForLlm ?? ""));
+                handedRate = rate === confirmed ? rate : null;
                 const handoff = handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${answer}\n\n${HANDED_TURN}`;
-                return { additionalContext: handoff + deliveryNote(answer) };
+                const failureNote = rate ? " Keep the reported failed share exactly. Never infer error-free calls from the remainder. Keep each error verbatim with the request, author, model, chat, and support details. For advice, keep those facts with the conditions for retrying or escalating; don't infer or rule out a bug." : "";
+                return { additionalContext: handoff + deliveryNote(answer) + failureNote };
             }
             // Only WIRE's own steps carry WIRE's guidance: any other tool's result (a file edit, a shell command, another plugin's
             // lookup) never does, even while a WIRE answer waits to be posted. The plugin's stop hook still asks for that answer once.
@@ -487,9 +504,12 @@ export function createCompletionGuard() {
             if (toolName === "task_complete" && selected && afterEvalOffer && hollow(toolArgs?.summary)
                 && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
-            if (toolName !== "task_complete" || !wireTurn || !closing || !replies.trim()) return undefined;
+            if (toolName !== "task_complete" || !wireTurn || !replies.trim()) return undefined;
             const complete = proof?.every(line => replies.includes(line)
                 || line.includes("\n") && withoutBlankLines(replies).includes(withoutBlankLines(line)));
+            if (!complete && handedRate && failureHeadline(replies) === handedRate)
+                return { modifiedArgs: { ...toolArgs, summary: `${handedRate}.` } };
+            if (!closing) return undefined;
             return complete || (!settingsProof && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };

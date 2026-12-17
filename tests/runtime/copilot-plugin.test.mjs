@@ -5742,6 +5742,51 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
     guard.userMessage({ content: "New subject." });
     assert.equal(finish(wrong), undefined);
 });
+test("a WIRE hand-back closes on the posted failed share when the reply shortened the breakdown", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { guided } = await toolResult("wire_find_failures", { overviewAsked: true }, () => ({
+        period: { from: "2026-05-01", to: "2026-05-14", timeZone: "UTC" },
+        totals: { calls: 20, failed: 3, succeeded: 15, partial: 1, noResultRecorded: 1 },
+        groups: [{ tool: "read", count: 2, message: "Busy" }, { tool: "list", count: 1, message: "Not found" }],
+        failedByTool: [{ tool: "read", count: 2, reasons: [{ title: "Service error", count: 2 }] },
+            { tool: "list", count: 1, reasons: [{ title: "Not found", count: 1 }] }, { tool: "lookup", calls: 4, count: 0 }],
+    }));
+    const handed = `${guided.opening}\n\n${guided.whereLine}`;
+    const posted = "Over the past two weeks, 15% (3 of 20) of your Work IQ tool calls failed.";
+    const short = `${posted}\n\n${guided.whereLine.split("\n").slice(0, -1).join("\n")}`;
+    const run = ({ agent = "wire:wire", answer = handed, body = short, nested = false, structured = true, returned = answer } = {}) => {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "What went wrong with my calls?" });
+        if (structured) guard.toolResult(JSON.stringify(guided), "wire_find_failures");
+        if (nested) guard.assistantMessage(answer, { agentId: "child" });
+        const note = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: agent }, toolResult: { textResultForLlm: returned } });
+        if (agent === "wire:wire" && answer === handed) assert.match(note.additionalContext, /retry.*error verbatim.*author.*model.*conditions/is);
+        const finish = () => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "The remaining 19 calls had no errors." } });
+        assert.equal(finish(), undefined);
+        guard.assistantMessage(body);
+        const summary = finish()?.modifiedArgs.summary;
+        guard.userMessage({ content: "What should I do next?" });
+        guard.assistantMessage(posted);
+        assert.equal(finish(), undefined);
+        return summary;
+    };
+    for (const nested of [false, true]) {
+        assert.equal(run({ nested, returned: nested ? "Done." : handed }), "15% (3 of 20 Work IQ tool calls) failed.");
+        assert.equal(run({ nested, body: handed }), guided.closingSentence);
+        assert.equal(run({ nested, answer: short, structured: false }), "15% (3 of 20 Work IQ tool calls) failed.");
+    }
+    assert.equal(run({ body: short.replace("3 of 20", "3 of 25") }), undefined);
+    assert.equal(run({ body: short.replace("15%", "25%") }), undefined);
+    assert.equal(run({ body: short.replace("Work IQ tool calls", "requests") }), undefined);
+    assert.equal(run({ body: `The following was quoted:\n> ${posted}` }), undefined);
+    assert.equal(run({ body: `${posted} ${posted}` }), undefined, "ambiguous opening");
+    assert.equal(run({ body: `For the smallest group, ${posted.split(", ")[1]}` }), undefined, "not a group share");
+    assert.equal(run({ answer: short, nested: true, returned: "Done.", structured: false }), undefined, "an unidentified nested message isn't proof");
+    assert.equal(run({ answer: short.replace("3 of 20", "4 of 20"), body: short.replace("3 of 20", "4 of 20") }), undefined);
+    assert.equal(run({ agent: "explore", structured: false }), undefined);
+    assert.equal(run({ answer: "No rate was returned.", structured: false }), undefined);
+});
 test("Copilot's own record of a call reads as WIRE's drawer says it: its failure beside WIRE's kind, a large result handed over as a file, and the chat's effort beside its model", async () => {
     const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { requestOf, calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
@@ -6589,11 +6634,12 @@ test("named CLI histories keep their current detection and approval separate fro
         assert.match(app.opening, /Copilot app.*approved and available/);
         assert.doesNotMatch(app.opening, /CLI/);
         const both = await read("Does my last WIRE check prove it read both app and terminal chats?", options);
-        assert.match(both.opening, /Copilot app.*approved and available.*Windows.*detected.*not approved.*WSL.*not found.*not approved/i);
+        assert.match(both.opening, /^No\b.*no saved check/i);
+        assert.match(both.reading.interpretation, /Copilot app.*approved and available.*Windows.*detected.*not approved.*WSL.*not found.*not approved/is);
         assert.match(both.reading.interpretation, /no saved check/i);
         assert.equal(both.wireUrl, `${origin}/collection-status`);
         const terminal = await read("Did the WIRE app read my terminal chats?", options);
-        assert.doesNotMatch(terminal.opening, /Copilot app/);
+        assert.doesNotMatch(terminal.reading.interpretation, /Copilot app/);
         const prior = await read("Which sources were checked?", options);
         assert.match(prior.reading.interpretation, /Copilot app.*approved.*Windows.*WSL/);
         assert.match(prior.reading.interpretation, /no saved check/i);
@@ -6605,8 +6651,9 @@ test("named CLI histories keep their current detection and approval separate fro
             ["Is WIRE reading WSL?", /WSL: detected, not approved/],
             ["Did WIRE read my Copilot app history?", /Copilot app: approved and available/]]) {
             const sent = await read(words, options);
-            assert.match(sent.closingSentence, expected);
-            assert.match(sent.reading.interpretation, /no saved check/i);
+            assert.match(sent.reading.interpretation, expected);
+            if (words.startsWith("Did")) assert.match(sent.closingSentence, /no saved check/i);
+            else assert.match(sent.closingSentence, expected);
             readings.push(sent.closingSentence);
         }
         assert.equal(new Set(readings).size, 3);
@@ -6655,23 +6702,23 @@ test("setup and source questions distinguish an installed app from an actual his
         const { input, sent } = await read(words, fields);
         assert.equal(input.coverageAsked, true);
         assert.doesNotMatch(sent.reading.interpretation, /^Yes/);
-        assert.match(sent.reading.interpretation, /don't establish which sources were read/);
-        assert.match(sent.closingSentence, /not reported|approved and available/);
+        assert.match(sent.reading.interpretation, /which (sources|histories).*read/i);
+        assert.match(sent.closingSentence, /not reported|which (sources|histories).*read/i);
     }
     assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes/);
     status = { ...live, lastCheck: { sourcesChecked: 2, eligibleSources: 2 }, sources: { app: { ...live.sources.app, privateFolder: "invented-private" },
         "cli-windows": { approved: true, state: "available", sessionRoot: "invented-local" },
         "cli-wsl": { approved: true, state: "unavailable", sessionRoot: "invented-wsl" } } };
     const checked = await read("Did it read the Windows and WSL chats in the last check?", { asked: ["coverage"] });
-    assert.match(checked.sent.opening, /Windows.*approved and available.*WSL.*approved.*folder unavailable/i);
+    assert.match(checked.sent.reading.interpretation, /Windows.*approved and available.*WSL.*approved.*folder unavailable/i);
     assert.doesNotMatch(checked.result.textResultForLlm, /invented-|sessionRoot|privateFolder/);
-    assert.match(checked.sent.reading.interpretation, /100% \(2 of 2\).*don't establish which sources were read/);
-    assert.doesNotMatch(checked.sent.closingSentence, /all.*were read|Copilot app/i);
+    assert.match(checked.sent.reading.interpretation, /which (sources|histories).*read.*100% \(2 of 2\)/is);
+    assert.doesNotMatch(checked.sent.reading.interpretation, /all.*were read|Copilot app/i);
     for (const options of [{}, { asked: ["coverage"] }]) {
         const { sent } = await read("Did the check cover WSL and app histories?", options);
-        assert.match(sent.closingSentence, /Copilot app.*approved and available.*WSL.*folder unavailable/i);
-        assert.doesNotMatch(sent.closingSentence, /Windows|were read/);
-        assert.match(sent.reading.interpretation, /100% \(2 of 2\).*don't establish which sources were read/);
+        assert.match(sent.reading.interpretation, /Copilot app.*approved and available.*WSL.*folder unavailable/i);
+        assert.doesNotMatch(sent.reading.interpretation, /Windows/);
+        assert.match(sent.reading.interpretation, /which (sources|histories).*read.*100% \(2 of 2\)/is);
     }
     for (const [entry, expected] of [
         [{ approved: true, paused: true, state: "available" }, /approved.*paused/],
@@ -6686,6 +6733,45 @@ test("setup and source questions distinguish an installed app from an actual his
         assert.match(sent.closingSentence, expected);
         assert.doesNotMatch(sent.closingSentence, /Windows|Copilot app/);
     }
+    const available = chats => ({ approved: true, state: "available", chats });
+    status = { ...live, lastCheckedAt: "2026-05-20T18:00:00Z", lastNewDataAt: "2026-05-19T18:00:00Z",
+        checkedWindow: { since: "2026-04-20T18:00:00Z", until: "2026-05-20T18:00:00Z" },
+        lastCheck: { completedAt: "2026-05-10T18:00:00Z", outcome: "partial", sourcesChecked: 6, eligibleSources: 6,
+            coverage: { eligible: 6, limited: 1, unavailable: 0, excluded: { "unmapped-workspace-session": 9 } } },
+        lastFailure: { causeCodes: ["COLLECTION_SOURCE_CHANGED"], nextCompletedAt: "2026-05-18T18:00:00Z" },
+        historyGap: "Of your 10 saved chats, 3 were only partly read, so some of their activity may be missing.",
+        sources: { app: available(5), "cli-windows": available(3), "cli-wsl": available(2) } };
+    for (const fields of [{}, { asked: ["coverage"] }]) {
+        const words = "Does the latest check confirm that WIRE read the app and command-line histories?";
+        const { result, sent } = await read(words, fields);
+        const text = sent.reading.interpretation;
+        assert.match(text, /^No\b.*which (sources|histories).*read/i);
+        assert.ok(text.startsWith(sent.closingSentence));
+        assert.ok(result.guided.answerBlock.startsWith(sent.opening));
+        assert.equal(result.guided.answerBlock.split(sent.wireUrl).length, 2);
+        assert.match(text, /May 10.*100% \(6 of 6\).*eligible chats.*partial/is);
+        assert.match(text, /May 20/);
+        assert.match(text, /Copilot app.*5 chats.*Windows.*3 chats.*WSL.*2 chats/is);
+        assert.match(sent.coverageLine, /10 saved chats.*3 were only partly read.*Collection status/);
+        assert.doesNotMatch(text, /unmapped|on schedule|last found|earlier failure|last new|3 of 6|6 of 10|5 (were )?read/i);
+        assert.ok(!sent.chartRequired);
+        assert.equal(sent.chart, undefined);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: words });
+        guard.toolResult(JSON.stringify(result.guided), "wire_collection_status");
+        guard.toolResult(JSON.stringify({ name: "collection-status" }), "wire_reference");
+        guard.assistantMessage(`${text}\n\n${sent.coverageLine}`);
+        const finish = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All three histories are available." } });
+        assert.equal(finish?.modifiedArgs.summary, sent.opening);
+        const current = (await read("Are the app and terminal histories available?", fields)).sent;
+        assert.match(current.closingSentence, /^Current sources: Copilot app.*Windows.*WSL/);
+        assert.doesNotMatch(current.reading.interpretation, /May 10|unmapped|eligible chats|earlier failure/i);
+        assert.equal(current.coverageLine, undefined);
+        const canRead = (await read("Can WIRE read the Windows CLI history now?", fields)).sent;
+        assert.match(canRead.opening, /^Current sources: .*Windows.*approved and available/);
+        assert.doesNotMatch(canRead.opening, /WSL|Copilot app|^Yes/);
+    }
+    assert.match((await read("Is WIRE collecting on schedule?", {})).sent.reading.interpretation, /^Yes\. Collecting on schedule/);
 });
 
 test("an answer made of links closes on what was found: Search on its count of matches, collection status on its verdict and times", async () => {

@@ -271,10 +271,16 @@ function readWords(name, input, words, evidence) {
             || (cli || wsl) && /\bapp\b/i.test(String(words).replace(/\bWIRE app\b/gi, ""));
         const windows = (!app || cli || wsl) && /\bWindows\b(?! Subsystem for Linux)/i.test(words);
         const bySource = app || cli || wsl || windows || /\b(?:sources?|histories)\b/i.test(words);
+        const proof = /^\s*(?:does|do|can|could|is|did|has|have)\b[^.?!]*\b(?:prove|confirm|establish|show|evidence)\b/i.test(words);
+        const canRead = /\b(?:can (?:WIRE|it)|is (?:WIRE|it) able to) read\b/i.test(words);
+        const read = (!canRead && /\b(?:read|checked|collected|included|scanned|covered|skipped)\b/i.test(words))
+            || /\b(?:did|last|latest|saved)\b[^.?!]*\b(?:check|cover|collect|include|scan|skip)\b/i.test(words);
+        const availability = canRead || /\b(?:available|unavailable|detect\w*|found|approved|paused|connected|see)\b/i.test(words);
         if (/\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
-            || bySource && (input.asked?.includes("coverage") || /\b(read\w*|check\w*|collect\w*|includ\w*|scanned|skip\w*|available|unavailable|detect\w*|found|approved|paused|connected|see)\b/i.test(words))) {
+            || bySource && (input.asked?.includes("coverage") || read || availability || /\b(read\w*|check\w*|collect\w*|includ\w*|skip\w*)\b/i.test(words))) {
             const origins = [app && "app", (windows || cli && !wsl) && "cli-windows", (wsl || cli && !windows) && "cli-wsl"].filter(Boolean);
-            input = { ...input, coverageAsked: true, ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES) }) };
+            const focus = read ? { sourceReadAsked: true, proofAsked: proof } : availability && { availabilityAsked: true };
+            input = { ...input, coverageAsked: true, ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES), ...focus }) };
         }
     }
     if (name === "wire_collection_status" && /\b(set ?up|install)\b/i.test(words ?? "")) input = { ...input, setupAsked: true };
