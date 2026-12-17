@@ -46,6 +46,7 @@ For a two-sided comparison, see the `reading-comparisons` reference (`wire_refer
 
 - Under about 20 calls on either side, say so once, each side percentage first with its count ("66.7% (2 of 3)").
 - Keep WIRE's difference line when supplied and both dated WIRE links. A difference in percentage points describes the recorded calls, not which side is more reliable. When one side had no calls, it has no rate: give the counts and the other side's rate, not a difference or a verdict.
+- For failure rates across two periods, compare failed calls out of all calls on each side. Don't filter to failures or subtract success from 100%: incomplete and unknown outcomes are separate. Keep the same measure in the headline, chart and closing.
 - For a change in ranking, use a fresh `wire_compare` of the same periods and filters with the requested `groupBy`. Use its group change finding and chart instead of the overall comparison. Give both rates and the change for the named groups, including ties. Never rank from the ten listed alone or treat an absent group as zero. See the reference's "Which group got worse (or better) the most".
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 

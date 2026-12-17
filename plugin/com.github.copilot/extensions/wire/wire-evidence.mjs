@@ -1,4 +1,4 @@
-import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, requestedDays, selectedFailureFor, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, selectedFailureFor, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -378,8 +378,11 @@ function readWords(name, input, words, evidence) {
     if ((name === "wire_compare_periods" || name === "wire_compare") && /\breliab(?:le|ility)\b|\bsuccess(?:ful)?\s+rates?\b|\bhow often\b.*\bsucceed\w*/i.test(words ?? ""))
         input = { ...input, successRateAsked: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
-    if (name === "wire_compare_periods")
+    if (name === "wire_compare_periods") {
+        if (/\b(?:failures?|failed|fail|fails)\b/i.test(words) && /\b(?:rates?|share|percent(?:age)?|proportion|fraction|how often|more often|less often)\b/i.test(words)
+            && !/\b(?:success(?:ful)?|succeed\w*)\b/i.test(words)) input = { ...input, failureRateAsked: true };
         return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
+    }
     if (!WEEK_TOOLS.has(name)) return input;
     const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
     if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
@@ -2740,7 +2743,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return {
                     countUnit: "Work IQ tool calls", groupBy, a: sideA, b: sideB,
                     difference: { calls: delta(sideA.totals?.calls, sideB.totals?.calls), failed: delta(sideA.totals?.failed, sideB.totals?.failed),
-                        successPoints: delta(sideA.totals?.successPercent, sideB.totals?.successPercent),
+                        successPoints: rateComparison(sideA, sideB)?.points ?? null,
                         medianMs: delta(sideA.durationMs.median, sideB.durationMs.median) },
                     groupChange: groupChange(sideA, sideB),
                     ...withheld(hiding),

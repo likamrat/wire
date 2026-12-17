@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
 import { ANSWER_LEAD, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 
@@ -141,6 +141,12 @@ test("the same period comparison plots reliability as rates and call volume as c
     const quiet = await ask("Compare reliability.", { ...result, baseline: { ...result.baseline, totals: { calls: 0, succeeded: 0, failed: 0 } } });
     assert.equal(quiet.chart.semantic_types.n, "Count");
     assert.doesNotMatch(quiet.ready, /0 of 0|points higher|no change/);
+    const slight = await ask("Compare success rates.", { ...result,
+        baseline: { ...result.baseline, totals: { calls: 10000, succeeded: 4994, failed: 5006 } },
+        later: { ...result.later, totals: { calls: 10000, succeeded: 4996, failed: 5004 } } });
+    assert.match(slight.ready, /0\.02 percentage points higher/);
+    assert.match(slight.chart.chart_spec.title, /0\.02 points higher/);
+    assert.doesNotMatch(slight.ready, /no change|same rate/);
 });
 
 test("a direct comparison of two scopes plots the asked rates, not the size of each scope", async () => {
@@ -297,6 +303,109 @@ test("visible-only failure answers and charts never substitute unrestricted or n
     assert.match(chart.chart_spec.subtitle, /visible/i);
     assert.doesNotMatch(result.textResultForLlm, /Private|of 5 |went worst/);
     assert.deepEqual(chart.data.values.filter(row => row.n).map(row => row.result).sort(), ["Failed", "No result", "Partial", "Succeeded"]);
+});
+
+test("full and aligned years compare failures against all calls, not the complement of success", async t => {
+    const { searchFixture, searchRecords } = await import("../search/live-search-fixture.mjs");
+    const date = "2026-05-09";
+    const rows = [["2025-04-02", "failed"], ["2025-04-03", "succeeded"], ["2025-04-04", "succeeded"],
+        ["2025-04-05", "succeeded"], ["2025-04-06", "succeeded"], ["2025-11-18", "failed"],
+        ["2026-04-02", "succeeded"], ["2026-04-03", "succeeded"], ["2026-04-04", "failed"],
+        ["2026-04-05", "partial"], ["2026-04-06", "partial"], ["2026-04-07", "unknown"]];
+    const records = searchRecords(rows.length);
+    for (const [i, [day, outcome]] of rows.entries()) {
+        const at = `${day}T18:10:10Z`;
+        records[i].userPrompt.sourceTimestamp = at;
+        records[i].capturedAt = at;
+        Object.assign(records[i].toolCalls[0], { startedAt: at, toolSucceeded: outcome === "unknown" ? undefined : outcome === "succeeded",
+            reportedOutcome: outcome, apiResults: [] });
+    }
+    const { runtime } = await searchFixture(t, { records, reply: false });
+    const origin = new URL(runtime.url).origin;
+    const source = createWireEvidence({ findWire: async () => ({ origin }), timeContext: () => ({ timeZone, locale: "en-US" }),
+        now: () => new Date(`${date}T19:00:00Z`) });
+    const compare = async (to, words) => {
+        const input = calendarWeek("wire_compare_periods", { baseline: { from: "2025-01-01", to }, later: { from: "2026-01-01", to: date } }, words, source);
+        const output = await toolResult("wire_compare_periods", input, () => source.comparePeriods(input));
+        assert.equal(output.resultType, "success", output.textResultForLlm.slice(0, 140));
+        const ready = output.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim();
+        assert.ok(ready.includes(`from=2025-01-01&to=${to}`) && ready.includes(`from=2026-01-01&to=${date}`));
+        assert.deepEqual([output.guided.later.totals.failed, output.guided.later.totals.partial, output.guided.later.totals.noResultRecorded], [1, 2, 1]);
+        return { ready, chart: JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]), close: output.guided.closingSentence, guided: output.guided };
+    };
+    for (const [to, rate, points] of [["2025-12-31", 33.3, 16.7], ["2025-05-09", 20, 3.3]]) {
+        const words = "Compare failure rates between the two periods.";
+        const { ready, chart, close, guided } = await compare(to, words);
+        assert.deepEqual(chart.data.values.map(row => row.n), [rate, 16.7]);
+        assert.equal(chart.field_display_names.n, "Failure rate (%)");
+        assert.match(chart.chart_spec.subtitle, /so far.*Los Angeles/);
+        assert.match(chart.chart_spec.title, /Failure rate: .*16\.7% \(1 of 6\) later.*lower/);
+        assert.match(ready, /16\.7% \(1 of 6\) failed/);
+        assert.ok(ready.split("\n")[0].includes(`${points} percentage points lower`));
+        assert.equal(ready.includes("not the full previous year"), to === "2025-05-09");
+        assert.match(close, /Failure rate.*lower/);
+        assert.doesNotMatch(ready, /Success rate|calls succeeded (less|more) often/i);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: words });
+        guard.toolResult(JSON.stringify(guided), "wire_compare_periods");
+        const finish = () => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Your success rate fell." } });
+        guard.assistantMessage("Here are the dates.");
+        assert.equal(finish(), undefined);
+        guard.assistantMessage(ready);
+        assert.equal(finish()?.modifiedArgs.summary, close);
+        assert.ok(ready.includes(close));
+        if (to === "2025-12-31") assert.match(ready, /other reading/);
+    }
+    const earlier = { from: "2025-01-01", to: "2025-12-31" }, current = { from: "2026-01-01", to: date };
+    const { comparison: { outcomes } } = await source.comparePeriods({ baseline: earlier, later: current, details: true });
+    const { createPeriodComparisonPresentation } = await import("../../web/period-comparison.mjs");
+    const screen = createPeriodComparisonPresentation();
+    assert.deepEqual(screen.rates(outcomes.baseline, outcomes.later, "success"), ["66.67%", "33.33%"]);
+    assert.deepEqual(screen.rates(outcomes.baseline, outcomes.later, "failure"), ["33.33%", "16.67%"]);
+    assert.equal(outcomes.change.success.toFixed(2), "-33.33");
+    assert.equal(outcomes.change.failure.toFixed(2), "-16.67");
+    const control = await compare("2025-12-31", "Compare success rates.");
+    assert.deepEqual(control.chart.data.values.map(row => row.n), [66.7, 33.3]);
+    assert.match(control.close, /Success rate.*33\.3 percentage points lower/);
+    assert.match(control.ready, /33\.3 percentage points lower/);
+    assert.match(control.chart.chart_spec.title, /33\.3 points lower/);
+    assert.doesNotMatch(control.ready, /from 0 to 0 calls/);
+    for (const [a, b, expected] of [[earlier, current, -33.3], [current, earlier, 33.3], [current, current, 0]]) {
+        const input = calendarWeek("wire_compare", { a, b }, "Compare success rates.", source);
+        const scopes = await toolResult("wire_compare", input, () => source.compareScopes(input));
+        assert.equal(scopes.guided.difference.successPoints, expected);
+        assert.ok(scopes.guided.answerBlock.includes(expected === 0 ? "no change" : `33.3 percentage points ${expected < 0 ? "lower" : "higher"}`));
+    }
+    for (const [words, points] of [["Compare success rates.", 33.3], ["Compare failure rates.", 16.7]]) {
+        const input = calendarWeek("wire_compare_periods", { baseline: current, later: earlier }, words, source);
+        const reverse = await toolResult("wire_compare_periods", input, () => source.comparePeriods(input));
+        assert.ok(reverse.guided.closingSentence.includes(`${points} percentage points higher`));
+        assert.ok(reverse.guided.chartBlock.includes(`${points} points higher`));
+    }
+    const quiet = await compare("2025-01-31", "How often did calls fail in each year?");
+    assert.equal(quiet.chart.semantic_types.n, "Count");
+    assert.match(quiet.ready, /Too little data to judge/);
+    assert.doesNotMatch(quiet.ready, /0 of 0|percentage points|no change|NaN/);
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Compare the failure rates." });
+    guard.withPriorMeasure("wire_compare_periods", calendarWeek("wire_compare_periods", { baseline, later }, guard.words(), source));
+    guard.userMessage({ content: "Now show it weekly by source." });
+    assert.equal(guard.withPriorMeasure("wire_trends", { splitBy: "source" }).splitMeasure, "failureRate");
+});
+
+test("a missing comparison total or numerator is not a measured zero", async () => {
+    for (const [words, missing, expected] of [
+        ["Compare failure rates.", null, /call count unavailable/],
+        ["Compare success rates.", { calls: 6, failed: 2 }, /success count unknown/],
+        ["Compare failure rates.", { calls: 6, succeeded: 4 }, /failure count unknown/],
+    ]) {
+        const input = calendarWeek("wire_compare_periods", { baseline, later }, words, evidence);
+        const result = await toolResult("wire_compare_periods", input, () => ({ timeZone, baseline: { ...baseline, totals: missing },
+            later: { ...later, totals: { calls: 6, succeeded: 4, failed: 2 } } }));
+        assert.match(result.guided.answerBlock, expected);
+        assert.doesNotMatch(`${result.guided.answerBlock} ${result.guided.closingSentence}`, /no Work IQ tool calls|0 of 6|points (higher|lower)|no change|same rate|NaN/);
+        assert.ok(!result.guided.chartBlock);
+    }
 });
 
 test("a year without calls has zero counts, not a zero success rate", async () => {
@@ -1366,6 +1475,51 @@ test("a failure overview with empty rows groups every reason under its tool with
     assert.deepEqual(JSON.parse(chart_spec.encodings.y.sortBy), data.values.map(row => row.k));
     assert.match(chart_spec.title, /across tools.*Service error.*75% \(3 of 4\)/i);
     assert.match(answer.whereLine, /Main reasons: Service error 75% \(3\), Not found 25% \(1\).*workiq-retrieve 0% \(0 of 4\).*workiq-search_paths 0% \(0 of 4\)/s);
+});
+
+test("only a grouping follow-up inherits a comparison rate, not a new trend or a declared count", async () => {
+    const dates = { from: "2026-11-16", to: "2026-12-15" };
+    const weekly = { ...dates, splitBy: "source", bucket: "week", splitMeasure: "calls" };
+    const daily = { from: "2026-03-01", to: "2026-03-31", splitBy: "tool", bucket: "day", splitMeasure: "calls", asked: ["counts"] };
+    const normalize = (guard, name, args) => {
+        const words = guard.words();
+        const read = calendarWeek(name, askedAbout(name, args), words, evidence);
+        const input = outcomesNotTrend(name, successOverTime(name, read, words), words);
+        return guard.withFailureContext(name, guard.withPriorMeasure(name, guard.withSourceCoverage(name, input)));
+    };
+    for (const [rate, measure] of [["failure", "failureRate"], ["success", "successRate"]]) {
+        const after = (words, args, intervening = false) => {
+            const guard = createCompletionGuard();
+            guard.userMessage({ content: `Compare the ${rate} rates.` });
+            normalize(guard, "wire_compare_periods", { baseline: { from: "2026-10-17", to: "2026-11-15" }, later: dates });
+            if (intervening) guard.userMessage({ content: "Explain a spreadsheet formula." });
+            guard.userMessage({ content: words });
+            return normalize(guard, "wire_trends", args);
+        };
+        for (const [words, args] of [
+            ["Show daily usage by tool in March.", daily],
+            ["Which services did I use each day last month?", { ...daily, from: "2026-11-01", to: "2026-11-30", splitBy: "service" }],
+            ["Now show weekly usage by tool.", { ...weekly, splitBy: "tool" }],
+            ["By service for March.", { ...daily, asked: undefined, splitBy: "service" }],
+            ["Now weekly by source.", { ...weekly, asked: ["counts"] }],
+        ]) {
+            const input = after(words, args);
+            assert.equal(input.splitMeasure, "calls", words);
+            assert.ok(input.countsAsked && !input.failedAsked);
+            assert.deepEqual([input.from, input.to, input.splitBy, input.bucket], [args.from, args.to, args.splitBy, args.bucket]);
+        }
+        const standalone = after("Show daily usage by tool.", { ...weekly, splitBy: "tool", bucket: "day", asked: ["counts"] });
+        const counts = await chartOf("wire_trends", standalone, () => evidence.trends(standalone));
+        assert.equal(counts.field_display_names.n, "Work IQ tool calls");
+        assert.equal(counts.data.values.reduce((sum, row) => sum + row.n, 0), 5);
+        const same = after("Now show it weekly by source.", weekly);
+        assert.equal(same.splitMeasure, measure);
+        const chart = await chartOf("wire_trends", same, () => evidence.trends(same));
+        assert.equal(chart.semantic_types.n, "Percentage");
+        assert.deepEqual(chart.data.values.map(row => row.n), rate === "failure" ? [75, 0] : [25, 100]);
+        assert.equal(after("Break that down by tool instead.", { ...weekly, splitBy: "tool" }).splitMeasure, measure);
+        assert.equal(after("Now show it weekly by source.", weekly, true).splitMeasure, "calls");
+    }
 });
 
 test("a weekly follow-up keeps the measure of the answer it follows, not an earlier turn's", () => {

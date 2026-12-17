@@ -92,8 +92,17 @@ export const HANDED_OVER = " Copilot handed you this question with a note of its
     + "Requests in that note for Copilot's own use (view identifiers, canvas inputs, file names to open, formats, notes about the answer) get no section and no mention: never write a tool's input (such as a canvas input or `{\"deck\": …}`) into the answer. WIRE's links in the answer are enough, and a saved deck you opened is already beside the chat.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
-// Words that name what to measure; without them a follow-up keeps the previous answer's measure.
+// A model can supply a default splitMeasure for "now weekly". Missing measure words alone don't make a new question a follow-up.
 const MEASURE_WORDS = /\b(?:rates?|percent(?:age)?s?|how often|proportion|shares?|fail\w*|errors?|problems?|success\w*|succeed\w*|reliab\w*|activity|traffic|volume|calls|counts?|how many)\b/i;
+const REFERENCE = /\b(?:it|that|them|same (?:thing|dates|period|breakdown)|(?:show|split|group|plot|break) (?:this|those))\b/i;
+const GROUPING_ONLY = /^(?:(?:and|now|show|please|split|group)[ ,]+)*(?:(?:daily|weekly|monthly|day by day|week by week|month by month)[ ,]*)?(?:by |per |split by |group by |[.?!]?$)/i;
+
+function regrouping(input, question, prior) {
+    if (Array.isArray(input.asked) && (input.splitMeasure || input.asked.includes("counts") || input.asked.includes("failures"))) return false;
+    if (!question.trim() || MEASURE_WORDS.test(question) || !(REFERENCE.test(question) || GROUPING_ONLY.test(question.trim()))) return false;
+    if (input.days) return input.days === prior.days;
+    return !input.from || (input.from === prior.from || input.from === prior.laterFrom) && input.to === prior.to;
+}
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
@@ -168,8 +177,7 @@ export function createCompletionGuard() {
     let saveAdvice = false;
     let evalOffer = null, afterEvalOffer = false;
     let compared = null;
-    // The measure the previous answer showed (call volume for a history check, success for a comparison), for a follow-up
-    // that only changes the time grouping.
+    // Only the previous measure and date window are relevant to a regrouping.
     let measured = null;
     const unopened = new Set();
     // Whether WIRE answered this question (a WIRE tool, or the WIRE agent handed it): the closing summary of any other turn is the model's own.
@@ -307,17 +315,17 @@ export function createCompletionGuard() {
             const period = windows.length > 1 ? null : windows.length ? { days: windows[0] } : { from, to };
             return { ...input, sourceCoverage: { origins: prior.origins, timeZone: prior.timeZone, period } };
         },
-        // A split over time whose words name no measure keeps the measure of the answer it follows,
-        // not a measure from an earlier turn: after a check of which histories hold the calls, that is call volume.
         withPriorMeasure(toolName, input) {
             if (SIDE.has(toolName) || !/^wire_/.test(toolName ?? "")) return input;
             const split = toolName === "wire_trends" && input.splitBy && input.splitBy !== "outcome";
-            if (split && measured?.turn === turn - 1 && measured.measure && !MEASURE_WORDS.test(question)) {
+            if (split && measured?.turn === turn - 1 && measured.measure && regrouping(input, question, measured)) {
                 const measure = measured.measure;
                 input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };
             }
-            measured = { turn, measure: input.sourceCoverage ? "calls" : split ? input.splitMeasure ?? null
-                : ["wire_compare", "wire_compare_periods"].includes(toolName) ? "successRate" : null };
+            const period = input.sourceCoverage?.period ?? input.later ?? input.b ?? input;
+            measured = { turn, days: period.days, from: input.baseline?.from ?? period.from, laterFrom: input.later?.from, to: period.to,
+                measure: input.sourceCoverage ? "calls" : split ? input.splitMeasure ?? null
+                : ["wire_compare", "wire_compare_periods"].includes(toolName) ? input.failureRateAsked ? "failureRate" : "successRate" : null };
             return input;
         },
         // The words a write's consent is read from: a relayed turn keeps its envelope, so no consent check can take it for the user's own.
