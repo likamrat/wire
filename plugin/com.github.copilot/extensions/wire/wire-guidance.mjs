@@ -3027,6 +3027,7 @@ const VARIANTS = {
 // quotes Work IQ's request ID for support when WIRE recorded one.
 const RETRY = "Ask again in the original Copilot chat";
 const SUPPORT_DETAILS = "the available details (tool, operation, time and error)";
+const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 const CONTACT = `Contact support with ${SUPPORT_DETAILS}.`;
 export function kindStep(item, retry = "Ask Copilot again", compact = false) {
     const details = compact ? "the tool, operation, time and error" : SUPPORT_DETAILS;
@@ -3256,7 +3257,7 @@ function incidentAnswer(result, item, input = {}) {
     const answerBlock = [
         lead,
         lead ? `**What failed:** ${operation}${status ? ` (${status})` : ""}, ${when}, ${timeZoneName(result.period.timeZone)}: ${reason}` : `**${finding}** ${sentenceCase(when)}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,
-        item.inRequest, item.history, item.copilotFailure, result.copilotNotes,
+        item.kind === "delivery" && DELIVERY_LIMIT, item.inRequest, item.history, item.copilotFailure, result.copilotNotes,
         `**Next step:** ${action}${item.limit ? ` ${item.limit}` : ""}`,
         supportIds({ ...item, recorded }).trim(),
         request && `**Request:** ${request}`,
@@ -3374,7 +3375,8 @@ export function guide(tool, input, result) {
     const finding = topReasons.length ? `${topReasons.map(([title]) => title).join(" and ")}: ${pct(topReasons[0][1], result.totals.failed)}% (${topReasons[0][1]} of ${result.totals.failed}) of failures${topReasons.length > 1 ? " each" : ""}.`
         : error ? `${error.tool}: ${error.kindTitle ?? error.recorded}${error.kindTitle && error.codes?.length ? ` (${error.codes.join(", ")})` : ""}.` : null;
     const opening = !week && !laterPage && tool === "wire_find_failures" && result.totals?.failed
-        ? [askedLines ?? finding, !askedLines && say?.phrases?.failed && `**${say.phrases.failed}.**`, extra.reading?.interpretation].filter(Boolean).join(" ") : null;
+        ? [askedLines ?? finding, !askedLines && say?.phrases?.failed && `**${say.phrases.failed}.**`, extra.reading?.interpretation,
+            !askedLines && (groups?.some(group => group.kind === "delivery") || result.otherGroups?.some(group => group.kind === "delivery")) && DELIVERY_LIMIT].filter(Boolean).join(" ") : null;
     const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && !extra.focused && result.failureFacts?.failures?.length))
         ? failureAnswer({ ...result, ...(groups && { groups }) }, opening, suggestions, input?.overviewAsked && !structured && !input.details) : null;

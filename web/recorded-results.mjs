@@ -791,9 +791,8 @@ export function createRecordedResults({ screen = false } = {}) {
         const entries = returnedErrors(call);
         if (!cause && typedStatus == null && !codes.size && !entries.length) return null;
         const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
-        // Copilot's MCP client reported this, before Work IQ received the call: the connector's address answered an HTTP client error.
+        // Copilot reported a delivery failure. A transport status doesn't identify the responder.
         const delivery = diagnostic?.source === "completion-error" && /^MCP request failed: Transport send error: Client error: HTTP 4\d\d\b/.test(messages[0] ?? "");
-        // Copilot's MCP client wrote a transport error; the status inside it is what the connector's address answered.
         const transport = diagnostic?.source === "completion-error"
             && /^(?:MCP server ['"][^'"]*['"]:\s*)?MCP request failed: Transport send error\b/.test(messages[0] ?? "");
         const classify = (text, status, codes) => {
@@ -852,7 +851,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const reference = [diagnostic?.requestId, result?.diagnostic?.requestId, ...entries.map(entry => entry.requestId)].find(value => typeof value === "string");
         const support = reference ? `request ID ${reference}` : `the time ${it} started, shown in Call details`;
         const copy = {
-            delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The address Copilot uses for the Work IQ connector answered with this error.`,
+            delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The transport error doesn’t identify which component responded or why.`,
                 `Nothing in WIRE can resend ${it}. Check that the Work IQ connector is still set up in the Copilot app, then ${again}.`],
             "sign-in": [`${subject} needed you to sign in again when ${it} ran.`,
                 `Sign in to Work IQ again when Copilot asks, then ${again}. WIRE can’t sign in for you.`],

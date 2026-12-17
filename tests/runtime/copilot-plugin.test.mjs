@@ -2470,12 +2470,20 @@ test("failure advice keeps each recorded escalation beside its own link and dist
         period: { from: "2026-04-01", to: "2026-04-07", timeZone: "UTC" }, totals: { calls: 8, failed: 8 },
         pages: { page: 1, of: 2, next: 2, groups: 8 },
         groups: [{ ...failure, message: "Service busy.", returnedStatuses: [500], requestId: "plan-id" },
-            { ...failure, kind: "delivery", message: "Not delivered.", evidenceUrl: "http://127.0.0.1:4012/request?record=delivery" }],
+            { ...failure, kind: "delivery", message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", evidenceUrl: "http://127.0.0.1:4012/request?record=delivery" }],
         otherGroups: [{ ...failure, kind: "access", message: "Access denied.", evidenceUrl: "http://127.0.0.1:4012/request?record=access" }, failure],
     }));
     const { parts, otherParts } = resultData(compact.textResultForLlm);
     assert.match(parts[0].line, /returned entry with HTTP 500.*"Service busy\.".*retry.*if .*again.*report the tool, operation, time and error.*plan-id.*record=plan/i);
-    assert.match(parts[1].line, /"Not delivered\.".*retry.*if .*fail.*reconnect Work IQ.*record=delivery/i);
+    assert.match(parts[1].line, /"MCP request failed: Transport send error: Client error: HTTP 404 Not Found".*retry.*if .*fail.*reconnect Work IQ.*record=delivery/i);
+    assert.match(resultData(compact.textResultForLlm).opening, /delivery.*doesn't identify.*responded.*why/i);
+    assert.doesNotMatch(resultData(result.textResultForLlm).opening, /which component responded/i);
+    const single = await toolResult("wire_find_failures", { failureScope: "one" }, () => ({
+        period: { from: "2026-04-03", to: "2026-04-03", timeZone: "UTC" }, totals: { calls: 1, failed: 1 },
+        groups: [{ ...failure, kind: "delivery", kindTitle: "Not delivered to Work IQ", httpStatus: 404, codes: [],
+            message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" }],
+    }));
+    assert.match(resultData(single.textResultForLlm).parts[0].line, /Transport send error: Client error: HTTP 404 Not Found.*doesn't identify.*responded.*why.*reconnect Work IQ.*record=plan/is);
     assert.match(otherParts[0], /check.*if you should have access.*report.*record=access/i);
     assert.match(otherParts[1], /"Contact support with the request ID\.".*Contact support with the available details.*record=plan/);
     assert.doesNotMatch(otherParts.join(" "), /retry|ask again|plan-id/i);

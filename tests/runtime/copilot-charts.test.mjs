@@ -1286,6 +1286,7 @@ test("reusing a support ID never attaches WIRE guidance to a non-WIRE tool, even
         guard.userMessage({ content: "Check the errors." });
         const handoff = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } });
         assert.match(handoff.additionalContext, /follow-up advice.*reply directly here.*retry conditions.*links/);
+        assert.match(handoff.additionalContext, /ID is a reference.*not a guarantee.*transport status alone doesn't identify.*component/is);
         guard.assistantMessage(answer);
         assert.equal(guard.userPrompt({ prompt: relay + content }), undefined);
         guard.userMessage({ content, transformedContent: relay + content });
