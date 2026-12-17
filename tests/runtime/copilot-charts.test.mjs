@@ -143,7 +143,7 @@ test("a requested model and the slowest typical tool keep their finding through 
 
 test("a settings lookup keeps the failed request that selected it, never the preceding turn's failure", async () => {
     const guard = createCompletionGuard();
-    const failure = { interactionId: "old", outcome: "failure", started: "Oct 6, 1:04 PM", tool: "read", operation: "/items",
+    const failure = { interactionId: "old", toolCallId: "call-b", outcome: "failure", started: "Oct 6, 1:04 PM", tool: "read", operation: "/items",
         failure: { message: "Service busy.", requestId: "sample-id" }, httpStatus: 503 };
     const card = { interactionId: "old", request: '"Read the plan" · written by you · model Sample · "Plans" chat', recorded: "Oct 6, 1:03 PM",
         evidenceUrl: "http://wire.invalid/request?record=test", calls: [{ tool: "list", outcome: "success" }, failure] };
@@ -152,7 +152,7 @@ test("a settings lookup keeps the failed request that selected it, never the pre
         guard.userMessage({ content: "What settings were in place?" });
         const selected = id => guard.withFailureContext("wire_get_interaction", lookup(id));
         assert.ok(!selected("old").failureMentioned);
-        guard.toolResult(JSON.stringify({ totals: { failed: 1 }, interactions: [{ interactionId: "old" }] }), "wire_find_failures");
+        guard.toolResult(JSON.stringify({ totals: { failed: 1 }, failures: [failure], interactions: [{ interactionId: "old" }] }), "wire_find_failures");
         assert.ok(!selected("another").failureMentioned);
         const result = await toolResult("wire_get_interaction", selected("old"), () => ({ ...card, ...(facet === "workIqPlugin" && {
             workIq: { state: "before-recording", finding: "Version unknown.", line: "Version unknown.\nChecks started later." } }) }));
@@ -161,6 +161,14 @@ test("a settings lookup keeps the failed request that selected it, never the pre
         assert.match(ready, /Read the plan.*written by you.*Sample.*Plans.*read.*\/items.*started Oct 6.*503.*Service busy.*sample-id.*Open in WIRE/s);
         assert.doesNotMatch(ready, /failed at 1:04/i);
         assert.match(result.guided.closingSentence, /Oct 6/);
+        const multi = { ...card, workIq: { finding: "Version unknown.", line: "Version unknown." }, idLines: "- Copilot session ID: sample-session",
+            calls: [{ ...failure, toolCallId: "call-a", tool: "unrelated" }, failure] };
+        const both = await toolResult("wire_get_interaction", { ...selected("old"), idsAsked: true }, () => multi);
+        assert.match(both.guided.failureContext, /read.*\/items/);
+        assert.doesNotMatch(both.guided.failureContext, /unrelated/);
+        assert.match(both.guided.answerBlock, /sample-session/);
+        const ambiguous = await toolResult("wire_get_interaction", selected("old"), () => ({ ...multi, calls: [failure, failure] }));
+        assert.equal(ambiguous.guided.failureContext, undefined);
     }
 });
 

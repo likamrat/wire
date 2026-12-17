@@ -1802,7 +1802,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
         catch (error) { return error?.status === 404 && /^Not found\./.test(error.message ?? "") ? null : { unread: true }; }
     }
-    async function workIqForRequest(scenario, { sdkAsked = false } = {}) {
+    async function workIqForRequest(scenario, { sdkAsked = false, selectedFailureId } = {}) {
         // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
         const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
         const origin = chatOrigin(scenario), source = SURFACES[origin];
@@ -1810,7 +1810,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const finding = "WIRE can't identify this chat's history source, so it can't match a Work IQ plugin check to this request.";
             return { source: null, state: "unknown-source", finding, line: withSdk(finding) };
         }
-        const calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-"));
+        const calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-") && (!selectedFailureId || call.toolCallId === selectedFailureId));
+        if (selectedFailureId && calls.length !== 1) {
+            const finding = `${source}: WIRE couldn't match the failed call to a unique start time, so its settings are unknown.`;
+            return { source, state: "unknown-time", finding, line: withSdk(finding) };
+        }
         if (!calls.some(call => Number.isFinite(Date.parse(call.startedAt)))) {
             const finding = `${source}: WIRE has no Work IQ call start time to match to a settings check.`;
             return { source, state: "unknown-time", finding, line: withSdk(finding) };
@@ -2191,7 +2195,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.")
                     + " Call descriptions are kept in WIRE's local data on the computer running WIRE, never written into Copilot or OneDrive.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
-                ...(workIqAsked && { workIq: await workIqForRequest(scenario, { sdkAsked }) }),
+                ...(workIqAsked && { workIq: await workIqForRequest(scenario, { sdkAsked, selectedFailureId: input.selectedFailureId }) }),
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),

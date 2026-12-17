@@ -1308,7 +1308,8 @@ const guides = {
     wire_get_interaction(input, result) {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
-        const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
+        const selected = input.selectedFailureId ? (result.calls ?? []).filter(call => call.toolCallId === input.selectedFailureId) : null;
+        const failed = (selected && selected.length !== 1 ? [] : selected ?? result.calls ?? []).filter(call => call.outcome === "failure");
         const details = cardDetails(input);
         const focused = !input.failureAsked && [input.workIqAsked, input.idsAsked, input.effortAsked, input.experimentAsked, input.timingAsked, details,
             input.endingAsked, input.pageAsked, input.reasoningAsked, input.runAsked, input.unkeptAsked, input.copilotFailureAsked, input.chatErrorsAsked].some(Boolean);
@@ -1318,7 +1319,8 @@ const guides = {
         const chatErrors = input.chatErrorsAsked && result.idLines?.split("\n").filter(line => /^- Copilot chat errors?\b/.test(line)).join("\n");
         const card = result.recorded && `Card: ${result.recorded}${result.timeZone ? `, ${timeZoneName(result.timeZone)}` : ""}`;
         const ids = input.idsAsked && result.idLines;
-        const settings = failureContext && !ending && !ids && !chatErrors && !input.reasoningAsked && (input.unkeptAsked
+        const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
+        const settings = failureContext && onlySettings && !(input.unkeptAsked && input.workIqAsked) && (input.unkeptAsked
             ? "WIRE didn't record those settings or verify the computer's clock."
             : input.workIqAsked && result.workIq?.line);
         if (settings) {

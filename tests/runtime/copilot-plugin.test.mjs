@@ -6349,6 +6349,13 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
         assert.doesNotMatch(answer.guided.closingSentence, /version 3|https:/, "the closing must not choose one reading");
         assert.equal(answer.guided.opening, answer.guided.closingSentence);
         assert.match(answer.guided.opening, /plugin version.*unknown for some calls/i);
+        mixed.toolCalls[0].toolCallId = "earlier";
+        mixed.toolCalls[2].toolCallId = "selected";
+        const one = await evidence.getInteraction({ ...select, selectedFailureId: "selected" });
+        assert.match(one.workIq.line, /version 3\.1\.0/);
+        assert.doesNotMatch(one.workIq.line, /version 3\.0\.0|prior\.example|unknown for some calls/);
+        const absent = await evidence.getInteraction({ ...select, selectedFailureId: "missing" });
+        assert.doesNotMatch(absent.workIq.line, /version 3\./);
         const earlier = { ...mixed, scenarioId: "7", toolCalls: mixed.toolCalls.map(item => ({ ...item, startedAt: "2026-10-01T08:00:00Z" })) };
         scenarios.push(earlier);
         assert.match(await line("7"), /plugin version.*unknown for all calls.*checks started later/is);
