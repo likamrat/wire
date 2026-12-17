@@ -105,12 +105,13 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
 // What the model says the person asked for (a tool's `asked`, or `about` for one request), in WIRE's own facet names. When it is
 // given, it decides these parts of the answer, whatever words the question used; WIRE reads the words only when it isn't.
 const DECLARED = {
-    wire_eval_patterns: asked => {
-        const retry = asked.has("retry") || asked.has("calls") || asked.has("rates");
+    wire_eval_patterns: (asked, _input, read) => {
+        // "calls" asks for records, not a failure filter. Keep the resolved kind even when the model omitted it.
+        const retry = asked.has("retry") || asked.has("rates") || (asked.has("calls") && (read.kind === "failed" || read.retryAsked));
         return { retryAsked: retry || undefined, followUpAsked: asked.has("followUp") || undefined, qualityAsked: asked.has("quality") || undefined,
             requestRetryAsked: asked.has("requests") || undefined, clarifyRetryUnit: undefined,
             retrySummary: retry && !asked.has("calls") && !asked.has("followUp") && !asked.has("quality") || undefined,
-            incidentAsked: retry && !asked.has("rates") && !asked.has("followUp") && !asked.has("quality") || undefined };
+            incidentAsked: (retry || asked.has("calls")) && !asked.has("rates") && !asked.has("followUp") && !asked.has("quality") || undefined };
     },
     wire_find_failures: asked => {
         const values = ["requestId", "code", "time"].filter(value => asked.has(value));
@@ -146,8 +147,8 @@ const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "wor
 export function calendarWeek(name, input, words, evidence) {
     const read = readWords(name, input, words, evidence);
     if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
-    const flags = DECLARED[name](new Set(input.asked), input);
-    const kind = name === "wire_eval_patterns" && flags.retryAsked && !input.kind ? { kind: "failed" } : {};
+    const flags = DECLARED[name](new Set(input.asked), input, read);
+    const kind = name === "wire_eval_patterns" && flags.retryAsked && !read.kind ? { kind: "failed" } : {};
     // With a declared list, a split measure the model passed is the measure: its words no longer override it.
     const measure = name === "wire_trends" && input.splitMeasure ? { splitMeasure: input.splitMeasure, countsAsked: input.splitMeasure === "calls" || flags.countsAsked,
         failedAsked: ["failures", "failureRate"].includes(input.splitMeasure) || flags.failedAsked } : {};
@@ -190,8 +191,8 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_eval_patterns" && input.repeatTimes === true) input = { ...input, retryAsked: true, ...(!input.kind && { kind: "failed" }) };
     if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
     if (name === "wire_eval_patterns" && words && !input.kind) {
-        const empty = /\bempty (?:read|result|response|answer)s?\b|\bno items\b/i.test(words);
-        const missing = /\b(?:no|missing|without(?: a)?) results?\b/i.test(words);
+        const missing = /\b(?:no|missing|without(?: a)?) (?:recorded )?results?\b/i.test(words);
+        const empty = /\bempty (?:read|result|response|answer)s?\b|\bno items\b/i.test(words) || (missing && /\bempty\b/i.test(words));
         const failed = /\bfail(?:ed|ures?|s|ing)?\b/i.test(words);
         if (!/\b(incomplete|partial|problems?|undelivered)\b/i.test(words)) {
             if (failed && !empty && !missing) input = { ...input, kind: "failed" };
@@ -2259,8 +2260,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
                 followUpAsked, qualityAsked, origin: snapshot.origin, rows }));
-            const failedFollowUp = followUpAsked && kind === "failed";
-            const wireView = views.analyze({ ...scope, outcomes: failedFollowUp || summary.afterFailedCalls || summary.retrySummary ? ["failure"] : ["failure", "unknown", "partial", "transport"] });
+            // Empty reads are successful calls. A view limited to problem outcomes would exclude the very records being counted.
+            const failures = kind === "failed" || summary.afterFailedCalls;
+            const wireView = views.analyze(failures ? { ...scope, outcomes: ["failure"] } : scope);
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
                 ...(period.to === civilDay(now(), snapshot.context.timeZone) && { openDay: period.to }),
@@ -2268,8 +2270,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...summary,
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
-                wireView, ...((failedFollowUp || summary.retrySummary || summary.afterFailedCalls && kind === "failed" && summary.morePatterns)
-                    && { wireUrl: `${snapshot.origin}${wireView}` }),
+                wireView, ...(!summary.details && !summary.incident && { wireUrl: `${snapshot.origin}${wireView}` }),
             };
         },
 

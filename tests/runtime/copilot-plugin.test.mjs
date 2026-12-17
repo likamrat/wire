@@ -3903,9 +3903,39 @@ test("later activity keeps the requested failure population and only offers case
         const empty = read("Were there empty results or calls with no result?");
         const missing = await wire.evidence.evalPatterns(empty);
         assert.deepEqual(missing.byKind.map(item => item.kind).sort(), ["no-result", "recorded-empty"]);
-        const none = { ...empty, tool: "workiq-retrieve" };
-        const zero = await toolResult("wire_eval_patterns", none, () => wire.evidence.evalPatterns(none));
+        const records = async (question, filters = {}) => {
+            const options = calendarWeek("wire_eval_patterns", { days: 7, asked: ["calls"], ...filters }, question);
+            return toolResult("wire_eval_patterns", options, () => wire.evidence.evalPatterns(options));
+        };
+        const failedOnly = await records("Show the failed calls.", { kind: "failed" });
+        assert.equal(failedOnly.guided.classes["completed-empty"].calls, 0, "the failure filter does not measure empty results");
+        assert.equal(failedOnly.guided.classes.failed.calls, 4);
+        assert.ok(failedOnly.guided.afterFailedCalls);
+        for (const question of ["Which reads returned empty results or had missing results?", "List calls with no recorded result or an empty response.", "Which calls produced empty or missing results?"]) {
+            const selected = await records(question);
+            assert.equal(selected.guided.filters.kind, "empty-or-missing");
+            assert.equal(selected.guided.calls, 8);
+            assert.deepEqual(selected.guided.classes, missing.classes);
+            assert.match(selected.guided.opening, /Empty reads: 12\.5% \(1 of 8 calls\).*no recorded result: 12\.5% \(1 of 8 calls\)/);
+            assert.equal(selected.guided.wireLink, `[View all calls checked from Nov 27 to Dec 3 in WIRE](${wire.origin}${selected.guided.wireView})`);
+            assert.doesNotMatch(selected.guided.wireView, /result=/);
+            assert.equal(selected.guided.nextBlock, undefined, "empty reads do not lead to questions about unrelated failures");
+            assert.deepEqual(selected.guided.patterns.map(item => item.id), missing.patterns.map(item => item.id));
+            assert.deepEqual(JSON.parse(selected.guided.chartBlock.split("\n")[1]).data.values.map(row => row.n), [1, 1]);
+            assert.doesNotMatch(selected.textResultForLlm, /afterFailedCalls|retryLines|Timed out/);
+        }
+        const narrower = await records("Which reads returned empty results or had missing results?", { kind: "no-result" });
+        assert.deepEqual(narrower.guided.byKind.map(item => item.kind), ["no-result"]);
+        const neutral = await records("List all the problem calls.");
+        assert.equal(neutral.guided.classes.failed.calls, 4);
+        assert.equal(neutral.guided.classes["completed-empty"].calls, 1);
+        assert.equal(neutral.guided.classes["no-result"].calls, 1);
+        const zero = await records("Which calls came back empty or had no recorded result?", { tool: "workiq-retrieve" });
         assert.match(zero.textResultForLlm, /Empty reads: 0% \(0 of 2 calls\).*no recorded result: 0% \(0 of 2 calls\)/);
+        assert.equal(zero.guided.chartBlock, undefined);
+        assert.equal(zero.guided.chartRequired, undefined);
+        assert.match(zero.guided.wireLink, /View all calls checked.*tool=workiq-retrieve/);
+        assert.equal(zero.guided.closingSentence, "Empty reads: 0% (0 of 2 calls); no recorded result: 0% (0 of 2 calls).");
         assert.doesNotMatch(zero.textResultForLlm, /saveOffer|P1|none had a problem/);
     } finally { await wire.close(); }
 });

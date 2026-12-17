@@ -34,7 +34,7 @@ const KIND_LABELS = {
     timeout: "Timed out", access: "Access refused", "sign-in": "Sign-in needed", unavailable: "Service unavailable", "too-large": "Too large",
     throttled: "Throttled", "not-found": "Not found", invalid: "Invalid request", service: "Service error", delivery: "Not delivered",
     unknown: "Other recorded error", "not-recorded": "No reason recorded", unclassified: "Unclassified error",
-    "no-result": "No result recorded", partial: "Partly completed", transport: "Not delivered", "recorded-empty": "Empty result",
+    "no-result": "No result recorded", partial: "Partly completed", transport: "Connection failed", "recorded-empty": "Empty result",
     "explicit-null": "Empty result", "zero-results": "No items returned",
 };
 export const kindLabel = kind => KIND_LABELS[kind] ?? kind;

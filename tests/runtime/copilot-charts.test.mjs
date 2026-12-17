@@ -384,8 +384,35 @@ test("a human follow-up leads its chart and links the failures even when only th
     }
     const input = { days: 30, qualityAsked: true };
     const { guided } = await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input));
-    assert.match(guided.opening, /incomplete.*0% \(0 of 5 calls\)/i);
+    assert.match(guided.opening, /Partial results: 0% \(0 of 5 calls\).*Connection failures without a response: 0% \(0 of 5 calls\)/);
     assert.equal(guided.closingSentence, "WIRE can't judge whether an answer was right.");
+});
+
+test("a delivery error is a recorded failure, distinct from a partial result or a connection without a response", async () => {
+    const rows = ["failure", "transport", "partial", "success"].map((outcome, i) => ({
+        ...calls[i], outcome, ...(outcome === "failure" && { failureReading: { codes: ["DeliveryError"], message: "Request failed: HTTP 404 Not Found." } }),
+    }));
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid:4321" }),
+        now: () => new Date("2026-12-16T03:00:00Z"), timeContext: () => ({ timeZone, locale: "en-US" }),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot")
+            ? { revision: 1, scenarios: rows.map(({ scenarioId, toolCallId, outcome }) => ({ scenarioId,
+                toolCalls: [{ toolCallId }], ...(outcome === "failure" && { failureFacts: { failures: [{ toolCallIds: [toolCallId], kind: "delivery" }] } }) })),
+                analytics: { calls: rows } } : {}) });
+    const input = calendarWeek("wire_eval_patterns", { ...later, asked: ["quality"] }, "How good were the answers?");
+    const read = async () => toolResult("wire_eval_patterns", input, () => source.evalPatterns(input));
+    const sent = resultData((await read()).textResultForLlm);
+    assert.match(sent.opening, /^WIRE can't judge.*Partial results: 25% \(1 of 4 calls\).*Connection failures without a response: 25% \(1 of 4 calls\).*Recorded failures: 25% \(1 of 4 calls\)/);
+    assert.equal(sent.closingSentence, "WIRE can't judge whether an answer was right.");
+    const bars = JSON.parse(sent.chartBlock.split("\n")[1]).data.values;
+    assert.deepEqual(bars.map(row => row.k).sort(), ["Connection failed", "Not delivered", "Partly completed"]);
+    assert.equal(sent.wireLink, `[View all calls checked from Dec 9 to Dec 15 in WIRE](http://wire.invalid:4321${sent.wireView})`);
+    assert.doesNotMatch(sent.wireView, /result=/);
+    const full = await source.evalPatterns(later);
+    assert.match(JSON.stringify(full.patterns), /HTTP 404 Not Found/);
+    rows.splice(1, 2);
+    const { guided } = await read();
+    assert.match(guided.opening, /Partial results: 0% \(0 of 2 calls\).*Connection failures without a response: 0% \(0 of 2 calls\).*Recorded failures: 50% \(1 of 2 calls\)/);
+    assert.doesNotMatch(guided.opening, /undelivered/);
 });
 
 test("each failed call has its own next outcome within the visible period, even when a request or operation repeats", async () => {

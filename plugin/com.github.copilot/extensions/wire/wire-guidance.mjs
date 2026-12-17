@@ -426,7 +426,7 @@ export function forAgent(tool, full, input = {}) {
         const { reply: _reply, problemLine: _line, ...summary } = guided;
         if (guided.afterFailedCalls) return { ...summary, reply: REPLY_FIRST,
             present: "Keep the dated opening, chart when supplied and evidence lines as written. Count failed calls, not requests." };
-        const link = input.followUpAsked ? " Use `wireLink` as written when present. Never build a link from `wireView`." : "";
+        const link = " Use `wireLink` as written when present. Never build a link from `wireView`.";
         if (!guided.patterns?.length && guided.ranking) return { ...summary,
             present: "Give the finding, matching requests, shares and chart. No whole pattern qualifies: don't request unrelated details, suggest cases, add JSON or offer to save." + link };
         return { ...summary, present: "For cases, read details for the selected pattern IDs before writing. Keep the scoped finding, every kind's share, the requested follow-up or retry lines and the matching chart." + link };
@@ -1502,8 +1502,9 @@ const guides = {
         if (result.details) return { ...(result.rankedCases && !input.followUpAsked && !input.retryAsked && !input.qualityAsked && { opening: `By evidence strength, ${range(period)}: ${result.rankedCases}.` }),
             present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.` };
         if (!result.overall && input.kind) return {
+            ...(input.kind === "empty-or-missing" && readResults && { finding: readResults }),
             answerBlock: `${input.kind === "empty-or-missing" && readResults ? readResults : `${scope ?? `Work IQ calls matching ${input.kind}`}: ${result.calls ? `0% (0 of ${result.calls} calls)` : "no calls recorded"}.`} ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period, result)}.`,
-            present: "No calls matched that condition. Don't suggest unrelated cases or a save.", noChart: true, suggestions: [],
+            present: "No calls matched that condition. For a follow-up about those calls, suggest no cases or save. Only change the filters when the user asks.", noChart: true, suggestions: [],
         };
         if (!result.overall) return {
             reading: { interpretation: `Work IQ tool calls with a problem, ${range(period)}, ${timeZoneName(period.timeZone)}.`, alternatives: [] },
@@ -1526,8 +1527,10 @@ const guides = {
             return { finding, opening: each ? [lead, each, opening.slice(lead.length).trim()].filter(Boolean).join("\n\n") : opening, reading: { interpretation: detail, alternatives: [] },
                 suggestions: [] };
         }
-        const alternative = result.classes?.failed?.calls && result.calls ? `Recorded failures are a separate lead: ${pct(result.classes.failed.calls, result.calls)}% (${result.classes.failed.calls} of ${result.calls} calls).` : null;
-        const incomplete = result.classes?.incomplete;
+        const share = (label, count) => `${label}: ${pct(count, result.calls)}% (${count} of ${result.calls} calls).`;
+        const partial = kinds.find(entry => entry.kind === "partial")?.calls ?? 0;
+        const transport = kinds.find(entry => entry.kind === "transport")?.calls ?? 0;
+        const incomplete = result.classes?.incomplete?.calls;
         const followUp = input.followUpAsked && after.followUpInRequest && `You wrote again in ${after.followUpInRequest} with ${population}, counting only follow-ups in the same request; WIRE can't tell whether you repeated or reworded the question in a separate request.`;
         const finding = input.qualityAsked ? "WIRE can't judge whether an answer was right."
             : input.kind === "empty-or-missing" && readResults ? readResults
@@ -1544,9 +1547,13 @@ const guides = {
         }
         return {
             ...(finding && { finding }),
-            ...(input.qualityAsked && { opening: [finding, `${chartRange(result)}, ${timeZoneName(period.timeZone)}.`, readResults,
-                incomplete && result.calls && `Incomplete or undelivered calls: ${pct(incomplete.calls, result.calls)}% (${incomplete.calls} of ${result.calls} calls).`,
-                alternative, "A later message doesn't prove a bad answer."].filter(Boolean).join(" ") }),
+            ...(input.qualityAsked && { opening: [finding, `${chartRange(result)}, ${timeZoneName(period.timeZone)}.`,
+                !input.kind && readResults,
+                !input.kind && result.calls && Number.isInteger(incomplete) && (partial + transport === incomplete
+                    ? `${share("Partial results", partial)} ${share("Connection failures without a response", transport)}`
+                    : share("Partial results or connection failures", incomplete)),
+                !input.kind && result.calls && result.classes?.failed && share("Recorded failures", result.classes.failed.calls),
+                "A later message doesn't prove a bad answer."].filter(Boolean).join(" ") }),
             ...(followUp && !input.qualityAsked && { opening: [followUp, `${chartRange(result)}, ${timeZoneName(period.timeZone)}.`,
                 after.sameCallCompletedLater && `WIRE confirmed a later completion of the same operation in ${after.sameCallCompletedLater}.`,
                 result.repeatLimit].filter(Boolean).join(" ") }),
@@ -2967,8 +2974,9 @@ export function guide(tool, input, result) {
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
     const dates = typeof result.wireUrl === "string" ? viewDates(result.wireUrl) : null;
-    const wireLink = !dates ? null : result.retrySummary || result.afterFailedCalls || (tool === "wire_eval_patterns" && input.followUpAsked && input.kind === "failed")
-        ? allFailedLink(result.wireUrl, "View the underlying failed calls") : `[Open ${dates} in WIRE](${result.wireUrl})`;
+    const wireLink = !dates ? null : tool === "wire_eval_patterns"
+        ? allFailedLink(result.wireUrl, new URL(result.wireUrl).searchParams.get("result") === "failure" ? "View the underlying failed calls" : "View all calls checked")
+        : `[Open ${dates} in WIRE](${result.wireUrl})`;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
     const out = { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),

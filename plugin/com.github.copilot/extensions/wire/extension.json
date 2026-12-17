@@ -1382,7 +1382,7 @@
                     "kind": {
                         "type": "string",
                         "maxLength": 40,
-                        "description": "Only this kind of problem, as a byKind kind (for example timeout, access, no-result)."
+                        "description": "Only this kind of problem. Use completed-empty for reads that returned nothing, no-result for calls with no result recorded, empty-or-missing for both, or a byKind kind such as timeout or access. Keep the same kind for a follow-up about those calls unless the user changes it."
                     },
                     "details": {
                         "type": "array",
