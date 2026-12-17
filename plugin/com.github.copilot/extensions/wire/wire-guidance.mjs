@@ -1355,8 +1355,10 @@ const guides = {
         const ids = input.idsAsked && result.idLines;
         const failureContext = context && callContext(result, failed, input.workIqAsked && input.selectedFailureId && !chatErrors && ids);
         const onlySettings = !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && key !== "unkeptAsked" && key !== "workIqAsked");
-        const settings = failureContext && [input.workIqAsked && result.workIq?.line,
-            input.unkeptAsked && "WIRE didn't record those settings or verify the computer's clock."].filter(Boolean).join("\n");
+        const unkept = input.unkeptClock === "only" ? "WIRE can't verify whether the computer's clock was accurate."
+            : input.unkeptClock === "also" ? "WIRE didn't record those settings or verify the computer's clock."
+            : "WIRE didn't record those settings.";
+        const settings = failureContext && [input.workIqAsked && result.workIq?.line, input.unkeptAsked && unkept].filter(Boolean).join("\n");
         if (settings && onlySettings && !(input.unkeptAsked && input.workIqAsked)) {
             const start = failed.length === 1 && failed[0].started;
             const subject = start ? `${failed[0].tool ?? "The failed call"} started ${start}` : card;

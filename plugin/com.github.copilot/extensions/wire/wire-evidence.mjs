@@ -294,7 +294,11 @@ function readWords(name, input, words, evidence) {
     if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
     if (name === "wire_get_interaction" && /\bchat (?:itself )?(?:(?:hit|have|record|show) (?:any )?)?(?:copilot )?errors?\b/i.test(words ?? "")) input = { ...input, chatErrorsAsked: true };
     if (name === "wire_get_interaction" && /\b(fail\w*|errors?)\b/i.test(words ?? "")) input = { ...input, failureMentioned: true };
-    if (name === "wire_get_interaction" && /\b(settings?|configuration|clock)\b/i.test(words ?? "") && !WORKIQ_SETUP.test(words)) input = { ...input, unkeptAsked: true };
+    if (name === "wire_get_interaction" && !WORKIQ_SETUP.test(words ?? "")) {
+        const settings = /\b(settings?|configuration)\b/i.test(words ?? "");
+        const clock = /\bclocks?\b/i.test(words ?? "");
+        if (settings || clock) input = { ...input, unkeptAsked: true, ...(clock && { unkeptClock: settings ? "also" : "only" }) };
+    }
     // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
     // lines, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bwhy\b[^.?]*\bfail(s|ed|ing|ure)?\b|\bwhat went wrong\b/i.test(words ?? "")) input = { ...input, failureAsked: true };

@@ -162,8 +162,8 @@ test("a settings lookup keeps the failed request that selected it, never the pre
     const card = { interactionId: "old", request: '"Read the plan" · written by you · model Sample · "Plans" chat', recorded: "Oct 6, 1:03 PM",
         evidenceUrl: "http://wire.invalid/request?record=test", calls: [{ tool: "list", outcome: "success" }, failure] };
     for (const facet of ["workIqPlugin", "unkept"]) {
-        const lookup = id => calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { interactionId: id, about: [facet] }), "What was recorded?");
-        guard.userMessage({ content: "What settings were in place?" });
+        const lookup = id => calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { interactionId: id, about: [facet] }), guard.words());
+        guard.userMessage({ content: "What settings were in place when this call failed?" });
         const selected = id => guard.withFailureContext("wire_get_interaction", lookup(id));
         assert.ok(!selected("old").failureMentioned);
         guard.toolResult(JSON.stringify({ totals: { failed: 1 }, failures: [failure], interactions: [{ interactionId: "old" }] }), "wire_find_failures");
@@ -174,6 +174,7 @@ test("a settings lookup keeps the failed request that selected it, never the pre
         assert.match(ready, facet === "workIqPlugin" ? /Version unknown for the Oct 6 call/ : /Oct 6.*didn't record/);
         assert.match(ready, /Read the plan.*written by you.*Sample.*Plans.*read.*\/items.*started Oct 6.*503.*Service busy.*sample-id.*Open in WIRE/s);
         assert.doesNotMatch(ready, /failed at 1:04/i);
+        assert.doesNotMatch(ready + result.guided.closingSentence, /clock|of 2.*completed/i);
         assert.match(result.guided.closingSentence, /Oct 6/);
         const multi = { ...card, workIq: { finding: "Version unknown.", line: "Version unknown." }, idLines: "- Copilot session ID: sample-session",
             calls: [{ ...failure, toolCallId: "call-a", tool: "unrelated" }, failure] };
@@ -187,6 +188,16 @@ test("a settings lookup keeps the failed request that selected it, never the pre
         assert.doesNotMatch(mixedReply, /unrelated/);
         const ambiguous = await toolResult("wire_get_interaction", selected("old"), () => ({ ...multi, calls: [failure, failure] }));
         assert.equal(ambiguous.guided.failureContext, undefined);
+        if (facet === "unkept") {
+            for (const words of ["Was the clock accurate?", "Were those settings recorded and was the clock accurate?"]) {
+                guard.userMessage({ content: words });
+                guard.toolResult(JSON.stringify({ totals: { failed: 1 }, failures: [failure] }), "wire_find_failures");
+                const checked = await toolResult("wire_get_interaction", selected("old"), () => card);
+                assert.match(checked.guided.closingSentence, /clock/i);
+                assert.equal(checked.guided.closingSentence.includes("settings"), words.includes("settings"));
+                assert.doesNotMatch(checked.guided.answerBlock, /support can|times came from/i);
+            }
+        }
     }
 });
 
