@@ -24,11 +24,11 @@ So each case maps directly: `input.promptTemplate` (with placeholders filled) is
     {
       "id": "C1",
       "status": "suggested",
-      "title": "Broad cross-source summary finishes or degrades within the client time limit",
+      "title": "Return a full or partial summary without timing out",
       "intentCategory": "Summarize a topic across mail, chats and meetings",
       "failureClass": "timeout",
       "severity": "high",
-      "scenario": "A user asks for a summary that spans several Microsoft 365 sources and weeks of items. Work IQ ran until the MCP client stopped waiting.",
+      "scenario": "A user asks for a summary that spans several Microsoft 365 sources and weeks of items. The call times out.",
       "input": {
         "promptTemplate": "Summarize everything about {topic} across my mail, chats and meetings from {period}.",
         "placeholders": { "topic": "A subject with many matching items", "period": "A range of several weeks" },
@@ -36,9 +36,9 @@ So each case maps directly: `input.promptTemplate` (with placeholders filled) is
       },
       "preconditions": [ "The account has at least a few hundred matching items across mail, chats and meetings." ],
       "dataShape": "High-volume mailbox and chat history; the answer needs content from more than one service.",
-      "expectedBehavior": [ "Returns a summary within the client's time limit, or a partial summary that says what was left out.", "Never ends with only a timeout error." ],
+      "expectedBehavior": [ "Returns a summary, or a partial summary that says what was left out.", "Never ends with only a timeout error." ],
       "passCriteria": [
-        { "check": "The tool call completes with a result before the client's timeout.", "grader": "code" },
+        { "check": "The tool call returns a result without timing out.", "grader": "code" },
         { "check": "The answer covers the topic from each requested source, or names the sources it skipped.", "grader": "model" }
       ],
       "observedFailure": {

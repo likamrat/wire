@@ -4110,6 +4110,21 @@ test("later activity keeps the requested failure population and only offers case
             const byRequest = await rank(overlap, { asked: ["requests"], details: all.patterns.map(row => row.id) });
             assert.equal(byRequest.chartBlock, detail.chartBlock);
             assert.deepEqual((await rank(overlap, { asked: ["requests"] })).patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const combined = { kind: undefined, asked: ["requests", "followUp", "retry"] };
+            const distinct = "Among the top cases, how many distinct requests had a follow-up or a later matching completion?";
+            const unfiltered = await rank(distinct, { kind: undefined, asked: [] });
+            const compared = await rank(distinct, combined);
+            assert.deepEqual(compared.patterns.map(row => row.id), unfiltered.patterns.map(row => row.id));
+            assert.ok(compared.patterns.length > all.patterns.length, "a comparison does not imply failures only");
+            assert.ok(!compared.chartBlock);
+            const ids = compared.patterns.slice(0, 2).map(row => row.id);
+            const comparedDetails = await rank(distinct, { ...combined, details: ids });
+            assert.equal(comparedDetails.chartBlock, (await rank(distinct, { kind: undefined, asked: [], details: ids })).chartBlock);
+            assert.match(comparedDetails.present, /both.*only once.*across cases/i);
+            assert.deepEqual((await rank(distinct, { ...combined, kind: "failed" })).patterns.map(row => row.id), all.patterns.map(row => row.id));
+            const eligible = await rank("Rank only cases I followed up on. How many distinct requests had a later completion?", combined);
+            assert.deepEqual(eligible.patterns, []);
+            assert.equal(eligible.saveOffer, undefined);
             const none = await rank(overlap, { ...options, details: [detail.details.find(row => !row.followedUp && !row.laterCompleted).id] });
             assert.match(JSON.parse(none.chartBlock.split("\n")[1]).chart_spec.title, /no .*follow-up.*completion.*confirmed/i);
             assert.match(none.severityLine, /100% \(1 of 1 case\) high/i);
@@ -4120,9 +4135,17 @@ test("later activity keeps the requested failure population and only offers case
             assert.ok(noMessages.opening.includes(noMessages.closingSentence));
             assert.ok(noMessages.opening.includes(noMessages.problemLine));
             assert.doesNotMatch(detail.closingSentence, /no same-request follow-up/i);
-            assert.match(noMessages.present, /zero.*not confirmed/i);
+            assert.match(noMessages.present, /zero.*not confirmed.*never completed/i);
+            const decision = await rank("Do later completions tell me if the original issues in the top cases were resolved?",
+                { ...options, kind: undefined, details: ids });
+            assert.match(decision.closingSentence, /later matching call.*doesn't prove.*resolved.*without a confirmed completion.*unknown/i);
+            assert.ok(decision.opening.includes(decision.closingSentence));
+            assert.ok(decision.opening.includes(decision.problemLine));
+            assert.ok(!decision.chartBlock);
+            assert.deepEqual(decision.details.map(row => row.id), ids);
             const ordinary = await rank("Rank the cases by evidence. Give each recorded error.", { ...options, details: choices.patterns.map(row => row.id) });
             assert.ok(!ordinary.chartBlock && ordinary.details.every(item => item.both === undefined));
+            assert.doesNotMatch(ordinary.opening, /unresolved/i);
         }
         for (const options of [{}, { asked: ["followUp"] }]) {
             const filtered = await rank("Rank only cases where I wrote again in the same request.", options);
@@ -4293,6 +4316,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.equal(full.evidence[0].md, `[Open in WIRE](${full.evidence[0].link})`, "a ready link to paste whole, never retyped");
         assert.equal(full.evidence[0].request, "\"hidden request words\" · written by you · model not recorded · effort unavailable for this request", "each named failure says what was asked and by whom");
         assert.deepEqual(full.recorded.map(({ recorded, mcpError, calls }) => ({ recorded, mcpError, calls })), [{ recorded: wire.TIMEOUT, mcpError: "1004", calls: 2 }]);
+        assert.match(full.criteria, /timeout.*doesn't identify.*limit/i);
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
         const shared = await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id, ask.id] });
         const [first, second] = shared.details.map(item => item.evidence.find(entry => entry.interactionId === "s-1"));

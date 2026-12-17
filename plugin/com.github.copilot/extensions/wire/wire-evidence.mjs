@@ -107,6 +107,7 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
 // given, it decides these parts of the answer, whatever words the question used; WIRE reads the words only when it isn't.
 const DECLARED = {
     wire_eval_patterns: (asked, input, read) => {
+        if (read.caseAftermath) return { requestRetryAsked: asked.has("requests") || undefined };
         // Records and rates describe how to present the subject, not which calls to count.
         const retry = asked.has("retry") || ((asked.has("calls") || asked.has("rates")) && read.retryAsked);
         const byCall = !asked.has("followUp") && !asked.has("quality");
@@ -212,9 +213,14 @@ function readWords(name, input, words, evidence) {
         const followUp = /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words);
         const joint = followUp && (input.retryAsked || /\bcomplet(?:e[ds]?|ions?)\b/i.test(words));
         const describe = /\b(?:each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
-        const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
+        const restrict = /\b(?:only (?:those|where|if|when)|limited to|restricted to|where I|in which I|that I|(?:cases?|patterns?|candidates?) I followed up|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(words);
         const later = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words);
-        if (ranking && (joint || describe && later) && !restrict && !input.repeatTimes && !input.asked?.some(topic => topic !== "requests")) {
+        if (ranking && later && /\b(?:(?:un)?resolved?|resolution)\b/i.test(words)) input = { ...input, caseResolutionAsked: true };
+        // When counting distinct requests across both outcomes, neither outcome is an eligibility filter.
+        const overlap = joint && /\b(?:distinct|unique|overlap\w*|double[- ]?count\w*)\b/i.test(words)
+            && input.asked?.includes("followUp") && input.asked.includes("retry");
+        const descriptive = overlap ? ["requests", "followUp", "retry"] : ["requests"];
+        if (ranking && (joint || describe && later) && !restrict && !input.repeatTimes && !input.asked?.some(topic => !descriptive.includes(topic))) {
             const { retryAsked: _retry, ...rest } = input;
             input = { ...rest, caseAftermath: true };
         } else if (followUp) input = { ...input, followUpAsked: true };

@@ -1857,11 +1857,12 @@ const guides = {
             const scopeLine = result.rankedCases && result.problemLine && !input.followUpAsked && !input.retryAsked && !input.qualityAsked
                 && `${chartRange(result)}, ${timeZoneName(period.timeZone)}: ${result.problemLine}`;
             const outcomes = input.caseAftermath && result.details.length && caseOutcomeChart(result);
-            return { ...(scopeLine && { finding: outcomes?.finding ?? scopeLine,
-                opening: [scopeLine, outcomes?.finding, `By evidence strength: ${result.rankedCases}.`].filter(Boolean).join(" ") }),
+            const resolution = input.caseResolutionAsked && "A later matching call that completed in the same chat doesn't prove the original request was resolved; without a confirmed completion, resolution is still unknown.";
+            return { ...(scopeLine && { finding: resolution || outcomes?.finding || scopeLine,
+                opening: [resolution, scopeLine, outcomes?.finding, `By evidence strength: ${result.rankedCases}.`].filter(Boolean).join(" ") }),
                 ...(outcomes && { chartBlock: outcomes.chartBlock }),
                 present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.`
-                    + (outcomes ? " Zero means not confirmed, including in tables. It doesn't prove you didn't write again. For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't assume overlap or add counts across cases." : "") };
+                    + (outcomes ? " Zero means not confirmed, including in tables. It doesn't prove you didn't write again or a call never completed. For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't assume overlap or add counts across cases." : "") };
         }
         if (input.outcomeRates && result.calls && result.classes) {
             const labels = { failed: "Failed calls", "completed-empty": "Empty reads", "no-result": "No recorded result", incomplete: "Partial results or connection failures" };

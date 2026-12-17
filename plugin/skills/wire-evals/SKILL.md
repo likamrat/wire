@@ -40,7 +40,9 @@ Count the unit the user asked about. A request with several failed calls is one 
 
 Keep the period and filters when the user asks for cases from those results. Change them only when asked. `classes` counts only the selected kinds. A zero outside that filter tells you nothing about other kinds. Distinguish an empty read from a missing result, including when both counts are zero. Keep the dates and any other reading in the opening.
 
-For a shortlist with what happened afterward, keep all candidates. Use `asked: []` in both the initial and details reads, then use each case's `afterward` and the selected cases' chart. In the summary and any table, zero confirmed follow-ups means "not confirmed", not "you didn't write again". A new request is not a follow-up within the original request. Say both happened only when the same interaction has a confirmed human follow-up and a later matching completion. Do not use `followUp` or `retry` merely to explain a case.
+For a shortlist with later activity or overlap, rank all candidates first. Use `asked: []` in both reads, then use each case's `afterward` and the selected cases' chart. A new request is not a follow-up within the original request. Count both outcomes together only when the same interaction has a confirmed human follow-up and a later matching completion. Do not use `followUp` or `retry` merely to compare outcomes.
+
+Keep "not confirmed" in summaries and tables. It doesn't mean you never wrote again or a call never completed. A later match means the same tool and operation in the same chat. Whether it completed doesn't tell you whether the original request was resolved.
 
 When the person restricts the cases to follow-ups, use `asked: ["followUp"]`. Only confirmed human messages in the same request after the problem count. A whole pattern qualifies only if every request in it meets that condition. When none qualify, give the matching evidence and stop: no unrelated cases, JSON or save offer.
 
@@ -56,7 +58,7 @@ Prompt text is private. Work from outcome evidence: tool, operation, service, re
 
 If the user declines a save, confirm only that you didn't save this file. Use that same fact in the closing, not a generic acknowledgment. Don't make claims about other files or folder contents.
 
-Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`); its example is one case to copy. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Pattern ids stay in tool calls and the JSON: the prose names a pattern by its tool and kind (its `label`), never "P3". Don't label cases as new or already known.
+Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`). Copy the structure, not the example's diagnosis. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Pattern ids stay in tool calls and the JSON: the prose names a pattern by its tool and kind (its `label`), never "P3". Don't label cases as new or already known.
 
 Lead with the dated finding and share from `opening`, or the save receipt for a saved file. For a ranking, name the selected cases in evidence order. `caseId` identifies a case, not its rank. Keep the same order in the explanations and JSON, without regrouping by class. For a combined case use the first contributing pattern's case ID. After the highlights and chart, give:
 

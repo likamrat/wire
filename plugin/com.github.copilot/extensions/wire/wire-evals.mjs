@@ -482,6 +482,7 @@ function criteriaNote(pattern) {
     if (NO_REASON.has(pattern.recordedAs)) {
         return `WIRE has no reason${pattern.recordedAs === "no message recorded" ? "" : ` (${pattern.recordedAs})`}: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
     }
+    if (pattern.kind === "timeout") return "A timeout code alone doesn't identify which component set the limit. Test for a response without a timeout.";
     return null;
 }
 

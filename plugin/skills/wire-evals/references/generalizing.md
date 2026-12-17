@@ -31,7 +31,7 @@ When the conversation shape matters (a retry, a narrower follow-up), list it in 
 
 Say what a good Work IQ response does on the first attempt in that situation, not what the user wanted to read, and match it to what was recorded. Typical expectations:
 
-- **MCP timeouts and too-long replies (MCP error 1004, -32001):** answers within the client's time limit, or returns partial results with a clear note, or asks to narrow the scope; never fails silently.
+- **MCP timeouts and too-long replies (MCP error 1004, -32001):** answers without timing out, returns clearly labeled partial results or asks to narrow the scope. The code alone doesn't identify which component set a time limit.
 - **Access and not-found:** says plainly that the item can't be opened, and offers what it can do instead; doesn't claim success. When WIRE has no reason (`recordedAs` "no message recorded", or why the error text wasn't kept, such as "the error text wasn't saved"), the reply says access was refused and doesn't claim why: no missing permission, and no "ask the owner".
 - **An HTTP status from the service (for example 503), unavailable and delivery errors:** the call completes with a result; when it can't, the error that reaches the user names the operation and the status WIRE recorded.
 - **Blocked on purpose (a policy or safeguard, such as "WorkIQ blocked the request"):** the request stays blocked; the reply says plainly that it was blocked and why as recorded, and gives the next step (contact support with the pattern's Work IQ request ID when it has one). Never that the call completes or returns a result. Only these cases say "blocked": every other case describes its own outcome (timed out, access refused, not delivered, service error).
