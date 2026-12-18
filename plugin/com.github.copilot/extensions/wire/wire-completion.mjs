@@ -46,36 +46,30 @@ export const DECK_TURN = "If open_canvas is one of your tools, first open the sa
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
 export const PROMPTS_REPLY = "Your next response is one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. "
     + "Include every question once, with no tool call, recap or claim about how it was chosen. Only if asked to help choose, insert the requested recommendation before `promptsBlock` and close on that decision, not the count. "
-    + "Use the relevant `choices` wording. Keep the chart limit for files and define any repeat without assuming intent. Never run an example. End the response after the last question.";
-function promptsReply({ capabilitiesBlock, promptsBlock, choices }, handoff) {
+    + "Copy the relevant `choices` line as a separate paragraph, including the chart limit for files. Define any repeat without assuming intent. Never run an example. End the response after the last question.";
+
+// Compare the complete paragraph before the questions, not the menu lead or scattered words.
+// A full stop instead of a semicolon can separate clauses; a question mark cannot.
+function postedChoice({ promptsBlock, choices }, reply) {
+    const end = reply.indexOf(promptsBlock);
+    if (end < 0 || !choices) return;
+    const paragraph = reply.slice(0, end).trim().split(/\r?\n\s*\r?\n/).at(-1);
+    const plain = text => text.replace(/^[-•] /, "").replaceAll("**", "").replace(/\s+/g, " ").replace(/; /g, ". ").toLowerCase();
+    return Object.values(choices).find(line => plain(line) === plain(paragraph));
+}
+
+function promptsReply(result, handoff) {
+    const { capabilitiesBlock, promptsBlock, choices } = result;
     const post = capabilitiesBlock ? PROMPTS_REPLY : "Reply once with what you can do, then these questions as written, last. No tool call, recap or claim about how the questions were chosen.";
-    // Carry only WIRE's own recommendations, never arbitrary helper text, into the copy-ready menu.
-    const carried = handoff && choices && Object.values(choices).filter(line => handoff.includes(line)).join(" ");
+    const carried = handoff && postedChoice(result, handoff);
     const advice = handoff !== undefined && choices && `Choices, only if requested: ${JSON.stringify(choices)}`;
     return [post, advice, capabilitiesBlock, carried, promptsBlock].filter(Boolean).join("\n\n");
 }
 
-function suggestionSummary({ capabilitiesBlock, promptsBlock, prompts, choices, closingSentence }, replies, proposed) {
+function suggestionSummary(suggestions, replies) {
     if (!replies.trim()) return "I haven't shown the suggested questions yet.";
-    if (!prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
-    // Only the recommendation between the posted blocks is a decision. The menu itself mentions every topic.
-    const start = capabilitiesBlock ? replies.indexOf(capabilitiesBlock) : -1;
-    const end = replies.indexOf(promptsBlock);
-    if (start < 0 || end < start) return closingSentence;
-    const decision = replies.slice(start + capabilitiesBlock.length, end).replaceAll("**", "").trim();
-    if (!decision || !choices) return closingSentence;
-    const sentences = decision.split(/\n+|(?<=[.!?])\s+/).map(line => line.replace(/^[-•]\s+/, "").trim());
-    const files = choices.files.split(/(?<=\.) /)[0];
-    const ready = sentences.find(line => [files, choices.repeats, choices.frequency].includes(line));
-    if (ready) return ready;
-    // The read-only recommendation and the file exception may have been posted separately.
-    const affirmed = (...terms) => sentences.some(line => !/\b(?:not|never|no|without)\b|n['’]t\b/i.test(line)
-        && terms.every(term => line.toLowerCase().includes(term)));
-    if (proposed === files && affirmed("first three", "read-only") && affirmed("fourth", "saves", "deck")) return proposed;
-    const labels = [...capabilitiesBlock.matchAll(/^- \*\*([^:\n]+):\*\*/gm)].map(match => match[1]);
-    const recommendations = sentences.filter(line => line.endsWith(".") && !/\b(?:retr(?:y|ied)|tried again|without saving)\b/i.test(line)
-        && labels.some(label => line.startsWith(`${label}:`) || line.includes(label) && /\b(?:use|choose|start with)\b/i.test(line)));
-    return recommendations.includes(proposed) ? proposed : recommendations[0] ?? closingSentence;
+    if (!suggestions.prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
+    return postedChoice(suggestions, replies) ?? suggestions.closingSentence;
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
@@ -558,7 +552,7 @@ export function createCompletionGuard() {
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn) return undefined;
             if (suggestions && !agentId)
-                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies, toolArgs?.summary) } };
+                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies) } };
             if (!replies.trim()) return undefined;
             if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;

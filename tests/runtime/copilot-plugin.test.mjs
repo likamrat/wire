@@ -5562,13 +5562,14 @@ test("help choosing a suggestion closes on the posted decision, not the number o
             evidence: { query: async () => ({ groups: [{ label: "calendar", calls: 6, failed: 2 }] }) } }));
         const { capabilitiesBlock, promptsBlock, choices } = JSON.parse(result.textResultForLlm);
         assert.match(choices.files, /first three.*read-only in WIRE.*fourth.*saves.*deck.*Copilot.*saves.*charts/i);
+        assert.doesNotMatch(choices.files, /text only|avoid chart|[.!?] /i, "one complete finding, with no promised bypass");
         assert.match(choices.frequency, running ? /first prompt.*counts/i : /second prompt.*counts/i);
         assert.match(choices.repeats, /tried again.*same tool and operation.*later.*same chat.*not.*intent/i);
-        const run = (decision, summary, delegated = false) => {
+        const run = (decision, summary, delegated = false, lead = capabilitiesBlock, nestedDecision = decision) => {
             const guard = createCompletionGuard();
             guard.userMessage({ content: "Show your capabilities and help me choose a question." });
             guard.toolResult(JSON.stringify(result.guided), toolName);
-            const answer = `${capabilitiesBlock}\n\n${decision}\n\n${promptsBlock}`;
+            const answer = `${capabilitiesBlock}\n\n${nestedDecision}\n\n${promptsBlock}`;
             if (delegated) guard.assistantMessage(answer, { agentId: "helper" });
             const note = guard.postToolUse(delegated
                 ? { toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } }
@@ -5576,25 +5577,33 @@ test("help choosing a suggestion closes on the posted decision, not the number o
             assert.match(note.additionalContext, /choose.*before.*promptsBlock/i);
             if (delegated) {
                 assert.ok(note.additionalContext.includes(choices.files));
-                if (Object.values(choices).includes(decision)) assert.ok(note.additionalContext.endsWith(answer), "the posted choice survives hand-back");
+                if (Object.values(choices).includes(nestedDecision)) assert.ok(note.additionalContext.endsWith(answer), "the posted choice survives hand-back");
             }
-            guard.assistantMessage(answer);
+            guard.assistantMessage(`${lead}\n\n${decision}\n\n${promptsBlock}`);
             return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary;
         };
         assert.equal(run(choices.frequency, "Done.", true), choices.frequency);
         assert.equal(run(choices.repeats, "The caller intended a retry."), choices.repeats);
         const effects = "The first three prompts are read-only in WIRE; the fourth saves a slide deck.";
-        assert.equal(run(choices.files, effects), effects);
-        assert.equal(run("**For read-only use, choose the first three.** The fourth saves a deck. Copilot saves displayed charts.", effects), effects);
-        const ranking = "Start with **Analyze and chart activity** for counts, or **Trends over time** for changes in frequency.";
-        assert.equal(run(ranking, "Done.", true), ranking.replaceAll("**", ""));
-        assert.equal(run("Choose by goal:\n- **Trends over time:** compare daily counts.\n- **Search:** find specific text.", "Done."), "Trends over time: compare daily counts.");
-        const search = "Use Search for an exact phrase.";
-        assert.equal(run(search, search), search);
-        assert.notEqual(run("The first three are not read-only. The fourth saves a deck.", effects), effects);
-        assert.notEqual(run("Don’t assume read-only access for the first three. The fourth saves a deck.", effects), effects);
-        assert.equal(run(choices.files, "Nothing is saved.", true), effects);
-        assert.equal(run("", effects), "4 Work IQ prompts are ready to try.", "a choice not posted by the parent isn't proof");
+        const plain = "4 Work IQ prompts are ready to try.";
+        assert.equal(run("", effects, true, capabilitiesBlock, choices.files), plain, "the helper's choice alone isn't proof");
+        for (const delegated of [false, true]) {
+            assert.equal(run(choices.files, effects, delegated), choices.files, "keep the chart-file limit even if the proposal dropped it");
+            assert.equal(run(choices.files, "Nothing is saved.", delegated, "Here's what WIRE can do."), choices.files);
+            assert.equal(run(`- **${choices.frequency}**`, "Done.", delegated, "Some options:"), choices.frequency);
+            assert.equal(run("The first three charts are read-only previews. The fourth button saves a deck.", effects, delegated), plain);
+            assert.equal(run("Are the first three read-only? The fourth saves a deck.", effects, delegated), plain);
+            assert.equal(run("Only one of the first three is read-only. The fourth saves a deck.", effects, delegated), plain);
+            const split = "The first three prompts are read-only in WIRE. The fourth saves an HTML deck. The Copilot app automatically saves displayed charts as files.";
+            assert.equal(run(split, effects, delegated), choices.files, "the complete finding may be split across sentences");
+            assert.equal(run(split.split(" The Copilot")[0], effects, delegated), plain, "do not introduce an unposted chart caveat");
+            assert.equal(run(split.replace("WIRE.", "WIRE?"), effects, delegated), plain);
+            assert.equal(run(split.replace("The first three prompts are", "One of the first three prompts is"), effects, delegated), plain);
+            assert.equal(run("Search: use it to edit your reports.", "Done.", delegated), plain);
+            assert.equal(run(`Don't assume this: ${choices.files}`, effects, delegated), plain);
+            assert.equal(run("The first three are not read-only. The fourth saves a deck.", effects, delegated), plain);
+            assert.equal(run("", effects, delegated), plain, "a choice not posted by the parent isn't proof");
+        }
     }
 });
 test("a request read carries what it's about into the read before it, with nothing kept between reads", async () => {

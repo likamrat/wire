@@ -87,7 +87,7 @@ export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retr
         ...(capabilities ? { capabilitiesBlock: capabilities } : {}),
         promptsBlock: ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n"),
         choices: {
-            files: "The first three prompts are read-only in WIRE; the fourth saves a slide deck. The Copilot app automatically saves charts it displays, so ask for text only to avoid chart files.",
+            files: "The first three prompts are read-only in WIRE; the fourth saves an HTML deck; the Copilot app automatically saves displayed charts as files.",
             frequency: `Use the ${prompts === GENERIC ? "second" : "first"} prompt for call counts, or Trends over time to see how often calls happened in each period.`,
             repeats: "In WIRE, 'tried again' means the same tool and operation ran later in the same chat, not that the caller's intent is known.",
         },
