@@ -1176,16 +1176,23 @@ npm run test:files -- tests/search/search-text.test.mjs
 - In your pull request, describe the scenario you checked and any failures or
   skips.
 
-Before integration, run the [instruction checker](../.github/skills/wire-skill-writing/scripts/check-instructions.mjs)
-**from the candidate root**, using a separate trusted copy of the accepted
-tree. Set `$guard` to that copy's checker path. Save `node $guard --changes`
-as a private JSON array. Keep each `path` and `change` intact. Add `owner`,
-`replaced` (quote removed text, or prefix added text with `+` for a pure
-addition), `winner` (what should happen, even if unchanged) and `counterexample`
-to each row, including plugin code and hooks. Run `node $guard --review <file>`
-even for `[]`. Stop on failure or a missing trusted copy. Checker changes need
-separate approval. The [independent review](../.github/skills/wire-skill-writing/SKILL.md)
-checks meaning.
+**Integration:** From the candidate root, set `$base` to a separate trusted
+export of the last accepted tree. After each acceptance, pin that export:
+each limit is the lower of the published ceiling and the accepted count.
+Only the user can raise limits or approve checker exceptions.
+
+Save `node "$base\.github\skills\wire-skill-writing\scripts\check-instructions.mjs" --changes`
+as a private JSON array. Keep `path`, `change` and the `removed` and `added`
+line ranges. For each file, give `owner`, `winner` (including preserved
+behavior), `counterexample` and `replaced`: quote a changed phrase on each
+affected side, prefixing additions with `+`. Include enough context for at
+least two words and eight letters or digits. Use an array for multiple quotes.
+Cover every changed decision, including plugin code and hooks.
+
+Build runs `node "$base\scripts\check.mjs" <review.json>` even for `[]`.
+Require exit zero, the `WIRE integration passed` receipt and
+[independent review](../.github/skills/wire-skill-writing/SKILL.md) of every
+changed rule. Stop if any is missing. A local `npm run check` cannot approve integration.
 
 ### Focused qualification checks
 

@@ -19,7 +19,7 @@ skill(".github", "evidence-semantics", 471);
 skill(".github", "local-search", 420);
 skill(".github", "report-integrity", 546);
 skill(".github", "safe-recovery", 501);
-skill(".github", "skill-writing", 384);
+skill(".github", "skill-writing", 347);
 skill(".github", "source-integration", 693);
 skill(".github", "ux-finish", 1077);
 skill("plugin", "analyze", 1913, 333, "filters");

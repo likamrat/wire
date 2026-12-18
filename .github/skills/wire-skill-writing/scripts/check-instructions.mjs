@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { diff } from "node:util";
 import { agent, limits, repeats, scopes, wording } from "./instruction-limits.mjs";
 
 const base = resolve(import.meta.dirname, "../../../..");
@@ -33,18 +34,16 @@ function instructions(root) {
     return docs;
 }
 
-function sizes(docs, problems) {
-    const counts = new Map();
-    for (const [file, text] of docs) {
+function sizes(docs, problems, prior) {
+    for (const file of docs.keys())
         if (!known.has(file)) problems.push(`Unknown instruction file: ${file}`);
-        counts.set(file, text.match(/\S+/g)?.length ?? 0);
-    }
-    function check(name, words, limit) {
+    function check(name, files, published) {
+        const count = source => files.reduce((n, file) => n + (source.get(file)?.match(/\S+/g)?.length ?? 0), 0);
+        const words = count(docs), limit = prior ? Math.min(published, count(prior)) : published;
         if (words > limit) problems.push(`${name}: ${words} words; limit ${limit}. Remove or replace text.`);
     }
-    for (const [file, limit] of limits) check(file, counts.get(file) ?? 0, limit);
-    for (const [name, { files, limit }] of scopes)
-        check(name, files.reduce((sum, file) => sum + (counts.get(file) ?? 0), 0), limit);
+    for (const [file, limit] of limits) check(file, [file], limit);
+    for (const [name, { files, limit }] of scopes) check(name, files, limit);
 }
 
 function checkWording(docs, problems, prior) {
@@ -120,9 +119,9 @@ export function checkCopies(docs, inventory, prior) {
     return [...reported.values()];
 }
 
-export function checkInstructions(root, prior, docs = instructions(root)) {
+function checkInstructions(root, prior, docs = instructions(root)) {
     const problems = [];
-    sizes(docs, problems);
+    sizes(docs, problems, prior);
     checkWording(docs, problems, prior);
     problems.push(...checkCopies(docs, repeats, prior));
     return [...new Set(problems)];
@@ -162,6 +161,27 @@ function changes(oldFiles, newFiles) {
     return edits;
 }
 
+function inventory({ path, change, before, after }) {
+    const lines = text => text?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+    const removed = [], added = [];
+    let oldLine = 0, newLine = 0;
+    for (const [side] of diff(lines(before), lines(after))) {
+        if (side >= 0) oldLine++;
+        if (side <= 0) newLine++;
+        if (side > 0) removed.push(oldLine);
+        if (side < 0) added.push(newLine);
+    }
+    function ranges(numbers) {
+        const spans = [];
+        for (const n of numbers) {
+            if (spans.at(-1)?.[1] === n - 1) spans.at(-1)[1] = n;
+            else spans.push([n, n]);
+        }
+        return spans.map(([start, end]) => start === end ? start : `${start}-${end}`).join(",");
+    }
+    return { path, change, removed: ranges(removed), added: ranges(added) };
+}
+
 function checkReview(edits, rows, problems) {
     if (!Array.isArray(rows)) throw new Error("Expected a review array.");
     const pending = new Map(edits.map(edit => [edit.path, edit]));
@@ -174,53 +194,61 @@ function checkReview(edits, rows, problems) {
         const { path, before = "", after = "" } = edit;
         pending.delete(path);
         if (row.change !== edit.change) problems.push(`Stale review: ${path}`);
+        const { removed, added } = inventory(edit);
+        if (row.removed !== removed || row.added !== added) problems.push(`${path}: incomplete changed-line inventory.`);
         for (const key of ["owner", "winner", "counterexample"]) {
             if (typeof row[key] !== "string" || /^(?:tbd|todo|n\/a|none|unknown)$/i.test(row[key].trim())
                 || (row[key].match(/[\p{L}\p{N}]+/gu)?.length ?? 0) < (key === "owner" ? 1 : 2))
                 problems.push(`${path}: describe ${key}.`);
         }
         if (row.winner === row.counterexample) problems.push(`${path}: give a distinct counterexample.`);
-        const quote = typeof row.replaced === "string" ? row.replaced : "";
-        const addition = quote.startsWith("+");
-        const excerpt = addition ? quote.slice(1) : quote;
-        const delta = before.split(excerpt).length - after.split(excerpt).length;
-        if (!/[\p{L}\p{N}]/u.test(excerpt) || (addition ? delta >= 0 || !isAddition(before, after) : delta <= 0))
-            problems.push(`${path}: replaced must quote removed text, or +added text for a pure addition.`);
+        const quotes = Array.isArray(row.replaced) ? row.replaced : [row.replaced];
+        const sides = new Set();
+        for (const quote of quotes) {
+            const addition = typeof quote === "string" && quote.startsWith("+");
+            const excerpt = typeof quote !== "string" ? "" : addition ? quote.slice(1) : quote;
+            const words = excerpt.match(/[\p{L}\p{N}]+/gu) ?? [];
+            const delta = excerpt && before.split(excerpt).length - after.split(excerpt).length;
+            if (words.length < 2 || words.join("").length < 8 || (addition ? delta >= 0 : delta <= 0))
+                problems.push(`${path}: replaced needs a changed phrase with two words and eight letters or digits (prefix additions with +).`);
+            sides.add(addition);
+        }
+        if ((removed && !sides.has(false)) || (added && !sides.has(true)))
+            problems.push(`${path}: replaced must cover each changed side.`);
     }
     for (const path of pending.keys()) problems.push(`Missing review: ${path}`);
 }
 
-function isAddition(before, after) {
-    let offset = 0;
-    for (const char of before) {
-        offset = after.indexOf(char, offset);
-        if (offset === -1) return false;
-        offset += char.length;
-    }
-    return true;
-}
-
-function main(root, args) {
-    if (!args.length && root === base) return checkInstructions(root);
-    const list = args.length === 1 && args[0] === "--changes";
-    if (!list && !(args.length === 2 && args[0] === "--review"))
-        throw new Error("Usage: from candidate, node <trusted checker> --changes | --review <file>");
+function compare(root) {
     if (root === base) throw new Error("Run the checker from a separate trusted base.");
     const prior = instructions(base), docs = instructions(root);
-    const edits = changes(sources(base, prior), sources(root, docs));
-    if (list) {
-        console.log(JSON.stringify(edits.map(({ path, change }) => ({ path, change })), null, 2));
-        return [];
-    }
+    const accepted = sources(base, prior), candidate = sources(root, docs);
+    return { prior, docs, accepted, candidate, edits: changes(accepted, candidate) };
+}
+
+export function integrationCheck(root, args) {
+    if (!args.length && root === base) return { problems: checkInstructions(root) };
+    if (args.length !== 1) throw new Error("Usage: node <accepted-tree>/scripts/check.mjs <private-review.json>");
+    const { prior, docs, accepted, candidate, edits } = compare(root);
     const problems = checkInstructions(root, prior, docs);
-    for (const { path } of changes(protectedFiles(base), protectedFiles(root)))
+    const protectedBase = protectedFiles(base);
+    for (const { path } of changes(protectedBase, protectedFiles(root)))
         problems.push(`Protected checker or wiring changed: ${path}`);
-    checkReview(edits, JSON.parse(readFileSync(args[1], "utf8").replace(/^\uFEFF/, "")), problems);
-    return problems;
+    const rows = JSON.parse(readFileSync(args[0], "utf8").replace(/^\uFEFF/, ""));
+    checkReview(edits, rows, problems);
+    const receipt = hash(JSON.stringify([[...protectedBase], [...accepted], [...candidate], rows]));
+    return { problems, receipt };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const problems = main(realpathSync(process.cwd()), process.argv.slice(2));
-    for (const problem of problems) console.error(problem);
-    if (problems.length) process.exitCode = 1;
+    const root = realpathSync(process.cwd()), args = process.argv.slice(2);
+    if (args.length === 1 && args[0] === "--changes") {
+        console.log(JSON.stringify(compare(root).edits.map(inventory), null, 2));
+    } else {
+        if (args.length && !(args.length === 2 && args[0] === "--review"))
+            throw new Error("Usage: node <trusted checker> --changes | --review <file>");
+        const { problems } = integrationCheck(root, args.slice(1));
+        for (const problem of problems) console.error(problem);
+        if (problems.length) process.exitCode = 1;
+    }
 }

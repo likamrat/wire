@@ -1,9 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { checkInstructions } from "../.github/skills/wire-skill-writing/scripts/check-instructions.mjs";
+import { integrationCheck } from "../.github/skills/wire-skill-writing/scripts/check-instructions.mjs";
 
-const problems = checkInstructions(process.cwd());
+const { problems, receipt } = integrationCheck(await realpath(process.cwd()), process.argv.slice(2));
 
 async function check(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -41,10 +41,13 @@ async function checkInstallSources() {
     }
 }
 
-await check(process.cwd());
-await checkInstallSources();
+if (!problems.length) {
+    await check(process.cwd());
+    await checkInstallSources();
+}
 if (problems.length) {
     for (const problem of problems) console.error(problem);
     process.exit(1);
 }
 console.log("JavaScript syntax, install-source and instruction checks passed.");
+if (receipt) console.log(`WIRE integration passed: ${receipt}`);

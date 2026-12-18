@@ -9,6 +9,7 @@ import { checkCopies } from "../../.github/skills/wire-skill-writing/scripts/che
 
 const scripts = ".github/skills/wire-skill-writing/scripts";
 const guard = resolve(scripts, "check-instructions.mjs");
+const integrate = resolve("scripts/check.mjs");
 const entry = ".github/skills/wire-coordination/SKILL.md";
 const reference = ".github/skills/wire-coordination/references/quick-test.md";
 const analyze = "plugin/skills/wire-analyze/SKILL.md";
@@ -43,6 +44,7 @@ test("the real check works on an export; shrinking a reference cannot fund entry
     const { root, write } = candidate(t);
     const clean = run(root, "scripts/check.mjs");
     assert.equal(clean.status, 0, clean.stderr);
+    assert.doesNotMatch(clean.stdout, /WIRE integration passed/);
     write(reference, "Shorter.");
     write(entry, "rule ".repeat(894));
     rejects(run(root, "scripts/check.mjs"), /wire-coordination\/SKILL.md.*limit/);
@@ -166,4 +168,65 @@ test("the trusted checker blocks simultaneous ceiling edits, wiring removal and 
         assert.ok(result.stderr.includes(path), result.stderr);
     rejects(run(root, guard, "--review"), /usage/i);
     rejects(run(process.cwd(), guard, "--review", "missing.json"), /separate/i);
+});
+
+test("an accepted trim lowers both budgets even if the published ceilings are unchanged", t => {
+    const prior = candidate(t), next = candidate(t);
+    prior.write(entry, "Keep one rule.");
+    prior.write(reference, "Keep this procedure.");
+    next.write(entry, "Keep one extra rule.");
+    next.write(reference, "Keep this longer procedure.");
+    const local = next.check();
+    assert.equal(local.status, 0, local.stderr);
+    next.write("review.json", "[]");
+    const result = run(next.root, join(prior.root, scripts, "check-instructions.mjs"), "--review", "review.json");
+    rejects(result, /wire-coordination\/SKILL.md: 4 words; limit 3/);
+    assert.match(result.stderr, /wire-coordination\/references: .*words; limit \d+/);
+});
+
+test("review inventory includes distant edits on both sides and rejects token quotes", t => {
+    const { read, write, changes, review } = candidate(t);
+    const file = ".github/skills/wire-skill-writing/SKILL.md";
+    const text = read(file);
+    const old = "Give each rule one home.";
+    const replacement = "Link each rule once.";
+    write(file, text.replace("license: MIT\n", "").replace(old, replacement));
+    const [edit] = changes();
+    assert.match(edit.removed, /^4,\d+$/);
+    assert.match(edit.added, /^\d+$/);
+    const row = {
+        ...edit, owner: "Skill writing", replaced: [old, `+${replacement}`],
+        winner: "One source governs each rule. Licensing stays unchanged.",
+        counterexample: "Two copies of the same rule can drift.",
+    };
+    for (const replaced of ["a", "one", "the", ["a", `+${replacement}`], old, [old, "+one"]])
+        rejects(review([{ ...row, replaced }]), /replaced/);
+    rejects(review([{ ...row, removed: "4" }]), /inventory/i);
+    const ok = review([row]);
+    assert.equal(ok.status, 0, ok.stderr);
+});
+
+test("one trusted integration command requires a review and emits a receipt only on combined success", t => {
+    const { root, write, read, changes } = candidate(t);
+    rejects(run(root, integrate), /review/i);
+    const file = ".github/skills/wire-skill-writing/SKILL.md";
+    write(file, read(file).replace("license: MIT\n", ""));
+    write("review.json", JSON.stringify(changes().map(edit => ({
+        ...edit, owner: "Skill writing", replaced: "license: MIT",
+        winner: "The repository license still applies.", counterexample: "No permission to relicense an example.",
+    }))));
+    rejects(run(root, "scripts/check.mjs", "review.json"), /separate/i);
+    const ok = run(root, integrate, "review.json");
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /WIRE integration passed: [a-f0-9]{64}/);
+    const original = read(reference);
+    write(reference, "An unreviewed edit.");
+    const unreviewed = run(root, integrate, "review.json");
+    rejects(unreviewed, /Missing review/);
+    assert.doesNotMatch(unreviewed.stdout, /integration passed/);
+    write(reference, original);
+    write("bad.mjs", "const =");
+    const broken = run(root, integrate, "review.json");
+    rejects(broken, /SyntaxError/);
+    assert.doesNotMatch(broken.stdout, /integration passed/);
 });
