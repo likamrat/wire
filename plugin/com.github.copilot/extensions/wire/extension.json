@@ -1772,7 +1772,12 @@
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                    "choice": {
+                        "type": "string",
+                        "description": "Only when they also ask which example to choose: files for saving or read-only limits, frequency for counts over time, repeats for later matching calls, or the exact capability heading from the WIRE menu for another choice. Omit for general help. Never run an example."
+                    }
+                }
             },
             "skipPermission": true
         },

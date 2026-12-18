@@ -68,7 +68,21 @@ async function readActivity(evidence, waitMs, retryMs) {
     return UNREAD;
 }
 
-export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retryMs = RETRY_MS }) {
+export const CHOICE_LABEL = "**Recommendation:**";
+
+function recommendationFor(choice, capabilities) {
+    if (choice === undefined || choice === "frequency") return null;
+    if (choice === "files") return "Under Try asking, the first three prompts are read-only in WIRE; the fourth saves an HTML deck; the Copilot app automatically saves displayed charts as files.";
+    if (choice === "repeats") return "Ask how often a failed call had a later match: 'tried again' means the same tool and operation ran later in the same chat, not that the caller's intent is known.";
+    const headings = [...(capabilities ?? "").matchAll(/^- \*\*([^:\n]+):\*\* .+\?$/gm)];
+    const heading = headings.find(([, label]) => label === choice);
+    if (!heading) throw new TypeError("Choose files, frequency, repeats or a capability heading with an example question.");
+    return `Start with the example under ${heading[1]}.`;
+}
+
+export async function suggestPrompts({ running, evidence, choice, waitMs = WAIT_MS, retryMs = RETRY_MS }) {
+    const capabilities = capabilitiesBlock();
+    let recommendation = recommendationFor(choice, capabilities);
     let prompts = GENERIC, basedOn = null;
     // Fresh-computer prompts only when WIRE isn't running or truly has no activity in the period.
     if (await Promise.resolve().then(running).catch(() => null)) {
@@ -78,21 +92,21 @@ export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retr
         if (personal) { prompts = personal; basedOn = "your Work IQ activity in the last 30 days"; }
         else if (result === UNREAD || calls > 0) prompts = ACTIVE;
     }
-    const capabilities = capabilitiesBlock();
+    if (choice === "frequency")
+        recommendation = `Use the ${prompts === GENERIC ? "second" : "first"} prompt under Try asking for call counts, or Trends over time for counts by period.`;
+    const promptsBlock = ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n");
+    const answerBlock = [capabilities, recommendation && `${CHOICE_LABEL} ${recommendation}`, promptsBlock].filter(Boolean).join("\n\n");
+    const countLine = `${prompts.length} Work IQ prompts are ready to try.`;
     return {
         responseType: "value",
         basedOn,
         prompts,
-        closingSentence: `${prompts.length} Work IQ prompts are ready to try.`,
+        countLine,
+        closingSentence: recommendation ?? countLine,
         ...(capabilities ? { capabilitiesBlock: capabilities } : {}),
-        promptsBlock: ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n"),
-        choices: {
-            files: "The first three prompts are read-only in WIRE; the fourth saves an HTML deck; the Copilot app automatically saves displayed charts as files.",
-            frequency: `Use the ${prompts === GENERIC ? "second" : "first"} prompt for call counts, or Trends over time to see how often calls happened in each period.`,
-            repeats: "In WIRE, 'tried again' means the same tool and operation ran later in the same chat, not that the caller's intent is known.",
-        },
+        promptsBlock, recommendation, answerBlock,
         answer: capabilities
-            ? "Post `capabilitiesBlock` as written, then `promptsBlock` as written, as the last part of your reply. Only if asked to help choose, insert the relevant advice from `choices` between them. Never run an example or claim how it was chosen."
-            : "Post `promptsBlock` as written, as the last part of your reply, after the list of what you can do and any requested advice from `choices`. Never run an example or claim how it was chosen.",
+            ? "Post `answerBlock` as the entire ordinary reply, exactly once. Do not introduce, recap or run the examples."
+            : "Describe your capabilities, then post `answerBlock` intact and last. Do not run the examples.",
     };
 }

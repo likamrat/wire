@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isWireAgent } from "./wire-handoff.mjs";
+import { CHOICE_LABEL } from "./wire-suggest.mjs";
 import { ANSWER_LEAD, DATA_MARK, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
@@ -44,40 +45,32 @@ export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply:
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
-export const PROMPTS_REPLY = "Your next response is one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. "
-    + "Include every question once, with no tool call, recap or claim about how it was chosen. Only if asked to help choose, insert the requested recommendation before `promptsBlock` and close on that decision, not the count. "
-    + "Copy the relevant `choices` line as a separate paragraph, including the chart limit for files. For another choice, give one standalone sentence with all its limits and use that same sentence for the closing. "
-    + "Define any repeat without assuming intent. Never run an example. End the response after the last question.";
+export const PROMPTS_REPLY = "Post the following complete answer once as an ordinary reply with no tool call. Keep the menu, recommendation with its limits when present, and all questions as written. No introduction, recap or action. End after the last question.";
 
 // Compare the complete paragraph before the questions, not the menu lead or scattered words.
 // A full stop instead of a semicolon can separate clauses; a question mark cannot.
-function postedChoice({ promptsBlock, choices }, reply) {
+function postedChoice({ capabilitiesBlock, promptsBlock, recommendation }, reply) {
     const end = reply.indexOf(promptsBlock);
-    if (end < 0 || !choices) return;
-    const paragraph = reply.slice(0, end).trim().split(/\r?\n\s*\r?\n/).at(-1);
+    if (end < 0 || !recommendation) return;
+    const before = reply.slice(0, end).trim();
+    const paragraphs = before.split(/\n\s*\n/);
+    const paragraph = paragraphs.pop();
+    // A reworded lead and the menu may precede the decision, not additional conditions.
+    if (paragraphs.length > 1 && (paragraphs.length !== 2 || !paragraphs[1].startsWith("- "))) return;
+    if (capabilitiesBlock && before.startsWith(capabilitiesBlock) && before.slice(capabilitiesBlock.length).trim() !== paragraph) return;
     const plain = text => text.replace(/^[-•] /, "").replaceAll("**", "").replace(/\s+/g, " ").replace(/; /g, ". ").toLowerCase();
-    return Object.values(choices).find(line => plain(line) === plain(paragraph));
+    if ([recommendation, `${CHOICE_LABEL} ${recommendation}`].some(line => plain(line) === plain(paragraph))) return recommendation;
 }
 
-function promptsReply(result, handoff) {
-    const { capabilitiesBlock, promptsBlock, choices } = result;
-    const post = capabilitiesBlock ? PROMPTS_REPLY : "Reply once with what you can do, then these questions as written, last. No tool call, recap or claim about how the questions were chosen.";
-    const carried = handoff && postedChoice(result, handoff);
-    const advice = handoff !== undefined && choices && `Choices, only if requested: ${JSON.stringify(choices)}`;
-    return [post, advice, capabilitiesBlock, carried, promptsBlock].filter(Boolean).join("\n\n");
+function promptsReply({ answerBlock, promptsBlock, capabilitiesBlock }) {
+    return capabilitiesBlock ? `${PROMPTS_REPLY}\n\n${answerBlock}`
+        : `Reply once with what you can do, then the following text as written, last. No tool call, recap or claim about how the questions were chosen.\n\n${answerBlock ?? promptsBlock}`;
 }
 
-function suggestionSummary(suggestions, replies, proposed) {
+function suggestionSummary(suggestions, replies) {
     if (!replies.trim()) return "I haven't shown the suggested questions yet.";
     if (!suggestions.prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
-    const ready = postedChoice(suggestions, replies);
-    if (ready) return ready;
-    // For a new choice, the proposed sentence must account for everything outside the two fixed blocks.
-    const { capabilitiesBlock, promptsBlock, closingSentence } = suggestions;
-    if (capabilitiesBlock && typeof proposed === "string" && /^[^.!?\r\n]+\.$/.test(proposed)
-        && !SIGN_OFF.test(proposed) && !POINTER.test(proposed)
-        && replies.trim().replaceAll("\r\n", "\n") === `${capabilitiesBlock}\n\n${proposed}\n\n${promptsBlock}`) return proposed;
-    return closingSentence;
+    return postedChoice(suggestions, replies.replaceAll("\r\n", "\n")) ?? suggestions.countLine;
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
@@ -287,6 +280,8 @@ export function createCompletionGuard() {
             owed = rulesOwed = false;
             heard = true;
             const prompt = String(input.prompt ?? "");
+            if (prompt.trim() === UNPOSTED && suggestions && !replies.trim())
+                return { additionalContext: promptsReply(suggestions) };
             const advice = selected && saveAdvice && prompt.trim() && prompt.trim() !== UNPOSTED
                 && !input.isAutopilotContinuation && !prompt.startsWith("You have not yet marked the task as complete");
             // Another session's turn gets no routing note; WIRE's answer guidance waits for its first WIRE step.
@@ -491,7 +486,8 @@ export function createCompletionGuard() {
                         + " Never post filter keys or unrequested identifiers.";
                 else if (toolName === "wire_query" && sent?.linkReply)
                     pending = "Reply now with `linkReply` intact, including the clickable Markdown link. Do not open a panel or announce an opening. Include any unreadChats and updateNote. End the message without a tool call; a closing summary cannot deliver the link.";
-                else if (toolName === "wire_suggest_prompts" && sent?.promptsBlock) pending = promptsReply(sent);
+                else if (toolName === "wire_suggest_prompts" && (sent?.answerBlock || sent?.promptsBlock))
+                    pending = promptsReply(suggestions ?? sent);
                 else if (toolName === "wire_update" && sent?.reply && sent.answer && !sent.question) pending = sent.reply;
                 else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
@@ -524,8 +520,8 @@ export function createCompletionGuard() {
             if (toolName === "open_canvas" && pending === SETUP_TURN) return { additionalContext: SETUP_TURN };
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) {
                 // The helper may have summarized the menu. The outer chat still needs the original questions.
+                if (suggestions) return { additionalContext: promptsReply(suggestions) };
                 const answer = handedText || String(toolResult?.textResultForLlm ?? "").trim();
-                if (suggestions) return { additionalContext: promptsReply(suggestions, answer) };
                 const rate = failureHeadline(answer);
                 // A nested message alone has no agent provenance. Require the tool's own fact or the WIRE task's return.
                 const confirmed = closing ? proof?.[0] : failureHeadline(String(toolResult?.textResultForLlm ?? ""));
@@ -560,7 +556,7 @@ export function createCompletionGuard() {
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn) return undefined;
             if (suggestions && !agentId)
-                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies, toolArgs?.summary) } };
+                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies) } };
             if (!replies.trim()) return undefined;
             if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;

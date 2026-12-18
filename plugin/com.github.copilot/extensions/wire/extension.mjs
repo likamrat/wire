@@ -192,7 +192,7 @@ const handlers = {
     wire_get_prompt_text: input => evidence.promptText(input),
     wire_reference: input => readReference(input, undefined, { skillFirst: name => completion.skillFirst(name) }),
     // Never starts WIRE: a capability question gets generic prompts when it isn't running.
-    wire_suggest_prompts: () => suggestPrompts({ running: () => findWire(), evidence }),
+    wire_suggest_prompts: input => suggestPrompts({ running: () => findWire(), evidence, choice: input.choice }),
     wire_eval_patterns: async input => {
         const result = await evidence.evalPatterns(input);
         evalSave.read(input, result);
