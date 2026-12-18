@@ -1495,8 +1495,8 @@ build first and run `node --test tests/navigation/sidebar-resize.qualification.m
 
 ## WIRE development skills
 
-The [skills landing page](../.github/skills/README.md) explains the eight optional
-WIRE skills and when to use each. In a Copilot session opened in this checkout,
+The [skills landing page](../.github/skills/README.md) explains when to use
+each optional WIRE skill. In a Copilot session opened in this checkout,
 ask for one by name, for example, "Use wire-local-search to fix Search highlighting."
 Copilot can also select a relevant skill from its description; GitHub's
 [agent-skills guide](https://docs.github.com/en/copilot/concepts/customizations/agent-skills)
