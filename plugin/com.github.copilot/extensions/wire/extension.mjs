@@ -15,7 +15,7 @@ import os from "node:os";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
-import { askedAbout, createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
+import { askedAbout, createCompletionGuard, dispatchWireTool, followAgent, questionFrom } from "./wire-completion.mjs";
 import { createEvalSave } from "./wire-eval-save.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
@@ -223,9 +223,8 @@ const NOTICE_WAIT_MS = 3000;
 function tool(definition) {
     return {
         ...definition,
-        handler: async input => {
+        handler: input => dispatchWireTool(session, completion, definition.name, async words => {
             const supporting = completion.supporting(definition.name);
-            const words = completion.words() || await questionFrom(session, completion);
             input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, askedAbout(definition.name, input ?? {}), words, evidence), words), words);
             input = completion.withPriorMeasure(definition.name, completion.withSourceCoverage(definition.name, input));
             input = completion.withFailureContext(definition.name, input);
@@ -235,7 +234,7 @@ function tool(definition) {
             if (result.resultType === "success" && result.guided?.updateNote) versionNotice.shown({ chat: session?.sessionId ?? "this chat", turn: completion.turn(), answers: completion.answers().length });
             completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;
-        },
+        }),
     };
 }
 

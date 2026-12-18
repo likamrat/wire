@@ -2616,6 +2616,26 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
             "a question handed to the WIRE agent counts as WIRE's");
         assert.deepEqual(await stop("other-agent", [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "explore" } }), completed]), {});
         assert.deepEqual(await stop("again", [asked, lookup, completed], { stop_hook_active: true }), {}, "never twice");
+        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const period = { from: "2026-04-05", to: "2026-04-06", timeZone: "UTC" };
+        const daily = { ...period, bucket: "day", splitBy: "outcome" };
+        const trend = await toolResult("wire_trends", daily, () => ({ ...daily, period,
+            buckets: [period.from, period.to].map(from => ({ from, to: from, label: from })),
+            series: [{ label: "Tool completed", calls: 3, points: [{ bucket: period.from, calls: 2, succeeded: 2 }, { bucket: period.to, calls: 1, succeeded: 1 }] },
+                { label: "Tool failed", calls: 1, points: [{ bucket: period.to, calls: 1, failed: 1 }] }] }));
+        const chart = trend.guided.chartBlock;
+        assert.ok(chart && trend.textResultForLlm.includes(chart));
+        const measured = [ev("user.message", { content: "Chart the daily success rates." }),
+            ev("tool.execution_start", { toolName: "wire_trends", toolCallId: "trend" }),
+            ev("tool.execution_complete", { toolCallId: "trend", result: { content: trend.textResultForLlm } })];
+        const beside = content => ev("assistant.message", { content, toolRequests: [{ name: "task_complete" }] });
+        const prose = "Overall, 75% (3 of 4 Work IQ tool calls) succeeded.";
+        const missing = [...measured, beside(prose), completed];
+        assert.deepEqual(await stop("co-posted-prose", missing), block, "text beside completion did not post the supplied chart");
+        assert.deepEqual(await stop("chart-recovered", missing, { stop_hook_active: true }), {});
+        assert.deepEqual(await stop("chart-posted", [...measured, ev("assistant.message", { content: `${prose}\n\n${chart}` }), completed]), {});
+        assert.deepEqual(await stop("chart-beside", [...measured, beside(`${prose}\n\n${chart}`), completed]), {}, "never repeat a chart");
+        assert.deepEqual(await stop("no-required-chart", [asked, lookup, beside(prose), completed]), {});
         assert.deepEqual(await stop("replied", [asked, lookup, ev("assistant.message", { content: "No failures." }), completed, ev("user.message", { content: "", isAutopilotContinuation: true })]), {},
             "an answer already in the chat is never asked for again, after autopilot's own nudge too");
         const handed = [asked, ev("tool.execution_start", { toolName: "task", arguments: { agent_type: "wire:wire" } }),
@@ -5368,6 +5388,114 @@ test("deck requests that say PowerPoint, slides or presentation route to WIRE's 
     assert.match(/^description: (.*)$/m.exec(agent)[1], /also when they say slides, presentation or PowerPoint/);
 });
 
+test("app navigation stops before WIRE dispatch, including a cold or handed-off first search", async () => {
+    const { createCompletionGuard, dispatchWireTool, routeOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const navigation = [
+        "Where did I see the option to change line spacing in my editor?",
+        "Which menu has the “Show grid” toggle?",
+        "How can I disable the notification setting in the calendar app?",
+        "Where do I find “Open on startup” in Preferences?",
+        "Where is the button for changing the layout?",
+        "Where is “Snap to grid” in the drawing editor?",
+        "Help me find a desktop setting.",
+        'Where did I see “Auto save” in the editor?',
+        'Where can I find the menu item called “WIRE” in my editor?',
+        "Where do I change my chat settings?",
+        "Where is my browsing history setting?",
+        "Where do I set the text size?",
+        "Where can I find the auto-complete feature in the editor?",
+        "Which tab contains the privacy settings?",
+        "Where’s the menu for the theme options?",
+        "How to disable the alert toggle?",
+    ];
+    const searches = [
+        'Where have I seen "the option to change line spacing"?',
+        'Which recorded requests mention the “Show grid” toggle?',
+        'Where was "settings" mentioned in my chat history?',
+        'Find "Where is the button for changing the layout?" in WIRE.',
+        'Where have I seen "Menu item unavailable"?',
+        'Where did I see the "date format" setting in my recorded history?',
+        'Find the option label in this chat.',
+        'Where did I see “Auto save” in earlier requests?',
+        'How many of those calls returned the settings error?',
+        'Where was “Grid” in our conversation?',
+        'Where was the history setting mentioned?',
+        'Which of those requests mentioned the button?',
+        'Where did I see the “Auto-complete” feature in Monday’s messages?',
+        'Where have I seen "privacy settings" in my calls from September?',
+        'Which features had the most calls?',
+        'Where have I seen “alert toggle” in last month’s replies?',
+    ];
+    const note = "\n\n<system_notification>WIRE activity and settings</system_notification>";
+    for (const mode of ["cold", "selected", "direct", "delegated"]) {
+        for (const [index, prompt] of navigation.entries()) {
+            const guard = createCompletionGuard();
+            if (mode === "selected" || mode === "cold") guard.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+            const content = prompt + note;
+            if (mode !== "cold") {
+                const hint = guard.userPrompt({ prompt: content });
+                assert.doesNotMatch(hint?.additionalContext ?? "", /wire_search|wire_reference/);
+                guard.userMessage({ content });
+            }
+            assert.equal(routeOf(content), null);
+            const session = { getEvents: async () => [{ type: "user.message", data: { content } },
+                { type: "user.message", agentId: "helper", data: { content: 'Find "grid" in WIRE.' } }] };
+            if (mode === "delegated") guard.userPrompt({ agentType: "wire:wire", prompt: "Search the records for this label." });
+            guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-search" } });
+            let dispatched = 0;
+            for (const name of ["wire_search", "wire_query"]) {
+                const response = await dispatchWireTool(session, guard, name, () => { dispatched++; });
+                assert.equal(dispatched, 0, `${mode}: ${prompt}`);
+                assert.equal(response.resultType, "success", "no failed tool or approval loop");
+                assert.equal(JSON.parse(response.textResultForLlm).responseType, "offWire");
+                assert.equal(guard.postToolUse({ toolName: name, toolResult: response }), undefined);
+            }
+            const next = searches[index];
+            guard.userMessage({ content: next });
+            assert.equal(await dispatchWireTool(session, guard, "wire_search", words => words), next);
+        }
+    }
+    const missing = await dispatchWireTool({ getEvents: async () => [] }, createCompletionGuard(), "wire_search", () => assert.fail("no original question"));
+    assert.equal(JSON.parse(missing.textResultForLlm).responseType, "clarification");
+    const content = "What did Work IQ find in my email?";
+    const guard = createCompletionGuard();
+    guard.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+    assert.match(guard.userPrompt({ prompt: content }).additionalContext, /Don't load a wire- skill/);
+    guard.userMessage({ content });
+    const skipped = await dispatchWireTool(null, guard, "wire_search", () => assert.fail("live content is not recorded activity"));
+    assert.equal(JSON.parse(skipped.textResultForLlm).responseType, "offWire");
+});
+
+test("navigation words alone never block analytics, history, panel, collection or a supported part of a mixed question", async () => {
+    const { appDirections } = await import("../../plugin/com.github.copilot/hooks/route-to-wire.mjs");
+    const { createCompletionGuard, dispatchWireTool, routeOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    for (const [tool, prompt] of [
+        ["wire_query", "Which features failed most last week?"],
+        ["wire_query", "Show me failures by feature for December"],
+        ["wire_trends", "How did the switch to the new model change failure rates?"],
+        ["wire_search", 'Where did I see "timeout" in yesterday’s chats?'],
+        ["wire_search", 'Where did I see "rejected" in December?'],
+        ["wire_search", 'Where did I see the "Grid" setting in the last two weeks of messages?'],
+        ["wire_current_view", "Show me what is on this tab"],
+        ["wire_collection_status", "How do I turn on collection for Teams?"],
+        ["wire_collection_status", "How do I switch on collection?"],
+        ["wire_query", "Where is the settings page, and how many requests failed?"],
+        ["wire_collection_status", "Where is the print option in settings and is collection running?"],
+        ["wire_query", "What did Work IQ find in my mail and how many of my Work IQ calls failed?"],
+        ["wire_query", "What did Work IQ find in my mail, and the status of my Work IQ calls?"],
+        ["wire_query", "How many calls failed? What did Work IQ find in my chats?"],
+        ["wire_search", 'Where have I seen "what did Work IQ find in my mail"?'],
+    ]) {
+        assert.equal(appDirections(prompt), false, prompt);
+        assert.doesNotMatch(routeOf(prompt) ?? "", /Don't load a wire- skill/, prompt);
+        const guard = createCompletionGuard();
+        guard.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+        assert.match(guard.userPrompt({ prompt }).additionalContext, /WIRE's tools in this chat/, prompt);
+        guard.userMessage({ content: prompt });
+        assert.equal(await dispatchWireTool(null, guard, tool, words => words), prompt);
+    }
+});
+
 test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answers, and leaves every other prompt untouched", async () => {
     const { spawnSync } = await import("node:child_process");
     const { fileURLToPath } = await import("node:url");
@@ -5382,7 +5510,14 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     const prompts = ["Where have I seen \"transcript\"?", "Did any of my Work IQ calls fail this month?", "How did my WorkIQ requests go last week?",
         "Fix the failing test in my repo.", "Use Work IQ to find my emails from Kelly.", "Où ont échoué my Work IQ calls cette semaine? — 😀",
         "Where did I see the setting to change display scaling in Windows?", "Where was \"quarterly plan\" mentioned?",
-        "Where did I see the \"Scale\" setting in Windows?", "Where have I seen \"Scale\" in my Work IQ settings errors?"];
+        "Where did I see the \"Scale\" setting in Windows?", "Where have I seen \"Scale\" in my Work IQ settings errors?",
+        'Where have I seen "the option to change line spacing"?', 'Where is “Snap to grid” in the drawing editor?',
+        'Where did I see the "date format" setting in my recorded history?',
+        'Where did I see "timeout" in yesterday’s chats?', 'Where did I see "timeout" in October?',
+        'Where did I see the "Theme" option in Friday’s messages?', 'Where is the "Theme" option in the editor?',
+        'What did Work IQ find in my chats? How many of my Work IQ calls failed?',
+        'Where have I seen "what did Work IQ find in my mail"?',
+        'What did Work IQ find in my email about "my Work IQ calls"?'];
     const marks = await mkdtemp(path.join(os.tmpdir(), "wire-hook-marks-"));
     const env = { ...process.env, PLUGIN_ROOT: fileURLToPath(root).replace(/[\\/]$/, ""), COPILOT_PLUGIN_DATA: marks };
     const hook = (shell, input) => JSON.parse((shell === "node" ? spawnSync(process.execPath, [fileURLToPath(new URL("com.github.copilot/hooks/route-to-wire.mjs", root))], { input: Buffer.from(JSON.stringify(input), "utf8"), env })
@@ -5400,6 +5535,11 @@ test("the plugin's prompt hook adds WIRE's routing note to a question WIRE answe
     assert.ok(routeOf(prompts[0]) && routeOf(prompts[1]) && !routeOf(prompts[3]) && !routeOf(prompts[4]), "Work IQ activity and where-have-I-seen questions only");
     assert.ok(!routeOf(prompts[6]) && routeOf(prompts[7]), "a how-to about something else isn't sent to WIRE; a quoted phrase to find is");
     assert.ok(!routeOf(prompts[8]) && routeOf(prompts[9]), "a quoted Windows setting stays with Copilot unless the question names Work IQ or WIRE");
+    assert.ok(routeOf(prompts[10]) && !routeOf(prompts[11]) && routeOf(prompts[12]), "literal text and explicit records are not app navigation");
+    for (const index of [13, 14, 15, 18]) assert.match(routeOf(prompts[index]), /WIRE's Search answers it/);
+    assert.equal(routeOf(prompts[16]), null);
+    assert.match(routeOf(prompts[17]), /recorded Work IQ activity: WIRE answers it/);
+    assert.match(routeOf(prompts[19]), /Don't load a wire- skill/, "quoted words are not a second request");
     assert.ok(["What is wire fraud?", "What can a wire transfer do?", "How do I wire up a React form?"].every(prompt => !routeOf(prompt)), "WIRE's capability route needs WIRE itself");
     // What Work IQ found in the user's own content is Work IQ's to answer: its note keeps WIRE out, with none of WIRE's answer guidance.
     for (const prompt of ["What did Work IQ find in my email this week?", "What has Work IQ surfaced from my Teams chats?"]) assert.match(routeOf(prompt), /^This question asks what Work IQ found in the user's own content.*Don't load a wire- skill, call a wire_ tool or hand it to the WIRE agent/, prompt);

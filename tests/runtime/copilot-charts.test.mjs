@@ -1406,12 +1406,93 @@ test("a prepared daily chart and handed-back Search list carry their own deliver
     const note = guard.postToolUse({ toolName: "wire_trends", toolResult: result }).additionalContext;
     assert.match(note, /fenced chart.*ordinary reply/i);
     assert.ok(note.includes(`${ready.match(/\]\(http/g).length} link`));
+    assert.match(note, /end (?:the|that) response there.*app.*prompt.*finish/is);
+    assert.match(ready, /no tool call.*next turn.*```chart/is);
     guard.userMessage({ content: "Find the project reference." });
     const answer = `WIRE Search found 2 matches for "north".\n\n**Interactions**\n- "north" [Open in WIRE](http://wire.invalid/request?record=one)\n\n**Saved reports**\n- North route`;
     guard.assistantMessage(answer, { agentId: "s" });
     const handed = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } });
     assert.match(handed.additionalContext, /1 link.*every match.*report/i);
     assert.doesNotMatch(handed.additionalContext, /north|record=one/i);
+});
+
+test("an emphasized ordinary finding can replace a sign-off, not a different date, denominator or nested result", async () => {
+    const input = { ...later, bucket: "day", splitBy: "outcome" };
+    const trend = await toolResult("wire_trends", input, async () => ({ ...await evidence.trends(input), series: [
+        { label: "Tool completed", calls: 3, points: [{ bucket: later.from, calls: 2, succeeded: 2 }, { bucket: later.to, calls: 1, succeeded: 1 }] },
+        { label: "Tool failed", calls: 1, points: [{ bucket: later.to, calls: 1, failed: 1 }] },
+    ] }));
+    const ranking = await toolResult("wire_query", { ...later, groupBy: "tool", breakdownOnly: true }, () => ({
+        period: { ...later, timeZone }, totals: { calls: 14, succeeded: 11, failed: 3 }, groupBy: "tool",
+        groups: [{ label: "Read", calls: 8, succeeded: 7, failed: 1 }, { label: "List", calls: 6, succeeded: 4, failed: 2 }],
+    }));
+    const thin = await toolResult("wire_compare_periods", { baseline, later, successRateAsked: true }, () => ({
+        timeZone, baseline: { ...baseline, totals: { calls: 0, succeeded: 0, failed: 0 } },
+        later: { ...later, totals: { calls: 6, succeeded: 4, failed: 2 } },
+    }));
+    for (const [toolName, result, expected] of [
+        ["wire_trends", trend, /75% \(3 of 4.*lowest.*50% \(1 of 2/],
+        ["wire_query", ranking, /Read.*57.1% \(8 of 14.*List.*66.7% \(4 of 6/],
+        ["wire_compare_periods", thin, /Too little data to judge.*no Work IQ tool calls/],
+    ]) {
+        const { answerBlock, closingSentence, chartBlock } = result.guided;
+        assert.match(closingSentence, expected);
+        const posted = answerBlock.replace(/^[^\n]+/, line => `**${line.replaceAll("**", "")}**`) + `\n\n${chartBlock}`;
+        const close = (body, mode, summary = "Done.", event) => {
+            const guard = createCompletionGuard();
+            if (mode === "selected") guard.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+            guard.userMessage({ content: "Show these measurements." });
+            guard.toolResult(JSON.stringify(result.guided), toolName);
+            const hint = guard.postToolUse({ toolName, toolResult: result });
+            if (chartBlock) assert.match(hint.additionalContext, /fenced chart.*ordinary reply/i);
+            if (mode === "handed") {
+                guard.assistantMessage(posted, { agentId: "worker" });
+                guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: posted } });
+            }
+            if (body) guard.assistantMessage(body, event);
+            return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary;
+        };
+        for (const mode of ["selected", "direct", "handed"]) {
+            assert.equal(close(posted, mode), closingSentence);
+            assert.equal(close(posted, mode, "I've posted the results."), closingSentence);
+            assert.equal(close(posted, mode, closingSentence), undefined);
+            assert.equal(close(posted.replace("Dec 9", "Nov 9"), mode), undefined);
+            assert.equal(close(posted.replace(/ of \d+/, " of 19"), mode), undefined);
+            assert.equal(close(null, mode), undefined);
+            assert.equal(close(posted, mode, "Done.", { data: { toolRequests: [{ name: "task_complete" }] } }), undefined);
+            const opening = posted.split("\n")[0];
+            if (result === thin) assert.equal(close(opening, mode), closingSentence, "the complete comparison limit is enough");
+            else assert.equal(close(opening, mode), opening.replaceAll("**", "").split(". ")[0] + ".", "no unposted second finding");
+            assert.equal(close(opening.replace("Dec 9", "Nov 9"), mode), undefined);
+        }
+    }
+});
+
+test("a WIRE task return alone supports only the same complete dated finding in the outer reply", () => {
+    const line = "Mar 1 to Mar 7: 75% (3 of 4 Work IQ tool calls) succeeded.";
+    const answer = `${line}\n\n- Mar 7 had the lowest rate.`;
+    const close = (body, returned = answer) => {
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "How did the week go?" });
+        guard.assistantMessage(answer, { agentId: "helper" });
+        guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: returned } });
+        guard.assistantMessage(body);
+        return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } })?.modifiedArgs.summary;
+    };
+    assert.equal(close(`**${line}**`), line);
+    assert.equal(close(answer), line);
+    assert.equal(close(line, "Done."), undefined);
+    assert.equal(close(line.replace("Mar 1", "Feb 1")), undefined);
+    assert.equal(close(line.replace("3 of 4", "6 of 8")), undefined);
+    assert.equal(close(line.replace("tool calls", "requests")), undefined);
+    assert.equal(close(`> ${line}`), undefined);
+    assert.equal(close(`${line}\n\nCorrection: the figures were for a different week.`), undefined);
+    const limit = "Too few interactions to judge a change: 1 in the first half and 2 in the second.";
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Can we tell if this changed?" });
+    guard.toolResult(JSON.stringify({ finding: limit, closingSentence: limit }), "wire_trends");
+    guard.assistantMessage(limit.replace("Too few interactions", "**Too few interactions**"));
+    assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } })?.modifiedArgs.summary, limit);
 });
 
 test("reusing a support ID never attaches WIRE guidance to a non-WIRE tool, even on a relayed advice turn", () => {

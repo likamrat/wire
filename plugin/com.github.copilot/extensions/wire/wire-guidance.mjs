@@ -411,7 +411,7 @@ function trendOf(result) {
 }
 
 // What the closing summary may say, and how any count you add reads: the same for every ready answer.
-const SUMMARY = "task_complete gets WIRE's closing sentence as written, or else your reply's main finding, with its figure when it has one; nothing new.";
+const SUMMARY = "Use WIRE's closing sentence only if fully posted in substance. Otherwise repeat one posted finding with its figure, scope and limits; no sign-off.";
 export const CLOSING_MARK = "WIRE's closing sentence for task_complete, not your reply:";
 const COUNTS = "Any count you add carries its share, percentage first, as WIRE gives it.";
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
@@ -422,8 +422,8 @@ const leading = result => result && typeof result === "object" && !Array.isArray
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
 // that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
-export const ANSWER_LEAD = "WIRE's answer, ready to post now as your reply: every line as written, its chart block pasted as is, the context figures too, never cut to what you think was asked. The user never sees this result, and a chart draws only in your reply. "
-    + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. Post it before task_complete. " + COUNTS + " " + SUMMARY;
+export const ANSWER_LEAD = "WIRE's answer, ready to post now as your reply with no tool call. Copy every line including context figures and the fenced chart as written. The user never sees this result; only the ordinary reply draws the chart. "
+    + "Add only requested details, never a cause beyond the recorded error. " + COUNTS + " End the response there. In autopilot, wait for the next turn to call task_complete. " + SUMMARY;
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
 // Results whose ready text would be the whole answer (one failure, a match list, a yes, a saved file). Opus summarizes a

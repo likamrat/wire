@@ -1,5 +1,5 @@
 # The WIRE plugin's stop hook on Windows: in the Copilot app, a turn WIRE answered (a WIRE tool ran, or the question went to the WIRE
-# agent) that ends with no message the user can see (WIRE's answer only in task_complete's summary, or nowhere) is continued once to
+# agent) that ends with no message or only prose beside completion missing a required chart is continued once to
 # post it (agentStop). So is a question another session sent to a chat WIRE answered before, when the reply went only back to that
 # session. Any other turn is left alone, and so is a sub-agent's own stop, a terminal's CLI, which prints the summary, a turn that
 # changed files or ran a shell command, and a second stop. Same rules as post-answer.mjs, from routes.json.
@@ -27,6 +27,8 @@ try {
         if ($start -gt 0) { $lines = $lines | Select-Object -Skip 1 }
         $visible = $false; $wire = $false; $changed = $false; $selected = $null; $relayed = $false; $sent = $false; $earlier = $false
         $resumed = [Collections.Generic.HashSet[string]]::new()
+        $beside = $false; $chartOwed = $null
+        $charts = [Collections.Generic.HashSet[string]]::new()
         $wireStep = { param($data) ([string]$data.toolName -match '^wire_') -or ($data.toolName -eq 'task' -and [string]$data.arguments.agent_type -match '(^|:)wire$') }
         # A turn in a chat whose selected agent is WIRE is WIRE's turn too, even with no WIRE tool: the latest selection decides.
         for ($i = $lines.Count - 1; $i -ge 0 -and $null -eq $selected; $i--) {
@@ -38,7 +40,7 @@ try {
         # The current turn's events, newest first, back to the question the user typed or another session sent.
         for ($i = $lines.Count - 1; $i -ge 0; $i--) {
             $line = $lines[$i]
-            if ($line -notmatch '"type":"(user\.message|assistant\.message|tool\.execution_start)"') { continue }
+            if ($line -notmatch '"type":"(user\.message|assistant\.message|tool\.execution_start)"' -and -not ($beside -and $line.Contains('"type":"tool.execution_complete"'))) { continue }
             try { $event = $line | ConvertFrom-Json } catch { continue }
             if ($event.agentId) { continue }
             $data = $event.data
@@ -50,11 +52,19 @@ try {
                     break
                 }
             } elseif ($event.type -eq 'assistant.message') {
-                if (([string]$data.content).Trim()) { $visible = $true }
+                if (-not ([string]$data.content).Trim()) { continue }
+                if ($data.toolRequests.name -contains 'task_complete' -and $data.content -notmatch '(?m)^```(chart|json)\b') { $beside = $true }
+                else { $visible = $true }
+            } elseif ($event.type -eq 'tool.execution_complete') {
+                $text = [string]$data.result.content
+                if ($data.toolCallId -and $text -match '(?m)^```chart\s*$' -and $text.Contains('"chartRequired":true')) { $null = $charts.Add($data.toolCallId) }
             } elseif ($event.type -eq 'tool.execution_start') {
                 $name = [string]$data.toolName
                 # A WIRE tool, or a question handed to the WIRE agent ("wire", "wire:wire").
                 if (& $wireStep $data) { $wire = $true }
+                if ($null -eq $chartOwed -and $name -match '^wire_' -and $name -ne 'wire_reference') {
+                    $chartOwed = $name -match '^wire_(query|trends|compare|compare_periods)$' -and $charts.Contains($data.toolCallId)
+                }
                 if ($name -eq 'send_session_message') { $sent = $true }
                 # A follow-up to a background agent, by the name its task gave it.
                 if ($name -eq 'write_agent' -and $data.arguments.agent_id) { $null = $resumed.Add([string]$data.arguments.agent_id) }
@@ -73,7 +83,7 @@ try {
                 if ($relayed -and $sent) { $earlier = $true }
             }
         }
-        if (($wire -or $selected -eq $true -or $earlier) -and -not $visible -and -not $changed) {
+        if (($wire -or $selected -eq $true -or $earlier) -and -not $visible -and (-not $beside -or $chartOwed) -and -not $changed) {
             $output = @{ decision = 'block'; reason = $file.unposted } | ConvertTo-Json -Compress
         }
     }

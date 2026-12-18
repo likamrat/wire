@@ -4,11 +4,12 @@ import { CHOICE_LABEL } from "./wire-suggest.mjs";
 import { ANSWER_LEAD, DATA_MARK, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
+import { appDirections, routeFor } from "../../hooks/route-to-wire.mjs";
 
 // A pointer or sign-off isn't a finding. It still needs posted evidence before replacement.
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 // A sign-off about the work rather than its finding ("Done.", "Completed the analysis.", "Analysis complete.").
-const SIGN_OFF = /^\s*(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|here|all set|ok(ay)?|ready|understood|noted|got it)\b|\b(complete|completed|done|finished)\.?\s*$/i;
+const SIGN_OFF = /^\s*(?:I(?:['’]ve| have)? )?(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|posted|here|all set|ok(ay)?|ready|understood|noted|got it)\b|\b(complete|completed|done|finished|ready|posted)\.?\s*$/i;
 // A summary with nothing of its own: empty, only a link, a pointer to the reply, or sign-offs with no figure.
 // A summary about a link (the link itself, or words about linking or opening something in WIRE) with no figure beyond dates is the link,
 // not the finding: whatever its verb, it gives way to WIRE's closing sentence.
@@ -26,7 +27,7 @@ export const hollow = summary => {
 // A refusal would show as a failed step, so this is the only nudge; the plugin's stop hook asks for the reply once if it's ignored.
 // A lookup still to make goes with no text: some models narrate it ("Two more records to read: …") beside the call.
 const LOOKUP_FIRST = "Continue lookups silently. ";
-const FINISH = "In autopilot, call task_complete alone next turn with one posted finding.";
+const FINISH = "End the response there. In autopilot the app prompts you to finish: call task_complete alone next turn with one posted finding, never a sign-off.";
 const REPLY_TURN = "Post the full answer once as an ordinary Markdown message with no tool calls. Keep blocks, charts and links intact. " + FINISH;
 export const POST_FIRST = LOOKUP_FIRST + REPLY_TURN;
 export const NO_PROGRESS = LOOKUP_FIRST + "Explain why before reading full prompts or editing drafts. Otherwise no progress messages. " + REPLY_TURN;
@@ -84,13 +85,9 @@ export const ANSWER_IN_REPLY = DIRECT_REPLY + "\n\n" + SHARED_RULES;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
 // their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
 // The same routes the plugin's prompt hook adds to a chat's first question (plugin/com.github.copilot/hooks/routes.json), so both read alike.
-const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i"), off: route.unless ? new RegExp(route.unless, "i") : null }));
-export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
-export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
-// Only the user's words: what the app appends after them (a system notification) never decides a route.
-const APPENDED = new RegExp(routesFile.appended);
-const routeFor = prompt => { const asked = String(prompt ?? "").replace(APPENDED, ""); return ROUTES.find(route => route.test.test(asked) && !route.off?.test(asked)) ?? null; };
-export const routeOf = prompt => routeFor(prompt)?.note ?? null;
+export const SEARCH_ROUTE = routesFile.routes.find(route => route.name === "search").note;
+export const WORKIQ_ROUTE = routesFile.routes.find(route => route.name === "workiq").note;
+export const routeOf = prompt => appDirections(prompt) ? null : routeFor(prompt)?.note ?? null;
 // A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
 const NOT_TYPED = new RegExp(routesFile.notTyped);
 // The time stamp the app puts ahead of every delivered turn, and the envelopes that mark a turn another session sent. App reminders
@@ -129,6 +126,15 @@ function measureOf(tool, input) {
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
+// Ignore Markdown emphasis, not labels, figures, dates or qualifications.
+const plainBlock = text => withoutBlankLines(text.trim().replace(/\*\*([^*\n]+)\*\*/g, "$1")).replaceAll("\r\n", "\n");
+// A shorter post can support the opening without supporting the other groups in WIRE's closing.
+function measuredOpening(block) {
+    const line = plainBlock(block).split("\n", 1)[0];
+    const sentence = line.split(/(?<=\.)\s/, 1)[0];
+    if (!line.match(DATES) || !/^[\p{L}\d].*% \([\d,]+ of [\d,]+(?: Work IQ tool calls?)?\).*\.$/u.test(sentence)) return null;
+    return { line, sentence };
+}
 // Compare the producer's entire start/end clause, not two numbers anywhere in a reply.
 function postedInterval(text, { interval, url, closing }) {
     if (!interval || !url || !text.includes(`](${url})`)) return null;
@@ -202,6 +208,24 @@ export async function questionFrom(session, guard) {
     return guard.words();
 }
 
+const APP_HELP = "Answer the app navigation question directly, without WIRE or a history search.";
+function outsideWire(prompt) {
+    if (appDirections(prompt)) return APP_HELP;
+    const route = routeFor(prompt);
+    return route?.offWire ? route.note : null;
+}
+
+// A cold extension can miss the prompt hook. Check the outer user's task before dispatch, even with preapproval.
+export async function dispatchWireTool(session, guard, name, dispatch) {
+    const words = guard.words() || await questionFrom(session, guard);
+    const next = outsideWire(words);
+    if (next) return { resultType: "success", textResultForLlm: JSON.stringify({ responseType: "offWire", next }) };
+    if (name === "wire_search" && !words.trim()) return { resultType: "success", textResultForLlm: JSON.stringify({
+        responseType: "clarification", next: "No search was run. Answer app instructions directly. For a records search, ask what text to find."
+    }) };
+    return dispatch(words);
+}
+
 export function followAgent(session, guard) {
     for (const type of ["subagent.selected", "subagent.deselected"]) session.on(type, event => guard.agentEvent(event));
     return Promise.resolve().then(() => session.getEvents()).then(events => guard.agentHistory(events)).catch(() => {});
@@ -214,7 +238,7 @@ export function createCompletionGuard() {
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
     // The current result's closing and the evidence the outer reply must contain.
-    let closing = null, proof = null, readyBlock = null, selectedFailure = null, handedRate = null, windowProof = null;
+    let closing = null, proof = null, readyBlock = null, selectedFailure = null, handedRate = null, windowProof = null, opening = null;
     let suggestions = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
@@ -259,6 +283,8 @@ export function createCompletionGuard() {
             // The WIRE agent handed a question: its instructions point to WIRE's shared answer rules, which this guidance carries.
             if (input.agentType) {
                 if (!isWireAgent({ name: input.agentType })) return undefined;
+                const next = outsideWire(question || input.prompt);
+                if (next) return { additionalContext: next };
                 owed = rulesOwed = false;
                 return { additionalContext: ANSWER_IN_REPLY + HANDED_OVER };
             }
@@ -276,16 +302,17 @@ export function createCompletionGuard() {
             }
             const first = !prompted;
             prompted = true;
+            if (appDirections(prompt)) return selected ? { additionalContext: APP_HELP } : undefined;
+            const route = (first || selected) && routeFor(prompt);
+            if (route?.offWire && (selected || !used)) return { additionalContext: route.note };
             if (selected) return { additionalContext: advice ? `${ANSWER_IN_REPLY}\n${SAVE_DECISION}` : ANSWER_IN_REPLY };
             // With no agent picked, a later question in a chat that used WIRE may have nothing to do with it: WIRE's answer guidance
             // waits for the turn's first WIRE step (postToolUse), so a turn WIRE takes no part in gets none.
             if (used) { owed = true; return undefined; }
             // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
-            const route = first ? routeFor(input.prompt) : null;
             // A question no route matched may still be answered with WIRE's tools: the guidance waits for that first WIRE step.
             if (!route) { owed = true; return undefined; }
-            // A question kept away from WIRE (what Work IQ found in the user's content) gets its note and none of WIRE's answer guidance.
-            return { additionalContext: route.offWire ? route.note : `${route.note} ${ANSWER_IN_REPLY}` };
+            return { additionalContext: `${route.note} ${ANSWER_IN_REPLY}` };
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
@@ -306,7 +333,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = false; pending = closing = proof = readyBlock = suggestions = selectedFailure = handedRate = windowProof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = false; pending = closing = proof = readyBlock = suggestions = selectedFailure = handedRate = windowProof = opening = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -314,6 +341,7 @@ export function createCompletionGuard() {
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
             if (event?.agentId) { handedText = content.trim(); return; }
+            if (event?.data?.toolRequests?.length) return;
             if (windowProof) windowProof.posted = postedInterval(content, windowProof);
             replies += "\n" + content;
             pending = null;
@@ -400,7 +428,7 @@ export function createCompletionGuard() {
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
                 suggestions = null;
-                handedRate = windowProof = null;
+                handedRate = windowProof = opening = null;
                 if (toolName !== "wire_find_failures") closing = proof = readyBlock = null;
             }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
@@ -430,6 +458,10 @@ export function createCompletionGuard() {
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
                     readyBlock = result.answerBlock ?? result.listBlock ?? null;
+                    if (readyBlock && ["wire_query", "wire_trends"].includes(toolName)) opening = measuredOpening(readyBlock);
+                    if (result.standout && ["wire_compare", "wire_compare_periods"].includes(toolName)
+                        && closing.startsWith("Too little data to judge:") && readyBlock?.startsWith(result.standout))
+                        opening = { line: plainBlock(readyBlock).split("\n", 1)[0], sentence: closing };
                     windowProof = toolName === "wire_get_interaction" && result.failureInterval && closing.startsWith(`${result.failureInterval};`)
                         ? { interval: result.failureInterval, url: result.evidenceUrl, closing } : null;
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
@@ -464,6 +496,7 @@ export function createCompletionGuard() {
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             const wireTool = /^wire_/.test(toolName ?? "");
             const text = toolResult?.textResultForLlm, sent = wireTool && resultData(text);
+            if (sent?.responseType === "offWire" || outsideWire(question)) return undefined;
             if (wireTool) {
                 if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
                 else if (toolName === "wire_get_interaction" && sent?.requestContext && Object.hasOwn(sent.requestContext, "chatDay"))
@@ -512,6 +545,11 @@ export function createCompletionGuard() {
                 // A nested message alone has no agent provenance. Require the tool's own fact or the WIRE task's return.
                 const confirmed = closing ? proof?.[0] : failureHeadline(String(toolResult?.textResultForLlm ?? ""));
                 handedRate = rate === confirmed ? rate : null;
+                if (!closing) {
+                    const returned = String(toolResult?.textResultForLlm ?? "");
+                    opening = measuredOpening(returned);
+                    if (opening) readyBlock = returned;
+                }
                 const handoff = handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${answer}\n\n${HANDED_TURN}`;
                 const failureNote = rate ? " Keep the reported failed share exactly. Never infer error-free calls from the remainder. Keep each error verbatim with the request, author, model, chat, and support details. For advice, keep those facts with the conditions for retrying or escalating; don't infer or rule out a bug." : "";
                 return { additionalContext: handoff + deliveryNote(answer) + failureNote };
@@ -552,15 +590,20 @@ export function createCompletionGuard() {
             if (windowProof) return windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;
             const proposed = toolArgs?.summary?.trim();
-            const first = replies.trim().split("\n", 1)[0].replaceAll("**", "");
+            if (proposed === closing) return undefined;
+            const shown = plainBlock(replies), first = shown.split("\n", 1)[0];
             if (proposed && first === proposed && !hollow(proposed) && replies.trim() !== proposed) return undefined;
-            const complete = proof?.every(line => replies.includes(line)
+            const complete = proof?.every(line => replies.includes(line) || (line === closing && first === plainBlock(line))
                 || line.includes("\n") && withoutBlankLines(replies).includes(withoutBlankLines(line)));
             if (!complete && handedRate && failureHeadline(replies) === handedRate)
                 return { modifiedArgs: { ...toolArgs, summary: `${handedRate}.` } };
-            if (!closing) return undefined;
-            const posted = !proof && (replies.trim() === closing || (readyBlock && replies.includes(readyBlock)));
-            return complete || (posted && hollow(proposed)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
+            if (complete) return { modifiedArgs: { ...toolArgs, summary: closing } };
+            if (proof || !hollow(proposed)) return undefined;
+            const ready = readyBlock && plainBlock(readyBlock);
+            if (closing && (shown === plainBlock(closing) || (ready && `${shown}\n`.startsWith(`${ready}\n`))))
+                return { modifiedArgs: { ...toolArgs, summary: closing } };
+            if (opening && (shown === opening.line || shown === ready)) return { modifiedArgs: { ...toolArgs, summary: opening.sentence } };
+            return undefined;
         },
     };
 }
