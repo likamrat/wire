@@ -155,6 +155,7 @@ test("deletion and runtime guidance addition require review without inventing a 
 test("the trusted checker blocks simultaneous ceiling edits, wiring removal and self-comparison", t => {
     const { root, read, write, review } = candidate(t);
     const policy = `${scripts}/instruction-limits.mjs`;
+    const accepted = read(entry).match(/\S+/g).length;
     write(entry, "word ".repeat(900));
     write(policy, read(policy).replace("893", "999"));
     write("scripts/check.mjs", "");
@@ -163,7 +164,7 @@ test("the trusted checker blocks simultaneous ceiling edits, wiring removal and 
     manifest.scripts.check = "node --version";
     write("package.json", JSON.stringify(manifest));
     const result = review([]);
-    rejects(result, /limit 893/);
+    rejects(result, new RegExp(`wire-coordination/SKILL.md: 900 words; limit ${accepted}\\.`));
     for (const path of [policy, "scripts/check.mjs", "check-instructions.mjs", "package.json"])
         assert.ok(result.stderr.includes(path), result.stderr);
     rejects(run(root, guard, "--review"), /usage/i);
