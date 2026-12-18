@@ -1,74 +1,76 @@
 # Build and in-place delivery
 
-Use for composition and release, not every local edit. When coordination is
-delegated, the active coordinator assigns one build owner; feature owners
-continue their independent outcomes. A single-owner delivery needs no new worker.
-
-Before drafting, revising or handing off public notes, follow
-[release notes](release-notes.md). The commit list is not release copy.
+Build owns composition, qualification and installation. In single-owner
+delivery the owner performs these steps without another implementer.
+Independent review still applies. For combined work use
+[coordination](../../wire-coordination/SKILL.md#3-build-in-parallel).
+For stable delivery follow [release](release.md).
 
 ## Compose the agreed batch
 
-Recover the actual runtime/endpoint, process custody, current source and store
-compatibility through supported evidence. Use the current
-[development guide](../../../../docs/development.md) for the local Node/browser
-launch path, not a machine-specific port or a desktop-packaging assumption.
-Keep four states separate: implemented candidate, accepted composition,
-published source and running build. A URL responding does not prove the
-intended version is loaded.
+Confirm the source, process, endpoint, custody and store compatibility.
+Use the [documented launch path](../../../../docs/development.md#run-locally).
+Combine only admitted changes and dependencies. Preserve accepted work;
+resolve overlaps with owners. Never import whole donor branches, drop
+agreed scope or wait for unrelated changes.
 
-Compose exact admitted deltas and their dependencies, preserving newer accepted
-work. Do not import an older donor's entire branch or a default branch merely
-because it is clean. Resolve actual shared-hunk conflicts with their owners.
-
-Coalesce admitted changes before sealing a named batch. Qualify that exact batch;
-later candidates enter the next increment. Preserve the agreed combined scope
-without waiting for unrelated work or silently shrinking it to ship.
+Before integration, Build runs the [trusted checker](../../../../docs/development.md#check-a-change)
+of the last accepted export from the candidate root, even for `[]`.
+Require exit zero, the matching `WIRE integration passed` receipt and
+independent review of every changed rule. Stop if any is missing.
 
 ## Qualify proportionately
 
-Run focused checks for the actual composition and its compatibility seams.
-Feature corrections return to their owners. Independent work continues while
-the batch is building, failing or waiting for a real prerequisite.
+Run focused checks on the exact batch and shared paths. Try the requested
+action through its browser or canvas entry. Record server build, loaded
+client and renderer, access binding and store (fixture or authorized live
+store). A responding address can still serve the wrong client.
 
-Open the requested browser or canvas entry and try the action the user needs.
-Record the server build, loaded client and renderer, access binding, and whether
-the store is a disposable fixture or the authorized delivery store. A tab may
-still have the previous client loaded. Report fixture results as such.
+Resolve build findings before sealing. Include everything needed for safe
+installation and tested behavior, even on intermediate builds. Complete
+[shipping documentation](release.md#before-the-final-evaluation) before
+sealing for final evaluation. Never patch a sealed build.
 
 ### Plugin skills and agents load
 
-A candidate that changes or ships the WIRE plugin qualifies only when every
-skill and agent it ships actually loads:
+For plugin qualification, inventory every `SKILL.md` and `*.agent.md`
+under `plugin/`. Validate each format separately. A
+[skill](https://agentskills.io/specification) needs a matching folder name
+(lowercase letters, digits and single hyphens, at most 64 characters) and
+a description of 1 to 1,024 characters. For test builds require descriptions
+**under** 1,024 characters for both skills and agents.
 
-1. **Check every entry's metadata against its format.** Inventory every
-   `SKILL.md` and `*.agent.md` under `plugin/`, not only the changed ones. A
-   skill follows the [Agent Skills specification](https://agentskills.io/specification):
-   `name` matches its folder (lowercase letters, digits and single hyphens, at
-   most 64 characters) and `description` is 1 to 1,024 characters. An agent
-   file has its own format; don't apply the skill limit to it without evidence
-   from that format's documentation or loader.
-2. **Check the installed candidate, not the checkout.** Install the candidate
-   into a disposable Copilot home and list what the normal client loader exposes:
-   every expected skill and agent must appear by name. One missing entry blocks
-   qualification. Matching bytes or one working answer doesn't prove the others
-   loaded.
+Preflight the exact artifact in a disposable Copilot home. Confirm the
+normal loader discovers every skill and agent by name. A missing entry on
+a clean matching install blocks qualification as a product defect. Return
+it to its owner. For official rounds, evals decides
+[chat validity](../../wire-coordination/references/eval-rounds.md#what-counts-as-contamination)
+and retries.
 
-Keep this development check apart from eval validity. A skill or agent missing
-from the right, cleanly installed candidate is a product defect: it blocks
-qualification and goes to its owner, whatever chat exposed it. A trial run with
-the wrong install (an older plugin or another build), on the wrong account, or
-with content the test setup injected is invalid: it earns no product grade either
-way, and whether to run it again is the eval owner's decision. What the Copilot
-app adds to every chat by itself is not grounds to invalidate a run; see
-[eval rounds](../../wire-coordination/references/eval-rounds.md#what-counts-as-contamination).
+## Install a test build
+
+1. Verify [installation scope and custody](../../wire-coordination/references/nomination.md#check-custody-before-switching).
+   Use the next unused [test stamp](../../../../docs/development.md#open-wire-in-the-github-copilot-app).
+   Record the unstamped host parent, stamped revision and exact differences.
+   [Preflight](#plugin-skills-and-agents-load) that stamp before pushing.
+2. Confirm [safe replacement](#replace-only-under-actual-authority) and the
+   custody recheck. Push only the authorized test channel.
+   Verify the remote commit and retain repository, full branch, tip and owner
+   through cleanup. Require a supported host installer. Use the
+   [channel installer](../../../../docs/development.md#open-wire-in-the-github-copilot-app)
+   for the plugin.
+   Reconcile uncertain pushes or installs before retrying.
+3. Verify the hidden host runs the parent on the original endpoint and
+   store. Match loaded assets to source. Check the sole enabled WIRE plugin,
+   displayed version, installed contents and discovery of every skill and
+   agent against the stamp. Resolve unexplained differences before returning
+   proof for the [coordinator's installation chat](../../wire-coordination/references/nomination.md#check-the-installed-pair).
 
 ## Replace only under actual authority
 
-Recover any applicable standing same-address/port update grant and later holds.
-When that grant applies, an active build owner proceeds without another routine
-approval. This reference itself is not a grant. A standby or planning-only role
-cannot deploy.
+Check the standing same-endpoint update grant and later holds. When it
+applies, active Build need not ask again. Neither standby, planning nor
+this reference authorizes deployment.
 
 Before replacement, establish the exact qualified artifact, supported stop/start
 route, current single-writer custody, applicable preservation checks and a
@@ -94,7 +96,6 @@ invented fixtures, not operational artifacts or private evidence.
 
 ## Finish
 
-Give one working-URL handoff with included scope, delivered version, whether
-refresh is needed and the short action/result the user can try. Keep the exact
-delivery record available to the coordinator without duplicate announcements
-or an acknowledgment gate.
+For live delivery, hand off the working address once with scope, version,
+refresh needs and an action the user can try. Share proof with the coordinator
+without a second announcement or waiting for acknowledgment.

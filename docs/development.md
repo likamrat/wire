@@ -1031,6 +1031,13 @@ npm run test:files -- tests/search/search-text.test.mjs
   a SHA-512 integrity hash, every install script is reviewed in `package.json`
   `allowScripts`, and no project `.npmrc` chooses a registry. Runtime
   validators and focused tests cover input contracts.
+- `check` also checks skill and agent wording, [word limits](../.github/skills/wire-skill-writing/scripts/instruction-limits.mjs)
+  and copies of 24 consecutive words across files, even after rewrapping.
+  It counts whitespace-separated words including frontmatter, with separate
+  limits for each entry and each skill's references. Assets don't count.
+  An inherited overage is allowed only while the files in that scope are
+  unchanged. Editing them requires meeting the limit. Wording and copy
+  exceptions apply only to the listed lines or passages in their original files.
 - `test:files` runs only the test files you name, from the repository root.
   It refuses an empty list, a glob, a directory, a missing path or a path
   outside the repository, so a focused run can't discover other tests. Pass
@@ -1039,6 +1046,24 @@ npm run test:files -- tests/search/search-text.test.mjs
 - Use `npm test` for the default suite when a change needs broader coverage.
 - In your pull request, describe the scenario you checked and any failures or
   skips.
+
+**Integration:** From the candidate root, set `$base` to a separate trusted
+export of the last accepted tree. After each acceptance, pin that export:
+each limit is the lower of the published ceiling and the accepted count.
+Only the user can raise limits or approve checker exceptions.
+
+Save `node "$base\.github\skills\wire-skill-writing\scripts\check-instructions.mjs" --changes`
+as a private JSON array. Keep `path`, `change` and the `removed` and `added`
+line ranges. For each file, give `owner`, `winner` (including preserved
+behavior), `counterexample` and `replaced`: quote a changed phrase on each
+affected side, prefixing additions with `+`. Include enough context for at
+least two words and eight letters or digits. Use an array for multiple quotes.
+Cover every changed decision, including plugin code and hooks.
+
+Build runs `node "$base\scripts\check.mjs" <review.json>` even for `[]`.
+Require exit zero, the `WIRE integration passed` receipt and
+[independent review](../.github/skills/wire-skill-writing/SKILL.md) of every
+changed rule. Stop if any is missing. A local `npm run check` cannot approve integration.
 
 ### Focused qualification checks
 
@@ -1362,8 +1387,8 @@ build first and run `node --test tests/navigation/sidebar-resize.qualification.m
 
 ## WIRE development skills
 
-The [skills landing page](../.github/skills/README.md) explains the eight optional
-WIRE skills and when to use each. In a Copilot session opened in this checkout,
+The [skills landing page](../.github/skills/README.md) explains when to use
+each optional WIRE skill. In a Copilot session opened in this checkout,
 ask for one by name, for example, "Use wire-local-search to fix Search highlighting."
 Copilot can also select a relevant skill from its description; GitHub's
 [agent-skills guide](https://docs.github.com/en/copilot/concepts/customizations/agent-skills)

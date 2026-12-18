@@ -1,47 +1,41 @@
 ---
 name: wire-coordination
-description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers, combined builds, plugin eval rounds, and creating, refreshing or checking evaluation results Markdown.
+description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers, combined builds, development quick tests, test build nominations, independent plugin evaluation, grading and evaluation results Markdown.
 license: MIT
 ---
 
 # WIRE coordination
 
-Keep useful work moving toward a coherent, working WIRE experience. A small
-outcome is an independently demonstrable result, not a tiny permission to proceed.
+Assign work by the result someone can demonstrate in WIRE.
 
 ## 1. Recover the current job
 
-Establish the user's requested outcome, applicable decisions, actual owners,
-accepted input and remaining acceptance gap. Reuse an existing current record;
-read further only to resolve a specific missing or contradictory fact.
+Use the current record to identify the user's goal, owner, accepted work
+and missing proof. Resolve gaps against the checkout and accepted local
+changes. The default branch or handoff can lag. Follow direct user decisions
+and verified standing grants. Proposals, relays, history and this skill
+grant no additional authority.
+Keep operational paths, feedback and grants private.
 
-Treat direct user decisions as distinct from proposals, relays and historical
-instructions. Reconcile repository and accepted local work when relevant;
-an older handoff or default branch can lag accepted work. Keep operational paths,
-private feedback and grants in private task records, not repository skills or
-published source.
+Before acting, confirm the outcome, owner, authority and next action.
+If any is unclear, name the missing fact and stop only the dependent work.
 
-For successor preparation, activation or worker replacement, read
-[takeover](references/takeover.md) before changing ownership.
-For running, grading or reporting a plugin eval round, or changing how rounds
-run, read [eval rounds](references/eval-rounds.md).
-For a round's Markdown, use [evaluation results](references/eval-results.md)
-before opening the Editor and after every grade batch. Keep results first,
-logs in the linked details, and navigation vertical, including in the casebook.
-Reading this skill alone neither appoints a coordinator nor grants operations.
-
-**Ready:** the outcome, responsible owner, actual authority and next action are
-known, or one precise missing fact is identified.
+| Decision | Procedure |
+| --- | --- |
+| Preparing or activating a successor, replacing a worker | [Takeover](references/takeover.md) before changing ownership |
+| Preparing a test build, reviewing questions or transferring control | [Nomination](references/nomination.md) before sealing |
+| Comparing an answer repair or cleanup | [Quick test](references/quick-test.md) before replacing the baseline and after each installed change |
+| Running, grading, reporting or changing independent evaluation | [Eval rounds](references/eval-rounds.md) |
+| Checking the round's Markdown | [Evaluation results](references/eval-results.md) before opening the Editor and after each grade batch |
 
 ## 2. Assign an outcome, not a sequence of approvals
 
-Prefer the existing capable owner through diagnosis, implementation, related
-documentation, focused proof and review corrections. Create fresh workers only
-within the user's delegated scope and the host's actual permissions, for a
-distinct outcome or context replacement. Without delegation tools or authority,
-keep the work with its existing owner rather than inventing a worker hierarchy.
-Respect applicable model, placement and mode choices; report unexposed settings
-honestly rather than promising them through prompt text.
+Keep diagnosis, implementation, documentation, proof and corrections with
+the same capable owner unless a handoff is required.
+Create workers only for distinct outcomes or context replacement, within
+delegated scope and host permissions. Without authority or tools, keep the
+existing owner. Check model, placement and mode against the user's choices.
+Report settings you can't verify; a prompt can't set them.
 
 Put these items in the existing assignment, without a separate planning document:
 
@@ -63,25 +57,14 @@ Admission alone does not prove execution. If delivery is uncertain, check the
 recipient's state. Retry only after establishing non-delivery and confirming
 the original authority still applies.
 
-Use [end-to-end delivery](../wire-end-to-end-delivery/SKILL.md) for implementation
-and delivery; use [UX finish](../wire-ux-finish/SKILL.md) for affected interface
-acceptance. Load only their relevant branches. A single-owner fix does not
-require a multi-agent organization.
-
-**Ready:** the owner can finish ordinary engineering without another assignment
-for every lookup, edit, failed local check or correction.
+For reproduction, implementation and acceptance, follow
+[end-to-end delivery](../wire-end-to-end-delivery/SKILL.md).
 
 ## 3. Build in parallel
 
-When coordinating a combined release, reuse or establish one authorized build
-owner for composition, qualification and delivery. Keep that owner focused on
-the agreed build; feature owners retain their feature corrections.
-
-The build owner follows
-[build delivery](../wire-end-to-end-delivery/references/build-delivery.md).
-Supply admitted inputs, combined scope and actual standing update authority.
-The coordinator continues reviews, decisions and independent work while the
-batch builds.
+For combined work, give one authorized [build owner](../wire-end-to-end-delivery/references/build-delivery.md)
+the admitted inputs, scope and verified update authority. Feature owners
+retain corrections. Continue reviews and independent work in parallel.
 
 Serialize only real conflicts: overlapping integration hunks, the same live
 writer/process, same-runtime checks versus restart, source/profile custody,
@@ -89,9 +72,6 @@ or a concrete producer prerequisite. A build failure or unrelated unfinished
 feature is not a global hold. Record each hold's release condition and next actor.
 On a qualified handoff, release satisfied holds and name the integration owner's
 next action or the correction that returns to the feature owner.
-
-**Ready:** each ready outcome is moving, and every blocked outcome has a concrete
-dependency rather than a general "waiting for the build."
 
 ## 4. Coordinate by exception
 
@@ -110,10 +90,7 @@ pause independent authorized work. If nothing can proceed, wait honestly.
 
 ## Completion
 
-Inspect the composed user experience when delivery is in scope, not only
-individual worker receipts. Use the applicable delivery and UX criteria without
-commissioning a new review team or broad campaign by default. Keep one current
-handoff distinguishing implemented, accepted, published and running work.
-
-Report the owned outcome and its real limits, or the exact unresolved gap and
-next action. A missing criterion remains unfinished even when components pass.
+Check the combined user journey against the original goal. Reuse relevant
+proof without starting a broader campaign. Keep one handoff distinguishing
+implemented, accepted, published and running work. Report what works and
+what still needs proof, with its owner and next action.

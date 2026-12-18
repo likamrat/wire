@@ -21,9 +21,8 @@ before starting implementation.
 
 ## Make a change
 
-If you use Copilot, the repository includes eight optional
-[WIRE development skills](.github/skills/README.md).
-Contributions do not require an AI tool.
+If you use Copilot, you can choose a [WIRE development skill](.github/skills/README.md)
+for your task. Contributions do not require an AI tool.
 
 1. Follow [Run a feature checkout beside main](docs/development.md#run-a-feature-checkout-beside-main)
    for a normal WIRE instance with its own store, account access and source approval.
