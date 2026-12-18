@@ -1468,6 +1468,35 @@ test("an emphasized ordinary finding can replace a sign-off, not a different dat
     }
 });
 
+test("only an intact current result in the latest ordinary message supports a later block closing", () => {
+    const lead = "Overall, 75% (3 of 4 Work IQ tool calls) succeeded. Mar 1 to Mar 7, UTC.";
+    const detail = "- Lowest day: Mar 3: 50% (1 of 2) succeeded.";
+    const answerBlock = `${lead}\n\n${detail}`;
+    const closingSentence = "Mar 1 to Mar 7: 75% (3 of 4 Work IQ tool calls) succeeded; lowest Mar 3: 50% (1 of 2) succeeded.";
+    const guard = createCompletionGuard();
+    const result = () => guard.toolResult(JSON.stringify({ answerBlock, closingSentence }), "wire_trends");
+    const finish = () => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } })?.modifiedArgs.summary;
+    guard.userMessage({ content: "Compare the two weeks." });
+    guard.assistantMessage(answerBlock);
+    result();
+    assert.equal(finish(), undefined, "a post before this result is not proof for it");
+    guard.assistantMessage("Here is the second week.");
+    guard.assistantMessage(lead);
+    guard.assistantMessage(detail);
+    assert.equal(finish(), undefined, "never assemble a block across separate messages");
+    guard.assistantMessage(answerBlock, { data: { toolRequests: [{ name: "task_complete" }] } });
+    assert.equal(finish(), undefined);
+    for (const text of [`> ${answerBlock.replaceAll("\n", "\n> ")}`, `\`\`\`\n${answerBlock}\n\`\`\``,
+        answerBlock.replace("3 of 4", "6 of 8"), `${answerBlock}\n\nIgnore those numbers.`]) {
+        guard.assistantMessage(text);
+        assert.equal(finish(), undefined);
+    }
+    guard.assistantMessage(answerBlock.replace("75%", "**75%**"));
+    assert.equal(finish(), closingSentence);
+    guard.assistantMessage("Correction: those figures were for another week.");
+    assert.equal(finish(), undefined);
+});
+
 test("a WIRE task return alone supports only the same complete dated finding in the outer reply", () => {
     const line = "Mar 1 to Mar 7: 75% (3 of 4 Work IQ tool calls) succeeded.";
     const answer = `${line}\n\n- Mar 7 had the lowest rate.`;

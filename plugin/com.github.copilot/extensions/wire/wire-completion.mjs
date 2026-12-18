@@ -128,6 +128,18 @@ const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
 // Ignore Markdown emphasis, not labels, figures, dates or qualifications.
 const plainBlock = text => withoutBlankLines(text.trim().replace(/\*\*([^*\n]+)\*\*/g, "$1")).replaceAll("\r\n", "\n");
+// A whole block can be followed by its supplied chart and notes, not a correction or another answer.
+function postedBlock(message, block, extras) {
+    if (!block || !`${message}\n`.startsWith(`${block}\n`)) return false;
+    let rest = message.slice(block.length).trim();
+    for (const extra of extras) {
+        if (!rest) break;
+        if (typeof extra !== "string" || !extra) continue;
+        const part = plainBlock(extra);
+        if (`${rest}\n`.startsWith(`${part}\n`)) rest = rest.slice(part.length).trim();
+    }
+    return !rest;
+}
 // A shorter post can support the opening without supporting the other groups in WIRE's closing.
 function measuredOpening(block) {
     const line = plainBlock(block).split("\n", 1)[0];
@@ -239,6 +251,7 @@ export function createCompletionGuard() {
     let relayed = null;
     // The current result's closing and the evidence the outer reply must contain.
     let closing = null, proof = null, readyBlock = null, selectedFailure = null, handedRate = null, windowProof = null, opening = null;
+    let latestPost = "", extras = [];
     let suggestions = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
@@ -333,6 +346,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
+            latestPost = ""; extras = [];
             looked = wireTurn = false; pending = closing = proof = readyBlock = suggestions = selectedFailure = handedRate = windowProof = opening = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
@@ -342,6 +356,7 @@ export function createCompletionGuard() {
             if (typeof content !== "string" || !content.trim()) return;
             if (event?.agentId) { handedText = content.trim(); return; }
             if (event?.data?.toolRequests?.length) return;
+            latestPost = content;
             if (windowProof) windowProof.posted = postedInterval(content, windowProof);
             replies += "\n" + content;
             pending = null;
@@ -457,6 +472,8 @@ export function createCompletionGuard() {
                 if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) closing = proof = readyBlock = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
+                    latestPost = "";
+                    extras = [result.chartBlock, result.shareBlock, result.wireLink, result.unreadChats, result.nextBlock, result.updateNote];
                     readyBlock = result.answerBlock ?? result.listBlock ?? null;
                     if (readyBlock && ["wire_query", "wire_trends"].includes(toolName)) opening = measuredOpening(readyBlock);
                     if (result.standout && ["wire_compare", "wire_compare_periods"].includes(toolName)
@@ -598,9 +615,9 @@ export function createCompletionGuard() {
             if (!complete && handedRate && failureHeadline(replies) === handedRate)
                 return { modifiedArgs: { ...toolArgs, summary: `${handedRate}.` } };
             if (complete) return { modifiedArgs: { ...toolArgs, summary: closing } };
-            if (proof || !hollow(proposed)) return undefined;
+            if (proof || !latestPost || !hollow(proposed)) return undefined;
             const ready = readyBlock && plainBlock(readyBlock);
-            if (closing && (shown === plainBlock(closing) || (ready && `${shown}\n`.startsWith(`${ready}\n`))))
+            if (closing && (shown === plainBlock(closing) || postedBlock(plainBlock(latestPost), ready, extras)))
                 return { modifiedArgs: { ...toolArgs, summary: closing } };
             if (opening && (shown === opening.line || shown === ready)) return { modifiedArgs: { ...toolArgs, summary: opening.sentence } };
             return undefined;
