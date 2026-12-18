@@ -47,19 +47,15 @@ export const DECK_TURN = "If open_canvas is one of your tools, first open the sa
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
 export const PROMPTS_REPLY = "Post the following complete answer once as an ordinary reply with no tool call. Keep the menu, recommendation with its limits when present, and all questions as written. No introduction, recap or action. End after the last question.";
 
-// Compare the complete paragraph before the questions, not the menu lead or scattered words.
-// A full stop instead of a semicolon can separate clauses; a question mark cannot.
-function postedChoice({ capabilitiesBlock, promptsBlock, recommendation }, reply) {
-    const end = reply.indexOf(promptsBlock);
-    if (end < 0 || !recommendation) return;
-    const before = reply.slice(0, end).trim();
-    const paragraphs = before.split(/\n\s*\n/);
-    const paragraph = paragraphs.pop();
-    // A reworded lead and the menu may precede the decision, not additional conditions.
-    if (paragraphs.length > 1 && (paragraphs.length !== 2 || !paragraphs[1].startsWith("- "))) return;
-    if (capabilitiesBlock && before.startsWith(capabilitiesBlock) && before.slice(capabilitiesBlock.length).trim() !== paragraph) return;
-    const plain = text => text.replace(/^[-•] /, "").replaceAll("**", "").replace(/\s+/g, " ").replace(/; /g, ". ").toLowerCase();
-    if ([recommendation, `${CHOICE_LABEL} ${recommendation}`].some(line => plain(line) === plain(paragraph))) return recommendation;
+// A qualification or withdrawal anywhere in the outer reply invalidates the recommendation.
+function postedChoice({ answerBlock, recommendation }, reply) {
+    if (!recommendation) return;
+    const plain = text => text.trim().replaceAll("**", "").replace(/\s+/g, " ").replace(/; /g, ". ").toLowerCase();
+    const shown = plain(reply);
+    const labeled = `${CHOICE_LABEL} ${recommendation}`;
+    for (const prefix of [`${CHOICE_LABEL} `, "", "- ", "• "]) {
+        if (plain(answerBlock.replace(labeled, `${prefix}${recommendation}`)) === shown) return recommendation;
+    }
 }
 
 function promptsReply({ answerBlock, promptsBlock, capabilitiesBlock }) {
@@ -70,7 +66,7 @@ function promptsReply({ answerBlock, promptsBlock, capabilitiesBlock }) {
 function suggestionSummary(suggestions, replies) {
     if (!replies.trim()) return "I haven't shown the suggested questions yet.";
     if (!suggestions.prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
-    return postedChoice(suggestions, replies.replaceAll("\r\n", "\n")) ?? suggestions.countLine;
+    return postedChoice(suggestions, replies) ?? suggestions.countLine;
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "

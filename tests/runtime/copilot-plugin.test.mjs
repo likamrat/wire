@@ -5602,6 +5602,31 @@ test("suggestions prepare the same complete decision for the chat, hand-back and
         }
     }
 });
+test("a withdrawn or qualified suggestion never supplies the closing, even on recovery", async () => {
+    const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
+    const { createCompletionGuard, UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const result = await suggestPrompts({ choice: "files", running: async () => false });
+    const { answerBlock, capabilitiesBlock, recommendation, countLine } = result;
+    const withdrawal = "Correction: ignore the recommendation above. No example saves a file.";
+    for (const recovered of [false, true]) {
+        const close = (...messages) => {
+            const guard = createCompletionGuard();
+            guard.userMessage({ content: "Which suggestions save files?" });
+            guard.toolResult(JSON.stringify(result), "wire_suggest_prompts");
+            if (recovered) {
+                guard.userPrompt({ prompt: UNPOSTED });
+                guard.userMessage({ content: UNPOSTED });
+            }
+            for (const message of messages) guard.assistantMessage(message);
+            return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: recommendation } }).modifiedArgs.summary;
+        };
+        assert.equal(close(`${answerBlock}\n\n${withdrawal}`), countLine);
+        assert.equal(close(answerBlock, withdrawal), countLine);
+        assert.equal(close(answerBlock.replace(capabilitiesBlock, "Do not rely on this recommendation:")), countLine);
+        assert.equal(close(`Do not rely on this recommendation:\n\n${answerBlock}`), countLine);
+        assert.equal(close(answerBlock.replaceAll("\n", "\r\n").replaceAll("**", "")), recommendation);
+    }
+});
 test("help choosing a suggestion closes on the posted decision, not the number of examples", async () => {
     const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
     const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -5662,9 +5687,9 @@ test("help choosing a suggestion closes on the posted decision, not the number o
             assert.equal(run(`A period has incomplete coverage.\n\n${choice}`, choice, delegated), plain);
             assert.equal(run("", choice, delegated, capabilitiesBlock, other), plain);
             assert.equal(run(choices.files, effects, delegated), choices.files, "keep the chart-file limit even if the proposal dropped it");
-            assert.equal(run(choices.files, "Nothing is saved.", delegated, "Here's what WIRE can do."), choices.files);
-            assert.equal(run(`- **${choices.frequency}**`, "Done.", delegated, "Some options:", frequency), choices.frequency);
-            assert.equal(run(`**Recommendation:** ${choices.frequency}`, "Done.", delegated, "Some options:", frequency), choices.frequency);
+            assert.equal(run(choices.files, "Nothing is saved.", delegated, "Here's what WIRE can do."), plain, "an unowned lead is not the supplied menu");
+            assert.equal(run(`- **${choices.frequency}**`, "Done.", delegated, capabilitiesBlock, frequency), choices.frequency);
+            assert.equal(run(`**Recommendation:** ${choices.frequency}`, "Done.", delegated, capabilitiesBlock, frequency), choices.frequency);
             assert.equal(run("The first three charts are read-only previews. The fourth button saves a deck.", effects, delegated), plain);
             assert.equal(run("Are the first three read-only? The fourth saves a deck.", effects, delegated), plain);
             assert.equal(run("Only one of the first three is read-only. The fourth saves a deck.", effects, delegated), plain);
