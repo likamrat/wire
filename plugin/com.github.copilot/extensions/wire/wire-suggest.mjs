@@ -76,14 +76,14 @@ export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retr
         const calls = result === UNREAD ? null : result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? (result.groups ?? []).reduce((sum, group) => sum + (group?.calls ?? 0), 0);
         const personal = result === UNREAD ? null : promptsFrom(result);
         if (personal) { prompts = personal; basedOn = "your Work IQ activity in the last 30 days"; }
-        else if (result === UNREAD || calls > 0) { prompts = ACTIVE; basedOn = "your recorded Work IQ activity"; }
+        else if (result === UNREAD || calls > 0) prompts = ACTIVE;
     }
     const capabilities = capabilitiesBlock();
     return {
         responseType: "value",
         basedOn,
         prompts,
-        closingSentence: `${prompts.length} ${basedOn ? `prompts based on ${basedOn}` : "general Work IQ prompts"} are ready to try.`,
+        closingSentence: `${prompts.length} Work IQ prompts are ready to try.`,
         ...(capabilities ? { capabilitiesBlock: capabilities } : {}),
         promptsBlock: ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n"),
         answer: capabilities

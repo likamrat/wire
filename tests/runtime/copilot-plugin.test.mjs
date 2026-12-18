@@ -5471,15 +5471,20 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     assert.deepEqual([tries, busy.prompts[1]], [2, "Why did my workiq-ask calls fail in the last 30 days?"]);
     const active = "Which Work IQ tools did I use most in the last 30 days?";
     const slow = await suggestPrompts({ running: async () => ({}), evidence: { query: () => new Promise(() => {}) }, waitMs: 10, retryMs: 1 });
-    assert.deepEqual([slow.prompts[0], slow.basedOn], [active, "your recorded Work IQ activity"]);
-    assert.equal((await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: { totals: { calls: 2 } } }) })).prompts[0], active);
+    const hidden = await suggestPrompts({ running: async () => ({}), evidence: evidence({ visibleOnly: { totals: { calls: 2 } },
+        groups: [{ label: "hidden-tool", calls: 2 }] }) });
+    for (const fallback of [slow, hidden]) {
+        assert.deepEqual([fallback.prompts[0], fallback.basedOn], [active, null]);
+        assert.doesNotMatch(JSON.stringify(fallback), /hidden-tool|based on your|no activity/i);
+    }
     // The prompts are the answer: right after the result, the reply is asked for with them in it, never "send nothing yet", which
     // left only their count in the closing summary.
     const { createCompletionGuard, PROMPTS_REPLY } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const guard = createCompletionGuard();
     guard.agentHistory([{ type: "subagent.selected", data: { agentName: "wire:wire" } }]);
     guard.userPrompt({ prompt: "What can you do?" }); guard.userMessage({ content: "What can you do?" });
-    assert.deepEqual(guard.postToolUse({ toolName: "wire_suggest_prompts", toolResult: { textResultForLlm: JSON.stringify(mine) } }), { additionalContext: PROMPTS_REPLY });
+    assert.deepEqual(guard.postToolUse({ toolName: "wire_suggest_prompts", toolResult: { textResultForLlm: JSON.stringify(mine) } }),
+        { additionalContext: `${PROMPTS_REPLY}\n\n${mine.capabilitiesBlock}\n\n${mine.promptsBlock}` });
     assert.match(PROMPTS_REPLY, /`capabilitiesBlock` as written.*then its `promptsBlock` as written, last.*no tool call/);
     // What WIRE can and can't do comes with the result, from the WIRE agent's own list, so a chat answering without that agent shows the same.
     const agentText = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
@@ -5493,6 +5498,56 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     // In autopilot the closing summary is shown after the list: it never repeats the list's opening line.
     assert.match(agent, /In autopilot, task_complete's summary never repeats the list's first line or re-lists what it covers/);
     assert.doesNotMatch(agent, /complete with the list's first line/);
+});
+test("capability replies carry the menu and suggested questions together; only posted questions count in the closing", async () => {
+    const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const toolName = "wire_suggest_prompts";
+    for (const running of [true, false]) {
+        const result = await toolResult(toolName, {}, () => suggestPrompts({ running: async () => running,
+            evidence: { query: async () => ({ groups: [{ label: "calendar", calls: 3, failed: 0 }] }) } }));
+        const { prompts, capabilitiesBlock, promptsBlock } = result.guided;
+        const sent = JSON.parse(result.textResultForLlm);
+        assert.equal(sent.closingSentence, undefined, "a count isn't an answer to copy instead of the questions");
+        assert.equal(sent.basedOn, undefined, "the menu doesn't claim how suggestions were chosen");
+        const answer = `${capabilitiesBlock}\n\n${promptsBlock}`;
+        assert.equal(prompts.length, 4);
+        for (const prompt of prompts) assert.equal(sent.promptsBlock.split(`- "${prompt}"`).length, 2);
+        for (const path of ["selected", "direct", "delegated"]) {
+            const guard = createCompletionGuard();
+            if (path === "selected") guard.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+            guard.userMessage({ content: "How can WIRE help?" });
+            guard.toolResult(JSON.stringify(result.guided), toolName);
+            const finish = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary;
+            if (path === "delegated") guard.assistantMessage(capabilitiesBlock, { agentId: "helper" });
+            const { additionalContext } = guard.postToolUse(path === "delegated"
+                ? { toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: capabilitiesBlock } }
+                : { toolName, toolResult: result });
+            assert.equal(additionalContext.split(answer).length, 2, path);
+            assert.ok(additionalContext.endsWith(answer), "one copy-ready reply ending with all the questions");
+            if (path === "delegated") guard.assistantMessage(answer, { agentId: "helper" });
+            const unconfirmed = "I can't confirm that all the suggested questions were shown.";
+            assert.equal(finish(result.guided.closingSentence), unconfirmed, "no outer reply");
+            guard.assistantMessage(capabilitiesBlock);
+            for (const summary of ["Done.", result.guided.closingSentence, "Four personalized examples are ready."])
+                assert.equal(finish(summary), unconfirmed, "a tool or nested message isn't the ordinary reply");
+            guard.assistantMessage(promptsBlock.split("\n").slice(0, -1).join("\n"));
+            assert.equal(finish("Done."), unconfirmed, "one missing question");
+            guard.userMessage({ content: "Show me what you can do." });
+            guard.toolResult(JSON.stringify(result.guided), toolName);
+            guard.assistantMessage(additionalContext.slice(additionalContext.indexOf(capabilitiesBlock)));
+            assert.equal(finish("See above."), "4 Work IQ prompts are ready to try.");
+            assert.equal(finish(result.guided.closingSentence), "4 Work IQ prompts are ready to try.");
+            guard.userMessage({ content: "Try the first one." });
+            guard.assistantMessage("There were no calls.");
+            assert.equal(finish("There were no calls."), "There were no calls.");
+        }
+        const fallback = createCompletionGuard().postToolUse({ toolName, toolResult: {
+            textResultForLlm: JSON.stringify({ responseType: "value", promptsBlock }) } });
+        assert.doesNotMatch(fallback.additionalContext, /capabilitiesBlock/);
+        assert.ok(fallback.additionalContext.endsWith(promptsBlock));
+    }
 });
 test("a request read carries what it's about into the read before it, with nothing kept between reads", async () => {
     const { askedAbout } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");

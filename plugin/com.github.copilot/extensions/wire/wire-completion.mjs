@@ -43,9 +43,12 @@ export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply:
     + "with one sentence that says nothing the reply doesn't.";
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
-// Prompts to try ("What can you do?"): they are the answer, and a reply that leaves them out leaves only their count in the closing summary.
-export const PROMPTS_REPLY = "Reply now with the result's `capabilitiesBlock` as written (what you can do), then its `promptsBlock` as written, last: the prompts are the answer, and the closing summary can't show them. "
+// Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
+export const PROMPTS_REPLY = "Post one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. Include every suggested question once, with no recap or claim about how it was chosen. "
     + "Send it with no tool call in that response. In autopilot, task_complete comes on the next turn, with no other message.";
+const promptsReply = ({ capabilitiesBlock, promptsBlock }) => capabilitiesBlock
+    ? `${PROMPTS_REPLY}\n\n${capabilitiesBlock}\n\n${promptsBlock}`
+    : `Reply once with what you can do, then these questions as written, last. No tool call, recap or claim about how the questions were chosen.\n\n${promptsBlock}`;
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
     + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
@@ -204,6 +207,7 @@ export function createCompletionGuard() {
     let relayed = null;
     // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
     let closing = null, proof = null, requirePosted = false, selectedFailure = null, handedRate = null, windowProof = null;
+    let suggestions = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
     let evalOffer = null, afterEvalOffer = false;
@@ -292,7 +296,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = requirePosted = false; pending = closing = proof = selectedFailure = handedRate = windowProof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = requirePosted = false; pending = closing = proof = suggestions = selectedFailure = handedRate = windowProof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -383,6 +387,7 @@ export function createCompletionGuard() {
             if (toolName === "wire_find_failures") selectedFailure = null;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
+                suggestions = null;
                 handedRate = windowProof = null;
                 if (toolName !== "wire_find_failures") proof = null;
             }
@@ -391,6 +396,11 @@ export function createCompletionGuard() {
             if (closed) closing = closed[1].trim();
             try {
                 const result = JSON.parse(text);
+                if (toolName === "wire_suggest_prompts" && result.promptsBlock && Array.isArray(result.prompts) && result.prompts.length) {
+                    suggestions = result;
+                    closing = null;
+                    return;
+                }
                 if (toolName === "wire_eval_patterns" && result.saveOffer) evalOffer = result.saveOffer;
                 if (toolName === "wire_save_eval_cases") evalOffer = null;
                 if (toolName === "wire_find_failures" && result.totals?.failed === 1 && result.failures?.length === 1) {
@@ -426,7 +436,6 @@ export function createCompletionGuard() {
                         : toolName === "wire_search" && result.found ? [result.found]
                         : settingsProof ? [settings, sdk]
                         : identifiers ? [result.requestContext && result.opening, result.idLines].filter(Boolean)
-                        : toolName === "wire_suggest_prompts" && result.promptsBlock ? [result.promptsBlock]
                         : toolName === "wire_update" && result.updated === false && result.to && result.answer && !result.answer.includes("\n") ? [result.answer]
                         : toolName === "wire_query" && result.askedLine && result.reading?.interpretation && closing.endsWith(result.askedLine)
                             ? [result.askedLine, result.reading.interpretation]
@@ -452,7 +461,7 @@ export function createCompletionGuard() {
                         + " Never post filter keys or unrequested identifiers.";
                 else if (toolName === "wire_query" && sent?.linkReply)
                     pending = "Reply now with `linkReply` intact, including the clickable Markdown link. Do not open a panel or announce an opening. Include any unreadChats and updateNote. End the message without a tool call; a closing summary cannot deliver the link.";
-                else if (sent?.promptsBlock) pending = PROMPTS_REPLY;
+                else if (toolName === "wire_suggest_prompts" && sent?.promptsBlock) pending = promptsReply(sent);
                 else if (toolName === "wire_update" && sent?.reply && sent.answer && !sent.question) pending = sent.reply;
                 else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
@@ -484,6 +493,8 @@ export function createCompletionGuard() {
             }
             if (toolName === "open_canvas" && pending === SETUP_TURN) return { additionalContext: SETUP_TURN };
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) {
+                // The helper may have summarized the menu. The outer chat still needs the original questions.
+                if (suggestions) return { additionalContext: promptsReply(suggestions) };
                 const answer = handedText || String(toolResult?.textResultForLlm ?? "").trim();
                 const rate = failureHeadline(answer);
                 // A nested message alone has no agent provenance. Require the tool's own fact or the WIRE task's return.
@@ -517,7 +528,13 @@ export function createCompletionGuard() {
             if (toolName === "task_complete" && selected && afterEvalOffer && hollow(toolArgs?.summary)
                 && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
-            if (toolName !== "task_complete" || !wireTurn || !replies.trim()) return undefined;
+            if (toolName !== "task_complete" || !wireTurn) return undefined;
+            if (suggestions && !agentId) {
+                // The model can propose a count even when only the helper showed the questions.
+                const posted = suggestions.prompts.every(prompt => replies.includes(prompt));
+                return { modifiedArgs: { ...toolArgs, summary: posted ? suggestions.closingSentence : "I can't confirm that all the suggested questions were shown." } };
+            }
+            if (!replies.trim()) return undefined;
             if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;
             const complete = proof?.every(line => replies.includes(line)
