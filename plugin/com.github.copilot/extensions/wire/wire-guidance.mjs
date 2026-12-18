@@ -87,7 +87,7 @@ export const notKeptNote = phrase => phrase && phrase !== "no message recorded" 
 // call's, and a kept entry message isn't denied by the call's own missing text.
 const ENTRY_CAP = 4;
 const entryMessage = diagnostic => diagnostic && ["recorded", "redacted"].includes(diagnostic.status) && typeof diagnostic.message === "string" ? diagnostic.message : null;
-function returnedEntries(call) {
+export function returnedEntries(call, single = false) {
     const entries = Array.isArray(call?.returnedEntries) ? call.returnedEntries.filter(Boolean) : [];
     if (!entries.length) return null;
     const one = entry => {
@@ -97,7 +97,12 @@ function returnedEntries(call) {
             message ? `"${message}"${diagnostic.status === "redacted" ? " (identifying details hidden; who hid them isn't recorded)" : ""}` : NOT_KEPT[diagnostic?.status]].filter(Boolean).join(", ");
     };
     const listed = entries.slice(0, ENTRY_CAP).map(one), more = entries.length - listed.length;
-    return { text: `It returned ${entries.length === 1 ? "1 entry, with its own status" : `${entries.length} entries, each with its own status`}, not the call's: ${listed.join("; ")}${more ? `; and ${more} more` : ""}.`,
+    // A separate entry line replaces the short status summary. Keep codes and statuses, but no more messages, past the cap.
+    const rest = single && more ? [...new Set(entries.slice(ENTRY_CAP).map(({ httpStatus, errorCode, diagnostic }) =>
+        one({ httpStatus, errorCode: errorCode ?? diagnostic?.code })))] : [];
+    const tail = more ? `; and ${more} more${rest.length ? ` (${rest.join("; ")})` : ""}` : "";
+    const text = `It returned ${entries.length === 1 ? "1 entry, with its own status" : `${entries.length} entries, each with its own status`}, not the call's: ${listed.join("; ")}${tail}`;
+    return { text: single && /[.!?]"$/.test(text) ? text : `${text}.`,
         messageKept: entries.some(entry => entryMessage(entry.diagnostic)) };
 }
 
@@ -2288,6 +2293,7 @@ export function closingOf(tool, out, input = {}) {
     const failedKind = call => `${call.failureTitle ? `${call.failureTitle}, ` : ""}${recordedOf(call) ? `recorded "${quoted(recordedOf(call))}"` : "no message recorded"}`;
     const whyFailed = (() => {
         if (!failedCalls.length) return null;
+        if (failedCalls.length === 1 && failedCalls[0].failureBasis === "returned-entry" && out.finding) return out.finding;
         const kinds = [...new Map(failedCalls.map(call => [failedKind(call), call])).values()];
         const names = [...new Set(failedCalls.map(call => call.tool).filter(Boolean))];
         return kinds.length === 1 && failedCalls.length > 1 ? `${names.join(" and ")} failed in this request: ${failedKind(kinds[0])}`
@@ -3070,10 +3076,14 @@ const RETRY = "Ask again in the original Copilot chat";
 const SUPPORT_DETAILS = "the available details (tool, operation, time and error)";
 const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 const CONTACT = `Contact support with ${SUPPORT_DETAILS}.`;
+const entryFinding = (failed, title) => `${failed}; ${title ? `"${title}" describes a returned entry` : "the returned entry shows an error"}, not a confirmed cause.`;
+// The card's access note recommends requesting permission to the target. An entry may refer to a different item.
+const entryLimit = item => item.kind === "access" && item.limit ? "The entry alone doesn't show whether the call needed different permissions." : item.limit;
 export function kindStep(item, retry = "Ask Copilot again", compact = false) {
     const details = compact ? "the tool, operation, time and error" : SUPPORT_DETAILS;
     if (directSupport(item)) return CONTACT;
     if (/contact support/i.test(item.recorded ?? "")) return `${retry}; if it fails again, contact support with ${details}.`;
+    if (item.failureBasis === "returned-entry") return "Check the affected entry in WIRE before asking again in the original Copilot chat.";
     switch (item.kind) {
         case "delivery": return `${retry}; if it keeps failing, reconnect Work IQ in Copilot.`;
         case "service": return `${retry}; if it fails again, report ${details}.`;
@@ -3171,10 +3181,16 @@ function failureAnswer(result, reading, suggestions, overview = false) {
             const showTotal = count > 1 && (times.length !== 1 || own.length !== count);
             const copilot = own.map(item => item.copilotFacts?.plain?.copilotFailure ?? null);
             // One call's entries are said beside it; a group's entries would mix calls, so they stay on each card.
-            const entries = own.length === 1 && count === 1 ? returnedEntries(own[0]) : null;
+            const single = result.failureFacts.failures.length === 1;
+            const entries = own.length === 1 && count === 1 ? returnedEntries(own[0], single) : null;
+            const separate = single && Boolean(entries);
             const callText = entries?.messageKept && noMessage ? noMessage.replace(/the error text/, "the call's own error text") : noMessage;
-            return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${showTotal ? ` (${count} calls)` : ""}`,
-                recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(callText, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
+            const head = entry.failureBasis === "returned-entry" && result.finding ? [result.finding, ...times.map(sentenceCase)].join(" ")
+                : `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${showTotal ? ` (${count} calls)` : ""}`;
+            const recorded = separate ? entry.message ?? call?.message ?? noMessage
+                : entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded;
+            return { head, failureBasis: entry.failureBasis, separate, recorded, mcpError: entry.mcpError ?? call?.mcpError, limit: entry.limit,
+                codes: entry.codes ?? (separate ? call?.codes : null) ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(callText, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
                 entries: entries?.text ?? null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
                 count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };
@@ -3195,7 +3211,9 @@ function failureAnswer(result, reading, suggestions, overview = false) {
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
     const lineOf = given => {
         const item = idsOnce(given);
-        const recorded = item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(item, item.recorded)}"${item.recorded}"` : `${codesBefore(item, "")}${item.recorded ?? "no message recorded"}`;
+        const source = item.separate ? { codes: item.codes, httpStatus: item.httpStatus } : item;
+        const mcp = item.separate && item.mcpError && !item.recorded?.includes(`MCP error ${item.mcpError}`) ? `MCP error ${item.mcpError}, ` : "";
+        const recorded = mcp + (item.recorded && !NO_TEXT.has(item.recorded) ? `${codesBefore(source, item.recorded)}"${item.recorded}"` : `${codesBefore(source, "")}${item.recorded ?? "no message recorded"}`);
         if (compact) {
             const missing = unrecordedOf(item);
             return "- " + [`**${item.head}**`, item.share?.replace(/ of failures$/, ""), item.kindTitle, item.copilotFailure,
@@ -3205,9 +3223,10 @@ function failureAnswer(result, reading, suggestions, overview = false) {
         }
         // What failed, its status and recorded reason (with each returned entry's own status) and its link lead; the step, the request with its two times side by side (asked,
         // then started and ended) and the group's share follow on their own lines.
-        const context = [item.meaning && `WIRE's note: ${item.meaning}`, item.inRequest, item.history && `WIRE's history: ${item.history}`].filter(Boolean).join(" · ");
+        const note = item.separate && NO_TEXT.has(item.recorded) ? item.limit : item.meaning;
+        const context = [note && `WIRE's note: ${note}`, item.inRequest, item.history && `WIRE's history: ${item.history}`].filter(Boolean).join(" · ");
         const asked = [item.request && `Request: ${item.request}`, item.timing, item.modelSplit && `Each failure and its model: ${item.modelSplit}`].filter(Boolean);
-        return [`- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.copilotFailure ? ` · ${item.copilotFailure}` : ""} · Recorded: ${recorded}`
+        return [`- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.copilotFailure ? ` · ${item.copilotFailure}` : ""} · ${item.separate ? "Call" : "Recorded"}: ${recorded}`
             + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.entries ? ` · ${item.entries}` : ""}${item.link ? ` [Open in WIRE](${item.link})` : ""}`,
         `  - What you can do: ${stepFor(item)}`,
         asked.length && `  - ${asked.join(" · ")}`,
@@ -3278,28 +3297,30 @@ function coverageAnswer(result) {
 
 function incidentAnswer(result, item, input = {}) {
     const operation = [item.tool, item.operation].filter(Boolean).join(" ");
-    const recorded = item.message ?? item.summary ?? item.noMessage ?? missingText(item.messageStatus);
-    const status = [item.kindTitle, item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
+    const recorded = item.message ?? (item.entries ? null : item.summary) ?? item.noMessage ?? missingText(item.messageStatus);
+    const fromEntry = item.failureBasis === "returned-entry";
+    const status = [!fromEntry && item.kindTitle, item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
         ...(item.codes ?? []).filter(code => code && code !== "failure" && !recorded.includes(code)).map(code => `code ${code}`)].filter(Boolean).join(", ");
-    const finding = `${operation} failed${status ? ` (${status})` : ""}.`;
+    const failed = `${operation} failed${status ? ` (${status})` : ""}`;
+    const finding = fromEntry ? entryFinding(failed, item.kindTitle) : `${failed}.`;
+    const limit = fromEntry ? entryLimit(item) : item.limit;
     const when = item.timing ?? item.when ?? `Time not recorded for ${chartRange(result)}`;
-    const entries = codesBefore({ returnedStatuses: item.returnedStatuses?.filter(code => code !== item.httpStatus) }, recorded);
+    const entries = item.entries ? "Call: " : codesBefore({ returnedStatuses: item.returnedStatuses?.filter(code => code !== item.httpStatus) }, recorded);
     const missing = unrecordedOf({ ...item, recorded });
     const reason = entries + (item.message ? `"${recorded}"` : recorded) + (missing ? ` (${missing})` : "");
     const later = result.afterFailedCalls;
     const action = directSupport({ recorded }) ? CONTACT
         : later?.completed ? "Check the result in the original Copilot chat before asking again."
-        : item.kind === "throttled" ? "Wait before asking again in the original Copilot chat." : kindStep({ ...item, recorded }, RETRY);
+        : !fromEntry && item.kind === "throttled" ? "Wait before asking again in the original Copilot chat." : kindStep({ ...item, recorded }, RETRY);
     const request = [item.request, item.evidenceUrl && `[Open in WIRE](${item.evidenceUrl})`].filter(Boolean).join(" · ");
-    const failed = `${operation} failed${status ? ` (${status})` : ""}`;
     // Asked whether it was tried again, that answer leads; the failure it follows comes next, with its reason.
     const lead = item.later ? [`**${item.later}**`, `This counts later calls to the same tool and operation in this chat, ${chartRange(result)}${later.readThrough ? ` and after it through ${label(later.readThrough)}` : ""}`
         + `${later.completed ? "; a completed repeat doesn't show it returned the requested item" : ""}.`].join(" ") : null;
     const answerBlock = [
         lead,
         lead ? `**What failed:** ${operation}${status ? ` (${status})` : ""}, ${when}, ${timeZoneName(result.period.timeZone)}: ${reason}` : `**${finding}** ${sentenceCase(when)}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,
-        item.kind === "delivery" && DELIVERY_LIMIT, item.inRequest, item.history, item.copilotFailure, result.copilotNotes,
-        `**Next step:** ${action}${item.limit ? ` ${item.limit}` : ""}`,
+        item.entries, item.kind === "delivery" && DELIVERY_LIMIT, item.inRequest, item.history, item.copilotFailure, result.copilotNotes,
+        `**Next step:** ${action}${limit ? ` ${limit}` : ""}`,
         supportIds({ ...item, recorded }).trim(),
         request && `**Request:** ${request}`,
         // Asked for the period's failures, a list of one keeps the period's rate, after the failure it explains.
@@ -3310,21 +3331,33 @@ function incidentAnswer(result, item, input = {}) {
         period: result.period, wireView: result.wireView, hidden: result.hidden, unreadChats: result.unreadChats };
 }
 
+// Only the one-call answer needs the card's returned entries, not a list, field lookup or report.
+export function singleFailureGroup(input, result) {
+    return input?.failureScope === "one" && result.totals?.failed === 1 && !result.pages && !result.lastSevenDays && !result.asked
+        && !input?.valueAsked && !input?.reportAsked && !input?.overviewAsked && !input?.unkeptAsked && !input?.details
+        && result.groups?.length === 1 && result.groups[0].evidenceUrl ? result.groups[0] : null;
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
     if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
-    // Asked about one failure (asked: ["one"], or worded so), with one failed call in scope, the answer is that call, unless a field, a report,
-    // an overview or details were asked for.
-    if (responseType === "value" && tool === "wire_find_failures" && input?.failureScope === "one" && result.totals?.failed === 1 && !result.pages && !result.lastSevenDays && !result.asked
-        && !input?.valueAsked && !input?.reportAsked && !input?.overviewAsked && !input?.unkeptAsked && !input?.details
-        && result.groups?.length === 1 && result.groups[0].evidenceUrl) {
-        const [group] = result.groups;
+    const group = responseType === "value" && tool === "wire_find_failures" && singleFailureGroup(input, result);
+    if (group) {
         // A failure list reaches the agent as parts to write from (a finished answer there gets summarized): this one's whole answer is its one part.
         const answer = incidentAnswer(result, { ...group, limit: group.limit ?? result.kinds?.[group.kind] }, input);
         return { ...answer, parts: [{ line: answer.answerBlock }], answer: "Required: post the one entry in `parts` as its `line`, written whole, as the whole answer." };
     }
     if (responseType === "value" && result.sourceCoverage) return coverageAnswer(result);
+    if (tool === "wire_get_interaction" && input?.failureAsked && result.failureFacts?.failures?.length === 1) {
+        const [entry] = result.failureFacts.failures;
+        const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
+        const call = failed.length === 1 && failed[0];
+        if (call?.failureBasis === "returned-entry" && call.toolCallId && entry.toolCallIds?.length === 1 && entry.toolCallIds[0] === call.toolCallId) {
+            const finding = entryFinding(`${[call.tool, call.operation].filter(Boolean).join(" ")} failed`, call.failureTitle);
+            result = { ...result, finding, failureFacts: { ...result.failureFacts, failures: [{ ...entry, failureBasis: call.failureBasis, limit: entryLimit(entry) }] } };
+        }
+    }
     const interval = responseType === "value" && tool === "wire_get_interaction" && input?.failureOffsetAsked && failureTiming(input, result);
     if (tool === "wire_compare" && result.a && result.b) result = namedComparison(result);
     if (interval || tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})

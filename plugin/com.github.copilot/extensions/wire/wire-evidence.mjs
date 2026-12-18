@@ -1,4 +1,4 @@
-import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, selectedFailureFor, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -712,6 +712,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}) {
         // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
         // Only a kind that says something: a failure WIRE couldn't classify ("Unrecognized error") is named by its recorded code or message instead.
         ...(row.outcome === "failure" && row.failureTitle && !["unknown", "not-recorded"].includes(row.failureKind) && { failureTitle: row.failureTitle }),
+        ...(row.failureBasis === "returned-entry" && { failureBasis: row.failureBasis }),
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
@@ -2131,7 +2132,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async findFailures(input = {}) {
             return widened(input, await this.findFailuresPeriod(input), next => this.findFailuresPeriod(next), { failures: true });
         },
-        async findFailuresPeriod({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = {}) {
+        async findFailuresPeriod(input = {}) {
+            const { days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = input;
             const context = timeContext();
             const instant = now();
             const period = periodFilters({ days, from, to }, { now: instant, timeZone: context.timeZone });
@@ -2270,6 +2272,20 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ...(wideCalls.length && { failedPhrase: `${Math.round(wideFailed.length / wideCalls.length * 1000) / 10}% (${wideFailed.length} of ${wideCalls.length} Work IQ tool calls) failed` }),
                         ...(wideFailed.length && { groups: wideGrouped.groups, ...(wideGrouped.otherGroups?.length && { otherGroups: wideGrouped.otherGroups }),
                         wireUrl: `${snapshot.origin}${views.analyze(wideFilters)}` }) };
+                }
+            }
+            const incident = singleFailureGroup(input, result);
+            if (incident && failed.length === 1) {
+                const [call] = failed;
+                if (call.failureBasis) incident.failureBasis = call.failureBasis;
+                const card = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
+                if (card && call.toolCallId) {
+                    const match = selectedFailureFor({ selectedFailureId: call.toolCallId }, call.interactionId, calls(snapshot, card));
+                    const entries = returnedEntries(match?.call, true);
+                    if (entries) {
+                        incident.entries = entries.text;
+                        if (call.failure?.mcpError) incident.mcpError = call.failure.mcpError;
+                    }
                 }
             }
             return result;

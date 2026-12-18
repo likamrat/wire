@@ -1232,6 +1232,81 @@ test("asked when a past period's failed calls were tried again, each one gives i
         assert.doesNotMatch((await ask(words, { days: 30, kind: "failed" })).ready, /Each failed call:|failed Dec 9/, `${words}: without the argument`);
 });
 
+test("a single failure keeps an entry's diagnosis and advice separate from the call's own evidence", async () => {
+    const { buildActivityAnalytics, buildRequestActivity } = await import("../../lib/activity-analytics.mjs");
+    const { buildFailureFacts } = await import("../../lib/failure-facts.mjs");
+    const bookmark = `interaction-bookmark-v2-${"a".repeat(32)}`;
+    const missing = "The folder or its linked drive could not be found.";
+    const read = async (statusCode, errorCode, message, diagnostic, extra = []) => {
+        const call = { tool: "workiq-fetch", toolCallId: "read", startedAt: "2026-12-11T15:35:00Z", requestedApiPath: "/me/messages", toolSucceeded: false,
+            failureEvidence: { version: 1, code: "failure", messageStatus: diagnostic ? "recorded" : "text-excluded", diagnostic },
+            apiResults: [{ index: 0, statusCode: 200 }, { index: 1, statusCode, errorCode, errorDiagnostic: { version: 1, status: "recorded", message } }, ...extra] };
+        const other = { tool: call.tool, toolCallId: "other", startedAt: "2026-12-11T15:34:00Z", requestedApiPath: "/me/events", toolSucceeded: true,
+            apiResults: [{ index: 0, statusCode: 429, errorCode: "OtherEntry" }] };
+        const card = { scenarioId: "s", sourceSessionId: "c", interactionBookmark: bookmark, toolCalls: [other, call] };
+        const rows = buildActivityAnalytics([card], { layer: "tool", filters: { scope: "all", includeMetadata: true } }).rows;
+        const snapshot = { revision: 1, scenarios: [{ ...card, failureFacts: buildFailureFacts([card]).get("s") }],
+            analytics: { calls: rows, totals: totals(2, 1) }, requestActivity: buildRequestActivity([card]) };
+        const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }),
+            fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
+        const answers = [];
+        const one = { ...later, failureScope: "one" };
+        const period = await toolResult("wire_find_failures", later, () => source.findFailures(later));
+        assert.equal(period.resultType, "success");
+        assert.ok(!period.textResultForLlm.includes(message), "a period summary doesn't include individual entry messages");
+        for (const tool of ["wire_find_failures", "wire_get_interaction"]) {
+            const lookup = tool === "wire_find_failures";
+            const args = lookup ? { ...later, asked: ["one"] } : { interactionId: "s", about: ["failure"] };
+            const input = calendarWeek(tool, askedAbout(tool, args), "Why did the call fail?", source);
+            const result = await toolResult(tool, input, () => lookup ? source.findFailures(input) : source.getInteraction(input));
+            assert.equal(result.resultType, "success");
+            const { parts, closingSentence } = resultData(result.textResultForLlm);
+            const line = parts[0].line;
+            assert.ok(line.includes(`[Open in WIRE](http://wire.invalid/request?record=${bookmark})`));
+            assert.doesNotMatch(result.textResultForLlm, /ask for access to the item itself/i);
+            assert.doesNotMatch(line, /OtherEntry|429|\/me\/events/);
+            assert.match(line, /entries, each with its own status, not the call's: HTTP 200; HTTP /);
+            assert.ok(line.includes(message));
+            assert.equal(line.split(`HTTP ${statusCode}`).length, 2);
+            assert.doesNotMatch(line.split("It returned")[0], /a returned entry with HTTP|Recorded a returned entry/);
+            if (!diagnostic) assert.equal(line.split("error text wasn't saved").length, 2);
+            const guard = createCompletionGuard();
+            guard.userMessage({ content: "Explain the failed call." });
+            guard.toolResult(JSON.stringify(result.guided), tool);
+            guard.assistantMessage(line);
+            const summary = diagnostic ? "Done." : "The whole call had the same error as the entry.";
+            assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary, closingSentence);
+            answers.push({ line, closingSentence });
+        }
+        snapshot.requestActivity["reported-api"] = [];
+        const unmatched = await toolResult("wire_find_failures", one, () => source.findFailures(one));
+        assert.equal(unmatched.resultType, "success");
+        const fallback = resultData(unmatched.textResultForLlm).parts[0].line;
+        assert.doesNotMatch(fallback, /It returned \d+ entries/);
+        assert.ok(fallback.includes(`HTTP ${statusCode}`));
+        assert.ok(!unmatched.textResultForLlm.includes(message));
+        return answers;
+    };
+    for (const [status, code, message, title] of [[404, "MissingTarget", missing, "Not found"], [401, "LoginNeeded", "Login required for this entry.", "Sign-in needed"],
+        [403, "AccessDenied", "A folder reference was denied.", "Access refused"]]) {
+        for (const { line, closingSentence } of await read(status, code, message)) {
+            assert.match(line, /workiq-fetch \/me\/messages.*returned entry.*not a confirmed cause/i);
+            assert.ok(line.includes(title) && line.includes(code) && line.includes(`HTTP ${status}`));
+            assert.match(line, /no call HTTP status.*original Copilot chat/s);
+            assert.doesNotMatch(line, /Sign in to Work IQ|reconnect Work IQ/i);
+            assert.match(closingSentence, /workiq-fetch \/me\/messages.*returned entry.*not a confirmed cause/i);
+        }
+    }
+    const own = { version: 1, status: "recorded", code: "SessionExpired", statusCode: 401, message: "Sign in again.", requestId: "ref-71" };
+    const extra = [{ index: 2, statusCode: 200 }, { index: 3, statusCode: 200 },
+        { index: 4, statusCode: 502, errorCode: "Gateway", errorDiagnostic: { version: 1, status: "recorded", message: "Outside the entry limit." } }];
+    for (const { line } of await read(404, "MissingTarget", missing, own, extra)) {
+        assert.ok(line.includes("HTTP 401") && line.includes("SessionExpired"));
+        assert.match(line, /Call: .*"Sign in again\.".*It returned 5 entries.*HTTP 404.*HTTP 502.*Gateway.*Sign in to Work IQ again.*ref-71/s);
+        assert.doesNotMatch(line, /not a confirmed cause|Outside the entry limit/);
+    }
+});
+
 test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {
     const message = "The file index is being refreshed. Wait until the refresh finishes.";
     const group = { tool: "workiq-fetch", operation: "/index", kind: "service", count: 1, httpStatus: 503, message,
