@@ -2890,6 +2890,8 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.match(SHARED_RULES, /later match need not be the next action.*order alone doesn't establish intent, retry, recovery, answer quality or cause/i, "from the shared rules page");
     assert.doesNotMatch(rules, /a later call or message is what came next/);
     assert.match(rules, /it may restate the reply's finding, never add a claim, figure, reason, step or advice of its own/);
+    assert.match(rules, /For a how-to, close on the location or action you already gave, never "Done\."/,
+        "a selected agent's tool-free reply has no WIRE tool result to guide its closing");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89, pending: 0 } } } });
@@ -5486,6 +5488,7 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     assert.deepEqual(guard.postToolUse({ toolName: "wire_suggest_prompts", toolResult: { textResultForLlm: JSON.stringify(mine) } }),
         { additionalContext: `${PROMPTS_REPLY}\n\n${mine.capabilitiesBlock}\n\n${mine.promptsBlock}` });
     assert.match(PROMPTS_REPLY, /`capabilitiesBlock` as written.*then its `promptsBlock` as written, last.*no tool call/);
+    assert.doesNotMatch(PROMPTS_REPLY, /task_complete/, "the immediate instruction asks for the reply alone, not the finish step");
     // What WIRE can and can't do comes with the result, from the WIRE agent's own list, so a chat answering without that agent shows the same.
     const agentText = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(mine.capabilitiesBlock, /^I answer questions about your recorded Work IQ activity in WIRE[^\n]*\n\n- \*\*Explain a failure:\*\*[\s\S]*\n- \*\*What I can't do:\*\* retry a Work IQ call/);
@@ -5528,7 +5531,7 @@ test("capability replies carry the menu and suggested questions together; only p
             assert.ok(additionalContext.endsWith(answer), "one copy-ready reply ending with all the questions");
             if (path === "delegated") guard.assistantMessage(answer, { agentId: "helper" });
             const unconfirmed = "I can't confirm that all the suggested questions were shown.";
-            assert.equal(finish(result.guided.closingSentence), unconfirmed, "no outer reply");
+            assert.equal(finish(result.guided.closingSentence), "I haven't shown the suggested questions yet.", "no outer reply");
             guard.assistantMessage(capabilitiesBlock);
             for (const summary of ["Done.", result.guided.closingSentence, "Four personalized examples are ready."])
                 assert.equal(finish(summary), unconfirmed, "a tool or nested message isn't the ordinary reply");

@@ -44,8 +44,8 @@ export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply:
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
-export const PROMPTS_REPLY = "Post one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. Include every suggested question once, with no recap or claim about how it was chosen. "
-    + "Send it with no tool call in that response. In autopilot, task_complete comes on the next turn, with no other message.";
+export const PROMPTS_REPLY = "Your next response is only the Markdown below, as one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. "
+    + "Include every question once, with no tool call, recap or claim about how it was chosen. End the response after the last question.";
 const promptsReply = ({ capabilitiesBlock, promptsBlock }) => capabilitiesBlock
     ? `${PROMPTS_REPLY}\n\n${capabilitiesBlock}\n\n${promptsBlock}`
     : `Reply once with what you can do, then these questions as written, last. No tool call, recap or claim about how the questions were chosen.\n\n${promptsBlock}`;
@@ -531,8 +531,10 @@ export function createCompletionGuard() {
             if (toolName !== "task_complete" || !wireTurn) return undefined;
             if (suggestions && !agentId) {
                 // The model can propose a count even when only the helper showed the questions.
-                const posted = suggestions.prompts.every(prompt => replies.includes(prompt));
-                return { modifiedArgs: { ...toolArgs, summary: posted ? suggestions.closingSentence : "I can't confirm that all the suggested questions were shown." } };
+                const summary = !replies.trim() ? "I haven't shown the suggested questions yet."
+                    : suggestions.prompts.every(prompt => replies.includes(prompt)) ? suggestions.closingSentence
+                    : "I can't confirm that all the suggested questions were shown.";
+                return { modifiedArgs: { ...toolArgs, summary } };
             }
             if (!replies.trim()) return undefined;
             if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
