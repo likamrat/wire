@@ -1163,6 +1163,10 @@ npm run test:files -- tests/search/search-text.test.mjs
   a SHA-512 integrity hash, every install script is reviewed in `package.json`
   `allowScripts`, and no project `.npmrc` chooses a registry. Runtime
   validators and focused tests cover input contracts.
+- `check` also checks skill and agent wording, [word limits](../.github/skills/wire-skill-writing/scripts/instruction-limits.mjs)
+  and copies of 24 consecutive words across files, even after rewrapping.
+  It counts whitespace-separated words including frontmatter, with separate
+  limits for each entry and each skill's references. Assets don't count.
 - `test:files` runs only the test files you name, from the repository root.
   It refuses an empty list, a glob, a directory, a missing path or a path
   outside the repository, so a focused run can't discover other tests. Pass
@@ -1171,6 +1175,17 @@ npm run test:files -- tests/search/search-text.test.mjs
 - Use `npm test` for the default suite when a change needs broader coverage.
 - In your pull request, describe the scenario you checked and any failures or
   skips.
+
+Before integration, run the [instruction checker](../.github/skills/wire-skill-writing/scripts/check-instructions.mjs)
+**from the candidate root**, using a separate trusted copy of the accepted
+tree. Set `$guard` to that copy's checker path. Save `node $guard --changes`
+as a private JSON array. Keep each `path` and `change` intact. Add `owner`,
+`replaced` (quote removed text, or prefix added text with `+` for a pure
+addition), `winner` (what should happen, even if unchanged) and `counterexample`
+to each row, including plugin code and hooks. Run `node $guard --review <file>`
+even for `[]`. Stop on failure or a missing trusted copy. Checker changes need
+separate approval. The [independent review](../.github/skills/wire-skill-writing/SKILL.md)
+checks meaning.
 
 ### Focused qualification checks
 

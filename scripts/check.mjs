@@ -1,8 +1,9 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { checkInstructions } from "../.github/skills/wire-skill-writing/scripts/check-instructions.mjs";
 
-const problems = [];
+const problems = checkInstructions(process.cwd());
 
 async function check(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -46,4 +47,4 @@ if (problems.length) {
     for (const problem of problems) console.error(problem);
     process.exit(1);
 }
-console.log("JavaScript syntax and install-source checks passed.");
+console.log("JavaScript syntax, install-source and instruction checks passed.");
