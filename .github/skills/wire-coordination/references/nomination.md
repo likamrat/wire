@@ -1,17 +1,16 @@
 # Nominate a test build for plugin evaluation
 
-Development prepares one frozen host and plugin pair and one reviewed list
-for the [round decision](eval-rounds.md#agree-on-one-round). Keep intake
-closed until installation, review, required quick checks and inputs are
-verified. This is a test build for plugin evaluation, not release approval.
+Keep intake closed until the installed pair, reviewed list, quick test and
+inputs are verified. Nomination proposes a [round](eval-rounds.md#agree-on-one-round);
+it authorizes neither evaluation nor release.
 
 ## Review the whole inventory
 
 One review owner accounts for every question on each combined build.
-Start alongside the build and installation where safe. Name the user goal,
-what should change and the decision the evidence will inform. Reuse review
-only where the behavior, dependencies and criteria still match. Revisit
-affected cases and broaden the check if the impact is unclear.
+Review alongside installation where safe. Start with the user goal and
+decision the evidence will inform. Reuse review only where behavior,
+dependencies and criteria match. Revisit affected cases and broaden the
+check if impact is unclear.
 
 Check natural wording, capability, risk, required evidence, starting state,
 agent choice, permissions and whether the answer can be graded fairly.
@@ -47,37 +46,25 @@ an installed answer and what the setup cannot show. State the cost and
 limits of narrowing or reordering. Recheck previous exclusions. Resolve
 omissions and duplicates. Selection changes neither scope nor permissions.
 
-## Seal and prove both halves
+## Check custody before switching
 
-Verify the user's installation decision, its scope (one build or later
-builds of the same version too), cutoff and holds. Check the matching evals
-handoff. If authority or handback is unclear, or evals retains control
-including during grading, prepare locally only. Do not overwrite its nomination.
-Resume a matching cutoff at its first missing proof. Reconcile uncertain
-pushes or installs before retrying.
+Verify the user's installation decision (one build or later builds of the
+same version too), cutoff and holds against the matching evals handoff.
+While evals has control, including grading, or authority or handback is
+unclear, prepare locally only. Preserve the claimed nomination. Resume a
+matching cutoff at its first missing proof.
 
-1. Follow [build delivery](../../wire-end-to-end-delivery/references/build-delivery.md).
-   Account for included and omitted outcomes. Resolve findings affecting the
-   build before sealing. Include content needed for safe installation or
-   tested behavior even in intermediate builds. Follow the
-   [release guidance](../../wire-end-to-end-delivery/SKILL.md#2-follow-the-affected-path):
-   finish all shipping documentation before sealing the candidate for final
-   evaluation. Later edits need a different candidate.
-2. Build stamps both halves with the next unused test number. Record source,
-   stamped revision and exact differences. Preflight the sealed artifact in
-   a disposable home: check metadata, descriptions under 1,024 characters
-   and every skill and agent by name. Confirm safe recovery, close prior
-   intake and recheck custody before switching. Build verifies the authorized
-   test-channel push and retains repository, full branch, commit and owner
-   for cleanup. Use the channel installer. Never patch a sealed candidate.
-3. Match the active host, original store and loaded assets to that revision.
-   Verify the sole enabled WIRE plugin, version, contents and discovery of every
-   skill and agent. Resolve unexplained differences. Only the development
-   coordinator creates the fresh installation chat with WIRE selected.
-   Verify one ordinary reply and reopen the saved proof before archiving.
-   Never grade or repeat that chat.
-4. Complete the [quick test](quick-test.md), including fresh questions before
-   each nomination. Any known quick-test gap blocks nomination.
+Confirm the [quick-test baseline](quick-test.md#compare-and-decide),
+close prior intake and recheck custody immediately before switching.
+
+## Check the installed pair
+
+Require [Build's proof](../../wire-end-to-end-delivery/references/build-delivery.md#install-a-test-build)
+of the sealed revisions, channel, running host, original store, loaded
+assets, plugin contents and discovery. Only the development coordinator
+creates one fresh installation chat with WIRE selected. Confirm an ordinary
+reply and reopen the saved proof before archiving. Never grade or repeat
+that chat. Apply the [quick-test decision](quick-test.md#compare-and-decide).
 
 ## Hand off once
 
@@ -105,6 +92,6 @@ does not contact or direct evals. Freeze both installations at nomination.
 Preserve the nomination and actual custody across handoffs. Once claimed,
 the pair stays frozen until confirmed handback, even if collection has ended.
 Reconcile the matching report once without replying. Close consumed intake
-and check the user's cutoff before any repair. A final
-round or pause after grading stops further work on either verdict. No
-automatic rebuild, round or release.
+and check the user's cutoff before any repair. A final round or pause after
+grading stops further work on either verdict. No automatic rebuild, round
+or release.
