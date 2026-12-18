@@ -5,15 +5,13 @@ description: WIRE Trends. Use when the user asks how Work IQ activity, failures,
 
 # WIRE Trends
 
-**No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+Work silently. Post the full answer once without tool calls. In autopilot, call `task_complete` alone next turn with one posted finding.
 
-Change over days or weeks, as WIRE's Trends page measures it. One `wire_trends` call answers most questions.
+Include requested topics in `asked` on the first `wire_trends` call.
 
-Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
+Load `wire-visualize` in the same step as this skill, before the first WIRE call.
 
 Use `wire_trends` for change over time. Don't rebuild a trend by splitting a period into halves with `wire_compare_periods`; that's a different question, so use it only when the user names two periods.
-
-**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. Write it from the WIRE result: its `parts`, facts and phrases as `answer` or `present` lists them, with every link, time and recorded text exactly as given, and any ready block it hands you (`chartBlock`, `shareBlock`, `answerBlock`) pasted as written, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; "most" only past half). Use the result's ready closing sentence (`closingSentence`) when it has one, only in the summary. It's the takeaway Copilot's finish reminder allows, not a recap, and repeats only what the reply says (never a new fact or figure): never empty, "Done.", a sign-off ("All set.", "Link provided.") or a pointer to the reply ("shown above"), never the answer re-listed. When the reply asks the user something, the summary states where things stand ("Waiting for your yes …"), never the question again. The summary is exactly that one sentence, with nothing after it: never the answer, a block or any part of the reply. Check every figure and time before you write and state only the checked value: never your working or a correction of it ("… ? No, …") in the answer. Send the user no message before your first WIRE call or between calls (no "I'll search…" or "I'm checking…", no step of fetching or reading such as "Need page 2", "Reading more" or "Let me fetch the rest" (a result in parts is fetched silently), and no working note such as how you read a date: resolve "last month" or "this week" to dates silently; the reading line inside the answer says it). Text you write in a response that calls a tool reaches the user as a message of its own, so that response has no text at all: never a scoping line such as "Last month = <month>." or "Period: <dates>."; the period goes only into the answer's reading line. Your first visible message is the answer, the separate message before `task_complete`. The one exception is the line of why before reading prompt text or changing a draft, which Copilot asks permission for. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
 
 ## Map the question to measures
 
@@ -56,13 +54,13 @@ Leave `bucket` out unless the user names one: WIRE picks it from the period's le
 
 ## Period
 
-- Default: the last 30 days. "This week" is the last 7 days, including today.
+- Use explicit dates first, then a referenced view or retained scope. Otherwise default to 30 days. For a vague recent period, start at 7 days. Give the actual dates alongside the alternative reading, the previous calendar week. Only WIRE may widen an eligible sparse default to 30 days when it adds matches.
 - Today is incomplete (`complete: false`). Say so and don't compare a partial day with full ones.
 - An empty period is a valid answer. If the user expected activity, `wire-collection` explains whether WIRE has it.
 
-## Show it: always a chart
+## Show the trend
 
-Every answer from this skill includes a chart; only a single number or a single category (a chart would be one bar) goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Use each bucket's `label` unchanged, oldest on the left, so partial weeks and today stay marked. The matching Trends view for each measure is in `wireViews`; link the one that answers the question after the chart. Trends views carry the measure and the dates, not your filters, so when you applied filters, name them beside the link; with none, say nothing about filters.
+Follow `wire-visualize` for measured results. Link the matching measure in `wireViews` after the chart. Trends links carry dates and measure but not filters, so name any applied filters beside the link.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
@@ -70,4 +68,8 @@ Every answer from this skill includes a chart; only a single number or a single 
 
 A cost, price or dollar question: `usage` with no `usageBy`. The ready answer opens with a plain line that WIRE has no prices, then the period's tokens; post it as written, with no "No" or line of your own before it. A prompt you offer next asks for token totals, never a cost for another period.
 
-Call a trend better or worse only when the result's `present` gives that comparison (first half of the period against the second), never from the daily counts by eye. For "lately" or "recently", the reading line names the period read (the last 7 days, or 30 when 7 hold too little) and the other reading (the previous calendar week), and the answer gives that verdict in plain words: better, worse, or too little to tell.
+Report only WIRE's verdict, never one inferred from daily counts. Comparing problem rates needs at least 10 eligible interactions in each half, not a call threshold. Otherwise say there are too few to judge.
+
+If discovery finds no WIRE tools, delegate silently to `wire:wire` if possible. Otherwise reply only as quoted. Don't infer a trend from memory.
+
+> WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions.

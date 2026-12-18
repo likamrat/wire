@@ -1,7 +1,45 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { AGENT_COMMANDS, createCopilotAgent } from "../../lib/copilot-agent.mjs";
+import { listReferences, readReference } from "../../plugin/com.github.copilot/extensions/wire/wire-reference.mjs";
+import { capabilitiesFrom } from "../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs";
+
+test("the parsed WIRE menu and every named route survive loading without the skill tool", async () => {
+    const agent = await readFile(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    const menu = capabilitiesFrom(agent);
+    assert.ok(menu);
+    assert.equal(menu.match(/^- \*\*/gm)?.length, 10);
+    const references = await listReferences();
+    const names = [...references].filter(([, url]) => url.pathname.endsWith("/SKILL.md")).map(([name]) => name);
+    assert.equal(names.length, 11);
+    const routes = new Set([...agent.matchAll(/`(wire-[a-z-]+)`/g)].map(match => match[1]));
+    assert.deepEqual(routes, new Set(names));
+
+    // Discovery can fail before the extension delivers the shared rules.
+    const opening = agent.match(/^Work silently\..+$/m)?.[0];
+    const setup = agent.match(/^> WIRE's tools aren't loaded.+$/m)?.[0];
+    assert.ok(opening && setup);
+    for (const name of names) {
+        const { text } = await readReference({ name });
+        assert.equal(text.match(/^Work silently\..+$/m)?.[0], opening, `${name} first reply`);
+        assert.equal(text.trimEnd().split("\n").at(-1), setup, `${name} offline instructions`);
+        assert.match(text, /If discovery finds no WIRE tools, delegate silently to `wire:wire` if possible\. Otherwise reply only as quoted\./, name);
+    }
+});
+
+test("one call against its peers has the diagnostic tool's single owner, not two-sided defaults", async () => {
+    const extension = JSON.parse(await readFile(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
+    const peer = extension.tools.find(tool => tool.name === "wire_compare_call");
+    const owner = /First load the (wire-[a-z-]+) skill/.exec(peer.description)?.[1];
+    assert.equal(owner, "wire-diagnostic");
+    const { text } = await readReference({ name: owner });
+    assert.match(text, /`wire_compare_call`.*all recorded activity unless/);
+    const compare = (await readReference({ name: "wire-compare" })).text;
+    assert.ok(compare.split("30 days")[0].includes(`\`${owner}\``));
+    assert.ok(!compare.includes(peer.name));
+});
 
 const HOME = "C:\\Users\\invented";
 const copilotHome = path.join(HOME, ".copilot");

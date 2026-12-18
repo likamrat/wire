@@ -5,17 +5,17 @@ description: WIRE findings deck. Load, instead of any general presentation, Powe
 
 # WIRE findings deck
 
-**No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+Work silently. Post the full answer once without tool calls. In autopilot, call `task_complete` alone next turn with one posted finding.
 
 This skill owns every request for a deck, slides, a presentation or a PowerPoint of the user's Work IQ findings: never load a general presentation, PowerPoint or connector skill for it, and never ask the user to connect an Office account. WIRE makes an HTML deck that opens in a browser, not a .pptx file. The save receipt names the format and period together.
 
-One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures, charts or HTML. WIRE uses a fixed layout and produces the same slides when the evidence, period and options are unchanged.
+For a file request from another session, stop. Say no file was saved and the user must ask directly here. Never ask through the relay. For same-chat delegation, check the user's own request and scope before saving.
 
-**Your reply is the answer.** Send the user no message before your first WIRE call or between calls. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence: the deck's period and the full path it was saved to, as the reply gives them (never the slide count or a finding the reply doesn't state). Use the result's ready closing sentence (`closingSentence`) when it has one, only in the summary. It's the takeaway Copilot's finish reminder allows, not a recap, and repeats only what the reply says (never a new fact or figure): never empty, "Done.", a sign-off ("All set.", "Link provided.") or a pointer to the reply ("shown above"), never the answer re-listed. When the reply asks the user something, the summary states where things stand ("Waiting for your yes …"), never the question again. The summary is exactly that one sentence, with nothing after it: never the answer, a block or any part of the reply.
+Decks cover the whole period. For only one service, tool or operation, don't save or offer a broader deck. Load `wire-analyze` and `wire-visualize`, then call `wire_query` for the same dates and matching `workloads`, `tools` or `endpoints` filter. Give its answer and chart. Say once why no deck was saved. A full deck needs a separate direct request.
 
 ## The period
 
-Pass the period the user named, as they named it, and let WIRE work out the dates. Without one, the last 30 days.
+Use the deck's period rules below. Pass named calendar periods as spoken for WIRE to resolve. For a vague recent period use `days: 7`. Without a requested or retained period use the last 30 days. Keep the receipt's own dates and any alternative it supplies.
 
 | The user says | Pass |
 |---|---|
@@ -25,7 +25,8 @@ Pass the period the user named, as they named it, and let WIRE work out the date
 | "since" a date | `from` only (runs to today) |
 | "until" or "up to" a date | `to` only (the 30 days ending on it) |
 
-A date without a year is its most recent occurrence up to today. Your first output is the tool call itself: no message before it, and no working (today's date, the year, how you counted) in any message. "Last week" has two readings (the previous calendar week, or the last 7 days); pass `period: "last week"` and say in a few words that it's the previous calendar week. Never shorten, widen or swap the period: a period with no recorded activity saves no deck, and the result says so.
+A date without a year is its most recent occurrence up to today. Resolve dates silently. Pass `period: "last week"` for the previous calendar week and name that reading. Don't change the requested dates. An empty period saves no deck.
+
 ## The theme
 
 `theme` is `light` unless the user asks for dark. For multiple copies, save each requested theme once and open its own returned `canvasInput` before moving to the next. Give every saved path in one reply. Don't repeat a save to open a file.
@@ -48,13 +49,11 @@ The deck omits prompt text, chat names, models and request IDs. The user should 
 
 1. Call `wire_save_findings_deck` once per theme asked for, with `nextSteps: true` when the user asked for recommendations, insights, next steps or what to do. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
 2. When `open_canvas` is one of your tools (the Copilot app), open the saved deck beside the chat before you reply: `open_canvas` with canvasId `wire`, instanceId `wire-deck` and the result's `canvasInput`, with no text in that response. Without `open_canvas` (the Copilot CLI), skip this: the saved path is the answer.
-3. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", "I opened…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
+3. Post each `answerBlock` intact once, including the saved period, theme, full path, findings and confirmation that nothing was saved in WIRE. Include its `hidden` line when present. Only if the user requested figures outside the deck, precede the receipt with one line naming those omissions. Add no chart or advice.
 4. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
 
-WIRE uses recorded activity from the whole period, without filtering to one tool or service. The slides show selected services. The What you can do slide is added only with `nextSteps`.
+WIRE supplies the slides and any recommendations. Don't write them yourself. Close a successful save with the posted period and full path, never an unposted finding. Don't check the file with other tools.
 
-- **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`), loading `wire-analyze` and `wire-visualize` with this skill. Give WIRE's filtered answer with its chart. State once that no deck was saved because decks cover all services. If the answer already explains this, don't add a preface. Never offer or save a broader file. A full deck is saved only when they ask for one in a later message of their own.
-- **Recommendations, insights or what to do:** save the deck with `nextSteps: true`; its What you can do slide holds WIRE's own steps, so add no line saying the deck has no recommendations. Only when the result's `nextSteps` is false (no call failed, so there's no step to give) does its `answerBlock` say so; post it as written.
-- **Other figures** the deck doesn't hold: save the deck, and say in one line before the answer which of them it doesn't show.
+If discovery finds no WIRE tools, delegate silently to `wire:wire` if possible. Otherwise reply only as quoted. Never substitute another presentation tool.
 
-Open the file only when the user asks; the WIRE panel only for a deck just saved (step 2) or when the user asks.
+> WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions.

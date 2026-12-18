@@ -26,8 +26,12 @@ const evidence = createWireEvidence({
     fetchImpl: async (url, { body }) => {
         if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
         if (url.endsWith("/api/session/release")) return Response.json({});
-        if (url.endsWith("/api/trends")) return Response.json({ totals: { calls: 5, interactions: 5 },
-            days: [{ date: "2026-12-11", values: { "prompt-size": [{ count: 5, characters: { median: 30 } }] } }, { date: later.to, complete: false }] });
+        if (url.endsWith("/api/trends")) {
+            const { from, filters } = JSON.parse(body);
+            const count = filters.tool === "list" || (filters.tool === "read" && from === later.from) ? 3 : 5;
+            return Response.json({ totals: { calls: count, interactions: count },
+                days: [{ date: "2026-12-11", values: { "prompt-size": [{ count, characters: { median: 30 } }] } }, { date: later.to, complete: false }] });
+        }
         const { periods, filters } = JSON.parse(body);
         if (periods) {
             const annual = periods.baseline.from === "2025-01-01";
@@ -38,6 +42,7 @@ const evidence = createWireEvidence({
         }
         assert.ok(url.endsWith("/api/snapshot"));
         const author = filters.promptAuthors?.[0], first = filters.from === baseline.from;
+        if (filters.from === "2026-12-14") return Response.json({ revision: 1, scenarios: [], analytics: { calls: [], totals: totals(0, 0) } });
         if (!author && ["2026-09-17", "2026-11-16"].includes(filters.from)) return Response.json({ revision: 1, scenarios, analytics: { calls, totals: totals(5, 2) } });
         return Response.json({ revision: 1, scenarios: [], analytics: {
             totals: author ? author === "user" ? totals(7, 6) : totals(1, 1) : first ? totals(8, 7) : totals(3, 2),
@@ -71,6 +76,7 @@ test("the comparison and the tool change use the same two weeks, including the u
     assert.match(change.answer, /^Only one tool was comparable.*workiq-fetch.*down 50 percentage points.*100% \(1 of 1\).*50% \(1 of 2\)/);
     assert.match(change.chart_spec.title, /workiq-fetch.*100% \(1 of 1\).*50% \(1 of 2\)/);
     assert.match(change.chart_spec.subtitle, /Dec 2 to Dec 8.*1 call.*Dec 9 to Dec 15 \(so far\).*2 calls/);
+    assert.doesNotMatch(change.chart_spec.subtitle, /too few|limited sample/i);
     assert.equal(change.semantic_types.n, "Percentage");
     assert.deepEqual(change.data.values, [{ k: "Dec 2 to Dec 8", n: 100 }, { k: "Dec 9 to Dec 15 (so far)", n: 50 }]);
     const movement = await toolResult("wire_compare", focus, () => evidence.compareScopes(focus));
@@ -86,6 +92,111 @@ test("the comparison and the tool change use the same two weeks, including the u
         assert.equal(small.answer.split(`${gap} percentage points higher`).length, 2);
         assert.match(small.answer, /Call volume rose/);
         assert.doesNotMatch(small.answer, /succeeded more often|more reliable/);
+    }
+});
+
+test("each comparison gives one sample limit, keeping measured rates separate from a verdict", async () => {
+    const side = (dates, calls, label) => ({ label, ...dates, period: { ...dates, timeZone },
+        totals: calls == null ? null : { calls, succeeded: Math.max(0, calls - 2), failed: Math.min(1, calls), unknown: calls > 1 ? 1 : 0 } });
+    for (const tool of ["wire_compare", "wire_compare_periods"]) for (const calls of [null, 0, 4, 5, 19, 20]) {
+        const a = side(baseline, calls, "Desk"), b = side(later, 20, "Shell");
+        const input = calendarWeek(tool, {}, "Compare failure rates.");
+        const { textResultForLlm: text } = await toolResult(tool, input, () => tool === "wire_compare" ? { a, b } : { timeZone, baseline: a, later: b });
+        const ready = text.split(DATA_MARK)[0];
+        assert.equal(ready.match(/Too little data to judge|limited sample/gi)?.length ?? 0, calls === 20 ? 0 : 1, ready);
+        assert.doesNotMatch(ready, /0 of 0|NaN|more reliable|less reliable/);
+        if (!calls || calls < 5) assert.match(ready, /Too little data to judge/);
+        if (calls == null) assert.doesNotMatch(ready, /```chart|no Work IQ tool calls/);
+        if (!calls) continue;
+        const chart = JSON.parse(ready.split("```chart\n")[1].split("\n```")[0]);
+        assert.match(chart.chart_spec.title, /fail/i);
+        assert.equal(chart.semantic_types.n, "Percentage");
+        assert.deepEqual(chart.data.values.map(row => row.n), [Math.round(1000 / calls) / 10, 5]);
+        if (calls >= 5 && calls < 20) assert.match(ready, /limited sample/i);
+    }
+    const empty = await toolResult("wire_compare_periods", {}, () => ({ timeZone, baseline: side(baseline, 0), later: side(later, 0) }));
+    assert.doesNotMatch(empty.textResultForLlm.split(DATA_MARK)[0], /0 of 0|```chart|percentage points/);
+    assert.equal(empty.guided.chartRequired, undefined);
+});
+
+test("problem trends require ten eligible interactions per half, not twenty calls", async () => {
+    for (const eligible of [9, 10]) {
+        const daily = [later.from, later.to].map((date, i) => ({ date, values: [{ count: i + 1, eligible: i ? 10 : eligible }] }));
+        const { textResultForLlm } = await toolResult("wire_trends", { measures: ["problems"] }, () => ({
+            period: { ...later, timeZone }, totals: { calls: 60 }, measures: { problems: { overall: [], daily } },
+        }));
+        const ready = textResultForLlm.split(DATA_MARK)[0];
+        assert.match(ready, eligible === 9 ? /Too few interactions to judge a change/ : /10 percentage points higher/);
+        assert.doesNotMatch(ready, /limited sample|Too little data to judge/i);
+    }
+});
+
+test("only a sparse default week with more matches widens; rankings, pairs and trends label their actual windows", async () => {
+    const query = async (args, words) => {
+        const input = calendarWeek("wire_query", { groupBy: "tool", ...args }, words, evidence);
+        return toolResult("wire_query", input, () => evidence.query(input));
+    };
+    const quiet = await query({}, "Rank tools by usage.");
+    assert.equal(quiet.guided.widened.period.from, later.from);
+    assert.match(quiet.textResultForLlm.split(DATA_MARK)[0], /Nov 16 to Dec 15.*last 7 days.*last 30 days/);
+    for (const [args, words] of [[{ days: 7 }, "Rank tools for the last 7 days."], [{ filters: later }, "Rank those tools."],
+        [{ filters: { promptAuthors: ["agent"] } }, "Rank tools by usage."]]) {
+        const { guided } = await query(args, words);
+        assert.equal(guided.period.from, later.from);
+        assert.equal(guided.widened, undefined);
+    }
+    const pair = await evidence.compareScopes({ a: {}, b: baseline });
+    assert.deepEqual([pair.a.period.from, pair.b.period.from], ["2026-11-16", baseline.from]);
+    const retained = calendarWeek("wire_query", baseline, "What effort did those chats use?");
+    assert.equal((await evidence.query(retained)).period.from, baseline.from);
+    const named = calendarWeek("wire_query", { from: "2026-12-14", to: later.to }, "Rank tools from Dec 14 through today.", evidence);
+    assert.equal((await evidence.query(named)).period.from, "2026-12-14");
+    const input = calendarWeek("wire_trends", { measures: ["prompt-size"] }, "Show prompt size trends.", evidence);
+    const { guided } = await toolResult("wire_trends", input, () => evidence.trends(input));
+    assert.equal(guided.period.from, "2026-11-16");
+    assert.match(guided.reading.interpretation, /last 30 days/);
+});
+
+test("a vague week widens only for more matches, keeping the calendar alternative distinct", async () => {
+    for (const word of ["lately", "recently"]) {
+        for (const [tool, args, read] of [["wire_query", { groupBy: "tool" }, input => evidence.query(input)],
+            ["wire_trends", { measures: ["problems"], filters: { tool: "read" } }, input => evidence.trends(input)]]) {
+            const words = tool === "wire_query" ? `Rank tools by usage ${word}.` : `Show problem trends ${word}.`;
+            const input = calendarWeek(tool, args, words, evidence);
+            const { guided, textResultForLlm } = await toolResult(tool, input, () => read(input));
+            assert.equal(guided.widened?.period.from, later.from);
+            assert.equal(guided.period.from, "2026-11-16");
+            const ready = textResultForLlm.split(DATA_MARK)[0];
+            assert.match(ready, /Nov 16 to Dec 15.*last 7 days.*only 3.*last 30 days.*previous calendar week Dec 7 to Dec 13/);
+            assert.doesNotMatch(ready, /calendar month/);
+            const fixed = calendarWeek(tool, { ...args, days: 7 }, `${words} Use the last 7 days.`, evidence);
+            assert.equal((await read(fixed)).period.from, later.from);
+            const relative = calendarWeek(tool, { ...args, ...later }, `${words} Use this week.`, evidence);
+            assert.equal((await read(relative)).period.from, later.from);
+        }
+    }
+});
+
+test("equivalent recent periods use the same week and keep dates and filtered scope", async () => {
+    for (const word of ["lately", "recently"]) {
+        const pair = calendarWeek("wire_compare", { a: { label: "Desk" }, b: { label: "Shell" } }, `Compare reliability ${word}.`);
+        const compared = await toolResult("wire_compare", pair, () => evidence.compareScopes(pair));
+        assert.deepEqual([compared.guided.a.period.from, compared.guided.b.period.from], [later.from, later.from]);
+        assert.match(compared.guided.answerBlock, /previous calendar week Dec 7 to Dec 13/);
+        const scoped = calendarWeek("wire_compare", { a: baseline, b: { filters: later } }, `Compare these groups ${word}.`);
+        const bound = await evidence.compareScopes(scoped);
+        assert.deepEqual([bound.a.period.from, bound.b.period.from], [baseline.from, later.from]);
+        for (const [tool, args, read] of [["wire_trends", { measures: ["prompt-size"] }, input => evidence.trends(input)],
+            ["wire_trends", { measures: ["problems"], filters: { tool: "list" } }, input => evidence.trends(input)],
+            ["wire_query", { groupBy: "tool", filters: { promptAuthors: ["agent"] } }, input => evidence.query(input)]]) {
+            const input = calendarWeek(tool, args, `How has activity changed ${word}?`, evidence);
+            const { guided } = await toolResult(tool, input, () => read(input));
+            assert.equal(guided.period.from, later.from);
+            assert.equal(guided.widened, undefined);
+            assert.match(guided.reading.interpretation, /last 7 days.*previous calendar week Dec 7 to Dec 13/);
+            const retained = calendarWeek(tool, { ...args, filters: { ...args.filters, ...baseline } }, `Show the same view ${word}.`, evidence);
+            assert.equal((await read(retained)).period.from, baseline.from);
+        }
     }
 });
 
@@ -111,6 +222,7 @@ test("the same period comparison plots reliability as rates and call volume as c
     assert.match(rate.ready, /Call volume dropped 62\.5% \(from 8 to 3 calls\)/);
     const volume = await ask("Compare how many calls I made each week.");
     assert.equal(volume.chart.semantic_types.n, "Count");
+    assert.match(volume.chart.chart_spec.title, /calls by outcome/i);
     assert.deepEqual(volume.chart.data.values.map(row => row.n), [7, 1, 2, 1]);
     const rising = await ask("Compare weekly success rates.", { ...result,
         baseline: { ...result.baseline, totals: { calls: 5, succeeded: 4, failed: 1 } },
@@ -164,6 +276,7 @@ test("a direct comparison of two scopes plots the asked rates, not the size of e
     assert.match(rate.answer, /Too little data to judge/);
     const volume = await ask("Compare call volumes.");
     assert.equal(volume.semantic_types.n, "Count");
+    assert.match(volume.chart_spec.title, /calls by outcome/i);
     assert.deepEqual(volume.data.values.map(row => row.n), [7, 1, 2, 1]);
 });
 
@@ -891,6 +1004,31 @@ test("a delivery error is a recorded failure, distinct from a partial result or 
     const { guided } = await read();
     assert.match(guided.opening, /Partial results: 0% \(0 of 2 calls\).*Connection failures without a response: 0% \(0 of 2 calls\).*Recorded failures: 50% \(1 of 2 calls\)/);
     assert.doesNotMatch(guided.opening, /undelivered/);
+});
+
+test("structured evidence keeps the notice before the handoff without suggestions or service blame", async () => {
+    const note = "A newer version is available.";
+    const groups = [{ tool: "fetch", kind: "delivery", kindTitle: "Not delivered to Work IQ", message: "Delivery failed.", httpStatus: 502 },
+        { tool: "list", kind: "invalid", kindTitle: "Invalid request", returnedStatuses: [400], message: null }];
+    const data = { period: { ...later, timeZone }, totals: { calls: 5, failed: 2 }, groups };
+    const report = await toolResult("wire_find_failures", { reportAsked: true }, () => data, { note });
+    const sent = resultData(report.textResultForLlm);
+    assert.equal(sent.updateNote, note);
+    assert.match(sent.answer, /notice.*before the final JSON.*nothing follows/i);
+    assert.doesNotMatch(JSON.stringify(report.guided), /You could ask|nextBlock|suggestions|service didn't accept/i);
+    assert.match(sent.parts[0].line, /Not delivered to Work IQ.*HTTP 502/);
+    assert.match(sent.parts[1].line, /returned entry with HTTP 400/);
+    const ordinary = await toolResult("wire_find_failures", {}, () => data, { note });
+    assert.match(resultData(ordinary.textResultForLlm).nextBlock, /You could ask WIRE next/);
+    const cases = await toolResult("wire_eval_patterns", {}, () => ({ period: data.period, details: [{}] }), { note });
+    assert.match(resultData(cases.textResultForLlm).present, /notice.*before the final JSON/i);
+    const summary = await toolResult("wire_eval_patterns", {}, () => ({ period: data.period, overall: "One failed call.", patterns: [] }), { note });
+    assert.doesNotMatch(summary.textResultForLlm, /You could ask|nextBlock|"prompt":|"suggestions":/);
+    const declined = await toolResult("wire_save_eval_cases", {}, () => evidence.saveEvalCases({ userAgreed: false }));
+    const refusal = resultData(declined.textResultForLlm);
+    assert.equal(refusal.saved, false);
+    assert.match(refusal.problems[0].expected, /direct request.*or.*yes/i);
+    assert.match(refusal.next, /declined.*stop/i);
 });
 
 test("each failed call has its own next outcome within the visible period, even when a request or operation repeats", async () => {
@@ -1882,6 +2020,35 @@ test("weekly activity by source keeps successful-only sources and quiet weeks", 
     assert.doesNotMatch(rates.answer, /0 of 0/);
 });
 
+test("the posted token split bases cache shares on input, never on all tokens or an incomplete split", async () => {
+    const note = "A newer version is available.";
+    const ready = async tokens => {
+        const { textResultForLlm } = await toolResult("wire_trends", { tokenSplit: true }, () => ({
+            period: { from: "2026-04-02", to: "2026-05-01", timeZone: "UTC" }, filters: { tool: "read" },
+            measures: { usage: { daily: [] } }, tokens: { total: 100, interactions: 3, withTokens: 2, ...tokens },
+        }), { note });
+        return textResultForLlm.split(DATA_MARK)[0].trim();
+    };
+    const answer = await ready({ input: 80, output: 20, outputPercent: 20, inputParts: { cacheRead: 40, cacheWrite: 10, fresh: 30 } });
+    assert.match(answer, /Re-read from cache 50% \(40 of 80 input tokens\), Written to cache 12.5% \(10 of 80 input tokens\), Not cached 37.5% \(30 of 80 input tokens\)/);
+    const chart = JSON.parse(answer.split("```chart\n")[1].split("\n```")[0]);
+    assert.deepEqual(chart.data.values.map(row => row.n), [40, 10, 30, 20]);
+    assert.match(chart.chart_spec.title, /output: 20% \(20 of 100 tokens\)/);
+    assert.match(chart.chart_spec.subtitle, /read only.*Apr 2 to May 1/);
+    assert.ok(answer.includes("You could ask WIRE next") && answer.endsWith(note));
+    assert.equal(answer.split(note).length, 2);
+    const days = await toolResult("wire_trends", {}, () => ({
+        period: { ...later, timeZone }, tokens: { total: 100, interactions: 2, withTokens: 2 },
+        measures: { usage: { daily: [{ date: later.from, values: [{ total: 60 }] }, { date: later.to, values: [{ total: 40 }] }] } },
+    }));
+    assert.match(days.textResultForLlm.split(DATA_MARK)[0], /most on Dec 9: 60% \(60 of 100 tokens\)/);
+    const partial = await ready({ splitRecorded: 1 });
+    assert.match(partial, /50% \(1 of 2 counted interactions\)/);
+    assert.doesNotMatch(partial, /Re-read from cache|Written to cache/);
+    const empty = await ready({ input: 0, output: 100, outputPercent: 100, inputParts: { cacheRead: 0, cacheWrite: 0, fresh: 0 } });
+    assert.doesNotMatch(empty, /of 0 input|NaN|Infinity/);
+});
+
 test("failed calls by prompt size compare measured interactions on either side of the median", async () => {
     const input = calendarWeek("wire_trends", { days: 90, measures: ["prompt-size"] }, "Over the last 90 days, did longer prompts have failed calls more often?");
     const { data, chart_spec, semantic_types } = await chartOf("wire_trends", input, () => evidence.trends(input));
@@ -1892,5 +2059,15 @@ test("failed calls by prompt size compare measured interactions on either side o
     const { guided } = await toolResult("wire_trends", input, () => evidence.trends(input));
     assert.match(guided.answerBlock.split("\n")[0], /50% \(1 of 2\).*66\.7% \(2 of 3\)/);
     assert.match(guided.answerBlock, /100% \(5 of 5 interactions\).*measured/);
+    assert.match(guided.answerBlock, /40% \(2 of 5 measured prompts\).*above the median/i);
     assert.match(guided.closingSentence, /50% \(1 of 2\).*66\.7% \(2 of 3\)/);
+    const counts = await chartOf("wire_trends", { ...input, countsAsked: true }, () => evidence.trends(input));
+    assert.equal(counts.semantic_types.n, "Count");
+    assert.deepEqual(counts.data.values, [{ k: "30 characters or fewer", n: 2 }, { k: "Over 30 characters", n: 1 }]);
+    assert.match(counts.chart_spec.subtitle, /interactions with a failed Work IQ call by prompt size/i);
+    const tied = await toolResult("wire_trends", { countsAsked: true, measures: ["prompt-size"] }, () => ({
+        period: { ...later, timeZone }, measures: { "prompt-size": { daily: [] } }, promptSizes: { of: 5, measured: 4, unmeasured: 1,
+            bySize: { splitAtCharacters: 20, larger: { interactions: 0, withFailedCall: 0 }, smaller: { interactions: 4, withFailedCall: 1 } } },
+    }));
+    assert.match(tied.textResultForLlm.split(DATA_MARK)[0], /80% \(4 of 5 interactions\).*0% \(0 of 4 measured prompts\) were above the median/);
 });

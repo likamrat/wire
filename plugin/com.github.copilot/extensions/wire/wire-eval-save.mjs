@@ -12,7 +12,7 @@ import routesFile from "../../hooks/routes.json" with { type: "json" };
 const RELAY = new RegExp(routesFile.relayed);
 const APPENDED = new RegExp(routesFile.appended);
 const SAVE = /\b(?:save|keep|write|store|download|export)\b[^.?!\n]{0,40}\b(?:cases?|them|it|file|markdown|these|that)\b|\bto (?:a )?(?:markdown )?file\b/i;
-const DECLINED = /\b(?:no|don'?t|do not|never|not|stop|cancel|without)\b[^.?!\n]{0,20}\b(?:save|keep|write|file)\b|^\s*no\b/i;
+const DECLINED = /\b(?:no|don['’]?t|do not|never|not|stop|cancel|without)\b[^.?!\n]{0,20}\b(?:save|keep|write|file|store|download|export)\b|^(?:no|nope|not now|not yet|never mind|(?:user |please )?(?:stop|cancel(?:led|ed)?|decline[ds]?))\b/i;
 const QUESTION = /^\s*(?:why|where|what|how|when|which|did|does|do|is|was|were|has|have)\b/i;
 const CHOSE_YES = /^User responded:\s*(?:yes|save)\b/i;
 // The question a yes answered must be about saving these eval cases to a file; when the question can't be read, only an answer that
@@ -21,7 +21,6 @@ const SAVE_QUESTION = /\bsave\b[\s\S]*\b(?:eval|cases?)\b|\b(?:eval|cases?)\b[\s
 const SAVE_ANSWER = /^User responded:[^\n]*\bsave\b[^\n]*\b(?:eval|cases?|file)\b/i;
 const yesToSave = ({ question, answer } = {}) => {
     const text = String(answer ?? "").trim(), asked = String(question ?? "");
-    if (DECLINED.test(text.replace(/^User responded:\s*/i, ""))) return false;
     return asked && asked !== "null" ? SAVE_QUESTION.test(asked) && CHOSE_YES.test(text) : SAVE_ANSWER.test(text);
 };
 const aboutSaving = ({ question, answer } = {}) => SAVE_QUESTION.test(String(question ?? "")) || SAVE_ANSWER.test(String(answer ?? ""));
@@ -47,14 +46,16 @@ export function createEvalSave() {
         // the user's own words is never reversed by a choice.
         check({ cases, own = "", confirmations = [] } = {}) {
             const words = String(own ?? "");
-            if (!words.trim()) return { refusal: refusal("userAgreed", "the user's own request or yes in this chat, which WIRE couldn't read", "Nothing was saved: WIRE couldn't read the user's own message in this chat, so it has no proof they asked for this file. Ask them with ask_user whether to save it.") };
-            if (RELAY.test(words)) return { refusal: refusal("userAgreed", "the user's own yes, typed in this chat", "Nothing was saved: this message came from another session, not from the user in this chat. Say so in one line, and save only after the user's own yes here.") };
+            if (RELAY.test(words)) return { refusal: refusal("userAgreed", "a direct save request in this chat", "Stop. Say this request came from another session, no file was saved and the user must request the save here.") };
             const asked = words.replace(APPENDED, "").trim();
-            const refused = DECLINED.test(asked);
-            const said = SAVE.test(asked) && !refused && !QUESTION.test(asked);
             const last = [].concat(confirmations ?? []).filter(aboutSaving).at(-1);
-            const chose = !refused && Boolean(last) && yesToSave(last);
-            if (!chose && (!said || last)) return { refusal: refusal("userAgreed", "the user's own request to save, or their yes to ask_user's question about saving these cases, in this turn", "Nothing was saved: the user hasn't asked for this file in this turn. Ask them with ask_user whether to save these eval cases to a file, and save only on their yes.") };
+            const answer = String(last?.answer ?? "").trim().replace(/^User responded:\s*/i, "");
+            if (DECLINED.test(asked) || DECLINED.test(answer))
+                return { refusal: refusal("userAgreed", "the user declined or cancelled this save", "Stop. Reply only: I didn't save the eval cases file.") };
+            if (!asked) return { refusal: refusal("userAgreed", "the user's own request or confirmation in this chat", "No file was saved. WIRE couldn't read the user's message. Ask with ask_user whether to save these cases.") };
+            const said = SAVE.test(asked) && !QUESTION.test(asked);
+            if (last ? !yesToSave(last) : !said)
+                return { refusal: refusal("userAgreed", "a direct save request or confirmation this turn", "No file was saved. Ask with ask_user whether to save these eval cases to a file. Save only if the user confirms.") };
             const period = cases?.source?.period, cited = new Set((cases?.cases ?? []).flatMap(item => item?.evidence?.patternIds ?? []));
             const backing = reads.filter(read => read.from === period?.from && read.to === period?.to && cited.size && [...cited].every(id => read.ids.has(id)));
             const scopes = backing.reduce((all, read) => all.some(scope => sameFilters(scope, read.filters)) ? all : [...all, read.filters], []);

@@ -1,38 +1,34 @@
 ---
 name: wire-analyze
-description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, how often or how well recorded Work IQ or Copilot tool activity went across many interactions ("how did my calls to <service> go over <period>"), by any filter (dates, source, surface, tool, service, operation, result, prompt author, project or chat), or about the numbers or chart on WIRE's Analyze page, even without saying "WIRE". Also for Copilot's own recorded facts across a period (results saved to a file, size or context limits, failure type, Copilot version, effort), and for paging or repeated fetches over a period; never a Search. Not for failures or why something went wrong (wire-diagnostic), and not for one card (wire-interaction).
+description: WIRE Analyze. Load first for totals, rankings or rates across recorded Work IQ interactions, filters, Analyze charts, paging, repeated fetches and Copilot facts such as saved results, context limits, failure type, version and effort. Use wire-compare for two named sides, wire-trends for changes over time, wire-diagnostic for failure lists or causes, and wire-interaction for one card.
 ---
 
 # WIRE Analyze
 
-**No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
+Work silently. Post the full answer once without tool calls. In autopilot, call `task_complete` alone next turn with one posted finding.
 
-Counts across many interactions, as WIRE's Analyze page computes them. WIRE does the counting; you read and explain.
-
-Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
-
-**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. Write it from the WIRE result: its `parts`, facts and phrases as `answer` or `present` lists them, with every link, time and recorded text exactly as given, and any ready block it hands you (`chartBlock`, `shareBlock`, `answerBlock`) pasted as written, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; "most" only past half). Use the result's ready closing sentence (`closingSentence`) when it has one, only in the summary. It's the takeaway Copilot's finish reminder allows, not a recap, and repeats only what the reply says (never a new fact or figure): never empty, "Done.", a sign-off ("All set.", "Link provided.") or a pointer to the reply ("shown above"), never the answer re-listed. When the reply asks the user something, the summary states where things stand ("Waiting for your yes …"), never the question again. The summary is exactly that one sentence, with nothing after it: never the answer, a block or any part of the reply. Check every figure and time before you write and state only the checked value: never your working or a correction of it ("… ? No, …") in the answer. Send the user no message before your first WIRE call or between calls (no "I'll search…" or "I'm checking…", no step of fetching or reading such as "Need page 2", "Reading more" or "Let me fetch the rest" (a result in parts is fetched silently), and no working note such as how you read a date: resolve "last month" or "this week" to dates silently; the reading line inside the answer says it). Text you write in a response that calls a tool reaches the user as a message of its own, so that response has no text at all: never a scoping line such as "Last month = <month>." or "Period: <dates>."; the period goes only into the answer's reading line. Your first visible message is the answer, the separate message before `task_complete`. The one exception is the line of why before reading prompt text or changing a draft, which Copilot asks permission for. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
+Load `wire-visualize` in the same step as this skill, before the first WIRE call.
 
 ## 1. Find the scope
 
-"This chart", "what I'm seeing", with nothing named: `wire_current_view` and use its page's filters and period. If it shows one card, switch to `wire-interaction`, or to `wire-diagnostic` for a card with problems.
+"This chart", "what I'm seeing", with nothing named: `wire_current_view` and use its page's filters and period. For a specific card fact use `wire-interaction`; for a diagnosis or general review of its problems use `wire-diagnostic`.
 
 ## 2. Ask WIRE once
 
-Translate the question into **one** `wire_query` with WIRE's own filters. Don't call once per value and add results yourself: WIRE de-duplicates calls, and a sum of groups can be wrong.
+Use one `wire_query` with WIRE's filters and the requested topics in `asked`. WIRE de-duplicates calls. Don't query each group separately.
 
 **Do the compared histories cover all recorded calls?** This check applies immediately after a `wire_compare` where both sides used the same dates and time zone and filtered only by `origins`. Use one unfiltered `wire_query` for tool calls, without a time bucket. Keep the explicit dates unless the user changes the period. Don't drop other requested filters to get this check.
 
 Use the returned `sourceCoverage` finding and keep any unread-chat warning. Include its `chartBlock` when supplied. If WIRE can't match the full call list to the total, give the dated limitation. Only an explicit empty result means no visible calls. Without a history breakdown, don't infer coverage from equal totals or substitute success rates.
 
-1. Period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
+1. Use explicit dates, then the referenced view or retained scope. Default to 7 days, including rankings. For vague recent periods such as "lately", use 7 days and name the previous calendar week as the alternative. Only WIRE may widen a sparse default to 30 days when that adds matches. State the dates used.
 2. Only the filters the user implied. Vocabulary: the `filters` reference (`wire_reference`).
 3. `groupBy` for "which…" or "by…"; `bucket` for "per day" inside one period.
 4. Keep `layer` as `tool` unless the user asks about API paths or HTTP.
 
-Comparing values inside one period ("Mail vs Calendar"): group by `workload` in the same call. Two periods: `wire-compare`. Change over time: `wire-trends`.
+Group services by `workload`. Include both prompt authors, labeled, unless the user specifies one. For all models use `groupBy: "model"` with WIRE's attribution rule and measured rates, not answer quality. For two named sides use `wire-compare`; for change over time use `wire-trends`.
 
-**Copilot's own facts over a period:** results too big to show in the chat and saved to a file instead (also asked as yes or no: "were results too big?"), the large-result size limit or threshold, the context window size, how full the chats were, Copilot's failure type and step, the Copilot app or CLI version, and the effort or reasoning setting chats ran with ("my chats", "last month") are one `wire_query` for that period; answer from its `copilotFacts` (limits from `copilotFacts.limits`). They are recorded facts, not text: never `wire_search` for them, and never say WIRE doesn't record them unless the result has no `copilotFacts`. For one interaction, use `wire_get_interaction` (`wire-interaction`).
+**Copilot facts:** Use `copilotFacts` for results too large for chat and saved to a file, chat fullness, failure type and step, app or CLI version and effort. Use `copilotFacts.limits` for result and context limits. Answer yes-or-no questions from those same fields, never from Search. A missing field doesn't mean WIRE records none of these facts.
 
 **Measurement coverage:** Use `file` for how many saved results had a recorded size. The base is confirmed saved results, not all calls. For amounts, report the full file size and the text left in chat separately, each with its own measured count. Zero bytes is a measurement, not a missing size. Use `experiment` for signal coverage. The three signal states use calls with kept details; calls without kept details are separate. A signal isn't proof of participation. Keep the supplied chart with its own base.
 
@@ -54,12 +50,16 @@ File and chat summaries don't pair measurements by call. Even when both sizes ar
 
 ## 4. Analyze when the question asks for it
 
-If the user wants an explanation, not just numbers, look for what matters: concentrations, outliers, tools or services that behave differently. Test an idea with one more targeted query before stating it, and label your interpretation as yours. Don't run exploratory queries the question didn't call for.
+When asked for an explanation, describe measured differences and outliers. Check a specific comparison with one targeted query if needed. Counts and durations don't establish causes.
 
 ## Chart the measured result
 
-Every measured breakdown needs a chart. For source coverage, use only the supplied chart; never draw one from a limitation or an empty result. For other measurements, draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), except for a single number or category. Put it in the chat before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page, for opening the panel only: link it with `wireUrl`, never show the path.
+Follow `wire-visualize`. For source coverage, use only the supplied chart; never draw one from a limitation or an empty result.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
 Answer the usage question asked; don't look up failures the user didn't ask about. When the result's ready answer has a **Why calls failed** section (each failure group with its error, step and link), it stays as written: a usage answer that counts failed calls also says why they failed.
+
+If discovery finds no WIRE tools, delegate silently to `wire:wire` if possible. Otherwise reply only as quoted. Don't reconstruct counts from other sources.
+
+> WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions.

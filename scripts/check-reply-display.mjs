@@ -7,7 +7,7 @@
 //
 //   node scripts/check-reply-display.mjs <events.jsonl> [more.jsonl ...] [--json]
 //
-// Exits 1 when a question in a chat WIRE took part in has no ordinary reply, or shows the same answer more than once.
+// Delivery checks don't grade facts. Compare proposedSummary with summary and review unpostedFigures in context.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,8 @@ const repeats = (a, b) => { const x = opening(a), y = opening(b); return x.lengt
 
 export const VERDICTS = {
     once: "shown once as an ordinary reply",
+    late: "only shown after completion or recovery",
+    coPosted: "text sent alongside a tool call",
     incomplete: "shown once, without the WIRE result's ready text",
     repeated: "shown more than once",
     side: "sent only to another session",
@@ -37,6 +39,8 @@ export const VERDICTS = {
 // Ready text a WIRE result hands over to be posted as written. A saved result can carry the guidance the app added after its JSON.
 const READY = ["promptsBlock", "linkReply", "listBlock", "answerBlock", "shareBlock"];
 const flat = text => String(text).replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+// A number absent from the reply needs review. Presence alone can't verify the unit, base or claim.
+const figures = text => String(text ?? "").replace(/https?:\/\/[^\s)"]+/g, "").match(/\d+(?:,\d{3})*(?:\.\d+)?%?/g) ?? [];
 function readyText(content) {
     const text = String(content ?? "").trim();
     if (!text.startsWith("{")) return [];
@@ -78,8 +82,8 @@ export function displayTurns(text) {
             // Autopilot's own nudge, the stop hook's follow-up and system messages continue the question being answered.
             if (content && !data.isAutopilotContinuation && !resumed && !NOT_TYPED.test(content)) {
                 turn = { question: content, relayed: RELAYED.test(String(data.transformedContent ?? "").replace(LEADING_STAMP, "")),
-                    replies: [], nested: 0, side: [], ready: [], summary: null, wire: false, selectedWire: selected, handed: false, direct: false, guided: prompted,
-                    continued: 0, subagentStopsBlocked: 0 };
+                    replies: [], nested: 0, side: [], ready: [], proposedSummary: null, summary: null, wire: false, selectedWire: selected, handed: false, direct: false, guided: prompted,
+                    resultFigures: new Set(), continued: 0, subagentStopsBlocked: 0 };
                 turns.push(turn);
             } else if (turn) {
                 if (resumed) turn.continued++;
@@ -89,11 +93,17 @@ export function displayTurns(text) {
             continue;
         }
         if (!turn) continue;
-        if (event.type === "assistant.message" && String(data.content ?? "").trim()) {
-            if (main) turn.replies.push({ id: event.id, text: String(data.content) });
+        if (event.type === "assistant.message") {
+            const requests = data.toolRequests ?? [];
+            const finish = requests.find(request => request.name === "task_complete");
+            if (main && finish) turn.proposedSummary = finish.arguments?.summary ?? null;
+            if (!String(data.content ?? "").trim()) continue;
+            if (main) turn.replies.push({ id: event.id, text: String(data.content), coPosted: requests.length > 0,
+                late: turn.continued > 0 || turn.summary !== null });
             else turn.nested++;
         } else if (event.type === "tool.execution_start") {
             const name = String(data.toolName ?? ""), args = data.arguments ?? {};
+            if (main && name === "task_complete") turn.proposedSummary ??= args.summary ?? null;
             tools.set(data.toolCallId, name);
             if (/^wire_/.test(name) || (name === "task" && WIRE_AGENT.test(String(args.agent_type ?? "")))) turn.wire = true;
             if (main && name === "send_session_message") turn.side.push(String(args.session_id ?? ""));
@@ -103,6 +113,7 @@ export function displayTurns(text) {
             if (main && (/^wire_/.test(name) || (name === "skill" && /^wire-/.test(String(args.skill ?? ""))))) turn.direct = true;
         } else if (event.type === "tool.execution_complete" && /^wire_/.test(tools.get(data.toolCallId) ?? "")) {
             for (const ready of readyText(data.result?.content)) turn.ready.push({ tool: tools.get(data.toolCallId), ...ready });
+            for (const figure of figures(data.result?.content)) turn.resultFigures.add(figure);
             if (main && !turn.replies.length && String(data.result?.content ?? "").includes(ANSWER_RULES)) turn.guided = true;
         } else if (event.type === "session.task_complete" && main) {
             turn.summary = String(data.summary ?? "") || turn.summary;
@@ -117,9 +128,17 @@ export function displayTurns(text) {
         item.wireChat = wireChat;
         item.path = item.selectedWire ? "selected" : item.handed ? "handoff" : item.direct ? "direct" : "none";
         const shown = item.replies;
-        item.missing = shown.length ? item.ready.filter(ready => !posted(ready.text, shown)).map(ready => `${ready.tool} ${ready.key}`) : [];
+        const ordinary = shown.filter(reply => !reply.coPosted);
+        const original = ordinary.filter(reply => !reply.late);
+        const postedFigures = new Set(original.flatMap(reply => figures(reply.text)));
+        item.unpostedFigures = [...new Set(figures(item.summary).filter(figure => !postedFigures.has(figure)))];
+        item.onlyInResult = item.unpostedFigures.filter(figure => item.resultFigures.has(figure));
+        delete item.resultFigures;
+        item.missing = original.length ? item.ready.filter(ready => !posted(ready.text, original)).map(ready => `${ready.tool} ${ready.key}`) : [];
         item.verdict = shown.length
-            ? shown.some((reply, i) => shown.slice(i + 1).some(other => repeats(reply.text, other.text))) ? "repeated" : item.missing.length ? "incomplete" : "once"
+            ? shown.some((reply, i) => shown.slice(i + 1).some(other => repeats(reply.text, other.text))) ? "repeated"
+                : !ordinary.length ? "coPosted" : !original.length ? "late"
+                : item.missing.length ? "incomplete" : "once"
             : item.side.length ? "side" : item.nested ? "nested" : item.summary ? "summary" : "none";
         item.passes = !item.wireChat || item.verdict === "once";
     }
@@ -144,7 +163,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         for (const item of turns) {
             const where = [item.relayed && "relayed", item.wire ? "WIRE" : item.wireChat ? "WIRE chat" : "not WIRE", item.path !== "none" && `${item.path}${item.path === "direct" ? item.guided ? ", answer rules before reply" : ", no answer rules before reply" : ""}`,
                 item.subagentStopsBlocked && `sub-agent stop blocked ×${item.subagentStopsBlocked}`, item.missing.length && `missing ${item.missing.join(", ")}`].filter(Boolean).join(", ");
-            console.log(`  ${item.passes ? "ok  " : "MISS"} ${VERDICTS[item.verdict]} (${item.replies.length} ordinary, ${item.nested} nested, ${item.side.length} sent elsewhere; ${where}): ${item.question.slice(0, 80)}`);
+            console.log(`  ${item.passes ? "ok  " : "MISS"} ${VERDICTS[item.verdict]} (${item.replies.length} visible, ${item.nested} nested, ${item.side.length} sent elsewhere; ${where}): ${item.question.slice(0, 80)}`);
+            if (item.unpostedFigures.length) console.log(`    Review: figures in the closing not found in the ordinary reply: ${item.unpostedFigures.join(", ")}`);
+            if (item.onlyInResult.length) console.log(`    Also seen in a tool result; check scope and units: ${item.onlyInResult.join(", ")}`);
         }
     }
     process.exitCode = failed ? 1 : 0;

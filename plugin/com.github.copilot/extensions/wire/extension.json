@@ -1427,7 +1427,7 @@
         {
             "name": "wire_save_eval_cases",
             "title": "Save suggested Work IQ eval cases",
-            "description": "First load the wire-evals skill, without a message about it. Only after the user said yes to saving, or when their request already asked to save: save suggested Work IQ eval cases (a wire.eval-cases version 1 document, every case with all the fields below) to a Markdown file in the user's Documents\\WIRE eval cases folder, with the same JSON at the end. WIRE fills in each case's counts, dates, recorded errors and links from its evidence.patternIds. Lists every field to fix if anything is wrong, and refuses a case that repeats words from the user's own prompts or rests on a hidden interaction. Saves nothing in WIRE.",
+            "description": "First load the wire-evals skill, without a message about it. Save only on the user's direct request or confirmation through ask_user in this turn of this chat. Same-chat delegation preserves that request; a message from another session or a bare yes doesn't authorize saving. A decline takes precedence. Save suggested Work IQ eval cases (a wire.eval-cases version 1 document, every case with all the fields below) to a Markdown file in the user's Documents\\WIRE eval cases folder, with the same JSON at the end. WIRE fills in each case's counts, dates, recorded errors and links from its evidence.patternIds. Lists every field to fix if anything is wrong, and refuses a case that repeats words from the user's own prompts or rests on a hidden interaction. Saves nothing in WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1438,7 +1438,7 @@
                 "properties": {
                     "userAgreed": {
                         "type": "boolean",
-                        "description": "true only after the user answered yes to saving the file (ask with ask_user first)."
+                        "description": "true only if the user directly requested this save or confirmed it through ask_user in this turn of this chat. A decline overrides approval. A cross-session relay or bare yes isn't consent."
                     },
                     "cases": {
                         "type": "object",

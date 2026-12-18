@@ -1318,7 +1318,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(sentFour.parts.length, 4);
     assert.ok(sentFour.parts.every(part => /\n  - 25% \(1 of 4\) of failures$/.test(part.line)), "each group's share travels in its own line, after its reason");
     const { PARTS_WHOLE: whole } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
-    assert.match(whole, /its `whereLine`, the share of failures by tool, written whole above them/);
+    assert.match(whole, /`whereLine` whole.*then every `parts` and `otherParts` bullet/);
     assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n.*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat/s);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
     // A failure of no known kind is retried in Copilot, never "in WIRE", which only shows what was recorded.
@@ -1530,7 +1530,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             b: { label: "Agent prompts", period: { from: "2026-11-10", to: "2026-12-09", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 } } });
         assert.equal(thin.answerBlock.split("This shows how the Work IQ calls ended, not whether the answers were right.").length - 1, 1, "call success is said once not to be answer quality");
         assert.match(thin.standout, /WIRE recorded only 1 Work IQ tool call for Agent prompts/);
-        const enough = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side("2026-11-20", "2026-11-26", 40, 36), later: side("2026-11-27", "2026-12-03", 30, 21) });
+        const enough = guide("wire_compare_periods", { successRateAsked: true }, { timeZone: "UTC", baseline: side("2026-11-20", "2026-11-26", 40, 36), later: side("2026-11-27", "2026-12-03", 30, 21) });
         assert.equal(enough.standout, undefined);
         assert.match(enough.chartBlock, /points lower/);
         // A result past the chat's read limit leaves out its bulkiest day-by-day series, never the ready answer.
@@ -1637,8 +1637,9 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const secondSide = `workiq-retrieve: 93.4% (114 of 122) succeeded; 6.6% (8 of 122) failed · [Open workiq-retrieve, Nov 9 to Dec 8 in WIRE](${retrieveUrl})`;
         const scopeLine = "Success rate, workiq-retrieve against workiq-ask: 39.6 percentage points higher (93.4% against 53.8%). Work IQ tool calls, Nov 9 to Dec 8, UTC.";
         assert.equal(sides.groupLines, `- ${firstSide}\n- ${secondSide}`);
-        assert.deepEqual(sides.answerBlock.split("\n\n").slice(0, 2), [scopeLine, `- ${firstSide}\n- ${secondSide}`],
-            "the opening pairs the comparison with scope, then gives both dated links and complete side readings");
+        assert.deepEqual(sides.answerBlock.split("\n\n").slice(0, 3),
+            [scopeLine, "Limited sample: fewer than 20 calls for workiq-ask.", `- ${firstSide}\n- ${secondSide}`],
+            "the comparison names the smaller sample before both dated links and complete side readings");
         // Two rolling weeks ending today also name the calendar weeks as the other reading, except on Sunday, the week's last day,
         // when they're the same dates. Today is fixed, so neither case depends on the day the test runs.
         const rollingWeeks = today => {
@@ -2354,7 +2355,14 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     const rateChart = JSON.parse(authors.chartBlock.split("\n")[1]);
     assert.equal(rateChart.semantic_types.n, "Percentage");
     assert.deepEqual(rateChart.data.values, [{ k: "Your prompts", n: 68.4 }, { k: "Agent prompts", n: 100 }]);
-    assert.match(compared.present, /End with `nextBlock` as written/, "a comparison ends with WIRE's next prompts");
+    const { answerText, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    assert.ok(compared.nextBlock);
+    for (const updateNote of [undefined, "An update is available."]) {
+        const reply = answerText({ ...compared, updateNote }).split(DATA_MARK)[0].trimEnd();
+        assert.ok(reply.endsWith([compared.nextBlock, updateNote].filter(Boolean).join("\n\n")));
+        assert.equal(reply.split(compared.nextBlock).length, 2, "one set of questions");
+        if (updateNote) assert.equal(reply.split(updateNote).length, 2, "one ordinary update after the questions");
+    }
     const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, successPercent: 70 } } });
     assert.equal(periods.say.phrases.change, "Success rate, Nov 30 to Dec 6 against Nov 23 to Nov 29: 28.7 percentage points lower (70% against 98.7%)");
@@ -2369,7 +2377,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         "a failure without message text says so instead of null");
     assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
     assert.match(failed.present, /one concrete step for every failure or failure group, even when the cause is unknown/, "no failure group goes without a next step");
-    assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
+    assert.match(failed.present, /delivery error or returned status doesn't establish fault.*cause is unknown, say so.*neither a changed input nor a later success proves a cause/i,
+        "a diagnosis distinguishes the recorded issue from unproved blame or cause");
     const transport = guide("wire_find_failures", { days: 7 }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 1 },
         groups: [{ tool: "workiq-fetch", codes: [], httpStatus: null, message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", count: 1 }] });
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
@@ -2394,7 +2403,7 @@ test("an eval answer's closing summary is one sentence: a takeaway stays, a poin
     // An eval answer's closing summary follows the general rule: a takeaway stays as written; a pointer or sign-off becomes WIRE's
     // closing sentence; nothing from the answer is ever appended.
     const closingSentence = "Work IQ tool calls with a problem: 62.5% (5 of 8 Work IQ tool calls).";
-    const guard = () => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify({ ...result, closingSentence }), "wire_eval_patterns"); made.assistantMessage("Highlights."); return made; };
+    const guard = (posted = closingSentence) => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify({ ...result, closingSentence }), "wire_eval_patterns"); made.assistantMessage(posted); return made; };
     const finish = (made, summary) => made.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
     const decline = (post, offer = true, selected = true) => {
         const chat = createCompletionGuard();
@@ -2414,6 +2423,7 @@ test("an eval answer's closing summary is one sentence: a takeaway stays, a poin
     assert.equal(decline(""), undefined);
     const takeaway = "Timeouts are the strongest case: 75% (4 of 4 workiq-ask calls) timed out.";
     assert.equal(finish(guard(), takeaway), undefined, "a one-sentence takeaway stays as written, however short the reply");
+    assert.equal(finish(guard("Highlights."), "See above."), undefined, "a pointer cannot introduce the unposted share");
     assert.equal(finish(guard(), "The reply above has five suggested cases.").modifiedArgs.summary, closingSentence, "a pointer becomes WIRE's closing sentence");
     assert.equal(finish(guard(), "Suggested cases were provided in chat; nothing was saved.").modifiedArgs.summary, closingSentence, "\"provided in chat\" is a pointer too");
     const ready = guide("wire_save_eval_cases", {}, { saved: true, file: "C:\\x\\cases.md", cases: 3, charts: ["C:\\x\\cases-kinds.svg"] });
@@ -2570,7 +2580,7 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     guard.userMessage({ content: "Where do most failures come from?" });
     const lined = after("wire_find_failures", { reply: "Write the answer.", parts: [{ line: "- a" }, { line: "- b" }] });
     assert.ok(lined.additionalContext.endsWith(PARTS_WHOLE));
-    assert.match(PARTS_WHOLE, /copy each one into the reply whole.*never replace it with a shorter bullet of your own/);
+    assert.match(PARTS_WHOLE, /every `parts` and `otherParts` bullet verbatim.*indented evidence.*request IDs.*step and link.*merge groups/);
     // An answer written only into the closing summary: the plugin's stop hook continues the turn once to post it as a reply, with
     // nothing refused; a posted reply, a turn that changed files, or the continued stop itself ends the turn as usual.
     const { UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
@@ -2662,11 +2672,14 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     // A summary that is already one sentence of its own stays as written, even next to a one-line reply.
     for (const summary of [month.closingSentence, "71.4% (15 of 21 Work IQ tool calls) succeeded this month.", "Most calls worked."])
         assert.equal(closeWith(JSON.stringify(month), linkOnly, summary), undefined, summary);
-    // A summary that says nothing (empty, a sign-off, a pointer, only a link) becomes WIRE's closing sentence, from the field or the labelled line.
-    for (const summary of ["", "Done.", "Analysis complete.", "Completed the request.", "The breakdown is in the reply above.", linkOnly, `Here's the link: ${linkOnly}`])
-        assert.deepEqual(closeWith(JSON.stringify(month), linkOnly, summary), { modifiedArgs: { summary: month.closingSentence } }, JSON.stringify(summary));
+    // A hollow summary alone doesn't establish that the finding was posted.
+    for (const summary of ["", "Done.", "Analysis complete.", "Completed the request.", "The breakdown is in the reply above.", linkOnly, `Here's the link: ${linkOnly}`]) {
+        assert.equal(closeWith(JSON.stringify(month), linkOnly, summary), undefined, "a link alone doesn't support the rate");
+        assert.deepEqual(closeWith(JSON.stringify(month), month.answerBlock, summary), { modifiedArgs: { summary: month.closingSentence } }, JSON.stringify(summary));
+    }
     const labelledText = `WIRE's answer…\n\nWIRE's closing sentence for task_complete, not your reply: ${month.closingSentence}`;
-    assert.equal(closeWith(labelledText, "Dec 1 to Dec 11.", "Done.").modifiedArgs.summary, month.closingSentence, "the labelled closing line counts too");
+    assert.equal(closeWith(labelledText, "Dec 1 to Dec 11.", "Done."), undefined);
+    assert.equal(closeWith(labelledText, month.closingSentence, "Done.").modifiedArgs.summary, month.closingSentence, "the labelled closing line counts when posted");
     // With no closing sentence, every summary stays as written.
     for (const summary of ["Done.", linkOnly, "Most calls worked."]) assert.equal(closeWith(JSON.stringify({ ...month, closingSentence: undefined }), "Dec 1 to Dec 11.", summary), undefined);
     assert.ok(!hollow("WIRE can't compare models.") && hollow("  ") && hollow("See my answer above for details."));
@@ -2685,12 +2698,117 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     const { NO_PROGRESS } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const quiet = createCompletionGuard(); quiet.agentHistory([{ type: "subagent.selected", data: { agentName: "wire:wire" } }]); quiet.userPrompt({ prompt: "What failed this week?" }); quiet.userMessage({ content: "What failed this week?" });
     assert.deepEqual(quiet.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ totals: { calls: 0 } }) } }), { additionalContext: NO_PROGRESS });
-    assert.match(NO_PROGRESS, /^Send the user nothing until you have the whole answer: no message about what you found so far or will check next/);
-    assert.match(NO_PROGRESS, /send the whole answer as an ordinary message with no tool call in that response \(in autopilot, task_complete comes on the next turn\)/,
+    assert.match(NO_PROGRESS, /lookups silently.*Explain why before reading full prompts or editing drafts.*no progress messages/);
+    assert.match(NO_PROGRESS, /once as an ordinary Markdown message with no tool calls.*task_complete alone next turn/,
         "the quiet hint never steers the answer into task_complete alone");
-    assert.match(POST_FIRST, /stating only checked values \(never your working or a self-correction\)/, "no visible self-check in the answer");
-    assert.match(POST_FIRST, /the main finding, as one WIRE figure states it \(never one group's tool with another's reason; "most" only past half\)/,
-        "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");
+    assert.match(POST_FIRST, /blocks, charts and links intact.*one posted finding/);
+});
+
+test("an incidental suggestion cannot replace a scoped answer with a menu warning or a prompt count", async () => {
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
+    const reply = "A new request alone isn't enough.\n\nThe tool and operation must match in the same chat at a later time. That doesn't establish intent.";
+    const summary = "A later call in the same chat must match both the tool and the operation.";
+    for (const choice of ["repeats", undefined]) for (const delegated of [false, true]) {
+        const suggestion = await suggestPrompts({ choice, running: async () => false });
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "What counts as a repeat?" });
+        guard.toolResult(JSON.stringify({ name: "answer-rules", text: "Evidence rules" }), "wire_reference");
+        guard.toolResult(JSON.stringify(suggestion), "wire_suggest_prompts");
+        if (delegated) {
+            guard.assistantMessage(reply, { agentId: "helper" });
+            const note = guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: reply } });
+            assert.doesNotMatch(note.additionalContext, /Try asking/);
+        }
+        guard.assistantMessage(reply);
+        assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } }), undefined);
+        guard.userMessage({ content: "Which options are available?" });
+        guard.toolResult(JSON.stringify(suggestion), "wire_suggest_prompts");
+        const partial = suggestion.capabilitiesBlock?.split("\n")[0] ?? suggestion.recommendation;
+        guard.assistantMessage(partial);
+        assert.match(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: suggestion.countLine } }).modifiedArgs.summary,
+            /can't confirm/, "an actual partial menu can't claim the absent questions");
+    }
+});
+
+test("a paraphrased general menu still owes the supplied questions; a supporting lookup does not", async () => {
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
+    const result = await suggestPrompts({ running: async () => false });
+    const synopsis = "I can look into problems and compare earlier activity. You stay in charge of reports.";
+    const claim = "Four examples are available to get started.";
+    for (const delegated of [false, true]) {
+        const guard = createCompletionGuard();
+        if (!delegated) guard.agentEvent({ type: "subagent.selected", data: { agentName: "wire:wire" } });
+        const finish = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary;
+        const handBack = text => {
+            guard.assistantMessage(text, { agentId: "helper" });
+            return guard.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: text } }).additionalContext;
+        };
+        guard.userMessage({ content: "Give me a tour of your options." });
+        guard.toolResult(JSON.stringify(result), "wire_suggest_prompts");
+        if (delegated) assert.ok(handBack(synopsis).endsWith(result.answerBlock));
+        guard.assistantMessage(synopsis);
+        assert.match(finish(claim), /can't confirm/);
+        guard.userMessage({ content: "What does incomplete coverage mean?" });
+        guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-collection" } });
+        guard.toolResult(JSON.stringify(result), "wire_suggest_prompts");
+        const finding = "The recorded activity may omit some calls.";
+        if (delegated) assert.doesNotMatch(handBack(finding), /Try asking/);
+        guard.assistantMessage(finding);
+        assert.equal(finish(finding), finding);
+    }
+});
+
+test("a comparison can replace an invented difference only with a supported posted finding", async () => {
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard();
+    const lead = "Both durations fell from May to June.";
+    guard.userMessage({ content: "How did the durations change?" });
+    const posted = `${lead}\n\n- Typical: 8 s to 3 s.\n- Slowest 5%: 12 s to 9 s.`;
+    guard.toolResult(JSON.stringify({ closingSentence: "Success rose by 6 percentage points." }), "wire_compare");
+    guard.assistantMessage(posted);
+    const finish = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+    assert.equal(finish(lead), undefined);
+    assert.equal(finish("Done."), undefined, "no switch from duration to success rate");
+    guard.userMessage({ content: "Compare both times." });
+    guard.toolResult(JSON.stringify({ opening: lead, closingSentence: lead }), "wire_compare");
+    guard.assistantMessage(posted);
+    assert.equal(finish(lead), undefined, "no needless override of a correct opening");
+    assert.equal(finish("It took 5.0 seconds less.").modifiedArgs.summary, lead);
+    assert.equal(finish("Done.").modifiedArgs.summary, lead);
+    guard.toolResult(JSON.stringify({ responseType: "value", answerBlock: "No daily measurements." }), "wire_trends");
+    guard.assistantMessage("No daily measurements.");
+    assert.equal(finish("Done."), undefined, "the earlier closing expires when a different result has no closing");
+});
+
+test("delivery guidance is injected once per step and leaves ordinary and structured endings intact", async () => {
+    const { createCompletionGuard, SHARED_RULES } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Show the measured change." });
+    const first = guard.postToolUse({ toolName: "wire_query", toolResult: { textResultForLlm: JSON.stringify({ reply: "Post the result." }) } });
+    assert.equal(first.additionalContext.split("task_complete alone next turn").length, 2);
+    assert.equal(first.additionalContext.split(SHARED_RULES).length, 2);
+    // No selected agent or Visualize load: the first tool must carry the shared evidence rules itself.
+    assert.match(first.additionalContext, /yes or no.*settled yes-or-no/i);
+    assert.match(first.additionalContext, /WIRE's figures only.*never calculate/i);
+    assert.match(first.additionalContext, /calls from requests/i);
+    assert.match(first.additionalContext, /group's figures and reasons together/i);
+    assert.match(first.additionalContext, /most.{0,12}only above half/i);
+    assert.match(first.additionalContext, /percentage first.*counts in parentheses/i);
+    assert.match(first.additionalContext, /ordinary replies.*`nextBlock` then `updateNote` once.*structured handoffs.*notice before offer.*no suggestions.*JSON fence/i);
+    const reference = createCompletionGuard();
+    reference.userMessage({ content: "What can I conclude?" });
+    const rules = reference.postToolUse({ toolName: "wire_reference", toolResult: { textResultForLlm: JSON.stringify({ name: "answer-rules", text: SHARED_RULES }) } });
+    assert.ok(!rules.additionalContext.includes(SHARED_RULES), "the result itself already carries the shared rules");
+    const handoff = createCompletionGuard();
+    handoff.userMessage({ content: "Give me the data to share." });
+    const text = "Limited coverage.\n\nAn update is available.\n\n```json\n{\"count\":1}\n```";
+    const notice = handoff.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: text } });
+    assert.equal(notice.additionalContext.split(text).length, 2, "delegate data and its single notice travel intact");
+    handoff.assistantMessage(text);
+    assert.equal(handoff.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Limited coverage." } }), undefined);
+    assert.equal(handoff.postToolUse({ toolName: "wire_reference", toolResult: { textResultForLlm: "{}" } }), undefined);
 });
 
 test("the completion check never refuses and never appends: a summary stays one sentence, whatever the reply left out", async () => {
@@ -2699,7 +2817,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
     // A comparison whose reply skipped its chart: the summary is never refused (it would show as a failed step) and never carries the answer.
-    const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
+    const result = guide("wire_compare_periods", { successRateAsked: true }, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
     assert.match(result.chartBlock, /^```chart\n.*"title":"Success rate: 98.7% \(75 of 76\) earlier, 70% \(14 of 20\) later, 28.7 points lower".*Los Angeles time".*\n```$/s, "a ready chart block, percentage first and in bar order");
@@ -2730,7 +2848,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     const turn = { sessionId: "s-root", prompt: "Where have I seen \"took too long\"?", timestamp: 1, cwd: "C:\\chat" };
     let { chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }, picked]);
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked before the question");
-    assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: send no message before the answer \(no working note, plan, step of paging or reading such as "Need page 2" or "Reading more", or a scoping line on how you read a date such as "Last month = <month>\.": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently/, "dates are resolved silently and parts fetched silently, with no working note before the answer");
+    assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: resolve dates and page silently.*ordinary Markdown message with no tool calls/);
     emit({ type: "subagent.deselected", id: "e9", data: {} });
     const other = { ...turn, prompt: "Summarize this repository's README." };
     assert.equal(chat.userPrompt(other), undefined, "back to the default agent in a chat that never used WIRE");
@@ -2755,7 +2873,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.equal(chat.userPrompt(other), undefined, "a sub-agent's selection isn't the chat's agent");
     assert.deepEqual(chat.userPrompt({ sessionId: "s-child", prompt: "User question (verbatim): …", agentId: "s-child", agentType: "wire:wire", parentAgentId: "s-root" }),
         { additionalContext: ANSWER_IN_REPLY + HANDED_OVER }, "WIRE handed the question by Copilot answers the user, not Copilot's note");
-    assert.match(HANDED_OVER, /never write a tool's input \(such as a canvas input or `\{"deck": …\}`\) into the answer/, "a canvas input Copilot asked for never reaches the user");
+    assert.match(HANDED_OVER, /Omit .*private handoff requests.*view identifiers and canvas inputs/);
     assert.equal(chat.userPrompt({ sessionId: "s-other", agentType: "explore" }), undefined, "another sub-agent gets nothing");
     emit(picked);
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked during the chat");
@@ -2787,7 +2905,7 @@ test("the completion check never refuses and never appends: a summary stays one 
         assert.ok(SHARED_RULES.includes(`**${rule}`), rule);
         assert.ok(!agentFile.includes(`**${rule}`), `the WIRE agent's instructions keep no second copy: ${rule}`);
     }
-    assert.match(agentFile, /WIRE's shared answer rules:.*`wire_reference` \(`answer-rules`\)/);
+    assert.match(agentFile, /`wire_reference`[^.\n]*`answer-rules`|`answer-rules`[^.\n]*`wire_reference`/);
     assert.ok(ANSWER_IN_REPLY.endsWith(SHARED_RULES), "every delivery of the answer guidance carries them");
     ({ chat } = await replay([picked]));
     chat.userMessage({ content: "How did my Work IQ calls go this week?" });
@@ -2799,7 +2917,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     ({ chat } = await replay([picked]));
     chat.userPrompt({ ...turn, prompt: "Update WIRE" }); chat.userMessage({ content: "Update WIRE" });
     assert.deepEqual(chat.postToolUse(canvas), { additionalContext: PANEL_REPLY }, "WIRE agent turn: the reply comes next");
-    assert.match(PANEL_REPLY, /^If you need another lookup first.*Opening the WIRE panel isn't a reply.*including any step they take in WIRE, with no tool call in that response/);
+    assert.match(PANEL_REPLY, /Opening the WIRE panel isn't a reply or an update check.*step the user takes.*only if offered.*no tool calls/);
     chat.assistantMessage("Choose Update and restart in WIRE.");
     assert.equal(chat.postToolUse(canvas), undefined, "a posted reply ends it");
     ({ chat } = await replay([]));
@@ -2808,7 +2926,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.equal(chat.postToolUse({ ...canvas, toolArgs: { canvasId: "browser" } }), undefined);
     const after = (toolName, value) => guard.postToolUse({ toolName, toolResult: { textResultForLlm: JSON.stringify(value) } });
     guard.userMessage({ content: "Where do most failures come from?" });
-    assert.deepEqual(after("wire_reference", { name: "x", text: "y" }), { additionalContext: `${ANSWER_IN_REPLY} ${SILENT}` },
+    assert.deepEqual(after("wire_reference", { name: "x", text: "y" }), { additionalContext: ANSWER_IN_REPLY },
         "nothing to post yet, and no announcement before the next call; a turn no prompt hook saw also gets WIRE's answer guidance, once");
     assert.deepEqual(guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-search" }, toolResult: { textResultForLlm: "" } }), { additionalContext: SILENT });
     assert.equal(guard.postToolUse({ toolName: "skill", toolArgs: { skill: "other" }, toolResult: { textResultForLlm: "" } }), undefined);
@@ -2854,7 +2972,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.match(hint.additionalContext, /fenced chart in the ordinary reply/);
     assert.match(HANDED_BACK, /ordinary reply.*chart.*same chat/i);
     assert.doesNotMatch(HANDED_BACK, /already shown|with no message/);
-    assert.match(HANDED_TURN, /^Run no other tool about the answer: a file a WIRE tool reports as saved .* never check, open or list it with a shell, file or other tool\./, "a saved path is trusted, never checked with a shell");
+    assert.match(HANDED_TURN, /full saved path.*as written.*Never verify it using another tool/);
     // A WIRE agent that sent no visible message: Copilot posts what came back, as written.
     const unseen = createCompletionGuard();
     unseen.userMessage({ content: "Where do most failures come from?" });
@@ -2878,19 +2996,18 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.equal(raw.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "…" } }).additionalContext, SETUP_HANDED, "a note written to Copilot isn't passed on");
     assert.equal(raw.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire" }, toolResult: { textResultForLlm: "{}" } }).additionalContext, SETUP_TURN, "once the panel is open, the line is what's left");
     assert.ok(SETUP_TURN.includes(TOOL_SETUP.started), "one source for the setup line");
-    assert.match(HANDED_TURN, /any share in it percentage first, then the count in parentheses/);
+    assert.match(HANDED_TURN, /one posted finding.*follow-up advice.*evidence links/);
     // After the answer, the finish turn is task_complete alone: no message correcting, repeating or adding to the reply.
-    assert.match(POST_FIRST, /call task_complete on the next turn, with no other message \(no correction or repeat of the answer\)/);
-    assert.match(POST_FIRST, /^If you need another lookup first, make it with no text at all in that response \(no note on what you'll read next, no ids\)\. Otherwise/, "no progress note beside a further lookup");
-    assert.match(readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8"), /After the answer, send no further message \(no correction, repeat or addition\)/);
+    assert.match(POST_FIRST, /lookups silently.*ordinary Markdown message with no tool calls.*call task_complete alone next turn/);
+    assert.match(agentFile, /`task_complete` alone next turn|next turn[^.]*`task_complete` alone/i);
     // The shared answer rules: a cause only as recorded, two possible explanations both named, a later event never a confirmed retry,
     // and a closing that restates without adding.
-    const rules = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
-    assert.match(rules, /name both as possibilities and say the evidence doesn't tell them apart: never pick one, and never add a second reason of your own/);
+    const rules = agentFile;
+    assert.match(rules, /name both as possibilities|supported alternatives/i);
     assert.match(SHARED_RULES, /later match need not be the next action.*order alone doesn't establish intent, retry, recovery, answer quality or cause/i, "from the shared rules page");
     assert.doesNotMatch(rules, /a later call or message is what came next/);
-    assert.match(rules, /it may restate the reply's finding, never add a claim, figure, reason, step or advice of its own/);
-    assert.match(rules, /For a how-to, close on the location or action you already gave, never "Done\."/,
+    assert.match(rules, /posted finding|finding already in (?:that|the) reply/i);
+    assert.match(rules, /how-to[^.\n]*(?:location|action)[^.\n]*Done/i,
         "a selected agent's tool-free reply has no WIRE tool result to guide its closing");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
@@ -3182,7 +3299,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         const week = guide("wire_find_failures", { days: 7 }, await evidence.findFailures({ days: 7 }));
         assert.match(week.nextBlock, /^\*\*You could ask WIRE next:\*\*\n/);
         assert.match(week.nextBlock, /^- "What failed in Work IQ from [^"]+\?" \(other reading: the previous calendar week [^)]+\)$/m);
-        assert.match(week.reading.rule, /End with `nextBlock` as written and no sentence of your own about it/);
+        assert.match(week.reading.rule, /Use only the supplied follow-up prompts, before any update notice/);
         assert.match(week.reading.interpretation, /\("last 7 days" counts today as one of them; the other reading is the previous calendar week [^)]+\)\.$/, "the reading line names the other reading itself");
         const weekSent = forAgent("wire_find_failures", week);
         assert.deepEqual([weekSent.suggestions, weekSent.reading.alternatives.some(item => item.prompt)], [undefined, false], "each prompt reaches the agent once, in nextBlock");
@@ -3306,9 +3423,8 @@ test("every plugin skill loads: its frontmatter is plain YAML and its references
         assert.doesNotMatch(fields.description, /: | #/, `${name}'s description is a plain YAML scalar`);
         // The Agent Skills format caps a description at 1,024 characters; a longer one isn't found by the skill tool.
         assert.ok(fields.description.length <= 1024, `${name}'s description is ${fields.description.length} characters, over the 1,024 limit`);
-        // Every skill that opens with the reply rule keeps the whole of it: no message before the answer, and the answer in its own response.
-        if (text.includes("**Your reply is the answer.**")) for (const part of [/Send the user no message before your first WIRE call or between calls/, /Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn/])
-            assert.match(text, part, `${name}'s opening rule`);
+        assert.match(text, /Work silently\..*full answer once without tool calls.*`task_complete` alone next turn.*posted finding/, `${name} can answer before the hook loads`);
+        assert.match(text, /discovery finds no WIRE tools.*delegate silently.*`wire:wire`.*Otherwise reply only as quoted/i, `${name} can recover without a reference lookup`);
         // A skill whose answers carry numbers has Visualize loaded with it, or its presentation rules never arrive.
         if (["wire-analyze", "wire-trends", "wire-compare", "wire-diagnostic", "wire-reports", "wire-evals"].includes(name))
             assert.match(text, /Load `wire-visualize` in the same step as this skill, before the first WIRE call/, `${name} loads Visualize with it`);
@@ -3418,7 +3534,8 @@ test("the WIRE agent opens only WIRE pages it could have produced", () => {
         "/analyze?from=yesterday", "/analyze#x", "analyze"]) assert.equal(safeView(unsafe), null, unsafe);
     // Opening an answer's view in WIRE is that view only: never the collection report that opening WIRE itself gets.
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
-    assert.match(agent, /Asking to open an answer, view, period or card in WIRE \("open it in WIRE", "show me that in WIRE"\) isn't that: open that view and say in one line what it shows \(its dates\), with no collection status/);
+    assert.match(agent, /Open previous views on request, confirming dates without collection checks/);
+    assert.match(agent, /Opening WIRE itself.*`wire_collection_status`/);
 });
 
 test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this card' from WIRE", async () => {
@@ -3590,11 +3707,11 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
         assert.match(said.present, /not tokens Work IQ itself used.*Mention prices only when the user asked about cost/s);
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
-        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): Re-read from cache 89.4% \(8,900 of 9,950 input tokens\), Written to cache 900, Not cached 150\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
+        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90\.5% \(9,950 of 11,000 tokens\): Re-read from cache 89\.4% \(8,900 of 9,950 input tokens\), Written to cache 9% \(900 of 9,950 input tokens\), Not cached 1\.5% \(150 of 9,950 input tokens\)\..*\n- \*\*Output:\*\* 9\.5%.*\n- \*\*Counted:\*\* 66\.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split, its cache-read share, and the largest interaction");
         // A counted interaction without the split: said, never a cache share over the others given as the period's.
         const unsplit = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined, tokens: { total: 11000, interactions: 3, withTokens: 2, splitRecorded: 1 } });
-        assert.match(unsplit.answerBlock, /\n- \*\*Input and output:\*\* not split: Copilot didn't record where input came from for 1 of 2 counted interactions, so WIRE doesn't give the cache share\./);
+        assert.match(unsplit.answerBlock, /\n- \*\*Input and output:\*\* not split: Copilot didn't record where input came from for 50% \(1 of 2 counted interactions\), so WIRE doesn't give the cache share\./);
         assert.doesNotMatch(unsplit.answerBlock, /read from cache/);
         assert.match(plain.reading.rule, /^Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once/, "the other reading is said once, in the answer's own first line");
         // No interaction with a token count: a ready answer that it's unknown, never "0 tokens".
@@ -3611,12 +3728,12 @@ test("WIRE agent token answers give the period's input and output, grouped total
         const asked = guide("wire_trends", { days: 14, measures: ["usage"], tokenSplit: true }, { ...result, usageBy: undefined });
         const split = JSON.parse(/```chart\n(.*)\n```/s.exec(asked.chartBlock)[1]);
         assert.deepEqual(split.data.values.map(row => [row.k, row.n]), [["Re-read from cache", 8900], ["Written to cache", 900], ["Not cached", 150], ["Output", 1050]]);
-        assert.equal(split.chart_spec.title, "Input: 90.5% (9,950 of 11,000 tokens); output: 9.5% (1,050)");
+        assert.equal(split.chart_spec.title, "Input: 90.5% (9,950 of 11,000 tokens); output: 9.5% (1,050 of 11,000 tokens)");
         const days = { ...result, usageBy: undefined, period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" },
             measures: { usage: { overall: [], daily: [{ date: "2026-12-01", values: [{ total: 10000 }] }, { date: "2026-12-03", complete: false, values: [{ total: 1000 }] }] } } };
         const perDay = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_trends", { days: 3, measures: ["usage"] }, days).chartBlock)[1]);
         assert.deepEqual(perDay.data.values.map(row => [row.k, row.n]), [["Dec 1", 10000], ["Dec 2", 0], ["Dec 3 (so far)", 1000]], "every day, a quiet one at 0, today marked");
-        assert.equal(perDay.chart_spec.title, "11,000 tokens; most on Dec 1 (10,000)");
+        assert.equal(perDay.chart_spec.title, "11,000 tokens; most on Dec 1: 90.9% (10,000 of 11,000 tokens)");
         const posted = (await posting("wire_trends", { days: 3, measures: ["usage"] }, async () => days)).textResultForLlm;
         assert.ok(posted.includes(perDay.chart_spec.title) && !/input and output tokens|instead of/i.test(posted.split(DATA_MARK)[0]), "the answer to post holds one chart and no words meant for the agent");
         assert.equal(plain.reply.startsWith("Required, in autopilot too: your next message is the whole answer"), true, "results that hand over an answer say first that the reply carries it");
@@ -4763,6 +4880,40 @@ test("an eval-case file is written only on the user's own proof in this turn, sc
     const suggest = "Which of my failures would make good eval cases?";
     assert.deepEqual(turnWith(suggest, [saveQuestion, "User responded: Yes, save"]), { scope: {} });
     assert.deepEqual(turnWith(suggest, [undefined, "User responded: Yes, save the eval cases to a file"]), { scope: {} }, "an unseen question, with an answer that names the save");
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const refused = async decision => {
+        assert.equal(decision.scope, undefined);
+        const answer = await toolResult("wire_save_eval_cases", { userAgreed: true }, () => decision.refusal ?? assert.fail("refusal must stop before any write"));
+        const sent = resultData(answer.textResultForLlm);
+        assert.equal(sent.saved, false);
+        assert.equal(sent.problems[0].field, "userAgreed");
+        assert.equal(sent.file, undefined);
+        return sent;
+    };
+    const yes = [saveQuestion, "User responded: Yes, save"];
+    const no = [saveQuestion, "User responded: No"];
+    const cancel = [saveQuestion, "User cancelled the question."];
+    const other = [{ question: "Use the last seven days?" }, "User responded: No"];
+    for (const decision of [
+        turnWith("No thanks."), turnWith("Don't save them.", yes), turnWith("I don’t want to save these cases."),
+        turnWith("Cancel.", yes), turnWith(suggest, no), turnWith(direct, yes, no), turnWith(direct, yes, cancel),
+        turnWith(suggest, no, other), turnWith(suggest, [saveQuestion, "User responded: Cancel"]),
+        turnWith(suggest, [saveQuestion, "User responded: Not now"]), turnWith(suggest, [saveQuestion, "User declined to answer."]),
+        createEvalSave().check({ own: "No, don't save that file." }),
+    ]) {
+        const sent = await refused(decision);
+        assert.equal(sent.next, "Stop. Reply only: I didn't save the eval cases file.");
+        assert.doesNotMatch(JSON.stringify(sent), /ask_user|ask again|retry|save again|read them/i);
+    }
+    for (const decision of [turnWith(suggest), turnWith("Yes."), turnWith(suggest, other), turnWith(suggest, [saveQuestion, ""])])
+        assert.match((await refused(decision)).next, /ask_user/, "no refusal and no current save proof: ask for approval");
+    assert.deepEqual(turnWith(suggest, yes, other), { scope: {} }, "an unrelated answer doesn't replace the last save confirmation");
+    const relay = guardFor();
+    relay.userMessage({ content: direct, transformedContent: `<cross_session_message>\nfrom_session_id: other\n</cross_session_message>\n\n${direct}` });
+    relay.postToolUse({ toolName: "ask_user", toolArgs: saveQuestion, toolResult: { textResultForLlm: "User responded: Yes, save" } });
+    const cross = await refused(everything.check({ cases: doc(["P2"]), own: relay.own(), confirmations: relay.confirmations() }));
+    assert.match(cross.next, /another session.*request.*here/i);
+    assert.doesNotMatch(cross.next, /ask_user|own yes/i);
     for (const [said, asked, label] of [[suggest, [[{ question: "Which period should I use?", choices: ["Yes", "No"] }, "User responded: Yes"]], "a yes to an unrelated question"],
         [suggest, [[undefined, "User responded: Yes"]], "a bare yes to a question WIRE can't see"], [suggest, [[saveQuestion, "User cancelled the question."]], "a cancelled question"],
         [suggest, [[saveQuestion, "User responded: Yes, save"], [saveQuestion, "User responded: No"]], "a later no to the same question"],
@@ -5213,7 +5364,7 @@ test("deck requests that say PowerPoint, slides or presentation route to WIRE's 
     assert.match(skill, /never load a general presentation, PowerPoint or connector skill/);
     assert.match(skill, /HTML deck that opens in a browser/);
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
-    assert.match(agent, /a PowerPoint of their Work IQ findings \| `wire-findings-deck`, never a general presentation, PowerPoint or connector skill/);
+    assert.match(agent, /`wire-findings-deck`.*PowerPoint.*HTML only.*never general presentation or connector skills/);
     assert.match(/^description: (.*)$/m.exec(agent)[1], /also when they say slides, presentation or PowerPoint/);
 });
 
@@ -5438,8 +5589,13 @@ test("the WIRE agent updates its agent & skills only after asking the user, and 
     assert.ok(tool?.skipPermission && /The first call changes nothing/.test(tool.description));
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
     assert.match(agent, /^tools: .*"wire_update"/m);
-    assert.match(agent, /Call `wire_update` only when the user asks to update the WIRE agent & skills .* and follow its `next` when it has one: it asks the user before anything changes\./);
-    assert.match(agent, /when they ask to update WIRE, say that in one line, with no promise of what the update keeps or changes, and one more line that the WIRE agent & skills in Copilot update separately/);
+    assert.match(agent, /Call `wire_update` only for a plugin update request or acceptance of its offer\. Follow its `next`/);
+    assert.match(agent, /short yes.*immediate, unambiguous reply.*plugin offer or question/i);
+    assert.match(agent, /decline or request for steps isn't acceptance.*WIRE itself updates separately/i);
+    assert.match(agent, /bare yes never authorizes an eval save.*direct save request or `ask_user` confirmation this turn/i);
+    assert.match(agent, /same-chat delegation preserves the user's own request.*relay from another session is not consent/i);
+    const collection = readFileSync(new URL("../../plugin/skills/wire-collection/SKILL.md", import.meta.url), "utf8");
+    assert.match(collection, /Opening it doesn't check for releases.*Update and restart.*only if offered.*no promises.*update separately with approval/i);
 });
 test("'What can you do?' ends with prompts from the user's own activity, or generic ones without starting WIRE", async () => {
     const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
@@ -7050,7 +7206,8 @@ test("a comparison names the tool whose success rate fell or rose most over ever
         assert.equal(plot.semantic_types.n, "Percentage");
         assert.deepEqual(plot.data.values, [{ k: "Dec 1 to Dec 7", n: 100 }, { k: "Dec 8 to Dec 15 (so far)", n: 89.5 }]);
         assert.match(plot.chart_spec.title, /100% \(1 of 1\).*89\.5% \(17 of 19\)/);
-        assert.match(plot.chart_spec.subtitle, /too few calls to judge reliability.*Dec 1 to Dec 7: 1 call/i);
+        assert.match(plot.chart_spec.subtitle, /Dec 1 to Dec 7: 1 call/i);
+        assert.equal(ready.join("").match(/too few calls to judge reliability/gi)?.length, 1, "the warning appears once, not again in the chart");
         assert.match(ready[1], /Dec 1 to Dec 7: One chat was only partly read/);
         assert.match(reply.guided.closingSentence, /down 10\.5 percentage points.*too few calls/);
         complete = false;
@@ -7411,17 +7568,19 @@ test("an answer made of links closes on what was found: Search on its count of m
     for (const [tool, input, value] of [["wire_search", { query: "atlas" }, { query: "atlas", total: 25, matches }], ["wire_collection_status", {}, status]]) {
         const result = await toolResult(tool, input, async () => value);
         closings[tool] = result.guided.closingSentence;
-        // A summary that is only the answer's link becomes that sentence.
+        // A link by itself doesn't prove that the chat posted the finding.
         const guard = createCompletionGuard(); guard.userMessage({ content: "Where have I seen atlas?" });
         guard.toolResult(JSON.stringify(result.guided), tool); guard.assistantMessage("The answer, with its links.");
-        assert.deepEqual(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "[Open in WIRE](http://127.0.0.1:4000/request?record=a)" } }), { modifiedArgs: { summary: closings[tool] } }, tool);
+        const linkOnly = { toolName: "task_complete", toolArgs: { summary: "[Open in WIRE](http://127.0.0.1:4000/request?record=a)" } };
+        assert.equal(guard.preToolUse(linkOnly), undefined);
         if (tool === "wire_search") {
             guard.assistantMessage(result.guided.listBlock, { agentId: "nested" });
             assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All 25 matches were in two interactions." } }), undefined,
                 "a nested result doesn't establish that the parent posted the search total");
             guard.assistantMessage(result.guided.listBlock);
             assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "All 25 matches were in two interactions." } })?.modifiedArgs.summary, closings[tool]);
-        }
+        } else guard.assistantMessage(result.guided.answerBlock);
+        assert.deepEqual(guard.preToolUse(linkOnly), { modifiedArgs: { summary: closings[tool] } }, tool);
     }
     assert.equal(closings.wire_search, "WIRE Search found 25 matches for \"atlas\".", "WIRE's total, never the listed part");
     assert.equal(closings.wire_collection_status, "Its last recorded failure: a check stopped with an error, which WIRE's Collection status page shows in full; it last checked on Dec 7, 1:58 PM Los Angeles time and last found new Work IQ activity on Dec 7, 1:53 PM Los Angeles time.");

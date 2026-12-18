@@ -75,6 +75,7 @@ export function periodFilters({ from, to, days } = {}, { now, timeZone }) {
 // "This week" is the calendar week so far, whatever period the model passed for it, so WIRE (not the model's reading) decides when
 // that week is nearly empty and the last 7 days answer it instead.
 const WEEK_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends"]);
+const hasDates = input => Boolean(input.from || input.to || input.filters?.from || input.filters?.to);
 // Tools that take one period as days or from/to.
 const PERIOD_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends", "wire_eval_patterns", "wire_save_findings_deck"]);
 // Only a period relative to now ("this week", "this month", "today", "so far") may be answered with the last 7 days when it's
@@ -272,8 +273,13 @@ function readWords(name, input, words, evidence) {
         if (words && input.groupBy && !SPLIT_WORDS.test(words)) input = { ...input, splitAsked: false };
         if (input.groupBy && SPLIT_WORDS.test(words ?? "") && !/\b(fail\w*|errors?|problems?|diagnos\w*|why)\b/i.test(words)) input = { ...input, breakdownOnly: true };
     }
-    // A period the question doesn't name: WIRE may widen a short default window that holds too few matching calls to answer.
-    if (["wire_query", "wire_trends", "wire_find_failures"].includes(name) && words && !PERIOD_WORDS.test(words) && !input.from && !input.to && (input.days ?? 7) <= 7) input = { ...input, unnamedPeriod: true };
+    // Retained view dates are a scope, not a sparse default.
+    const restOfQuestion = words?.replace(/\b(?:lately|recently)\b/gi, "");
+    const lately = words && restOfQuestion !== words && !PERIOD_WORDS.test(restOfQuestion) && !input.periodNamed && !input.relative;
+    if (lately && WEEK_TOOLS.has(name) && !hasDates(input) && (input.days ?? 7) === 7)
+        input = { ...input, days: 7, lately: true };
+    if (WEEK_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && !hasDates(input) && (input.days ?? (name === "wire_trends" ? 30 : 7)) === 7)
+        input = { ...input, unnamedPeriod: true };
     // A breakdown by model keeps the question's words, so a model it names leads the answer.
     if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
@@ -306,10 +312,8 @@ function readWords(name, input, words, evidence) {
         // A yes-or-no question gets its yes or no first, from the same figures.
         // Settings that change rarely (Copilot's limits, version, effort) asked with no period: the last 30 days, not whatever short window
         // was picked, so the answer rests on enough calls; the reading line names the period.
-        if (asked.some(topic => ["limits", "version", "effort"].includes(topic)) && !PERIOD_WORDS.test(words ?? "")) {
-            const { from: _from, to: _to, ...rest } = input;
-            input = { ...rest, days: 30 };
-        }
+        if (asked.some(topic => ["limits", "version", "effort"].includes(topic)) && !PERIOD_WORDS.test(words ?? "") && !hasDates(input) && (input.days ?? 7) === 7)
+            input = { ...input, days: 30 };
         if (asked.length) input = { ...input, copilotAsked: asked, ...(YES_NO.test(words ?? "") && { copilotYesNo: true }) };
     }
     // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
@@ -466,15 +470,16 @@ function readWords(name, input, words, evidence) {
         input.failureClock && "time"].filter(Boolean) : [];
     if (values.length) input = { ...input, valueAsked: values };
     if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
-    if ((name === "wire_compare_periods" || name === "wire_compare") && /\breliab(?:le|ility)\b|\bsuccess(?:ful)?\s+rates?\b|\bhow often\b.*\bsucceed\w*/i.test(words ?? ""))
-        input = { ...input, successRateAsked: true };
-    // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
-    if (name === "wire_compare_periods") {
+    if (name === "wire_compare_periods" || name === "wire_compare") {
+        if (/\breliab(?:le|ility)\b|\bsuccess(?:ful)?\s+rates?\b|\bhow often\b.*\bsucceed\w*/i.test(words ?? "")) input = { ...input, successRateAsked: true };
         if (/\b(?:failures?|failed|fail|fails)\b/i.test(words) && /\b(?:rates?|share|percent(?:age)?|proportion|fraction|how often|more often|less often)\b/i.test(words)
             && !/\b(?:success(?:ful)?|succeed\w*)\b/i.test(words)) input = { ...input, failureRateAsked: true };
-        return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
+        if (name === "wire_compare") return lately && [input.a, input.b].every(side => side && !hasDates(side) && (side.days ?? 7) === 7)
+            ? { ...input, lately: true, a: { ...input.a, days: 7 }, b: { ...input.b, days: 7 } } : input;
+        // A comparison of this week so far with last week has a relative later side.
+        return !NAMED_PERIOD.test(words) && /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
     }
-    if (!WEEK_TOOLS.has(name)) return input;
+    if (!WEEK_TOOLS.has(name) || input.periodNamed) return input;
     const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
     if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
     const { days, from, to, ...rest } = input;
@@ -1219,9 +1224,9 @@ function tokensOf(population, members, origin, context) {
         total: population.total, interactions: population.eligible, withTokens: population.metered,
         // How many counted interactions recorded where their input came from (fresh, cache read, cache write) and their output.
         splitRecorded: metered.filter(scenario => ["freshInput", "cacheRead", "cacheWrite", "output"].every(key => Number.isSafeInteger(scenario.usage.tokens?.[key]))).length,
-        ...(input != null && Number.isSafeInteger(output) && { input, output, inputParts: { fresh, cacheRead, cacheWrite },
+        ...(input != null && Number.isSafeInteger(output) && input + output === population.total && { input, output, inputParts: { fresh, cacheRead, cacheWrite },
+            ...(input > 0 && { inputFromCachePercent: tenths(cacheRead / input * 100) }),
             outputPercent: tenths(output / population.total * 100) }),
-        ...(population.cacheReadShare != null && { inputFromCachePercent: tenths(population.cacheReadShare * 100) }),
         largest: [...metered].sort((a, b) => b.usage.total - a.usage.total).slice(0, 3)
             .map(scenario => ({ tokens: scenario.usage.total, ...cardTime({ context }, scenario, []), evidenceUrl: evidenceUrl(origin, scenario) })),
         scope: "Each interaction's tokens are its whole model usage (every model request in the turn that called Work IQ), not tokens Work IQ itself used.",
@@ -1655,7 +1660,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // the calls a question about results saved to a file needs are those saved to a file, otherwise any calls. `widened` keeps what the
     // short window had, for the reading line.
     async function widened(input, result, again, { failures = false } = {}) {
-        if (!input.unnamedPeriod || result?.asked || result?.lastSevenDays || !result?.period?.from) return result;
+        const eligible = input.unnamedPeriod || (input.lately && !failures);
+        if (!eligible || hasDates(input) || input.relative || result?.asked || result?.lastSevenDays || !result?.period?.from || shiftDay(result.period.from, 6) !== result.period.to) return result;
         const matching = value => input.copilotAsked?.includes("file") ? value?.copilotFacts?.savedToFile?.count ?? null
             : failures ? value?.totals?.failed ?? null
             : value?.totals?.calls ?? value?.visibleOnly?.totals?.calls ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.calls ?? 0), 0) : null);
@@ -2478,8 +2484,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async saveEvalCases({ cases, userAgreed, scope = null } = {}) {
             const notSaved = (problems, next) => ({ saved: false, problems, next, caseShape: CASE_SHAPE });
             if (userAgreed !== true) {
-                return notSaved([{ case: null, field: "userAgreed", expected: "true, only after the user said yes to saving the file" }],
-                    "Ask the user with ask_user whether to save these suggested cases to a file in Documents\\WIRE eval cases. Call this again with userAgreed true only if they say yes.");
+                return notSaved([{ case: null, field: "userAgreed", expected: "true only for the user's direct request to save these cases or their yes to saving them in this turn" }],
+                    "If the user declined, stop. Without a direct save request or consent, ask with ask_user before saving to Documents\\WIRE eval cases.");
             }
             const checked = checkEvalCases(cases);
             if (checked.problems) return notSaved(checked.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
@@ -2823,7 +2829,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const percentile = (values, share) => values.length ? values[Math.max(0, Math.ceil(share * values.length) - 1)] : null;
             return withSession(async session => {
                 const side = async input => {
-                    const period = periodFilters(input, { now: now(), timeZone: context.timeZone });
+                    const period = periodFilters({ days: input.days ?? 30, from: input.from ?? input.filters?.from, to: input.to ?? input.filters?.to }, { now: now(), timeZone: context.timeZone });
                     const filters = { ...(input.filters ?? {}), ...period };
                     const snapshot = await snapshotOf(session, { filters, groupBy });
                     const hidden = hiddenIds(snapshot);
