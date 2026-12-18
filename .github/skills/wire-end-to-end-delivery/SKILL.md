@@ -1,6 +1,6 @@
 ---
 name: wire-end-to-end-delivery
-description: Diagnose a WIRE bug, deliver a feature, audit regression coverage, qualify a combined build or prepare public release notes and What's new. Follow the normal product entry and distinguish a source fix from a working delivery.
+description: Diagnose a WIRE bug, deliver a feature, audit regression coverage, qualify a combined build, prepare an evaluated release or public release notes and What's new, verify a stable update or retire a test channel.
 license: MIT
 ---
 
@@ -43,6 +43,8 @@ Load only the skills whose branches apply:
 
 For combining accepted work, qualifying or replacing a build, read
 [build delivery](references/build-delivery.md).
+Before sealing the final evaluation candidate, and for release preparation,
+live verification and cleanup, read [release](references/release.md).
 Documentation and Build must read [release notes](references/release-notes.md)
 before drafting, revising or checking a changelog, GitHub release body or
 What's new. This is a development task, not a plugin capability.
