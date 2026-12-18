@@ -46,7 +46,8 @@ export const DECK_TURN = "If open_canvas is one of your tools, first open the sa
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
 export const PROMPTS_REPLY = "Your next response is one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. "
     + "Include every question once, with no tool call, recap or claim about how it was chosen. Only if asked to help choose, insert the requested recommendation before `promptsBlock` and close on that decision, not the count. "
-    + "Copy the relevant `choices` line as a separate paragraph, including the chart limit for files. Define any repeat without assuming intent. Never run an example. End the response after the last question.";
+    + "Copy the relevant `choices` line as a separate paragraph, including the chart limit for files. For another choice, give one standalone sentence with all its limits and use that same sentence for the closing. "
+    + "Define any repeat without assuming intent. Never run an example. End the response after the last question.";
 
 // Compare the complete paragraph before the questions, not the menu lead or scattered words.
 // A full stop instead of a semicolon can separate clauses; a question mark cannot.
@@ -66,10 +67,17 @@ function promptsReply(result, handoff) {
     return [post, advice, capabilitiesBlock, carried, promptsBlock].filter(Boolean).join("\n\n");
 }
 
-function suggestionSummary(suggestions, replies) {
+function suggestionSummary(suggestions, replies, proposed) {
     if (!replies.trim()) return "I haven't shown the suggested questions yet.";
     if (!suggestions.prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
-    return postedChoice(suggestions, replies) ?? suggestions.closingSentence;
+    const ready = postedChoice(suggestions, replies);
+    if (ready) return ready;
+    // For a new choice, the proposed sentence must account for everything outside the two fixed blocks.
+    const { capabilitiesBlock, promptsBlock, closingSentence } = suggestions;
+    if (capabilitiesBlock && typeof proposed === "string" && /^[^.!?\r\n]+\.$/.test(proposed)
+        && !SIGN_OFF.test(proposed) && !POINTER.test(proposed)
+        && replies.trim().replaceAll("\r\n", "\n") === `${capabilitiesBlock}\n\n${proposed}\n\n${promptsBlock}`) return proposed;
+    return closingSentence;
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
@@ -552,7 +560,7 @@ export function createCompletionGuard() {
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn) return undefined;
             if (suggestions && !agentId)
-                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies) } };
+                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies, toolArgs?.summary) } };
             if (!replies.trim()) return undefined;
             if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;

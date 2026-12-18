@@ -5588,6 +5588,23 @@ test("help choosing a suggestion closes on the posted decision, not the number o
         const plain = "4 Work IQ prompts are ready to try.";
         assert.equal(run("", effects, true, capabilitiesBlock, choices.files), plain, "the helper's choice alone isn't proof");
         for (const delegated of [false, true]) {
+            const choice = "Choose a comparison for two periods rather than a chart of daily changes.";
+            assert.equal(run(choice, choice, delegated), choice, "keep an independently posted choice beyond the supplied examples");
+            const qualified = "Use a report draft to select interactions; you still need to review and save the report in WIRE.";
+            assert.equal(run(qualified, qualified, delegated), qualified);
+            assert.equal(run(qualified, "Use a report draft to select interactions.", delegated), plain);
+            assert.equal(run(choice, qualified, delegated), plain, "unrelated proposal");
+            assert.equal(run(choice, `${choice.slice(0, -1)} and WIRE will export it.`, delegated), plain);
+            const question = "Would a comparison help?";
+            assert.equal(run(question, question, delegated), plain);
+            assert.equal(run("Done.", "Done.", delegated), plain);
+            const recap = `${choice} Review the coverage first.`;
+            assert.equal(run(recap, recap, delegated), plain);
+            assert.equal(run(recap, choice, delegated), plain);
+            assert.equal(run("Choose a comparison for two complete periods.", choice, delegated), plain);
+            assert.equal(run(`${choice}\n\nA period has incomplete coverage.`, choice, delegated), plain);
+            assert.equal(run(`A period has incomplete coverage.\n\n${choice}`, choice, delegated), plain);
+            assert.equal(run("", choice, delegated, capabilitiesBlock, choice), plain);
             assert.equal(run(choices.files, effects, delegated), choices.files, "keep the chart-file limit even if the proposal dropped it");
             assert.equal(run(choices.files, "Nothing is saved.", delegated, "Here's what WIRE can do."), choices.files);
             assert.equal(run(`- **${choices.frequency}**`, "Done.", delegated, "Some options:"), choices.frequency);
