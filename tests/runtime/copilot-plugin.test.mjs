@@ -5498,7 +5498,8 @@ test("'What can you do?' ends with prompts from the user's own activity, or gene
     guard.assistantMessage(`I answer questions about your recorded Work IQ activity.\n\n${mine.promptsBlock}`);
     assert.equal(guard.postToolUse({ toolName: "wire_reference", toolResult: { textResultForLlm: "{}" } }), undefined);
     const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
-    assert.match(agent, /call `wire_suggest_prompts` once and call no other tool\. Post its `answerBlock` once as written: this list, any requested recommendation and the Try asking questions last/);
+    assert.match(agent, /call `wire_suggest_prompts` once and call no other tool\. Post its `answerBlock` once as written: this list and the four Try asking questions last/);
+    assert.match(agent, /report ownership.*`wire-reports`.*without.*menu/i);
     // In autopilot the closing summary is shown after the list: it never repeats the list's opening line.
     assert.match(agent, /In autopilot, task_complete's summary never repeats the list's first line or re-lists what it covers/);
     assert.doesNotMatch(agent, /complete with the list's first line/);
@@ -5533,6 +5534,10 @@ test("capability replies carry the menu and suggested questions together; only p
             if (path === "delegated") guard.assistantMessage(answer, { agentId: "helper" });
             const unconfirmed = "I can't confirm that all the suggested questions were shown.";
             assert.equal(finish(result.guided.closingSentence), "I haven't shown the suggested questions yet.", "no outer reply");
+            if (path === "delegated") {
+                guard.assistantMessage("WIRE explains failures and shows trends, charts and reports.");
+                assert.equal(finish("Answered."), unconfirmed, "a co-posted synopsis doesn't deliver the helper's four questions");
+            }
             guard.assistantMessage(capabilitiesBlock);
             for (const summary of ["Done.", result.guided.closingSentence, "Four personalized examples are ready."])
                 assert.equal(finish(summary), unconfirmed, "a tool or nested message isn't the ordinary reply");
@@ -5561,26 +5566,41 @@ test("suggestions prepare the same complete decision for the chat, hand-back and
     let checked = false;
     await assert.rejects(suggestPrompts({ choice: "No example saves a file.", running: () => { checked = true; return false; } }), /capability heading/);
     assert.equal(checked, false, "invalid choices need no activity");
-    for (const running of [true, false]) for (const choice of [undefined, "files", "frequency", "repeats", "Trends over time"]) {
+    for (const running of [true, false]) for (const choice of [undefined, "files", "frequency", "repeats", "Trends over time", "Reports", "Findings deck"]) {
         let reads = 0;
-        const result = await toolResult(toolName, { choice }, () => suggestPrompts({ choice, running: async () => running,
+        let probes = 0;
+        const result = await toolResult(toolName, { choice }, () => suggestPrompts({ choice, running: async () => { probes++; return running; },
             evidence: { query: async () => { reads++; return { groups: [{ label: "calendar", calls: 10 }] }; } } }));
-        assert.equal(reads, running ? 1 : 0);
+        assert.equal(probes, choice ? 0 : 1);
+        assert.equal(reads, !choice && running ? 1 : 0);
         const { answerBlock, capabilitiesBlock, promptsBlock, recommendation, prompts } = result.guided;
         const sent = JSON.parse(result.textResultForLlm);
-        assert.ok(answerBlock?.startsWith(capabilitiesBlock));
+        if (choice) {
+            assert.ok(answerBlock.startsWith(recommendation), "the actionable decision leads, not a catalogue");
+            assert.doesNotMatch(answerBlock, /I answer questions about your recorded Work IQ activity/);
+            assert.ok(prompts.length > 0 && prompts.length <= 2);
+        }
         assert.equal(sent.answerBlock, answerBlock);
         assert.equal(result.guided.closingSentence, recommendation ?? "4 Work IQ prompts are ready to try.");
         assert.equal(sent.choices, undefined);
         assert.ok(answerBlock.endsWith(promptsBlock));
         for (const prompt of prompts) assert.equal(result.textResultForLlm.split(prompt).length, 2);
-        if (choice) assert.ok(answerBlock.includes(`**Recommendation:** ${recommendation}`));
-        else assert.equal(answerBlock, `${capabilitiesBlock}\n\n${promptsBlock}`);
+        if (!choice) assert.equal(answerBlock, `${capabilitiesBlock}\n\n${promptsBlock}`);
         if (choice === "frequency") {
-            assert.match(recommendation, running ? /first .*Try asking/ : /second .*Try asking/);
-            assert.match(prompts[running ? 0 : 1], running ? /calendar/ : /tools did I use most/);
+            assert.match(recommendation, /counts.*period/i);
+            assert.match(prompts[0], /how many/i);
+            assert.match(prompts[1], /each (day|week)/i);
         }
-        if (choice === "files") assert.match(recommendation, /Try asking.*read-only in WIRE.*HTML deck.*automatically saves.*charts/);
+        if (choice === "files") {
+            assert.match(recommendation, /skipping.*deck.*not enough.*automatically saves.*charts/i);
+            assert.match(answerBlock, /read-only in WIRE/i);
+            assert.match(answerBlock, /without saving a WIRE report.*You save the final report.*I can save an HTML deck with your approval/i);
+            assert.doesNotMatch(promptsBlock, /save|deck|report/i);
+        }
+        if (choice === "Reports" || choice === "Findings deck") {
+            assert.match(recommendation, /you .*Save report.*I can save.*HTML deck.*approval/i);
+            assert.match(answerBlock, /draft.*preview/i);
+        }
         if (choice === "repeats") assert.match(recommendation, /same tool and operation.*same chat.*intent/);
         if (choice === "Trends over time") assert.match(recommendation, /Trends over time/);
         for (const delegated of [false, true]) {
@@ -5590,6 +5610,7 @@ test("suggestions prepare the same complete decision for the chat, hand-back and
             const note = guard.postToolUse(delegated ? { toolName: "task", toolArgs: { agent_type: "wire:wire" },
                 toolResult: { textResultForLlm: "The helper omitted the choice." } } : { toolName, toolResult: result });
             assert.ok(note.additionalContext.endsWith(answerBlock));
+            if (choice) assert.doesNotMatch(note.additionalContext, /describe your capabilities|keep the menu/i);
             const recovery = guard.userPrompt({ prompt: UNPOSTED });
             assert.ok(recovery.additionalContext.endsWith(answerBlock));
             guard.userMessage({ content: UNPOSTED });
@@ -5606,7 +5627,7 @@ test("a withdrawn or qualified suggestion never supplies the closing, even on re
     const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
     const { createCompletionGuard, UNPOSTED } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const result = await suggestPrompts({ choice: "files", running: async () => false });
-    const { answerBlock, capabilitiesBlock, recommendation, countLine } = result;
+    const { answerBlock, recommendation, countLine } = result;
     const withdrawal = "Correction: ignore the recommendation above. No example saves a file.";
     for (const recovered of [false, true]) {
         const close = (...messages) => {
@@ -5622,7 +5643,7 @@ test("a withdrawn or qualified suggestion never supplies the closing, even on re
         };
         assert.equal(close(`${answerBlock}\n\n${withdrawal}`), countLine);
         assert.equal(close(answerBlock, withdrawal), countLine);
-        assert.equal(close(answerBlock.replace(capabilitiesBlock, "Do not rely on this recommendation:")), countLine);
+        assert.equal(close(answerBlock.replace(recommendation, `Do not rely on this recommendation:\n\n**Recommendation:** ${recommendation}`)), countLine);
         assert.equal(close(`Do not rely on this recommendation:\n\n${answerBlock}`), countLine);
         assert.equal(close(answerBlock.replaceAll("\n", "\r\n").replaceAll("**", "")), recommendation);
     }
@@ -5636,13 +5657,12 @@ test("help choosing a suggestion closes on the posted decision, not the number o
         const lookup = choice => toolResult(toolName, { choice }, () => suggestPrompts({ choice, running: async () => running,
             evidence: { query: async () => ({ groups: [{ label: "calendar", calls: 6, failed: 2 }] }) } }));
         const result = await lookup("files"), frequency = await lookup("frequency"), repeats = await lookup("repeats");
-        const { capabilitiesBlock, promptsBlock } = result.guided;
         const choices = { files: result.guided.recommendation, frequency: frequency.guided.recommendation, repeats: repeats.guided.recommendation };
-        assert.match(choices.files, /first three.*read-only in WIRE.*fourth.*saves.*deck.*Copilot.*saves.*charts/i);
+        assert.match(choices.files, /deck.*not enough.*Copilot.*saves.*charts.*read-only in WIRE/i);
         assert.doesNotMatch(choices.files, /text only|avoid chart|[.!?] /i, "one complete finding, with no promised bypass");
-        assert.match(choices.frequency, running ? /first prompt.*counts/i : /second prompt.*counts/i);
+        assert.match(choices.frequency, /call counts.*period.*how often/i);
         assert.match(choices.repeats, /tried again.*same tool and operation.*later.*same chat.*not.*intent/i);
-        const run = (decision, summary, delegated = false, lead = capabilitiesBlock, source = result) => {
+        const run = (decision, summary, delegated = false, source = result) => {
             const guard = createCompletionGuard();
             guard.userMessage({ content: "Show your capabilities and help me choose a question." });
             guard.toolResult(JSON.stringify(source.guided), toolName);
@@ -5652,25 +5672,26 @@ test("help choosing a suggestion closes on the posted decision, not the number o
                 ? { toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } }
                 : { toolName, toolResult: source });
             assert.ok(note.additionalContext.endsWith(answer), "the complete recommendation survives hand-back");
-            guard.assistantMessage(`${lead}\n\n${decision}\n\n${promptsBlock}`);
+            guard.assistantMessage(source.guided.recommendation ? answer.replace(source.guided.recommendation, decision)
+                : `${source.guided.capabilitiesBlock}\n\n${decision}\n\n${source.guided.promptsBlock}`);
             return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary;
         };
-        assert.equal(run(choices.frequency, "Done.", true, capabilitiesBlock, frequency), choices.frequency);
-        assert.equal(run(choices.repeats, "The caller intended a retry.", false, capabilitiesBlock, repeats), choices.repeats);
+        assert.equal(run(choices.frequency, "Done.", true, frequency), choices.frequency);
+        assert.equal(run(choices.repeats, "The caller intended a retry.", false, repeats), choices.repeats);
         const effects = "The first three prompts are read-only in WIRE; the fourth saves a slide deck.";
-        const plain = "4 Work IQ prompts are ready to try.";
+        const plain = "2 Work IQ prompts are ready to try.";
         assert.equal(run("", effects, true), plain, "the helper's choice alone isn't proof");
         const menu = await lookup(undefined), other = await lookup("Compare periods, tools, prompt authors or models");
         for (const delegated of [false, true]) {
             const choice = other.guided.recommendation;
             assert.match(choice, /Compare periods/);
-            assert.equal(run(choice, choice, delegated, capabilitiesBlock, other), choice, "another decision is backed by a real menu capability");
+            assert.equal(run(choice, choice, delegated, other), choice, "another decision is backed by a real menu capability");
             const untrue = "No example saves a file.";
-            assert.equal(run(untrue, untrue, delegated, capabilitiesBlock, menu), plain, "a matching proposal isn't evidence");
+            assert.equal(run(untrue, untrue, delegated, menu), "4 Work IQ prompts are ready to try.", "a matching proposal isn't evidence");
             assert.equal(run(untrue, untrue, delegated), plain);
             assert.equal(run(`${untrue}\n\n${choices.files}`, untrue, delegated), plain);
-            assert.equal(run(`**Not a recommendation:**\n\n${choices.files}`, untrue, delegated, "Here are the options."), plain);
-            assert.equal(run(`**Not recommended:** ${choices.frequency}`, "Done.", delegated, capabilitiesBlock, frequency), plain);
+            assert.equal(run(`**Not a recommendation:**\n\n${choices.files}`, untrue, delegated), plain);
+            assert.equal(run(`**Not recommended:** ${choices.frequency}`, "Done.", delegated, frequency), plain);
             const qualified = "Use a report draft to select interactions; you still need to review and save the report in WIRE.";
             assert.equal(run(qualified, qualified, delegated), plain, "unverified model prose isn't a producer recommendation");
             assert.equal(run(qualified, "Use a report draft to select interactions.", delegated), plain);
@@ -5685,19 +5706,20 @@ test("help choosing a suggestion closes on the posted decision, not the number o
             assert.equal(run("Choose a comparison for two complete periods.", choice, delegated), plain);
             assert.equal(run(`${choice}\n\nA period has incomplete coverage.`, choice, delegated), plain);
             assert.equal(run(`A period has incomplete coverage.\n\n${choice}`, choice, delegated), plain);
-            assert.equal(run("", choice, delegated, capabilitiesBlock, other), plain);
+            assert.equal(run("", choice, delegated, other), "One Work IQ prompt is ready to try.");
             assert.equal(run(choices.files, effects, delegated), choices.files, "keep the chart-file limit even if the proposal dropped it");
-            assert.equal(run(choices.files, "Nothing is saved.", delegated, "Here's what WIRE can do."), plain, "an unowned lead is not the supplied menu");
-            assert.equal(run(`- **${choices.frequency}**`, "Done.", delegated, capabilitiesBlock, frequency), choices.frequency);
-            assert.equal(run(`**Recommendation:** ${choices.frequency}`, "Done.", delegated, capabilitiesBlock, frequency), choices.frequency);
+            assert.equal(run(`Here's what WIRE can do.\n\n${choices.files}`, "Nothing is saved.", delegated), plain, "an unowned lead is not the supplied decision");
+            assert.equal(run(`- **${choices.frequency}**`, "Done.", delegated, frequency), choices.frequency);
+            assert.equal(run(`**Recommendation:** ${choices.frequency}`, "Done.", delegated, frequency), choices.frequency);
             assert.equal(run("The first three charts are read-only previews. The fourth button saves a deck.", effects, delegated), plain);
             assert.equal(run("Are the first three read-only? The fourth saves a deck.", effects, delegated), plain);
             assert.equal(run("Only one of the first three is read-only. The fourth saves a deck.", effects, delegated), plain);
-            const split = "Under Try asking, the first three prompts are read-only in WIRE. The fourth saves an HTML deck. The Copilot app automatically saves displayed charts as files.";
-            assert.equal(run(split, effects, delegated), choices.files, "the complete finding may be split across sentences");
-            assert.equal(run(split.split(" The Copilot")[0], effects, delegated), plain, "do not introduce an unposted chart caveat");
-            assert.equal(run(split.replace("WIRE.", "WIRE?"), effects, delegated), plain);
-            assert.equal(run(split.replace("the first three prompts are", "one of the first three prompts is"), effects, delegated), plain);
+            const report = await lookup("Reports");
+            const split = "You save the final report in WIRE with Save report. I can save an HTML deck with your approval.";
+            assert.equal(run(split, effects, delegated, report), report.guided.recommendation, "the complete finding may be split across sentences");
+            assert.equal(run(split.replace("report.", "report?"), effects, delegated, report), plain);
+            assert.equal(run(split.replace(" with your approval", ""), effects, delegated, report), plain);
+            assert.equal(run(choices.files.split(":")[0], effects, delegated), plain, "do not introduce an unposted chart caveat");
             assert.equal(run("Search: use it to edit your reports.", "Done.", delegated), plain);
             assert.equal(run(`Don't assume this: ${choices.files}`, effects, delegated), plain);
             assert.equal(run("The first three are not read-only. The fourth saves a deck.", effects, delegated), plain);

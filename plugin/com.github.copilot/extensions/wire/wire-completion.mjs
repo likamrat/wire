@@ -52,13 +52,11 @@ function postedChoice({ answerBlock, recommendation }, reply) {
     if (!recommendation) return;
     const plain = text => text.trim().replaceAll("**", "").replace(/\s+/g, " ").replace(/; /g, ". ").toLowerCase();
     const shown = plain(reply);
-    const labeled = `${CHOICE_LABEL} ${recommendation}`;
-    for (const prefix of [`${CHOICE_LABEL} `, "", "- ", "• "]) {
-        if (plain(answerBlock.replace(labeled, `${prefix}${recommendation}`)) === shown) return recommendation;
-    }
+    if (["", `${CHOICE_LABEL} `, "- ", "• "].some(prefix => plain(prefix + answerBlock) === shown)) return recommendation;
 }
 
-function promptsReply({ answerBlock, promptsBlock, capabilitiesBlock }) {
+function promptsReply({ answerBlock, promptsBlock, capabilitiesBlock, recommendation }) {
+    if (recommendation) return `Post this answer once as an ordinary reply with no tool call. Start with the decision, keep its limits and examples, and stop there.\n\n${answerBlock}`;
     return capabilitiesBlock ? `${PROMPTS_REPLY}\n\n${answerBlock}`
         : `Reply once with what you can do, then the following text as written, last. No tool call, recap or claim about how the questions were chosen.\n\n${answerBlock ?? promptsBlock}`;
 }

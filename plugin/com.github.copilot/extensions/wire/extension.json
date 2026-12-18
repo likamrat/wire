@@ -1768,14 +1768,14 @@
         {
             "name": "wire_suggest_prompts",
             "title": "Suggest prompts to try",
-            "description": "Only when the user asks what you can do or how you can help: a few prompts WIRE can answer, built from their last 30 days of Work IQ activity when WIRE has it, otherwise generic ones. Read-only; never starts WIRE.",
+            "description": "General WIRE help: four suggestions based on available activity or generic examples. For capabilities plus a choice, give the decision and examples without reading activity. Not for standalone report instructions, app how-tos or requests to act. Read-only; never starts WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "choice": {
                         "type": "string",
-                        "description": "Only when they also ask which example to choose: files for saving or read-only limits, frequency for counts over time, repeats for later matching calls, or the exact capability heading from the WIRE menu for another choice. Omit for general help. Never run an example."
+                        "description": "Omit for the general menu. For a decision use Reports for report versus deck or who saves, files for whether files can be avoided, frequency for counts over time, repeats for later matching calls, or another exact capability heading. Never run an example."
                     }
                 }
             },
