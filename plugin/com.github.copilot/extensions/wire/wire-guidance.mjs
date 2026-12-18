@@ -439,8 +439,8 @@ const nextOnce = guided => {
 export function forAgent(tool, full, input = {}) {
     // Give the agent the questions once, not an alternative count or a claim about their origin.
     if (tool === "wire_suggest_prompts" && full?.promptsBlock) {
-        const { responseType, answer, capabilitiesBlock, promptsBlock } = full;
-        return { responseType, answer, capabilitiesBlock, promptsBlock };
+        const { responseType, answer, capabilitiesBlock, promptsBlock, choices } = full;
+        return { responseType, answer, capabilitiesBlock, promptsBlock, choices };
     }
     // The closing guard checks this clause separately. The agent already has it in the opening.
     if (tool === "wire_get_interaction" && full?.failureInterval) {

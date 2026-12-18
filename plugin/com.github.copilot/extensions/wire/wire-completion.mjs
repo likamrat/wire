@@ -44,11 +44,39 @@ export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply:
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
-export const PROMPTS_REPLY = "Your next response is only the Markdown below, as one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. "
-    + "Include every question once, with no tool call, recap or claim about how it was chosen. End the response after the last question.";
-const promptsReply = ({ capabilitiesBlock, promptsBlock }) => capabilitiesBlock
-    ? `${PROMPTS_REPLY}\n\n${capabilitiesBlock}\n\n${promptsBlock}`
-    : `Reply once with what you can do, then these questions as written, last. No tool call, recap or claim about how the questions were chosen.\n\n${promptsBlock}`;
+export const PROMPTS_REPLY = "Your next response is one ordinary reply: `capabilitiesBlock` as written, then its `promptsBlock` as written, last. "
+    + "Include every question once, with no tool call, recap or claim about how it was chosen. Only if asked to help choose, insert the requested recommendation before `promptsBlock` and close on that decision, not the count. "
+    + "Use the relevant `choices` wording. Keep the chart limit for files and define any repeat without assuming intent. Never run an example. End the response after the last question.";
+function promptsReply({ capabilitiesBlock, promptsBlock, choices }, handoff) {
+    const post = capabilitiesBlock ? PROMPTS_REPLY : "Reply once with what you can do, then these questions as written, last. No tool call, recap or claim about how the questions were chosen.";
+    // Carry only WIRE's own recommendations, never arbitrary helper text, into the copy-ready menu.
+    const carried = handoff && choices && Object.values(choices).filter(line => handoff.includes(line)).join(" ");
+    const advice = handoff !== undefined && choices && `Choices, only if requested: ${JSON.stringify(choices)}`;
+    return [post, advice, capabilitiesBlock, carried, promptsBlock].filter(Boolean).join("\n\n");
+}
+
+function suggestionSummary({ capabilitiesBlock, promptsBlock, prompts, choices, closingSentence }, replies, proposed) {
+    if (!replies.trim()) return "I haven't shown the suggested questions yet.";
+    if (!prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
+    // Only the recommendation between the posted blocks is a decision. The menu itself mentions every topic.
+    const start = capabilitiesBlock ? replies.indexOf(capabilitiesBlock) : -1;
+    const end = replies.indexOf(promptsBlock);
+    if (start < 0 || end < start) return closingSentence;
+    const decision = replies.slice(start + capabilitiesBlock.length, end).replaceAll("**", "").trim();
+    if (!decision || !choices) return closingSentence;
+    const sentences = decision.split(/\n+|(?<=[.!?])\s+/).map(line => line.replace(/^[-•]\s+/, "").trim());
+    const files = choices.files.split(/(?<=\.) /)[0];
+    const ready = sentences.find(line => [files, choices.repeats, choices.frequency].includes(line));
+    if (ready) return ready;
+    // The read-only recommendation and the file exception may have been posted separately.
+    const affirmed = (...terms) => sentences.some(line => !/\b(?:not|never|no|without)\b|n['’]t\b/i.test(line)
+        && terms.every(term => line.toLowerCase().includes(term)));
+    if (proposed === files && affirmed("first three", "read-only") && affirmed("fourth", "saves", "deck")) return proposed;
+    const labels = [...capabilitiesBlock.matchAll(/^- \*\*([^:\n]+):\*\*/gm)].map(match => match[1]);
+    const recommendations = sentences.filter(line => line.endsWith(".") && !/\b(?:retr(?:y|ied)|tried again|without saving)\b/i.test(line)
+        && labels.some(label => line.startsWith(`${label}:`) || line.includes(label) && /\b(?:use|choose|start with)\b/i.test(line)));
+    return recommendations.includes(proposed) ? proposed : recommendations[0] ?? closingSentence;
+}
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
     + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
@@ -494,8 +522,8 @@ export function createCompletionGuard() {
             if (toolName === "open_canvas" && pending === SETUP_TURN) return { additionalContext: SETUP_TURN };
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) {
                 // The helper may have summarized the menu. The outer chat still needs the original questions.
-                if (suggestions) return { additionalContext: promptsReply(suggestions) };
                 const answer = handedText || String(toolResult?.textResultForLlm ?? "").trim();
+                if (suggestions) return { additionalContext: promptsReply(suggestions, answer) };
                 const rate = failureHeadline(answer);
                 // A nested message alone has no agent provenance. Require the tool's own fact or the WIRE task's return.
                 const confirmed = closing ? proof?.[0] : failureHeadline(String(toolResult?.textResultForLlm ?? ""));
@@ -529,13 +557,8 @@ export function createCompletionGuard() {
                 && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
             if (toolName !== "task_complete" || !wireTurn) return undefined;
-            if (suggestions && !agentId) {
-                // The model can propose a count even when only the helper showed the questions.
-                const summary = !replies.trim() ? "I haven't shown the suggested questions yet."
-                    : suggestions.prompts.every(prompt => replies.includes(prompt)) ? suggestions.closingSentence
-                    : "I can't confirm that all the suggested questions were shown.";
-                return { modifiedArgs: { ...toolArgs, summary } };
-            }
+            if (suggestions && !agentId)
+                return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies, toolArgs?.summary) } };
             if (!replies.trim()) return undefined;
             if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;

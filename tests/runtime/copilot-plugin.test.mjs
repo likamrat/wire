@@ -5552,6 +5552,51 @@ test("capability replies carry the menu and suggested questions together; only p
         assert.ok(fallback.additionalContext.endsWith(promptsBlock));
     }
 });
+test("help choosing a suggestion closes on the posted decision, not the number of examples", async () => {
+    const { suggestPrompts } = await import("../../plugin/com.github.copilot/extensions/wire/wire-suggest.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const toolName = "wire_suggest_prompts";
+    for (const running of [true, false]) {
+        const result = await toolResult(toolName, {}, () => suggestPrompts({ running: async () => running,
+            evidence: { query: async () => ({ groups: [{ label: "calendar", calls: 6, failed: 2 }] }) } }));
+        const { capabilitiesBlock, promptsBlock, choices } = JSON.parse(result.textResultForLlm);
+        assert.match(choices.files, /first three.*read-only in WIRE.*fourth.*saves.*deck.*Copilot.*saves.*charts/i);
+        assert.match(choices.frequency, running ? /first prompt.*counts/i : /second prompt.*counts/i);
+        assert.match(choices.repeats, /tried again.*same tool and operation.*later.*same chat.*not.*intent/i);
+        const run = (decision, summary, delegated = false) => {
+            const guard = createCompletionGuard();
+            guard.userMessage({ content: "Show your capabilities and help me choose a question." });
+            guard.toolResult(JSON.stringify(result.guided), toolName);
+            const answer = `${capabilitiesBlock}\n\n${decision}\n\n${promptsBlock}`;
+            if (delegated) guard.assistantMessage(answer, { agentId: "helper" });
+            const note = guard.postToolUse(delegated
+                ? { toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: answer } }
+                : { toolName, toolResult: result });
+            assert.match(note.additionalContext, /choose.*before.*promptsBlock/i);
+            if (delegated) {
+                assert.ok(note.additionalContext.includes(choices.files));
+                if (Object.values(choices).includes(decision)) assert.ok(note.additionalContext.endsWith(answer), "the posted choice survives hand-back");
+            }
+            guard.assistantMessage(answer);
+            return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary;
+        };
+        assert.equal(run(choices.frequency, "Done.", true), choices.frequency);
+        assert.equal(run(choices.repeats, "The caller intended a retry."), choices.repeats);
+        const effects = "The first three prompts are read-only in WIRE; the fourth saves a slide deck.";
+        assert.equal(run(choices.files, effects), effects);
+        assert.equal(run("**For read-only use, choose the first three.** The fourth saves a deck. Copilot saves displayed charts.", effects), effects);
+        const ranking = "Start with **Analyze and chart activity** for counts, or **Trends over time** for changes in frequency.";
+        assert.equal(run(ranking, "Done.", true), ranking.replaceAll("**", ""));
+        assert.equal(run("Choose by goal:\n- **Trends over time:** compare daily counts.\n- **Search:** find specific text.", "Done."), "Trends over time: compare daily counts.");
+        const search = "Use Search for an exact phrase.";
+        assert.equal(run(search, search), search);
+        assert.notEqual(run("The first three are not read-only. The fourth saves a deck.", effects), effects);
+        assert.notEqual(run("Don’t assume read-only access for the first three. The fourth saves a deck.", effects), effects);
+        assert.equal(run(choices.files, "Nothing is saved.", true), effects);
+        assert.equal(run("", effects), "4 Work IQ prompts are ready to try.", "a choice not posted by the parent isn't proof");
+    }
+});
 test("a request read carries what it's about into the read before it, with nothing kept between reads", async () => {
     const { askedAbout } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");

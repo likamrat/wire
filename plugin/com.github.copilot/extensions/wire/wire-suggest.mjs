@@ -86,8 +86,13 @@ export async function suggestPrompts({ running, evidence, waitMs = WAIT_MS, retr
         closingSentence: `${prompts.length} Work IQ prompts are ready to try.`,
         ...(capabilities ? { capabilitiesBlock: capabilities } : {}),
         promptsBlock: ["**Try asking:**", ...prompts.map(prompt => `- "${prompt}"`)].join("\n"),
+        choices: {
+            files: "The first three prompts are read-only in WIRE; the fourth saves a slide deck. The Copilot app automatically saves charts it displays, so ask for text only to avoid chart files.",
+            frequency: `Use the ${prompts === GENERIC ? "second" : "first"} prompt for call counts, or Trends over time to see how often calls happened in each period.`,
+            repeats: "In WIRE, 'tried again' means the same tool and operation ran later in the same chat, not that the caller's intent is known.",
+        },
         answer: capabilities
-            ? "Post `capabilitiesBlock` as written, then `promptsBlock` as written, as the last part of your reply. Add no line about how the prompts were chosen."
-            : "Post `promptsBlock` as written, as the last part of your reply, after the list of what you can do. Add no line about how the prompts were chosen.",
+            ? "Post `capabilitiesBlock` as written, then `promptsBlock` as written, as the last part of your reply. Only if asked to help choose, insert the relevant advice from `choices` between them. Never run an example or claim how it was chosen."
+            : "Post `promptsBlock` as written, as the last part of your reply, after the list of what you can do and any requested advice from `choices`. Never run an example or claim how it was chosen.",
     };
 }
