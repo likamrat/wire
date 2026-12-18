@@ -2300,7 +2300,6 @@ export function closingOf(tool, out, input = {}) {
         return (fetches.length ? fetches : paged).slice(0, 3).map(call => `${[call.tool, call.started].filter(Boolean).join(", ")}: ${call.fetchPattern.plain[key]}`).join("; ") || null;
     })();
     const own = {
-        wire_compare_call: () => out.opening ?? NONE,
         // A question about a setting or the clock: a failure read holds neither, so no closing sentence of WIRE's answers it. A later page
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
         wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : out.partsReading ? lead(out.totals.calls ? `${pct(out.totals.failed, out.totals.calls)}% (${out.totals.failed} of ${out.totals.calls} Work IQ tool call${out.totals.calls === 1 ? "" : "s"}) failed` : "no Work IQ tool calls") : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
@@ -3311,43 +3310,9 @@ function incidentAnswer(result, item, input = {}) {
         period: result.period, wireView: result.wireView, hidden: result.hidden, unreadChats: result.unreadChats };
 }
 
-// The examples are capped, and the separate reason lookup can include other operations.
-function callComparison({ call, sameOperation, period, hidden }) {
-    const { outcomes, failuresWithoutReason } = sameOperation;
-    const total = Object.values(outcomes).reduce((sum, count) => sum + count, 0);
-    const dates = period?.from && period.to ? range(period) : period?.from ? `from ${dayLabel(period.from, true)}`
-        : period?.to ? `through ${dayLabel(period.to, true)}` : hidden?.some ? null : "all recorded activity";
-    const scope = [hidden?.some ? "visible activity only" : null, dates, period?.timeZone && timeZoneName(period.timeZone)].filter(Boolean).join(", ");
-    const name = [call.tool, call.operation].filter(Boolean).join(" ");
-    const present = "Lead with answerBlock as written and paste chartBlock when supplied. Keep the selected call's diagnostic, recorded error, request, times, next step and evidence link with it. "
-        + "Recent calls are examples, not the denominator. Don't infer another chat from a different interaction. sameFailureReason matches a recorded signal, status, message or code across operations, not necessarily the same cause. No match doesn't prove a different cause.";
-    if (!(sameOperation.comparable ?? (call.tool && call.operation?.startsWith("/")))) {
-        const opening = `WIRE can't compare the same operation because ${call.tool ? `the path for ${call.tool}` : "the tool"} wasn't recorded.`;
-        return { opening, answerBlock: opening, present };
-    }
-    if (!total) {
-        const opening = `WIRE recorded no other matching calls to ${name} (${scope}).`;
-        return { opening, answerBlock: opening, present };
-    }
-    const labels = { success: "Succeeded", failure: "Failed", partial: "Partly completed", unknown: "No result recorded", transport: "Connection failed" };
-    const rows = Object.entries(labels).filter(([key]) => outcomes[key] > 0).map(([key, k]) => ({ k, n: outcomes[key] }));
-    const other = total - rows.reduce((sum, row) => sum + row.n, 0);
-    if (other) rows.push({ k: "Other outcome", n: other });
-    const shares = rows.map(({ k, n }) => `${amount({ count: n, of: total })} ${k.toLowerCase()}`);
-    const opening = `Other calls to ${name} (${scope}): ${shares.join("; ")}.`;
-    const limits = "The selected call is excluded. Matches can be in the same request or chat. These outcomes alone don't show why a call failed.";
-    const missing = failuresWithoutReason && `${amount({ count: failuresWithoutReason, of: outcomes.failure })} of the other failures had no recorded reason to compare.`;
-    const answerBlock = [opening, limits, missing].filter(Boolean).join("\n");
-    const chartBlock = rows.length > 1 && block({ rows, category: "Outcome", measure: "Other Work IQ tool calls", order: rows.map(row => row.k),
-        stacked: false, title: `Other calls: ${shares[0]}`, subtitle: `Work IQ tool calls · ${name} · ${scope} · selected call excluded` });
-    return { opening, answerBlock, present, chartRequired: Boolean(chartBlock), ...(chartBlock && { chartBlock }) };
-}
-
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
-    if (responseType === "value" && tool === "wire_compare_call" && result.call && result.sameOperation?.outcomes)
-        return { responseType, ...result, ...callComparison(result) };
     if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
     // Asked about one failure (asked: ["one"], or worded so), with one failed call in scope, the answer is that call, unless a field, a report,
     // an overview or details were asked for.

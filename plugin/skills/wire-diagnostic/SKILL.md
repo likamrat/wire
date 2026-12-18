@@ -48,7 +48,7 @@ These are the facts the card and the calls reader show. Restate them in the same
 
 Stop at WIRE's facts when they answer the question. Call more tools only to test a specific idea, and say why:
 
-- **One call against other calls:** `wire_compare_call`. Use its outcome shares and chart, not a count of recent examples. The selected call is excluded; others can be in the same chat. A success doesn't establish what changed, why a failure happened or whether it was fixed. Missing reasons can't be compared.
+- **Same operation elsewhere:** `wire_compare_call` (one call). If the operation usually succeeds, the difference is the item, access, input, size or timing.
 - **A cluster in time:** `wire_find_failures` with a narrow `from`/`to`.
 - **The request's wording or argument values:** `wire_get_prompt_text`, only when the cause may be in what was asked. WIRE compares argument names, not values. Say why first; Copilot asks the user's permission.
 

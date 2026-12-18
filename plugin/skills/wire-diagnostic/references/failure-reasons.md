@@ -7,7 +7,7 @@ Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `fa
 | Signal `workiq-sign-in-required`, or a message with "Re-authentication required" or "/mcp auth" | The Work IQ connection's sign-in expired. | Re-authenticate the Work IQ connection, then retry. |
 | Kind `delivery` | Copilot couldn't deliver the call to Work IQ. The transport status alone doesn't identify which component responded or why. A transport 404 says nothing about whether the requested item exists. | Retry the request. If it keeps failing, reconnect the Work IQ connection. Check whether other Work IQ tools failed within the same minutes. |
 | HTTP 401 | Not signed in for that request. | Re-authenticate, then retry. |
-| HTTP 403, "no permission", "sharing link no longer exists" | No access to that specific item or link. | Check access to the item or link. Success on another call doesn't identify the item as the cause. |
+| HTTP 403, "no permission", "sharing link no longer exists" | No access to that specific item or link. | Check access to that item. If the same operation succeeds elsewhere, the operation works and the item is the problem. |
 | HTTP 404 recorded for the call's own result (not a transport error) | The requested item or path wasn't found. A returned entry's 404 applies to that entry. | Check that the link or ID is current. |
 | HTTP 429, "throttled", "too many requests" | Rate limited. | Wait and retry; spread requests out. Check whether failures cluster in time. |
 | "took too long to respond", MCP error 1004, timeout | Work IQ didn't answer in time. | Retry later or narrow the request. Check whether it clusters in time or affects several tools. |
