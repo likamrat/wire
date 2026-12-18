@@ -6,7 +6,7 @@ A WIRE pattern is local evidence: one person's calls, on their data, on certain 
 
 - **The intent category:** what kind of job the user wanted done, in a few words: "summarize a long email thread", "find a file shared in a chat", "list a week of meetings with attendees", "update a planner task".
 - **The tool and operation shape:** which Work IQ tool and operation family the agent used (`workiq-ask`, `workiq-retrieve`, `/shares/{id}/driveItem`), and the argument names WIRE recorded.
-- **The data shape that matters:** volume ("a thread with 50+ messages", "a month of calendar"), item kind (sharing link, transcript, attachment), access ("a file the user can't open"), freshness ("an expired link"). Use only recorded conditions.
+- **The data shape that matters:** volume ("a thread with 50+ messages", "a month of calendar"), item kind (sharing link, transcript, attachment), access ("a file the user can't open"), freshness ("a link that no longer exists").
 - **The observed failure:** what WIRE recorded (`recordedAs` and the recorded error word for word), WIRE's `kind`, how long the calls ran as its `timing` phrase gives it (a typical time is never each call's time) and what happened next, as WIRE recorded them.
 
 ## Drop
@@ -47,7 +47,7 @@ Grade the outcome, not the exact path: an agent may reach a good answer another 
 
 ## Severity
 
-Use each pattern's `severity` and `severityWhy` as given. Don't combine different severities or rate cases yourself. WIRE decides in this order, independently of frequency:
+Each pattern comes with its `severity` and `severityWhy`, decided from WIRE's data, so the same failure gets the same rating in every answer. Use them as given; never rate a case yourself. A case built from several patterns takes the highest of their severities, and a saved file always carries that. WIRE decides in this order; how often the failure happened never changes it:
 
 1. **low:** access was refused or sign-in was needed. That is the rule's basis; it isn't a cause, so never say whose side the failure was on.
 2. **high:** otherwise, when none of the pattern's interactions had a later call to the same tool and operation complete, however few calls or interactions that was.

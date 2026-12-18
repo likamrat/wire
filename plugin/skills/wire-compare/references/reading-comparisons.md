@@ -6,7 +6,7 @@
 |---|---|
 | `baseline.totals`, `later.totals` | Calls, succeeded, failed and no result per period. |
 | `comparison.outcomes.change` | Change in each outcome share, in **percentage points** (`deltaUnit`). |
-| `comparison.outcomes.*.binaryOutcomeCoverage` | Share with a recorded success or failure. Both outcome rates use all calls, including unknown outcomes. |
+| `comparison.outcomes.*.binaryOutcomeCoverage` | How many calls had a recorded success or failure. Below 100%, rates exclude unknown results. Say so. |
 | `comparison.outcomes.overlap` | Calls counted in both periods. Normally 0; a nonzero value means overlapping dates. |
 | `comparison.matchingCallTiming` | Median call duration per period, with `status`. If the status isn't `comparable`, don't compare timing. |
 | `baseline.topGroups`, `later.topGroups` | The busiest groups per period, with their own success rates. |
@@ -23,8 +23,8 @@ Wording:
 
 - `wire_compare_periods` groups by service (WIRE's default), so its `topGroups` are services. For a tool, run a fresh `wire_compare` instead: `a` the earlier period, `b` the later one, the same filters, `groupBy: "tool"`. Never answer from groups remembered from earlier in the chat.
 - When `groupChange.status` is `complete`, `largestDecline` (or `largestRise` for "better") is WIRE's pick over every group counted on both sides. Use the prepared finding and chart when available. Plot success rates, not counts. If only one tool, service or operation was comparable, say so, keep each count and base beside its rate in the title and give the period-specific sample warning when supplied. For ties, give every named group's `line`, the number tied (`tied`) and how many more share the change (`moreTied`).
-- Otherwise give WIRE's limitation. The busiest groups on each side don't establish which changed most. Never compute a ranking or change from those lists.
-- Give the supplied change, then both rates with their counts and dates.
+- Otherwise rank only the groups listed on both sides, by the change in their `successPercent` (later minus earlier, in percentage points, one decimal), never by `calls` or list order. Each list holds only that side's 10 busiest groups, so say "among the groups shown" unless both lists have fewer than 10 groups.
+- Give the change, then both sides' rates with their counts, each side named by its dates: "workiq-fetch dropped 30 percentage points: 100% (10 of 10) Dec 1 to Dec 7, 70% (7 of 10) Dec 8 to Dec 14."
 - A group on one side only has no change to rank. Explain that gap if the user asks about it. Don't list every excluded group or treat a missing rate as zero.
 
 ## `wire_compare`

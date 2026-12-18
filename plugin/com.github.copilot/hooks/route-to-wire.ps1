@@ -25,14 +25,8 @@ try {
             # Only the user's words: what the app appends after them (a system notification) never decides a route.
             $asked = [regex]::Replace($prompt, $file.appended, '')
             $ignore = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
-            $task = [regex]::Replace($asked, $file.navigation.quoted, '"text"')
-            $compound = [regex]::IsMatch($task, $file.navigation.compound, $ignore)
-            $directions = -not $compound -and [regex]::IsMatch($task, $file.navigation.intent, $ignore) -and
-                [regex]::IsMatch($task, $file.navigation.target, $ignore) -and -not [regex]::IsMatch($task, $file.navigation.records, $ignore)
             foreach ($route in $file.routes) {
-                if ($directions) { break }
-                if ($route.offWire -and $compound) { continue }
-                if ([regex]::IsMatch($task, $route.pattern, $ignore) -and -not ($route.unless -and [regex]::IsMatch($task, $route.unless, $ignore))) {
+                if ([regex]::IsMatch($asked, $route.pattern, $ignore) -and -not ($route.unless -and [regex]::IsMatch($asked, $route.unless, $ignore))) {
                     $output = @{ modifiedTransformedPrompt = "$content`n`n$($route.note)" } | ConvertTo-Json -Compress
                     break
                 }

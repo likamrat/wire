@@ -21,7 +21,7 @@
 
 ## How to use them
 
-- Lead with the requested facts. Keep the supplied numbers and their units.
+- Restate them before anything else, in the same numbers. Percentages first, counts in parentheses: "73% (8 of 11) of the calls completed".
 - These counts describe recorded calls. A past failure rate doesn't explain the cause or predict whether a failure will recur.
 - Recurrence uses all kept activity, not the user's Analyze filters. Say so if you also count a narrower period.
 - While some activity is hidden, `recurrence`, `laterInChat`, `arguments` and `durations` are `null`, `shown` carries no history sentences or insights, and `historyWithheld` says so. Use only the request's own counts; don't rebuild the history from other tools.
@@ -29,4 +29,12 @@
 
 ## Go beyond them, when the question needs it
 
-For visible history, use the diagnostic skill's targeted lookups for timing or another call. For changes over weeks use `wire-trends`. Later calls show sequence, not recovery. Durations can't establish a timeout setting.
+Things WIRE doesn't count, which you can check with one targeted call each:
+
+- Time clustering: did several failures happen within minutes, across tools?
+- The request itself: argument values such as date ranges, item counts, capabilities or sources asked for, compared with calls of the same tool that succeeded. WIRE compares only names.
+- What happened next beyond the same operation: a narrower request, another tool or another route that got the answer.
+- Whether a timeout's length was the limit: WIRE shows how many calls ran longer and completed, not the configured deadline.
+- Whether failures are growing or fading over weeks.
+
+Label these as your findings, not WIRE's.

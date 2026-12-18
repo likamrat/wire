@@ -7,33 +7,18 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const { routes, notTyped, appended, navigation } = JSON.parse(readFileSync(new URL("./routes.json", import.meta.url), "utf8"));
-
-// Judge the task outside the literal text. The words being sought never veto a records search.
-const quoted = new RegExp(navigation.quoted, "g"), appendedText = new RegExp(appended);
-const records = new RegExp(navigation.records, "i"), compound = new RegExp(navigation.compound, "i");
-const intent = new RegExp(navigation.intent, "i"), target = new RegExp(navigation.target, "i");
-const taskOf = prompt => String(prompt ?? "").replace(appendedText, "").replace(quoted, '"text"');
-export function appDirections(prompt) {
-    const task = taskOf(prompt);
-    return intent.test(task) && target.test(task) && !records.test(task) && !compound.test(task);
-}
-
-// A content-only instruction must not veto a separate supported request in the same question.
-const compiled = routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i"), off: route.unless ? new RegExp(route.unless, "i") : null }));
-export function routeFor(prompt) {
-    const task = taskOf(prompt);
-    return compiled.find(route => route.test.test(task) && !route.off?.test(task) && !(route.offWire && compound.test(task))) ?? null;
-}
+const { routes, notTyped, appended } = JSON.parse(readFileSync(new URL("./routes.json", import.meta.url), "utf8"));
 
 // Whether this prompt is one the user typed: not a sub-agent's, and not another session's, a forwarded or a system message.
 export const typedByUser = input => !input?.agentId && !input?.agentType
     && !new RegExp(notTyped).test(`${input?.prompt ?? ""}\n${input?.transformedPrompt ?? ""}`);
 
 export function routedPrompt(input) {
+    // Only the user's words: what the app appends after them (a system notification) never decides a route.
+    const prompt = typeof input?.prompt === "string" ? input.prompt.replace(new RegExp(appended), "") : "";
     const content = typeof input?.transformedPrompt === "string" ? input.transformedPrompt : "";
-    if (!typedByUser(input) || typeof input.prompt !== "string" || appDirections(input.prompt)) return {};
-    const route = routeFor(input.prompt);
+    if (!typedByUser(input)) return {};
+    const route = routes.find(item => new RegExp(item.pattern, "i").test(prompt) && !(item.unless && new RegExp(item.unless, "i").test(prompt)));
     return route && content ? { modifiedTransformedPrompt: `${content}\n\n${route.note}` } : {};
 }
 

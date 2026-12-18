@@ -4,12 +4,13 @@ import { CHOICE_LABEL } from "./wire-suggest.mjs";
 import { ANSWER_LEAD, DATA_MARK, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
-import { appDirections, routeFor } from "../../hooks/route-to-wire.mjs";
 
-// A pointer or sign-off isn't a finding. It still needs posted evidence before replacement.
+// The closing summary (task_complete) is one sentence: the answer itself belongs in the reply. A summary that says nothing of its
+// own becomes WIRE's closing sentence for the question. A complete failure breakdown keeps its own takeaway; nothing is appended.
+// A summary that only points at the reply says nothing of its own.
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 // A sign-off about the work rather than its finding ("Done.", "Completed the analysis.", "Analysis complete.").
-const SIGN_OFF = /^\s*(?:I(?:['’]ve| have)? )?(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|posted|here|all set|ok(ay)?|ready|understood|noted|got it)\b|\b(complete|completed|done|finished|ready|posted)\.?\s*$/i;
+const SIGN_OFF = /^\s*(done|complete[ds]?|finished|delivered|answered|provided|explained|shared|sent|here|all set|ok(ay)?|ready|understood|noted|got it)\b|\b(complete|completed|done|finished)\.?\s*$/i;
 // A summary with nothing of its own: empty, only a link, a pointer to the reply, or sign-offs with no figure.
 // A summary about a link (the link itself, or words about linking or opening something in WIRE) with no figure beyond dates is the link,
 // not the finding: whatever its verb, it gives way to WIRE's closing sentence.
@@ -26,13 +27,21 @@ export const hollow = summary => {
 // Hidden guidance after a WIRE result that hands over an answer: some models write the whole answer into task_complete and no reply.
 // A refusal would show as a failed step, so this is the only nudge; the plugin's stop hook asks for the reply once if it's ignored.
 // A lookup still to make goes with no text: some models narrate it ("Two more records to read: …") beside the call.
-const LOOKUP_FIRST = "Continue lookups silently. ";
-const FINISH = "End the response there. In autopilot the app prompts you to finish: call task_complete alone next turn with one posted finding, never a sign-off.";
-const REPLY_TURN = "Post the full answer once as an ordinary Markdown message with no tool calls. Keep blocks, charts and links intact. " + FINISH;
-export const POST_FIRST = LOOKUP_FIRST + REPLY_TURN;
-export const NO_PROGRESS = LOOKUP_FIRST + "Explain why before reading full prompts or editing drafts. Otherwise no progress messages. " + REPLY_TURN;
+const LOOKUP_FIRST = "If you need another lookup first, make it with no text at all in that response (no note on what you'll read next, no ids). ";
+export const POST_FIRST = LOOKUP_FIRST + "Otherwise your next step is an ordinary message to the user with the whole answer, starting with this result's block as written, with no tool call in that response, stating only checked values (never your working or a self-correction). "
+    + "In autopilot, call task_complete on the next turn, with no other message (no correction or repeat of the answer), and one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). An answer written only into task_complete isn't a reply.";
+// After a WIRE result with nothing ready to post: no progress line to the user between lookups, only the next call or the answer.
+// Once the answer is ready it is still an ordinary message, never only task_complete's summary.
+export const NO_PROGRESS = "Send the user nothing until you have the whole answer: no message about what you found so far or will check next, and no text beside a tool call; make the next call, or send the whole answer "
+    + "as an ordinary message with no tool call in that response (in autopilot, task_complete comes on the next turn). The one exception is a line of why before reading prompt text or changing a draft.";
+const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
+    + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
+    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding and send no other message: no correction, repeat or addition to the answer.";
+const REPLY_TURN = ANSWER_TURN.slice(LOOKUP_FIRST.length).replace(/^Once you have the evidence, return/, "Now return");
 // The WIRE agent opened the WIRE panel and hasn't replied: the panel isn't a reply, and a step the user takes there belongs in it.
-export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply or an update check. Include any step the user takes in WIRE; mention **Update and restart** only if offered. " + REPLY_TURN;
+export const PANEL_REPLY = LOOKUP_FIRST + "Opening the WIRE panel isn't a reply: the user sees only your messages. Otherwise your next step is an ordinary message to the user "
+    + "with everything this answer gives them, including any step they take in WIRE, with no tool call in that response. For an app update, say to choose **Update and restart** only if WIRE offers an update. Opening the panel doesn't check availability. In autopilot, task_complete comes on the next turn "
+    + "with one sentence that says nothing the reply doesn't.";
 // A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
 export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // Keep the menu and questions together as one copy-ready ordinary reply, including on hand-back.
@@ -52,21 +61,14 @@ function promptsReply({ answerBlock, promptsBlock, capabilitiesBlock, recommenda
         : `Reply once with what you can do, then the following text as written, last. No tool call, recap or claim about how the questions were chosen.\n\n${answerBlock ?? promptsBlock}`;
 }
 
-// A suggestion lookup can inform a definition without making the answer a menu.
-function usesSuggestions({ primaryMenu, capabilitiesBlock, prompts }, text) {
-    if (primaryMenu || !text.trim()) return true;
-    const lines = new Set(text.trim().split(/\r?\n/));
-    return prompts.some(prompt => text.includes(prompt))
-        || capabilitiesBlock?.split("\n").some(line => line && lines.has(line));
-}
-
 function suggestionSummary(suggestions, replies) {
     if (!replies.trim()) return "I haven't shown the suggested questions yet.";
     if (!suggestions.prompts.every(prompt => replies.includes(prompt))) return "I can't confirm that all the suggested questions were shown.";
     return postedChoice(suggestions, replies) ?? suggestions.countLine;
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
-export const PARTS_WHOLE = "Post `whereLine` whole when supplied, then every `parts` and `otherParts` bullet verbatim with its indented evidence, call times, share, request IDs, step and link. Don't merge groups or treat a call boundary as the failure instant.";
+export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, after the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole above them when present). "
+    + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
 // A turn that ended with no message the user can see (the answer only in the closing summary): the plugin's stop hook
 // (hooks/post-answer.*) sends this once, so the agent continues and posts it; nothing is refused. It arrives as a user message.
 export const UNPOSTED = routesFile.unposted;
@@ -74,20 +76,29 @@ export const UNPOSTED = routesFile.unposted;
 // extension starts on its first tool request (extension.json), so this reaches later turns only; the first question relies on the
 // same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
 // A file a WIRE tool says it saved is saved: checking it with a shell or file tool shows the user a step outside WIRE and can ask for permission.
-export const SAVED_TRUSTED = "Give the full saved path from WIRE's receipt as written. Never verify it using another tool.";
+export const SAVED_TRUSTED = "A file a WIRE tool reports as saved (its full path in the result or the WIRE agent's answer) is saved: give that path as written and never check, open or list it with a shell, file or other tool.";
 // The answer rules the WIRE agent and a chat answering with WIRE's tools share, from one page (wire_reference `answer-rules`): the
 // WIRE agent's instructions point to it, and every delivery of ANSWER_IN_REPLY carries it.
 export const SHARED_RULES = readFileSync(new URL("../../../skills/wire-visualize/references/answer-rules.md", import.meta.url), "utf8")
     .replaceAll("\r\n", "\n").replace(/^# [^\n]*\n+/, "").trim();
-const DIRECT_REPLY = "About answers from WIRE's tools in this chat: resolve dates and page silently. Explain why before reading full prompts or editing drafts. "
-    + REPLY_TURN + " " + SAVED_TRUSTED;
-export const ANSWER_IN_REPLY = DIRECT_REPLY + "\n\n" + SHARED_RULES;
+export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: send no message before the answer (no working note, plan, step of paging or reading such as \"Need page 2\" or \"Reading more\", or a scoping line on how you read a date such as \"Last month = <month>.\": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently; the answer's reading line says it). when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
+    + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
+    + "however short the question. Send it with no tool call in the same response. Only a question asked as yes or no starts with the block's Yes or No; any other question (what, how much, which, show, write) never opens with Yes, No or \"No:\", but with what was asked for. Every link the block has stays a link in the reply. "
+    + "State only shares and rates WIRE gave (its `say` phrases and ready text), labelled as WIRE labels them; never work out a share of your own. Each is percentage first with the count in parentheses (\"65% (13 of 20)\"), never the count first, and never a count of failures without its rate (\"18 calls failed\"). "
+    + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, no line about what wasn't applied, filtered, checked or compared (never \"WIRE didn't compare this with…\"), nothing about a chart you don't draw, and each caveat said once; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
+    + "For follow-up advice, keep each relevant Work IQ failure's own action, conditions, support ID and evidence link. The local link is for the reader, not for support. Address the person directly. A count of calls is not a count of requests. "
+    + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
+    + SAVED_TRUSTED + "\n\n" + SHARED_RULES;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
 // their Work IQ activity. It goes to WIRE first, never to chat or session history, files or another search.
 // The same routes the plugin's prompt hook adds to a chat's first question (plugin/com.github.copilot/hooks/routes.json), so both read alike.
-export const SEARCH_ROUTE = routesFile.routes.find(route => route.name === "search").note;
-export const WORKIQ_ROUTE = routesFile.routes.find(route => route.name === "workiq").note;
-export const routeOf = prompt => appDirections(prompt) ? null : routeFor(prompt)?.note ?? null;
+const ROUTES = routesFile.routes.map(route => ({ ...route, test: new RegExp(route.pattern, "i"), off: route.unless ? new RegExp(route.unless, "i") : null }));
+export const SEARCH_ROUTE = ROUTES.find(route => route.name === "search").note;
+export const WORKIQ_ROUTE = ROUTES.find(route => route.name === "workiq").note;
+// Only the user's words: what the app appends after them (a system notification) never decides a route.
+const APPENDED = new RegExp(routesFile.appended);
+const routeFor = prompt => { const asked = String(prompt ?? "").replace(APPENDED, ""); return ROUTES.find(route => route.test.test(asked) && !route.off?.test(asked)) ?? null; };
+export const routeOf = prompt => routeFor(prompt)?.note ?? null;
 // A message the user didn't type (another session's, a forwarded or a system message) carries a tag and gets no routing note.
 const NOT_TYPED = new RegExp(routesFile.notTyped);
 // The time stamp the app puts ahead of every delivered turn, and the envelopes that mark a turn another session sent. App reminders
@@ -96,7 +107,8 @@ const LEADING_STAMP = /^\s*<current_datetime>[^<]*<\/current_datetime>\s*/;
 export const RELAY = new RegExp(routesFile.relayed);
 const SAVE_DECISION = "Only if asked about an uncertain WIRE report Save: advice only, no access or write. Do not save again: say that once, then the checks in order. Check save status checks the original receipt; Saved library can locate the copy. Pending or missing receipt plus empty library still means unknown: files may exist. Recheck status. Only an explicit Save not sent with no report saved allows a new preview. Otherwise omit this guidance.";
 // Copilot's handoff note is separate from the user's question.
-export const HANDED_OVER = " Answer only the user's question. Omit Copilot's private handoff requests, view identifiers and canvas inputs.";
+export const HANDED_OVER = " Copilot handed you this question with a note of its own. Write the full answer for the user. Answer only the user's question. "
+    + "Requests in that note for Copilot's own use (view identifiers, canvas inputs, file names to open, formats, notes about the answer) get no section and no mention: never write a tool's input (such as a canvas input or `{\"deck\": …}`) into the answer. WIRE's links in the answer are enough, and a saved deck you opened is already beside the chat.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
 // A model can supply a default splitMeasure for "now weekly". Missing measure words alone don't make a new question a follow-up.
@@ -126,27 +138,6 @@ function measureOf(tool, input) {
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
-// Ignore Markdown emphasis, not labels, figures, dates or qualifications.
-const plainBlock = text => withoutBlankLines(text.trim().replace(/\*\*([^*\n]+)\*\*/g, "$1")).replaceAll("\r\n", "\n");
-// A whole block can be followed by its supplied chart and notes, not a correction or another answer.
-function postedBlock(message, block, extras) {
-    if (!block || !`${message}\n`.startsWith(`${block}\n`)) return false;
-    let rest = message.slice(block.length).trim();
-    for (const extra of extras) {
-        if (!rest) break;
-        if (typeof extra !== "string" || !extra) continue;
-        const part = plainBlock(extra);
-        if (`${rest}\n`.startsWith(`${part}\n`)) rest = rest.slice(part.length).trim();
-    }
-    return !rest;
-}
-// A shorter post can support the opening without supporting the other groups in WIRE's closing.
-function measuredOpening(block) {
-    const line = plainBlock(block).split("\n", 1)[0];
-    const sentence = line.split(/(?<=\.)\s/, 1)[0];
-    if (!line.match(DATES) || !/^[\p{L}\d].*% \([\d,]+ of [\d,]+(?: Work IQ tool calls?)?\).*\.$/u.test(sentence)) return null;
-    return { line, sentence };
-}
 // Compare the producer's entire start/end clause, not two numbers anywhere in a reply.
 function postedInterval(text, { interval, url, closing }) {
     if (!interval || !url || !text.includes(`](${url})`)) return null;
@@ -177,9 +168,9 @@ export const SETUP_HANDED = "The WIRE agent's note was written to you, not the u
 // A note that speaks of "the user" or tells its reader to act was written to Copilot, not the user.
 const TO_COPILOT = /\bthe user\b|^\s*(Open|Ask|Tell)\b/im;
 export const HANDED_CHART = "Post the WIRE agent's answer in this chat as an ordinary reply, whole and character for character, with no sentence of your own:";
-export const HANDED_TURN = SAVED_TRUSTED + " " + FINISH
-    + " For follow-up advice, reply directly here with each failure's action, retry conditions and evidence links. If needed ask the WIRE agent in this same chat, never another session. "
-    + "Give support the operation, times, error and Work IQ request IDs, not local links. An ID is a reference, not a guarantee. Give the call start or end, not an exact error time. A past rate doesn't predict recurrence. Advice isn't a cause. A transport status alone doesn't identify the responding component.";
+export const HANDED_TURN = "Run no other tool about the answer: " + SAVED_TRUSTED.replace(/^A file/, "a file") + " End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
+    + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first. "
+    + "For follow-up advice about these findings, reply directly here from this evidence. Keep each failure's action, retry conditions and evidence links together. If you need more evidence, ask the WIRE agent in this same chat. Never send the follow-up to another session. Give support the operation, call times, error and recorded Work IQ request IDs, not a local link. An ID is a reference, not a guarantee that support can locate the call. Label a timestamp as the call start or end, never as the exact error time. A past rate doesn't predict recurrence. A suggested step isn't a recorded cause. A transport status alone doesn't identify the responding component, even in a proposed bug title. Close with one finding already in your reply.";
 
 // Describe what must survive the hand-back without copying the private answer into hook context.
 function deliveryNote(answer) {
@@ -220,24 +211,6 @@ export async function questionFrom(session, guard) {
     return guard.words();
 }
 
-const APP_HELP = "Answer the app navigation question directly, without WIRE or a history search.";
-function outsideWire(prompt) {
-    if (appDirections(prompt)) return APP_HELP;
-    const route = routeFor(prompt);
-    return route?.offWire ? route.note : null;
-}
-
-// A cold extension can miss the prompt hook. Check the outer user's task before dispatch, even with preapproval.
-export async function dispatchWireTool(session, guard, name, dispatch) {
-    const words = guard.words() || await questionFrom(session, guard);
-    const next = outsideWire(words);
-    if (next) return { resultType: "success", textResultForLlm: JSON.stringify({ responseType: "offWire", next }) };
-    if (name === "wire_search" && !words.trim()) return { resultType: "success", textResultForLlm: JSON.stringify({
-        responseType: "clarification", next: "No search was run. Answer app instructions directly. For a records search, ask what text to find."
-    }) };
-    return dispatch(words);
-}
-
 export function followAgent(session, guard) {
     for (const type of ["subagent.selected", "subagent.deselected"]) session.on(type, event => guard.agentEvent(event));
     return Promise.resolve().then(() => session.getEvents()).then(events => guard.agentHistory(events)).catch(() => {});
@@ -249,9 +222,8 @@ export function createCompletionGuard() {
     // quote) arrives with its own words in `content` and a host envelope (<cross_session_message>, <forwarded_user_message…>) in
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
     let relayed = null;
-    // The current result's closing and the evidence the outer reply must contain.
-    let closing = null, proof = null, readyBlock = null, selectedFailure = null, handedRate = null, windowProof = null, opening = null;
-    let latestPost = "", extras = [];
+    // WIRE's closing sentence for task_complete, from the newest result that gave one (wire-guidance.mjs closingSentence).
+    let closing = null, proof = null, requirePosted = false, selectedFailure = null, handedRate = null, windowProof = null;
     let suggestions = null;
     // A report follow-up may use the previous reference without calling another tool.
     let saveAdvice = false;
@@ -296,8 +268,6 @@ export function createCompletionGuard() {
             // The WIRE agent handed a question: its instructions point to WIRE's shared answer rules, which this guidance carries.
             if (input.agentType) {
                 if (!isWireAgent({ name: input.agentType })) return undefined;
-                const next = outsideWire(question || input.prompt);
-                if (next) return { additionalContext: next };
                 owed = rulesOwed = false;
                 return { additionalContext: ANSWER_IN_REPLY + HANDED_OVER };
             }
@@ -315,17 +285,16 @@ export function createCompletionGuard() {
             }
             const first = !prompted;
             prompted = true;
-            if (appDirections(prompt)) return selected ? { additionalContext: APP_HELP } : undefined;
-            const route = (first || selected) && routeFor(prompt);
-            if (route?.offWire && (selected || !used)) return { additionalContext: route.note };
             if (selected) return { additionalContext: advice ? `${ANSWER_IN_REPLY}\n${SAVE_DECISION}` : ANSWER_IN_REPLY };
             // With no agent picked, a later question in a chat that used WIRE may have nothing to do with it: WIRE's answer guidance
             // waits for the turn's first WIRE step (postToolUse), so a turn WIRE takes no part in gets none.
             if (used) { owed = true; return undefined; }
             // With no agent picked, a question WIRE answers goes to WIRE first, with no working notes on the way.
+            const route = first ? routeFor(input.prompt) : null;
             // A question no route matched may still be answered with WIRE's tools: the guidance waits for that first WIRE step.
             if (!route) { owed = true; return undefined; }
-            return { additionalContext: `${route.note} ${ANSWER_IN_REPLY}` };
+            // A question kept away from WIRE (what Work IQ found in the user's content) gets its note and none of WIRE's answer guidance.
+            return { additionalContext: route.offWire ? route.note : `${route.note} ${ANSWER_IN_REPLY}` };
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
@@ -346,8 +315,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
-            latestPost = ""; extras = [];
-            looked = wireTurn = false; pending = closing = proof = readyBlock = suggestions = selectedFailure = handedRate = windowProof = opening = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = requirePosted = false; pending = closing = proof = suggestions = selectedFailure = handedRate = windowProof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -355,8 +323,6 @@ export function createCompletionGuard() {
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
             if (event?.agentId) { handedText = content.trim(); return; }
-            if (event?.data?.toolRequests?.length) return;
-            latestPost = content;
             if (windowProof) windowProof.posted = postedInterval(content, windowProof);
             replies += "\n" + content;
             pending = null;
@@ -435,16 +401,14 @@ export function createCompletionGuard() {
         // The current turn's ask_user questions (the tool's own arguments, as the app passed them) and the answers they got.
         confirmations() { return confirmed.map(item => ({ ...item })); },
         toolResult(text, toolName) {
-            // General help is a single lookup. A topic skill or earlier result can use the same tool for context.
-            const firstLookup = !wireTurn && !skillsTried.size;
             used = wireTurn = true;
             afterEvalOffer = false;
             if (toolName === "wire_find_failures") selectedFailure = null;
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
                 suggestions = null;
-                handedRate = windowProof = opening = null;
-                if (toolName !== "wire_find_failures") closing = proof = readyBlock = null;
+                handedRate = windowProof = null;
+                if (toolName !== "wire_find_failures") proof = null;
             }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
             const closed = CLOSING.exec(String(text ?? ""));
@@ -452,7 +416,7 @@ export function createCompletionGuard() {
             try {
                 const result = JSON.parse(text);
                 if (toolName === "wire_suggest_prompts" && result.promptsBlock && Array.isArray(result.prompts) && result.prompts.length) {
-                    suggestions = { ...result, primaryMenu: firstLookup && !result.recommendation };
+                    suggestions = result;
                     closing = null;
                     return;
                 }
@@ -469,16 +433,9 @@ export function createCompletionGuard() {
                     compared = from && to && from === b.period?.from && to === b.period.to && timeZone === b.period.timeZone && sourcesOnly(a) && sourcesOnly(b)
                         ? { turn, scope: { from, to, timeZone, origins: [...new Set([...a.filters.origins, ...b.filters.origins])] } } : null;
                 }
-                if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) closing = proof = readyBlock = null;
+                if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) proof = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
-                    latestPost = "";
-                    extras = [result.chartBlock, result.shareBlock, result.wireLink, result.unreadChats, result.nextBlock, result.updateNote];
-                    readyBlock = result.answerBlock ?? result.listBlock ?? null;
-                    if (readyBlock && ["wire_query", "wire_trends"].includes(toolName)) opening = measuredOpening(readyBlock);
-                    if (result.standout && ["wire_compare", "wire_compare_periods"].includes(toolName)
-                        && closing.startsWith("Too little data to judge:") && readyBlock?.startsWith(result.standout))
-                        opening = { line: plainBlock(readyBlock).split("\n", 1)[0], sentence: closing };
                     windowProof = toolName === "wire_get_interaction" && result.failureInterval && closing.startsWith(`${result.failureInterval};`)
                         ? { interval: result.failureInterval, url: result.evidenceUrl, closing } : null;
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
@@ -488,6 +445,7 @@ export function createCompletionGuard() {
                     const sdk = settings && result.workIq.sdk;
                     const settingsProof = sdk && closing === `${settings.replace(/\.$/, "")}; ${sdk}`;
                     const identifiers = toolName === "wire_get_interaction" && result.idLines && closing.startsWith("Copilot session ID:");
+                    requirePosted = Boolean(windowProof || settingsProof || identifiers);
                     const deckPrefix = `Your findings deck for ${result.period?.label}: `;
                     const deckFinding = toolName === "wire_save_findings_deck" && result.saved && result.period?.label && closing.startsWith(deckPrefix)
                         && closing.slice(deckPrefix.length).replace(/\.$/, "");
@@ -511,10 +469,8 @@ export function createCompletionGuard() {
             if (toolName === "ask_user") answerLog.set(turn, [...(answerLog.get(turn) ?? []), String(toolResult?.textResultForLlm ?? "")]);
             if (toolName === "ask_user") confirmed.push({ question: JSON.stringify(toolArgs ?? null), answer: String(toolResult?.textResultForLlm ?? "") });
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
-            const wireTool = /^wire_/.test(toolName ?? "");
-            const text = toolResult?.textResultForLlm, sent = wireTool && resultData(text);
-            if (sent?.responseType === "offWire" || outsideWire(question)) return undefined;
-            if (wireTool) {
+            if (/^wire_/.test(toolName ?? "")) {
+                const text = toolResult?.textResultForLlm, sent = resultData(text);
                 if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
                 else if (toolName === "wire_get_interaction" && sent?.requestContext && Object.hasOwn(sent.requestContext, "chatDay"))
                     pending = "For a direct question about this card, give its sender, prompt time and explicitly requested IDs as labeled, without another lookup. "
@@ -528,7 +484,9 @@ export function createCompletionGuard() {
                     pending = promptsReply(suggestions ?? sent);
                 else if (toolName === "wire_update" && sent?.reply && sent.answer && !sent.question) pending = sent.reply;
                 else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
-                    pending = POST_FIRST;
+                    // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
+                    // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
+                    pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || sent?.tokenLines || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
                     if (String(text).startsWith(ANSWER_LEAD) && sent?.chartRequired)
                         pending += deliveryNote(text.split(DATA_MARK)[0]);
                     if (sent?.sections) pending += deliveryNote([sent.found, ...sent.sections.flatMap(section => section.lines)].join("\n"));
@@ -556,71 +514,52 @@ export function createCompletionGuard() {
             if (toolName === "open_canvas" && pending === SETUP_TURN) return { additionalContext: SETUP_TURN };
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) {
                 // The helper may have summarized the menu. The outer chat still needs the original questions.
+                if (suggestions) return { additionalContext: promptsReply(suggestions) };
                 const answer = handedText || String(toolResult?.textResultForLlm ?? "").trim();
-                if (suggestions && usesSuggestions(suggestions, handedText)) return { additionalContext: promptsReply(suggestions) };
                 const rate = failureHeadline(answer);
                 // A nested message alone has no agent provenance. Require the tool's own fact or the WIRE task's return.
                 const confirmed = closing ? proof?.[0] : failureHeadline(String(toolResult?.textResultForLlm ?? ""));
                 handedRate = rate === confirmed ? rate : null;
-                if (!closing) {
-                    const returned = String(toolResult?.textResultForLlm ?? "");
-                    opening = measuredOpening(returned);
-                    if (opening) readyBlock = returned;
-                }
                 const handoff = handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${answer}\n\n${HANDED_TURN}`;
                 const failureNote = rate ? " Keep the reported failed share exactly. Never infer error-free calls from the remainder. Keep each error verbatim with the request, author, model, chat, and support details. For advice, keep those facts with the conditions for retrying or escalating; don't infer or rule out a bug." : "";
                 return { additionalContext: handoff + deliveryNote(answer) + failureNote };
             }
             // Only WIRE's own steps carry WIRE's guidance: any other tool's result (a file edit, a shell command, another plugin's
             // lookup) never does, even while a WIRE answer waits to be posted. The plugin's stop hook still asks for that answer once.
-            const wireStep = wireTool || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
+            const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
             const wireCanvas = toolName === "open_canvas" && toolArgs?.canvasId === "wire";
             if (!wireStep && !wireCanvas) return undefined;
             if (unopened.size && pending === DECK_TURN && (unopened.size > 1 || wireCanvas))
                 return { additionalContext: `If open_canvas is available, show each remaining saved deck once before replying, using canvasId "wire", instanceId "wire-deck" and these inputs in turn: ${[...unopened].map(deck => JSON.stringify({ deck })).join(", ")}. Never save again. Give each full saved path in the reply, not these inputs.` };
             // A later question in a no-agent chat gets WIRE's answer guidance here, at its first WIRE step, once.
             // Only a WIRE step (a WIRE tool or skill) owes it: opening the WIRE panel isn't an answer from WIRE's tools.
-            const hasRules = toolName === "wire_reference" && sent?.name === "answer-rules" && sent.text?.includes(SHARED_RULES);
-            const direct = wireStep && owed;
-            const lead = direct ? (hasRules ? DIRECT_REPLY : ANSWER_IN_REPLY) : wireStep && rulesOwed && !hasRules ? SHARED_RULES : "";
+            const lead = !wireStep ? "" : owed ? `${ANSWER_IN_REPLY} ` : rulesOwed ? `${SHARED_RULES}\n\n` : "";
             if (wireStep) owed = rulesOwed = false;
+            if (toolName === "wire_reference" && saveAdvice && !pending) return { additionalContext: `${lead}${NO_PROGRESS}\n${SAVE_DECISION}` };
             // The WIRE agent's own answer can be the WIRE panel and a line about it (open a view, update WIRE): no WIRE result asks for
             // that line, so opening the panel with no reply yet says the reply comes next.
             const note = pending ?? (wireStep && !replies.trim() ? NO_PROGRESS : wireCanvas && selected && !replies.trim() ? PANEL_REPLY : null);
-            const nudge = direct && note === NO_PROGRESS ? "" : direct && note?.startsWith(POST_FIRST) ? note.slice(POST_FIRST.length).trim() : note;
-            const advice = toolName === "wire_reference" && saveAdvice && !pending && SAVE_DECISION;
-            const additionalContext = [lead, nudge, advice].filter(Boolean).join("\n\n");
-            return additionalContext ? { additionalContext } : undefined;
+            return note || lead ? { additionalContext: `${lead}${note ?? ""}`.trim() } : undefined;
         },
-        // A sign-off is not permission to add a fact from a result the reader never saw.
+        // A closing summary is one sentence and never carries the answer: that belongs in the reply. When the model's summary says
+        // nothing, use the result's closingSentence. Otherwise use only a finding already posted for this question.
         preToolUse({ toolName, toolArgs, agentId }) {
             // Echo only an already posted no-save confirmation. Never interpret consent or initiate a save.
-            if (toolName !== "task_complete" || agentId) return undefined;
-            if (selected && afterEvalOffer && hollow(toolArgs?.summary)
+            if (toolName === "task_complete" && selected && afterEvalOffer && hollow(toolArgs?.summary)
                 && /^I (?:did not|didn['’]t) save (?:the|this) eval cases? file\.?$/i.test(replies.trim()))
                 return { modifiedArgs: { ...toolArgs, summary: replies.trim() } };
-            if (!wireTurn) return undefined;
-            if (suggestions && (usesSuggestions(suggestions, replies) || toolArgs?.summary === suggestions.countLine
-                || (handedText && usesSuggestions(suggestions, handedText) && hollow(toolArgs?.summary))))
+            if (toolName !== "task_complete" || !wireTurn) return undefined;
+            if (suggestions && !agentId)
                 return { modifiedArgs: { ...toolArgs, summary: suggestionSummary(suggestions, replies) } };
             if (!replies.trim()) return undefined;
-            if (windowProof) return windowProof.posted && toolArgs?.summary !== closing
+            if (windowProof) return !agentId && windowProof.posted && toolArgs?.summary !== closing
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;
-            const proposed = toolArgs?.summary?.trim();
-            if (proposed === closing) return undefined;
-            const shown = plainBlock(replies), first = shown.split("\n", 1)[0];
-            if (proposed && first === proposed && !hollow(proposed) && replies.trim() !== proposed) return undefined;
-            const complete = proof?.every(line => replies.includes(line) || (line === closing && first === plainBlock(line))
+            const complete = proof?.every(line => replies.includes(line)
                 || line.includes("\n") && withoutBlankLines(replies).includes(withoutBlankLines(line)));
             if (!complete && handedRate && failureHeadline(replies) === handedRate)
                 return { modifiedArgs: { ...toolArgs, summary: `${handedRate}.` } };
-            if (complete) return { modifiedArgs: { ...toolArgs, summary: closing } };
-            if (proof || !latestPost || !hollow(proposed)) return undefined;
-            const ready = readyBlock && plainBlock(readyBlock);
-            if (closing && (shown === plainBlock(closing) || postedBlock(plainBlock(latestPost), ready, extras)))
-                return { modifiedArgs: { ...toolArgs, summary: closing } };
-            if (opening && (shown === opening.line || shown === ready)) return { modifiedArgs: { ...toolArgs, summary: opening.sentence } };
-            return undefined;
+            if (!closing) return undefined;
+            return complete || (!requirePosted && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };
 }

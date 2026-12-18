@@ -9,11 +9,9 @@ A report the agent writes in the conversation, structured so another agent or a 
 2. One short Markdown section per finding, for people. Explain each limitation once alongside that finding. Don't restate missing text or repeat the same caution in a separate limitations section.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
 4. When the failures result has `partsReading` (the period asked had almost no calls), its `parts` are the last 7 days: they are the report's findings, never an empty report. `partsReading` is the report's reading line: write it once, as written, before the report, with no reading line of your own.
-5. Put any update notice, then any draft offer, before the JSON. Omit suggestions. End at the closing fence.
+5. Put any offer of a WIRE draft before the JSON. End the reply at the closing fence; no suggested questions or other text after the handoff.
 
-Use ordinary Markdown with a separate `json` fence. Say once before the report that it lives only in this chat and nothing was saved in WIRE.
-
-Use the matching ready chart and lines verbatim (`modelBlock` and `modelLines` for models, `shareBlock` for shares, otherwise `chartBlock`). Without a matching chart, use a short table of supplied figures.
+Write the report as ordinary Markdown in your reply, not inside another code block, so the `json` block stays its own block. A chart in the report is a WIRE result's ready block for the dimension the report is about (`modelBlock` for a report by model, `shareBlock` for shares, otherwise `chartBlock`), copied character for character, never retyped or built by hand, with its ready lines (`modelLines`) as the report's summary; when no result has one for what you want to show, use a short table instead. Just before the report, say in one line that it lives in this chat only and nothing was saved in WIRE.
 
 ## Schema (`wire.engineering-report` version 1)
 
@@ -57,5 +55,5 @@ Use the matching ready chart and lines verbatim (`modelBlock` and `modelLines` f
 - **The request** behind a finding: the result's `request` line as given, short prompt excerpt included (who wrote it, the model and the chat too), in the finding's section and, as written, in a `request` field on that finding, so whoever files the bug knows what was asked. The excerpt is WIRE's own short one; the full prompt text goes in only if the user asks for it: ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
 - **A field WIRE didn't record is said in words** in the prose, from the failure line ("no HTTP status or Work IQ request ID was recorded"), once per finding: never "null", "is null" or a field name. `null` stays in the JSON only.
 - **Hidden activity** is never included. When a result carried `hidden`, set `source.basis` to "visible activity only" and add a limit saying some activity was hidden. Never describe it or say how much.
-- Keep each finding to its facts, meaning and action. Record limits in `limits` without a separate recap.
+- Keep it tight: a finding's section is its facts, meaning and action in a few lines. Limits go once, in `limits` and one closing line, never a hedge in every section.
 - One report per request. Don't call more WIRE tools than the findings need.

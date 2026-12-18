@@ -1,6 +1,6 @@
 // The WIRE plugin's stop hook where PowerShell isn't the shell (macOS, Linux): in the Copilot app, a turn WIRE answered (a WIRE tool
-// ran, or the question went to the WIRE agent) that ends with no message or only prose beside completion missing a required
-// chart is continued once to post it (agentStop). So is a question another session sent to a chat WIRE answered
+// ran, or the question went to the WIRE agent) that ends with no message the user can see (WIRE's answer only in task_complete's
+// summary, or nowhere) is continued once to post it (agentStop). So is a question another session sent to a chat WIRE answered
 // before, when the reply went only back to that session. Any other turn is left alone, and so is a sub-agent's own stop, a
 // terminal's CLI, which prints the summary, a turn that changed files or ran a shell command, and a second stop. Same rules as
 // post-answer.ps1.
@@ -25,8 +25,6 @@ const WIRE_AGENT = /(^|:)wire$/i;
 // reading this chat never sees: in a chat WIRE answered before, a reply sent only there still owes this chat its answer.
 export function unanswered(lines) {
     let visible = false, wire = false, changed = false, selected = null, relayed = false, sent = false, earlier = false, i;
-    let beside = false, chartOwed = null;
-    const charts = new Set();
     const resumed = new Set();
     for (let i = lines.length - 1; i >= 0 && selected === null; i--) {
         if (!/"type":"subagent\.(selected|deselected)"/.test(lines[i])) continue;
@@ -47,17 +45,10 @@ export function unanswered(lines) {
                 break;
             }
         } else if (main && event?.type === "assistant.message") {
-            if (!String(data.content ?? "").trim()) continue;
-            if (data.toolRequests?.some(tool => tool.name === "task_complete") && !/^```(?:chart|json)\b/m.test(data.content)) beside = true;
-            else visible = true;
-        } else if (main && beside && event?.type === "tool.execution_complete" && data.toolCallId) {
-            const text = String(data.result?.content ?? "");
-            if (/^```chart\s*$/m.test(text) && /"chartRequired":true/.test(text)) charts.add(data.toolCallId);
+            if (String(data.content ?? "").trim()) visible = true;
         } else if (main && event?.type === "tool.execution_start") {
             const name = String(data.toolName ?? "");
             if (wireStep(data)) wire = true;
-            if (chartOwed === null && /^wire_/.test(name) && name !== "wire_reference")
-                chartOwed = /^wire_(query|trends|compare|compare_periods)$/.test(name) && charts.has(data.toolCallId);
             if (name === "send_session_message") sent = true;
             if (name === "write_agent" && data.arguments?.agent_id) resumed.add(String(data.arguments.agent_id));
             if (CHANGES.test(name)) changed = true;
@@ -71,7 +62,7 @@ export function unanswered(lines) {
         if (resumed.has(String(event.data.arguments?.name ?? ""))) wire = true;
         if (relayed && sent) earlier = true;
     }
-    return (wire || selected === true || earlier) && !visible && (!beside || chartOwed) && !changed;
+    return (wire || selected === true || earlier) && !visible && !changed;
 }
 
 function tail(file) {
