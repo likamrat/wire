@@ -9,6 +9,7 @@ import { callTiming, dayLabel, missingText, periodLabel, spanEnds } from "./wire
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
+export const toolOnly = (tool, op) => !op && ["workiq-ask", "workiq-retrieve", "workiq-search_paths", "workiq-list_agents"].includes(tool);
 const EMPTY = new Set(["recorded-empty", "explicit-null"]);
 // Writes and actions often answer with no body by design, so an empty result from them isn't a problem.
 const WRITES = /(?:^|-)(?:create_entity|update_entity|delete_entity|do_action)$/;
@@ -153,7 +154,6 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         }
     }
 
-    const toolOnly = (tool, op) => !op && ["workiq-ask", "workiq-retrieve", "workiq-search_paths", "workiq-list_agents"].includes(tool);
     function operationMatch(tool, op, candidate) {
         if (toolOnly(tool, op)) return true;
         if (!op?.startsWith("/")) return null;

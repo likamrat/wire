@@ -55,6 +55,69 @@ async function chartOf(tool, input, read) {
     return { ...JSON.parse(block.split("\n")[1]), answer: guided.answerBlock };
 }
 
+test("a call comparison counts all other matching calls, not recent examples, chats or matching errors", async () => {
+    const target = { ...calls[0], failureReading: { codes: ["Busy"], returned: [{ status: 503 }], messageStatus: "text-excluded" } };
+    const peer = (id, outcome, extra) => ({ ...calls[0], toolCallId: id, outcome, ...extra });
+    const rows = [target, ...Array.from({ length: 7 }, (_, i) => peer(`ok${i}`, "success")),
+        peer("rejected", "failure", { failureReading: { codes: ["Invalid"], message: "Invalid selection." } }),
+        peer("missing", "failure"), peer("unfinished", "unknown"),
+        peer("different", "failure", { endpoint: { path: "/folders" }, failureReading: target.failureReading }),
+        peer("different-tool", "success", { tool: "workiq-list" })];
+    const wire = createWireEvidence({
+        findWire: async () => ({ origin: "http://wire.invalid" }),
+        timeContext: () => ({ timeZone, locale: "en-US" }),
+        fetchImpl: async url => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (url.endsWith("/api/session/release")) return Response.json({});
+            assert.ok(url.endsWith("/api/snapshot"));
+            return Response.json({ scenarios: [scenarios[0]], analytics: { calls: rows } });
+        },
+    });
+    const input = { interactionId: target.scenarioId, toolCallId: target.toolCallId };
+    const read = () => toolResult("wire_compare_call", input, () => wire.compareCall(input));
+    const { textResultForLlm, resultType } = await read();
+    assert.equal(resultType, "success");
+    const result = resultData(textResultForLlm);
+    assert.deepEqual(result.sameOperation.outcomes, { success: 7, failure: 2, unknown: 1 });
+    assert.equal(result.sameOperation.recentSucceeded.length, 5);
+    assert.equal(result.sameFailureReason.count, 1, "a separate operation matched the recorded code");
+    assert.equal(result.call.httpStatus, null);
+    assert.deepEqual(result.call.failure.returnedStatuses, [503]);
+    assert.equal(result.sameOperation.recentFailed.find(call => call.toolCallId === "rejected").failure.message, "Invalid selection.");
+    assert.match(result.answerBlock, /workiq-fetch \/items.*70% \(7 of 10\).*succeeded.*20% \(2 of 10\).*failed.*10% \(1 of 10\).*no result/i);
+    assert.match(result.answerBlock, /same (?:request|chat)/i);
+    assert.match(result.answerBlock, /50% \(1 of 2\).*reason/i);
+    assert.doesNotMatch(result.answerBlock, /different reasons|succeeded in other chats|outage|resolved/i);
+    assert.ok(result.answerBlock.startsWith(result.closingSentence));
+    assert.equal(result.chartRequired, true);
+    assert.deepEqual(JSON.parse(result.chartBlock.split("\n")[1]).data.values,
+        [{ k: "Succeeded", n: 7 }, { k: "Failed", n: 2 }, { k: "No result recorded", n: 1 }]);
+    assert.doesNotMatch(textResultForLlm, /sourceSessionId|userPrompt/);
+    rows.push(...Array.from({ length: 5 }, (_, i) => peer(`later${i}`, "failure",
+        { startedAt: "2026-12-11T13:00:00Z", failureReading: { codes: ["Invalid"] } })));
+    const more = resultData((await read()).textResultForLlm);
+    assert.equal(more.sameOperation.recentFailed.length, 5);
+    assert.ok(more.sameOperation.recentFailed.every(call => call.failure.codes.includes("Invalid")));
+    assert.match(more.answerBlock, /14\.3% \(1 of 7\).*reason/, "the missing reason is outside the five examples");
+    rows.splice(1);
+    const empty = resultData((await read()).textResultForLlm);
+    assert.match(empty.answerBlock, /no other.*workiq-fetch \/items/i);
+    assert.doesNotMatch(empty.answerBlock, /%|outage|fixed/i);
+    assert.equal(empty.chartBlock, undefined);
+
+    rows.push(peer("one", "partial"), peer("two", null));
+    const incomplete = resultData((await read()).textResultForLlm);
+    assert.match(incomplete.answerBlock, /50% \(1 of 2\) partly completed.*50% \(1 of 2\) no result recorded/i);
+    assert.doesNotMatch(incomplete.opening, /failed|succeeded/);
+    for (const row of rows) row.endpoint = { path: null };
+    const missing = resultData((await read()).textResultForLlm);
+    assert.match(missing.answerBlock, /can't compare.*operation/i);
+    assert.equal(missing.chartBlock, undefined);
+    for (const row of rows) row.tool = "workiq-ask";
+    const toolOnly = resultData((await read()).textResultForLlm);
+    assert.match(toolOnly.answerBlock, /workiq-ask.*50% \(1 of 2\) partly completed/);
+});
+
 test("the comparison and the tool change use the same two weeks, including the unfinished day", async () => {
     const input = { baseline, later };
     const comparison = await chartOf("wire_compare_periods", input, () => evidence.comparePeriods(input));

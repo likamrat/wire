@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
 import { scopedDeckRequest } from "./deck-consent.mjs";
-import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
+import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, toolOnly, verbatimCases } from "./wire-evals.mjs";
 
 const CAPABILITY = /^[a-f0-9]{64}$/;
 // Only fixed read routes may appear in error details, never URLs, headers or request bodies.
@@ -2423,16 +2423,23 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 : own.find(call => call.outcome === "failure") ?? own[0];
             if (!target) throw new WireToolError("call_not_found", "That tool call isn't part of the interaction.");
             const others = all.filter(call => call !== target && !hidden.has(call.interactionId));
-            const sameOperation = others.filter(call => call.tool === target.tool && call.operation === target.operation).sort(newestFirst);
+            const comparable = Boolean(target.tool && (target.operation?.startsWith("/") || toolOnly(target.tool, target.operation)));
+            const sameOperation = comparable ? others.filter(call => call.tool === target.tool && call.operation === target.operation).sort(newestFirst) : [];
             const reason = reasonKey(target);
             const sameReason = reason ? others.filter(call => reasonKey(call) === reason).sort(newestFirst) : [];
-            const byOutcome = list => list.reduce((counts, call) => ({ ...counts, [call.outcome]: (counts[call.outcome] ?? 0) + 1 }), {});
+            const outcomes = {};
+            for (const call of sameOperation) {
+                const outcome = call.outcome ?? "unknown";
+                outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+            }
             // Counts and examples both come from visible calls only, so nothing hidden can be worked out from them.
             return {
                 period: Object.keys(period).length ? { ...period, timeZone: context.timeZone } : "all recorded activity",
                 call: target,
                 sameOperation: {
-                    outcomes: byOutcome(sameOperation),
+                    comparable,
+                    outcomes,
+                    failuresWithoutReason: sameOperation.filter(call => call.outcome === "failure" && !reasonKey(call)).length,
                     recentSucceeded: sameOperation.filter(call => call.outcome === "success").slice(0, 5),
                     recentFailed: sameOperation.filter(call => call.outcome === "failure").slice(0, 5),
                 },
