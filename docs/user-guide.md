@@ -239,14 +239,14 @@ For a request with failed calls, the reader shows:
   error keeps happening. **Call details** shows the request ID when WIRE has it.
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
-    completed. The gap runs from the start of the first failed call in the
-    group to the start of the first later call that completed.
-    For example: "100% (3 of 3) of the later workiq-fetch calls to
-    /chats/{id}/messages completed; the first came
-    4 minutes after these, on the same path." When the same call failed the
-    same way more than once, WIRE counts from the first failure and says so
-    first: "Called again once after the first of these, failing the same way;
-    a workiq-ask call completed 3 minutes after the first of these."
+    completed. WIRE compares start times, even if another call finished
+    sooner. For example: "100% (3 of 3) of the later workiq-fetch calls to
+    /chats/{id}/messages completed. Among those that completed, the earliest
+    start was 4 minutes after the failed call started, on the same path."
+    For a group of failures, WIRE measures from the first failed call's
+    start: "Called again once after the first of these, failing the same way;
+    one other workiq-ask call completed. It started 3 minutes after the
+    first failed call in this group started."
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to
