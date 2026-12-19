@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
 import { ANSWER_LEAD, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
@@ -449,6 +450,97 @@ test("a year without calls has zero counts, not a zero success rate", async () =
     assert.match(ready, /from=2025-01-01&to=2025-12-15/);
     assert.doesNotMatch(ready, /2025-12-31|Dec 31/);
     assert.doesNotMatch(answer, /not the full previous year/);
+});
+
+async function durationQuery(series, options = {}, { adjust, hidden = false } = {}) {
+    const records = series.map(([values, tool = "fetch", requestedApiPath = "/me/messages", toolSucceeded = true], i) => ({
+        scenarioId: `card${i}`, sourceSessionId: "invented", cardVisibilityRef: `card-${String(i).padStart(32, "0")}`,
+        toolCalls: values.map((durationMs, j) => ({ toolCallId: `private-${i}-${j}`, tool: `workiq-${tool}`, requestedApiPath,
+            toolSucceeded, startedAt: "2026-12-11T12:00:00Z", durationMs })),
+    }));
+    let reads = 0;
+    const source = createWireEvidence({
+        findWire: async () => ({ origin: "http://wire.invalid" }),
+        now: () => new Date("2026-12-18T10:00:00Z"), timeContext: () => ({ timeZone, locale: "en-US" }),
+        hiddenCards: () => ({ refs: new Set(hidden ? [records.at(-1).cardVisibilityRef] : []), unknown: hidden === "unknown" }),
+        fetchImpl: async (url, { body }) => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (url.endsWith("/api/session/release")) return Response.json({});
+            assert.ok(url.endsWith("/api/snapshot"));
+            reads++;
+            const analytics = buildActivityAnalytics(records, JSON.parse(body));
+            adjust?.(analytics);
+            return Response.json({ analytics, scenarios: records });
+        },
+    });
+    const input = calendarWeek("wire_query", { ...later, ...options }, "How long did calls take Dec 9 to Dec 15?", source);
+    const result = await toolResult("wire_query", input, () => source.query(input));
+    assert.equal(result.resultType, "success");
+    assert.equal(reads, options.filters?.outcomes ? 2 : 1);
+    const text = result.textResultForLlm;
+    assert.doesNotMatch(text, /drilldownIds|private-\d+-\d+/);
+    return { ready: text.split(DATA_MARK)[0], text, data: resultData(text), guided: result.guided };
+}
+
+test("duration cutoffs distinguish ties and slower calls even when every displayed time rounds alike", async () => {
+    const run = last => durationQuery([[[...Array(18).fill(1999), 2001, last]], [[3000, 3000, 3000, null], "ask"]],
+        { groupBy: "tool", asked: ["timing"] });
+    const over = await run(2002), tied = await run(2001);
+    assert.equal(over.guided.chartBlock, tied.guided.chartBlock);
+    assert.deepEqual(over.data.groups, tied.data.groups);
+    assert.match(over.ready, /workiq-fetch: typical 2 s, slowest 5% 2 s .*20 calls; cutoff 2\.001 s: 18 faster, 1 equal, 1 slower/);
+    assert.match(tied.ready, /cutoff 2\.001 s: 18 faster, 2 equal, 0 slower/);
+    assert.match(over.ready, /75% \(3 of 4\) timed; cutoff 3 s: 0 faster, 3 equal, 0 slower/);
+    assert.doesNotMatch(over.guided.answerBlock, /succeeded|failed/);
+});
+
+test("duration cutoffs use only measured members of the selected group and the combined Other", async () => {
+    const rows = [[[0, 100, 200, 200, null, -1]], [[9500, 9500], "fetch", "/me/events"], [[0, null], "ask"], [[null], "retrieve"]];
+    const ordinary = await durationQuery(rows);
+    assert.match(ordinary.ready, /workiq-fetch: .*75% \(6 of 8\) timed; cutoff 9\.5 s: 4 faster, 2 equal, 0 slower/);
+    assert.match(ordinary.ready, /workiq-ask: .*cutoff 0 s: 0 faster, 1 equal, 0 slower/);
+    assert.match(ordinary.ready, /workiq-retrieve: no durations recorded\./);
+    const filtered = await durationQuery(rows, { filters: { tools: ["workiq-fetch"] } });
+    assert.match(filtered.ready, /Mail: .*66\.7% \(4 of 6\) timed; cutoff 0\.2 s: 2 faster, 2 equal, 0 slower/);
+    assert.match(filtered.ready, /Calendar: .*cutoff 9\.5 s: 0 faster, 2 equal, 0 slower/);
+    const mail = await durationQuery(rows, { filters: { workloads: ["Mail"] } });
+    assert.match(mail.ready, /workiq-fetch: .*cutoff 0\.2 s: 2 faster, 2 equal, 0 slower/);
+    const capped = await durationQuery([...rows, [[500, 900], "fetch_blob"]], { groupBy: "tool", limit: 1 });
+    assert.match(capped.ready, /Other: .*60% \(3 of 5\) timed; cutoff 0\.9 s: 2 faster, 1 equal, 0 slower/);
+    const failed = await durationQuery([[[9, 9, 12, null], "fetch", "/me/messages", false], [[4444, 5555]]],
+        { groupBy: "tool", filters: { outcomes: ["failure"] }, asked: ["timing"] });
+    assert.equal(failed.data.groups[0].allCalls, 6);
+    assert.match(failed.ready, /75% \(3 of 4\) timed; cutoff 0\.012 s: 2 faster, 1 equal, 0 slower/);
+});
+
+test("duration cutoffs stay absent for withheld, incomplete or inconsistent evidence and unrelated reads", async () => {
+    const rows = [[[100, 200, null]], [[9000], "ask"]];
+    const hidden = await durationQuery(rows, {}, { hidden: true });
+    assert.equal(hidden.text, (await durationQuery([rows[0], [[700, 800], "ask"]], {}, { hidden: true })).text);
+    assert.doesNotMatch(hidden.text, /cutoff|slowest 5%/);
+    assert.doesNotMatch((await durationQuery(rows, {}, { hidden: "unknown" })).text, /cutoff|slowest 5%/);
+    for (const adjust of [
+        a => a.calls.pop(), a => { a.calls[1].id = a.calls[0].id; },
+        a => { delete a.visibleGroups[0].drilldownIds; }, a => a.visibleGroups[0].drilldownIds.pop(),
+        a => { const ids = a.visibleGroups[0].drilldownIds; ids[0] = ids[1]; },
+        a => { a.visibleGroups[0].drilldownIds[2] = "missing"; }, a => { a.groupBy = "endpoint"; },
+        a => { a.visibleGroups[0].duration.sampleCount++; }, a => { a.visibleGroups[0].duration.p95Ms = 100; },
+    ]) assert.doesNotMatch((await durationQuery([rows[0]], {}, { adjust })).text, /cutoff/);
+    for (const options of [{ asked: ["breakdown"] }, { groupBy: "model" }, { layer: "reported-api" }])
+        assert.doesNotMatch((await durationQuery(rows, options)).text, /cutoff/);
+});
+
+test("duration cutoffs stay in the fitted timing answer when the detailed groups do not fit", async () => {
+    const paths = "messages events calendar calendarView calendars drive drives items children root sites lists members owners attachments planner plans tasks buckets mailFolders inbox sentitems drafts deleteditems manager".split(" ");
+    const rows = paths.map((path, i) => [[1000 + i * 100, 2000 + i * 100, null], "fetch", `/me/${path}`]);
+    const { ready, text, guided } = await durationQuery(rows, { groupBy: "endpoint", limit: paths.length });
+    assert.ok(Buffer.byteLength(text) <= 18000);
+    assert.ok(ready.includes(guided.chartBlock));
+    assert.equal(ready.match(/1 faster, 1 equal, 0 slower/g)?.length, paths.length);
+    const capped = await durationQuery(rows, { groupBy: "endpoint", from: "2026-09-16", bucket: "day", limit: 10 });
+    assert.ok(Buffer.byteLength(capped.text) <= 18000);
+    assert.equal(capped.ready.match(/cutoff /g)?.length, 11);
+    assert.match(capped.ready, /Other: .*30 of 45\) timed; cutoff 4\.1 s: 28 faster, 1 equal, 1 slower/);
 });
 
 test("a requested model and the slowest typical tool keep their finding through completion", async () => {

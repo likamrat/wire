@@ -652,6 +652,8 @@ const filtersOf = (input, result) => {
 const toServices = (input, result) => { const { services } = filtersOf(input, result); return services.length ? ` to ${services.join(" and ")}` : ""; };
 const callsOf = (input, result) => { const { tools } = filtersOf(input, result); return `${tools.length ? tools.join(" and ") : "Work IQ"} calls${toServices(input, result)}`; };
 const scoped = (input, result) => callsOf(input, result) !== "Work IQ calls";
+// Survives group copies for naming and filtering, without adding fields to the serialized result.
+export const cutoffCounts = Symbol("measured calls at the duration cutoff");
 function queryGroups(result) {
     if (result.visibleOnly) return result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool;
     const groups = result.groups ?? [];
@@ -1260,8 +1262,10 @@ const guides = {
         // Every group's call times in words, slowest first, for a question about how long calls take: the chart isn't the only place they are.
         const timed = groups.filter(group => group.typical).sort((p, q) => (q.medianMs ?? 0) - (p.medianMs ?? 0));
         const timeLines = [...timed.map(group => {
-            const base = group.timedCalls < group.calls ? `${amount({ count: group.timedCalls, of: group.calls })} timed`
+            const coverage = group.timedCalls < group.calls ? `${amount({ count: group.timedCalls, of: group.calls })} timed`
                 : `${group.calls} call${group.calls === 1 ? "" : "s"}`;
+            const counts = group[cutoffCounts];
+            const base = counts ? `${coverage}; cutoff ${group.p95Ms / 1000} s: ${counts.faster} faster, ${counts.equal} equal, ${counts.slower} slower` : coverage;
             return `- ${group.label}: typical ${group.typical}, slowest 5% ${group.slowest5Percent} (${base})`;
         }), ...groups.filter(group => group.calls && group.timedCalls === 0).map(group => `- ${group.label}: no durations recorded.`)].join("\n") || null;
         // How failures changed over time: each bucket's failure rate in words, percentage first, so no month or week is given as a bare
@@ -2128,6 +2132,14 @@ export function fitted(sent, { tool, input = {} } = {}) {
     const groups = () => [...(Array.isArray(copy.groups) ? copy.groups : []), copy.otherGroup].filter(group => group && typeof group === "object");
     const facts = () => copy.copilotFacts && typeof copy.copilotFacts === "object" ? copy.copilotFacts : null;
     const steps = [];
+    if (tool === "wire_query" && input.about === "timing" && sent.answerBlock
+        && (sent.groups?.some(group => group[cutoffCounts]) || sent.otherGroup?.[cutoffCounts])) {
+        // The first bullet can become the opening sentence. Keep every measured line in the answer, not twice in the data.
+        for (const key of ["timeLines", "groupLines"]) {
+            if (copy[key]?.split("\n").every(line => sent.answerBlock.includes(line.replace(/^- /, "")))) copy[key] = SHOWN;
+        }
+        if (fits()) return out;
+    }
     // The bulkiest day-by-day series first, largest first.
     const found = [];
     const walk = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value))
@@ -2198,7 +2210,7 @@ export function fitted(sent, { tool, input = {} } = {}) {
             for (const key of GROUP_REPEATS) delete group[key];
             for (const key of GROUP_ZEROS) if (group[key] === 0) delete group[key];
             // timeLines gives each group's typical and slowest-5% time.
-            if (typeof copy.timeLines === "string" && copy.timeLines.includes(`- ${group.label}: `)) { delete group.typical; delete group.slowest5Percent; }
+            if (typeof sent.timeLines === "string" && sent.timeLines.includes(`- ${group.label}: `)) { delete group.typical; delete group.slowest5Percent; }
         }
         return true;
     });
