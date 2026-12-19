@@ -931,14 +931,30 @@ function callsEndedLine(calls) {
         ...Object.entries(other).filter(([key]) => count(key)).map(([key, words]) => `${share(count(key))} ${words}`), rest && `${share(rest)} with another outcome`].filter(Boolean).join("; ")}`;
 }
 
+export function repeatReading(item) {
+    const { match, success } = item;
+    const timing = ({ run, tied, ended }, started, afterPeriod) => [
+        run && `run ${run}`, tied ? `starts tied at ${started}` : `started ${started}`,
+        ended && `ended ${ended}`, afterPeriod && "after the period asked about",
+    ].filter(Boolean).join(", ");
+    const label = match.tied ? "First confirmed matches" : item.firstRepeat === "unknown" ? "First confirmed match" : "First match";
+    const outcome = item.firstRepeat === "unknown" ? "first outcome unknown" : item.firstRepeat;
+    const first = `${label}: ${timing(match, item.repeatedAt, item.afterPeriod)} (${item.after} between starts); ${outcome}.`;
+    if (success?.sameStart) {
+        if (!match.tied) return `${first} This match completed.`;
+        if (success.tied) return `${first} Multiple matches at that time completed.`;
+        return `${first} ${success.run ? `Run ${success.run}` : "One match"} at that time completed${success.ended ? ` (ended ${success.ended})` : ""}.`;
+    }
+    if (success) return `${first} ${success.tied ? "Earliest matches that completed" : "First match that completed"}: ${timing(success, success.started, success.afterPeriod)}.`;
+    if (item.firstRepeat === "completed") return first;
+    return `${first} ${item.laterCompleted === false ? "No later repeat completed." : "Later completion unknown."}`;
+}
+
 // Each failed call, when it was first tried again (later call to the same tool and operation in its chat) and how that went.
 function repeatLines({ each, eachMore }) {
     if (!each?.length) return null;
-    const first = { completed: "the first repeat completed", failed: "the first repeat failed", unknown: "the first repeat's outcome wasn't recorded" };
-    const later = item => item.firstRepeat === "completed" ? "" : item.laterCompleted === true ? ", and a later repeat completed"
-        : item.laterCompleted === false ? ", and no later repeat completed" : ", and whether a later repeat completed is unknown";
-    const lines = each.map(item => `- ${[item.tool, item.operation].filter(Boolean).join(" ")}, ${item.timing}: `
-        + (item.tried === "yes" ? `tried again ${item.repeatedAt ? `on ${item.repeatedAt}` : "at a time WIRE didn't record"}${item.after ? ` (${item.after} between starts)` : ""}${item.afterPeriod ? ", after the period asked about" : ""}; ${first[item.firstRepeat]}${later(item)}.`
+    const lines = each.map(item => `- ${[item.tool, item.operation].filter(Boolean).join(" ")}${item.run ? ` (run ${item.run})` : ""}, ${item.timing}: `
+        + (item.tried === "yes" ? repeatReading(item)
             : item.tried === "no" ? "not tried again in that chat." : "WIRE can't tell whether it was tried again.")
         + (item.evidenceUrl ? ` [Open in WIRE](${item.evidenceUrl})` : ""));
     return ["**Each failed call:**", ...lines, ...(eachMore ? [`- ${eachMore} more failed call${eachMore === 1 ? "" : "s"}: ask about one tool or day to list them.`] : [])].join("\n");
@@ -2073,6 +2089,7 @@ function halveLargest(copy) {
     let best = null;
     const shown = text => [copy.answerBlock, copy.listBlock].some(block => typeof block === "string" && block.includes(text));
     const walk = (holder, depth) => { for (const [key, value] of Object.entries(holder)) {
+        if (depth === 0 && key === "opening" && copy.afterFailedCalls?.each) continue;
         if (depth === 0 && NEVER_CUT.has(key) || key.endsWith("Omitted") || key.endsWith("LeftOut") || typeof value === "string" && shown(value)) continue;
         const lines = typeof value === "string" ? value.split("\n").filter(line => line.startsWith("- ")) : null;
         const size = Array.isArray(value) && value.length > 1 || lines?.length > 3 ? JSON.stringify(value).length : 0;
@@ -2151,6 +2168,17 @@ export function fitted(sent, { tool, input = {} } = {}) {
             copy.patternsLeftOut = copy.patterns.length;
             delete copy.patterns;
             copy.leftOut = LEFT_OUT;
+            return true;
+        });
+        if (input.repeatTimes && copy.afterFailedCalls?.each?.length) steps.push(() => {
+            // The complete timed lines are already in the answer. Keep the anchor and
+            // run references together rather than halving the list of matches.
+            const later = copy.afterFailedCalls;
+            if (!(copy.answerBlock ?? copy.opening)?.includes(repeatLines(later))) return false;
+            later.each = later.each.map(({ timing, run, tried, firstRepeat, laterCompleted, match, success }) => ({
+                timing, run, tried, firstRepeat, laterCompleted, matchRun: match?.run,
+                completedRun: firstRepeat === "completed" ? match?.run : success?.run, details: SHOWN,
+            }));
             return true;
         });
     }

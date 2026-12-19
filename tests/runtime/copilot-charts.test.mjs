@@ -1170,7 +1170,7 @@ test("a past period's failed call repeated after the period ends counts as tried
     assert.equal(reads.length, 1);
     assert.match(today.ready, /\*\*Tried again, and the first repeat completed\.\*\*/);
     // Asked when (the model's repeatTimes), the one incident gives its repeat time inside the period too.
-    assert.match((await ask(question, { days: 30, repeatTimes: true })).ready, /\*\*Tried again on Dec 10, 10:00 AM, and the first repeat completed\.\*\*/);
+    assert.match((await ask(question, { days: 30, repeatTimes: true })).ready, /\*\*First match: started Dec 10, 10:00:00 AM \(5 days between starts\); completed\.\*\*/);
 });
 
 test("asked when a past period's failed calls were tried again, each one gives its own repeat time and outcome, a control in another chat stays not tried again", async () => {
@@ -1219,17 +1219,111 @@ test("asked when a past period's failed calls were tried again, each one gives i
         "When were my failed calls tried again last week?", "What time was the failed fetch tried again?", "On which days were failed calls repeated?"]) {
         const { ready, data } = await ask(words, { ...period, repeatTimes: true });
         assert.match(ready, /50% \(1 of 2 failed calls\) had a later match[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
-        assert.match(ready, /\n- workiq-fetch \/plans, started Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h between starts\), after the period asked about; the first repeat completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
+        assert.match(ready, /\n- workiq-fetch \/plans, started Dec 9, 10:00:00 AM: First match: run A, started Dec 15, 9:30:00 AM, after the period asked about \(5 days 23 h between starts\); completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
         assert.match(ready, /\n- workiq-fetch \/plans, started Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*First matching call/, `${words}: a later call in chat C isn't chat B's repeat`);
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
     }
     // Inside a period running to today: times only with the argument, and no "after the period".
     const inside = await ask("When was it tried again, and did it work?", { days: 30, repeatTimes: true });
-    assert.match(inside.ready, /started Dec 9, 10:00:00 AM: tried again on Dec 15, 9:30 AM \(5 days 23 h between starts\); the first repeat completed\./);
+    assert.match(inside.ready, /started Dec 9, 10:00:00 AM: First match: run A, started Dec 15, 9:30:00 AM \(5 days 23 h between starts\); completed\./);
     assert.doesNotMatch(inside.ready, /after the period/);
     for (const words of ["Were any of my failed Work IQ calls tried again?", "When was it tried again, and did it work?",
         "When a Work IQ call failed in the last 30 days, how often was the same call tried again, and did it work the second time?"])
         assert.doesNotMatch((await ask(words, { days: 30, kind: "failed" })).ready, /Each failed call:|failed Dec 9/, `${words}: without the argument`);
+});
+
+test("timed repeats identify the recorded runs, not the next displayed row or a shared minute", async () => {
+    const period = { from: "2026-12-08", to: "2026-12-08", kind: "timeout", repeatTimes: true };
+    const row = (id, start, end, outcome, kind, chat = "one") => ({
+        scenarioId: `record-${id}`, sourceSessionId: chat, sourceOrigin: "app", toolCallId: `private-${id}`,
+        tool: "workiq-fetch", endpoint: { path: "/events" }, outcome, kind, durationMs: 99000,
+        startedAt: start && `2026-12-${start}Z`, completedAt: end && `2026-12-${end}Z`,
+    });
+    const a = row("a", "08T10:24:06", "08T10:24:17", "failure", "timeout");
+    const b = row("b", "08T10:24:22", "08T10:24:25", "failure", "access");
+    const c = row("c", "08T10:24:48", "08T10:24:56", "failure", "timeout");
+    const done = row("done", "09T11:25:12", "09T11:25:53", "success");
+    const read = async (rows, options = period) => {
+        const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }),
+            timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), now: () => new Date("2026-12-10T13:00:00Z"),
+            fetchImpl: async (url, { body }) => {
+                if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+                if (url.endsWith("/api/session/release")) return Response.json({});
+                assert.ok(url.endsWith("/api/snapshot"));
+                const { filters } = JSON.parse(body);
+                const calls = rows.filter(call => (call.startedAt?.slice(0, 10) > period.to) === (filters.from > period.to));
+                const scenarios = calls.map(({ scenarioId, sourceSessionId, toolCallId, startedAt, completedAt, kind, tool, conflict }) => ({
+                    scenarioId, sourceSessionId, interactionBookmark: `interaction-bookmark-v2-${"a".repeat(32)}`,
+                    toolCalls: [{ toolCallId, startedAt, completedAt, tool }, ...(conflict ? [{ toolCallId, startedAt, completedAt: null, tool }] : [])],
+                    failureFacts: { failures: kind ? [{ toolCallIds: [toolCallId], kind, tool, operation: "/events" }] : [] },
+                }));
+                return Response.json({ revision: 1, scenarios, analytics: { calls } });
+            } });
+        const input = calendarWeek("wire_eval_patterns", options, "", source);
+        const answer = await toolResult("wire_eval_patterns", input, () => source.evalPatterns(input));
+        assert.equal(answer.resultType, "success");
+        const text = answer.textResultForLlm, ready = text.split(DATA_MARK)[0];
+        assert.ok(Buffer.byteLength(text) <= 18000);
+        assert.doesNotMatch(ready, /private-|record-/);
+        const data = resultData(text);
+        return { ready, lines: ready.split("\n").filter(line => line.startsWith("- workiq-fetch")), counts: data.afterFailedCalls, data };
+    };
+    const runs = [row("late", "09T11:25:15", "09T11:25:18", "success"), done, c, b, a];
+    const { lines, counts } = await read(runs);
+    assert.deepEqual([counts.failed, counts.firstFailed, counts.firstCompleted, counts.completed, counts.afterPeriod], [2, 1, 1, 2, 1]);
+    assert.match(lines[0], /10:24:06 AM.*10:24:17 AM.*10:24:22 AM.*10:24:25 AM.*16 s between starts.*failed/i);
+    assert.match(lines[0], /first match that completed.*Dec 9, 11:25:12 AM.*11:25:53 AM.*after the period/i);
+    assert.match(lines[1], /10:24:48 AM.*11:25:12 AM.*11:25:53 AM.*after the period.*completed/i);
+    const shared = lines[0].match(/first match that completed: (run \w+)/i)?.[1];
+    assert.ok(shared && lines[1].includes(shared), "the same recorded success served both failed calls");
+    const separate = await read([a, { ...c, sourceSessionId: "two" }, done, { ...done, scenarioId: "other", sourceSessionId: "two" }]);
+    const labels = separate.lines.map(line => line.match(/run \w+/i)?.[0]);
+    assert.ok(labels.every(Boolean) && labels[0] !== labels[1], "identical clocks and reused call IDs in different chats aren't the same run");
+    const incident = await read([a, b, done], { ...period, asked: ["retry"] });
+    assert.match(incident.ready, /10:24:22 AM.*16 s between starts.*failed.*11:25:12 AM.*11:25:53 AM.*after the period/i);
+    const chain = await read([done, b, a], { ...period, kind: "failed" });
+    assert.match(chain.lines[0], /First match: run A, started .*10:24:22 AM.*failed.*run B/);
+    assert.match(chain.lines[1], /\(run A\), started .*10:24:22 AM.*First match: run B/);
+    const untimed = await read(runs, { ...period, repeatTimes: false, asked: ["retry"] });
+    assert.doesNotMatch(untimed.ready, /11:25:12|11:25:53|Each failed call/);
+    assert.equal(untimed.counts.each, undefined);
+    assert.equal(untimed.counts.completed, counts.completed);
+
+    const tied = row("tie", "08T10:24:22", "08T10:24:39", "success");
+    const tie = await read([a, b, tied]);
+    assert.equal(tie.counts.firstCompleted + tie.counts.firstFailed, 0);
+    assert.match(tie.lines[0], /tied.*10:24:22 AM.*unknown.*completed/i);
+    assert.doesNotMatch(tie.lines[0], /wasn't recorded|10:24:25 AM|later repeat completed/);
+    assert.deepEqual((await read([tied, b, a])).lines, tie.lines);
+    const tiedSuccess = await read([a, b, done, row("also", "09T11:25:12", "09T11:25:23", "success")]);
+    assert.match(tiedSuccess.lines[0], /failed.*tied at Dec 9, 11:25:12 AM/i);
+    assert.doesNotMatch(tiedSuccess.lines[0], /11:25:(23|53)/, "a shared earliest start has no unique end");
+    const uncertain = await read([a, { ...b, startedAt: null }, done]);
+    assert.match(uncertain.lines[0], /confirmed match.*11:25:12 AM.*unknown/i);
+    for (const candidate of [{ ...done, completedAt: a.completedAt }, { ...done, conflict: true }, { ...done, completedAt: null }]) {
+        const invalidEnd = await read([a, candidate]);
+        assert.match(invalidEnd.lines[0], /11:25:12 AM/);
+        assert.doesNotMatch(invalidEnd.lines[0].split("11:25:12 AM")[1], /ended/);
+    }
+    const close = await read([a, row("close", "08T10:24:06.175", "08T10:24:08", "success")]);
+    assert.match(close.lines[0], /10:24:06\.175 AM.*175 ms between starts/);
+    const capped = await read([done, ...Array.from({ length: 12 }, (_, i) =>
+        row(`many-${i}`, `08T10:${10 + i}:00.125`, `08T10:${10 + i}:09.250`, "failure", "timeout"))], { ...period, asked: ["calls", "retry"] });
+    assert.equal(capped.counts.failed, 12);
+    assert.ok(capped.data.patternsLeftOut, "the detailed result exercised fitting");
+    assert.equal(capped.counts.each.length, 10);
+    assert.equal(capped.lines.length, 10);
+    assert.match(capped.ready, /2 more failed calls/);
+    for (const line of capped.lines) assert.match(line, /11:25:12 AM.*11:25:53 AM/);
+    const many = Array.from({ length: 8 }, (_, i) => [a, c, done].map(call => ({
+        ...call, scenarioId: `${call.scenarioId}-${i}`, sourceSessionId: `chat-${i}`, endpoint: { path: `/calendar/events/${i}` },
+        failureReading: call.kind && { status: 503, message: "Service unavailable." },
+    }))).flat();
+    const fitted = await read(many, { ...period, asked: ["calls", "retry"] });
+    assert.equal(fitted.lines.length, 10);
+    assert.equal(fitted.counts.each.length, 10);
+    assert.match(fitted.ready, /6 more failed calls/);
+    assert.equal(fitted.ready.match(/First match that completed:/g)?.length, 8);
 });
 
 test("a single failure keeps an entry's diagnosis and advice separate from the call's own evidence", async () => {
