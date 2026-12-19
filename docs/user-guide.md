@@ -1002,17 +1002,11 @@ or their outcomes, you may see an explanation instead of a chart.
 A later call doesn't prove anyone intended to retry. A completed call can
 still return an error for one item.
 
-Ask the WIRE agent when failed calls ran again. The gap runs from the
-failed call's start to the start of the first confirmed match. Check that
-match's outcome. If it failed or its outcome is unknown, look for the
-earliest start among the matches WIRE can verify as completed. Another
-call may have finished sooner.
-
-Use run labels only within one answer. If two lines say **run B**, they
-refer to the same recorded call. Matching times alone don't prove that.
-
-The list shows up to 10 failed calls. This limit doesn't affect the
-totals. To narrow the list, ask about one tool or one day.
+Ask the WIRE agent when failed calls ran again to see the first repeat's
+start time and outcome, when known. The gap is between the two start times,
+even if the first repeat also failed. The list shows up to 10 failed calls.
+This limit doesn't affect the totals. To narrow the list, ask about one
+tool or one day.
 
 For each suggested case, you can ask how often you wrote again and how
 often a later matching call completed. **Both** counts each original
