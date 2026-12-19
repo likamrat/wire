@@ -1201,14 +1201,17 @@ export function createRecordedResults({ screen = false } = {}) {
             out.push({ key: "later", lead: "Later in this chat", text: known + "A missing path prevents WIRE from checking every later call to the same tool against this operation." });
         } else if (later) {
             const repeats = later.repeats ?? 0, m = later.calls - repeats, k = later.completed;
-            const after = repeats ? "the first of these" : these;
-            const when = k ? `${elapsed(later.firstCompletedAfterMs)} after ${after}${later.sameTarget ? ", on the same path" : ""}` : "";
+            const anchor = entry.toolCallIds.length > 1 ? "the first failed call in this group" : "the failed call";
+            const start = m === 1 ? "It started" : "Among those that completed, the earliest start was";
+            const when = k && Number.isFinite(later.firstCompletedAfterMs)
+                ? `. ${start} ${elapsed(later.firstCompletedAfterMs)} after ${anchor} started` : "";
+            const path = later.sameTarget ? ", on the same path" : "";
             // A group's own repeats are calls made again, said first, so "no later call" never hides them.
             const again = repeats ? `Called again ${repeats === 1 ? "once" : `${count(repeats)} times`} after the first of these, failing the same way` : "";
             const rest = !m ? (repeats ? `no other ${calls(1)} followed` : `WIRE kept no later ${calls(1)}`)
                 : !k ? (m === 1 ? `the one ${repeats ? "other " : ""}later ${calls(1)} didn’t complete either` : `none of the ${count(m)} ${repeats ? "other " : ""}later ${calls(m)} completed`)
-                : m === 1 ? `a ${calls(1)} completed ${when}`
-                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed; the first came ${when}`;
+                : m === 1 ? `${repeats ? "one other" : "a later"} ${calls(1)} completed${when}${path}`
+                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed${when}${path}`;
             const text = again ? `${again}; ${rest}.` : `${rest[0].toUpperCase()}${rest.slice(1)}.`;
             out.push({ key: "later", lead: "Later in this chat", text });
         }

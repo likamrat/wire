@@ -75,16 +75,18 @@ test("failure insights say what came later in the chat, which names only failed 
     const lines = ids => results.failureInsights(facts, ids, { day }).map(({ lead, text }) => `${lead}: ${text}`);
     // The later completed call used the same path; only the failed call asked for attachments.
     assert.deepEqual(lines(["f1"]), [
-        "Later in this chat: A workiq-fetch call to /chats/{id}/messages completed 4 minutes after this one, on the same path.",
+        "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed. It started 4 minutes after the failed call started, on the same path.",
         "Arguments: None of the 2 completed workiq-fetch calls to /chats/{id}/messages WIRE kept since 11-10 asked for attachments in $select; this one did."]);
     // A timeout has no operation to compare arguments with; WIRE counts calls of the tool that ran longer and completed.
     assert.deepEqual(lines(["a1"]), [
-        "Later in this chat: A workiq-ask call completed 12 minutes after this one.",
+        "Later in this chat: A later workiq-ask call completed. It started 12 minutes after the failed call started.",
         "Timing: 33.3% (1 of 3) of the workiq-ask calls WIRE kept since 11-10 ran longer than this one and still completed, the longest for 120 seconds."]);
     // Nothing later to the same operation is a kept absence; with no completed call to compare, there is no Arguments line.
     assert.deepEqual(lines(["d1"]), ["Later in this chat: WIRE kept no later workiq-fetch call to /shares/{id}/driveItem."]);
     assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
+    facts.failures.find(entry => entry.toolCallIds.includes("f1")).laterInChat.firstCompletedAfterMs = null;
+    assert.equal(lines(["f1"])[0], "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed, on the same path.");
 });
 
 test("timeout comparisons explain which calls had a recorded duration in the reader and agent", () => {
@@ -160,7 +162,24 @@ test("a group's own repeats count as calls made again, the same rule as the agen
     const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
     assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, sameTarget: false });
-    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; a workiq-ask call completed 3 minutes after the first of these.");
+    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 3 minutes after the first failed call in this group started.");
+});
+
+test("later history measures the earliest start among completed matches, even with tied starts", () => {
+    const ask = (id, second, duration, error) => call(id, "workiq-ask", `2026-11-10T19:00:${second}.000Z`, duration, error);
+    const failures = [ask("a", "01", 3500, timeout), ask("b", "06", 1200, serverError)];
+    const slow = ask("slow", "21", 25000), fast = ask("fast", "31", 2000);
+    const history = calls => {
+        const facts = buildFailureFacts([request("run", calls)]).get("run");
+        const group = facts.failures.find(entry => entry.toolCallIds.includes("a"));
+        assert.equal(group.laterInChat.firstCompletedAfterMs, 20000);
+        return createRecordedResults({ screen: true }).failureInsights(facts, group.toolCallIds).find(row => row.key === "later").text;
+    };
+    const expected = "66.7% (2 of 3) of the later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the failed call started.";
+    assert.equal(history([...failures, fast, slow]), expected);
+    assert.equal(history([...failures, { ...fast, startedAt: slow.startedAt }, slow]), expected);
+    assert.equal(history([...failures, slow, fast, ask("repeat", "41", 4000, timeout)]),
+        "Called again once after the first of these, failing the same way; 66.7% (2 of 3) of the other later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the first failed call in this group started.");
 });
 
 test("two other calls read as both or neither, never all 2 or none of the 2", () => {
