@@ -2187,6 +2187,27 @@ export function fitted(sent, { tool, input = {} } = {}) {
     for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
     return out;
 }
+
+// The header dates this preparation of the findings, not the recorded calls or the eventual chat post.
+function engineeringReportHeader(result) {
+    const timeZone = result?.period?.timeZone;
+    if (result?.responseType !== "value" || result.pages?.next || !(result.parts?.length || result.otherParts?.length)) return null;
+    if (typeof timeZone !== "string" || !timeZone) return null;
+    let format;
+    try {
+        format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hourCycle: "h23",
+            hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, timeZoneName: "longOffset" });
+    } catch (error) {
+        if (error instanceof RangeError) return null;
+        throw error;
+    }
+    const parts = Object.fromEntries(format.formatToParts(new Date()).map(part => [part.type, part.value]));
+    const offset = parts.timeZoneName === "GMT" ? "+00:00" : parts.timeZoneName.replace(/^GMT/, "");
+    if (!/^[+-]\d{2}:\d{2}$/.test(offset)) return null;
+    const generatedAt = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}${offset}`;
+    return { schema: "wire.engineering-report", version: 1, generatedAt };
+}
+
 // One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
 // word for word and what the user can do, instead of a generic error.
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
@@ -2198,6 +2219,10 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         if (typeof note === "function") note = await note();
         if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
+        if (tool === "wire_find_failures" && input?.reportAsked) {
+            const reportHeader = engineeringReportHeader(guided);
+            if (reportHeader) guided = { reportHeader, ...guided };
+        }
         const sent = forAgent(tool, guided, input ?? {});
         const result = { textResultForLlm: fitted(sent, { tool, input: input ?? {} }), resultType: "success" };
         // The whole guided result for the completion check, which isn't sent to the app.
