@@ -677,11 +677,16 @@ function resultMetadata(row, source) {
 
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
-function projectCall(row, evidence, origin, local = () => null, names = {}) {
+function projectCall(row, evidence, origin, local = () => null, names = {}, repeatTimes = false) {
     const scenario = evidence.byId.get(row.scenarioId);
     const call = row.toolCallId && (!row.sourceSessionId || !scenario?.sourceSessionId || row.sourceSessionId === scenario.sourceSessionId)
         ? evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`) : null;
-    const ended = row.outcome === "failure" && local(call?.completedAt);
+    // A repeat's end must come from the same recorded call, never start plus duration.
+    const recordedEnd = repeatTimes
+        ? call && (!call.tool || call.tool === row.tool) && (!call.startedAt || eventTime(call.startedAt) === eventTime(row.startedAt))
+            && (!row.startedAt || eventTime(call.completedAt) >= eventTime(row.startedAt))
+        : row.outcome === "failure";
+    const ended = recordedEnd && local(call?.completedAt);
     const result = call?.resultEvidence;
     return {
         interactionId: row.scenarioId,
@@ -1612,15 +1617,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return match ?? own;
     }
     // One read of a period for eval patterns. Pattern ids depend only on the period, so a save can find them again.
-    async function evalRead({ days, from, to }) {
+    async function evalRead({ days, from, to, repeatTimes = false }) {
         const context = timeContext();
         const period = periodFilters({ days: days ?? 30, from, to }, { now: now(), timeZone: context.timeZone });
         const snapshot = await read(period);
         // A past period's failed calls can be tried again after it ends: read on through today for that alone.
         const today = civilDay(now(), context.timeZone);
         const later = period.to && period.to < today ? await read({ from: shiftDay(period.to, 1), to: today }) : null;
-        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot), hidden: hiddenIds(snapshot.data),
-            ...(later && { after: { snapshot: later.data, calls: calls(later), hidden: hiddenIds(later.data), through: today } }),
+        const topics = { repeatTimes, repeatYears: repeatTimes && period.from?.slice(0, 4) !== today.slice(0, 4) };
+        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot, null, topics), hidden: hiddenIds(snapshot.data),
+            ...(later && { after: { snapshot: later.data, calls: calls(later, null, topics), hidden: hiddenIds(later.data), through: today } }),
             timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration, years: yearLong(period.from, period.to),
             // Each named failure's request line, without its time (the evidence link carries it).
             request: (call, options) => {
@@ -1959,12 +1965,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     function calls(snapshot, scenario = null, topics = {}, promptVisible = false) {
         const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
-        const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
-            ...((topics.failureOffsetAsked || topics.failureBoundaries) && { year: "numeric", fractionalSecondDigits: 3 }) });
-        const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
+        const clock = { timeZone, ...((topics.repeatYears || spansYears(snapshot)) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+            ...((topics.failureOffsetAsked || topics.failureBoundaries) && { year: "numeric", fractionalSecondDigits: 3 }) };
+        const format = new Intl.DateTimeFormat(locale, clock);
+        const precise = topics.repeatTimes && new Intl.DateTimeFormat(locale, { ...clock, fractionalSecondDigits: 3 });
+        const local = value => value && !Number.isNaN(Date.parse(value))
+            ? (precise && Date.parse(value) % 1000 ? precise : format).format(new Date(value)) : null;
         const rows = snapshot.data.analytics?.calls ?? [];
         const names = snapshot.data.modelNames;
-        const project = row => projectCall(row, evidence, snapshot.origin, local, names);
+        const project = row => projectCall(row, evidence, snapshot.origin, local, names, topics.repeatTimes);
         if (!scenario) return rows.map(project);
         const results = interactionResults(scenario, snapshot.data.requestActivity, topics, promptVisible, local);
         return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row),
@@ -2469,7 +2478,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async evalPatterns({ days, from, to, tool, service, kind, details, authors, repeatTimes, retryAsked, retrySummary, incidentAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked, caseAftermath } = {}) {
             if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
                 opening: "Should I count each failed call, or each request with at least one failed call?" };
-            const { snapshot, analysis, period } = await evalRead({ days, from, to });
+            const { snapshot, analysis, period } = await evalRead({ days, from, to, repeatTimes });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
                 followUpAsked, qualityAsked, caseAftermath, origin: snapshot.origin, rows }));
