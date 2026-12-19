@@ -4453,14 +4453,14 @@ test("a failed call's line says what each returned entry recorded, apart from th
             { service: null, operation: null, outcome: "failure", httpStatus: 404, errorCode: "Invented_NotFound", diagnostic: { status: "redacted", code: "Invented_NotFound", message } }] };
     const read = { interactionId: "s-1", request: "\"Who is my skip manager?\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=y", failureFacts: { failures: [entry] }, calls: [call] };
     const [part] = guide("wire_get_interaction", { failureAsked: true }, read).parts;
-    assert.match(part.line, /\(no call HTTP status[^)]*recorded\).*It returned 2 entries, each with its own status, not the call's: HTTP 200; HTTP 404, code Invented_NotFound, "Resource '\[redacted\]' does not exist[^"]*" \(identifying details hidden; who hid them isn't recorded\)/);
+    assert.match(part.line, /\(no call HTTP status[^)]*recorded\).*Retained entries \(not the call's status\): Entry 1 succeeded: HTTP 200; Entry 2 failed: HTTP 404, code Invented_NotFound, "Resource '\[redacted\]' does not exist[^"]*" \(identifying details hidden; who hid them isn't recorded\)/);
     const original = { ...call, returnedEntries: [{ httpStatus: 404, diagnostic: { status: "recorded", message: "No record." } }] };
     assert.doesNotMatch(guide("wire_get_interaction", { failureAsked: true }, { ...read, calls: [original] }).parts[0].line, /who hid|identifying details hidden/);
     assert.equal(part.note, "The call's own error text wasn't saved.", "a kept entry message isn't denied by the call's note");
     assert.match(guide("wire_get_interaction", { failureAsked: true }, read).present, /a returned entry's HTTP status or code belongs to that entry, never to the call/);
     // Without entries the line and note stay as they were.
     const bare = guide("wire_get_interaction", { failureAsked: true }, { ...read, calls: [{ ...call, returnedEntries: [] }] }).parts[0];
-    assert.doesNotMatch(bare.line, /It returned/);
+    assert.doesNotMatch(bare.line, /Retained entr/);
     assert.equal(bare.note, "The error text wasn't saved.");
 });
 
