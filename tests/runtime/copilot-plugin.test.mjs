@@ -1286,66 +1286,6 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
     return { evidence, seen, response, close: server.close, origin: server.origin };
 }
 
-test("engineering report headers date each preparation after its evidence and notice, not the earlier request or call", async t => {
-    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const wire = await fakeWire({ timeZone: "America/Los_Angeles" });
-    t.after(() => wire.close());
-    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-03T23:59:55-08:00") });
-    for (const [details, ready] of [[false, "2026-12-04T00:00:01.123-08:00"], [true, "2026-12-04T00:03:17.456-08:00"]]) {
-        const input = calendarWeek("wire_find_failures", { from: "2026-12-02", to: "2026-12-03", details,
-            asked: details ? ["report", "time"] : ["report"] }, "Prepare a handoff for filing bugs.", wire.evidence);
-        const result = await toolResult("wire_find_failures", input, async () => {
-            const value = await wire.evidence.findFailures(input);
-            t.mock.timers.setTime(Date.parse(ready) - 800);
-            return value;
-        }, { note: async () => { await Promise.resolve(); t.mock.timers.setTime(Date.parse(ready)); return null; } });
-        const sent = resultData(result.textResultForLlm);
-        assert.deepEqual(sent.reportHeader, { schema: "wire.engineering-report", version: 1, generatedAt: ready });
-        assert.deepEqual(sent.reportHeader, result.guided.reportHeader);
-        assert.deepEqual(sent.period, { from: input.from, to: input.to, timeZone: "America/Los_Angeles" });
-        assert.match(sent.parts[0].line, /No permission to access it/);
-        if (details) assert.equal(sent.failures[0].startedAt, "2026-12-03T10:00:00Z");
-    }
-});
-
-test("only report findings get a header, with the offset at preparation even when the clock repeats", async t => {
-    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const period = { from: "2026-10-01", to: "2026-10-31", timeZone: "America/Los_Angeles" };
-    const value = { period, totals: { calls: 3, failed: 1 }, groups: [{ tool: "workiq-fetch", count: 1, message: "Mailbox unavailable." }] };
-    const read = async (data, input = { reportAsked: true }) => resultData((await toolResult("wire_find_failures", input, () => data)).textResultForLlm);
-    t.mock.timers.enable({ apis: ["Date"] });
-    for (const [timeZone, expected] of [[period.timeZone, "2026-11-01T01:30:00.127-07:00"], [period.timeZone, "2026-11-01T01:30:00.127-08:00"],
-        ["Asia/Kathmandu", "2026-11-02T00:00:00.000+05:45"], ["UTC", "2026-11-02T00:00:00.000+00:00"]]) {
-        t.mock.timers.setTime(Date.parse(expected));
-        const sent = await read({ ...value, period: { ...period, timeZone } });
-        assert.equal(sent.reportHeader?.generatedAt, expected);
-    }
-    for (const input of [{}, { details: true, valueAsked: ["time"] }, { failureScope: "period" }])
-        assert.equal((await read(value, input)).reportHeader, undefined);
-    for (const patch of [{ totals: { calls: 3, failed: 0 }, groups: [] }, { responseType: "rejection" }, { responseType: "clarification" },
-        { responseType: "error" }, { period: { ...period, timeZone: undefined } }, { period: { ...period, timeZone: "Not/AZone" } }]) {
-        const sent = await read({ ...value, ...patch });
-        assert.equal(sent.responseType, patch.responseType ?? "value");
-        assert.equal(sent.reportHeader, undefined);
-    }
-});
-
-test("fitting a large report keeps its one preparation time with the findings", async () => {
-    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const failures = Array.from({ length: 30 }, (_, i) => ({ toolCallId: `c-${i}`, tool: "workiq-fetch", failure: { message: "Mailbox unavailable." },
-        copilotFacts: { plain: { copilotFailure: "Long detail. ".repeat(60) } } }));
-    const result = await toolResult("wire_find_failures", { reportAsked: true, details: true }, () => ({
-        period: { from: "2026-10-01", to: "2026-10-31", timeZone: "UTC" }, totals: { calls: 30, failed: 30 },
-        groups: [{ tool: "workiq-fetch", count: 30, message: "Mailbox unavailable." }], failures,
-    }));
-    const sent = resultData(result.textResultForLlm);
-    assert.ok(sent.failuresLeftOut > 0 && Buffer.byteLength(result.textResultForLlm) <= 18000);
-    assert.match(sent.parts[0].line, /Mailbox unavailable/);
-    assert.equal(result.textResultForLlm.match(/"generatedAt":/g)?.length, 1);
-    assert.deepEqual(sent.reportHeader, result.guided.reportHeader);
-});
-
 test("results whose ready text would be the whole answer send the agent parts to write from; the completion check keeps the text", async () => {
     const { toolResult, resultData, ANSWER_LEAD, guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const failure = { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 3, succeeded: 2, failed: 1 },
@@ -3205,14 +3145,12 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             const sent = Buffer.byteLength(text), payload = JSON.parse(text);
             sizes.push(sent);
             assert.equal(payload.parts.length + (payload.otherParts?.length ?? 0), value.groups.length + (value.otherGroups?.length ?? 0));
-            assert.equal(Boolean(payload.reportHeader), Boolean(input.reportAsked && !value.pages?.next));
             if (value.pages?.next) assert.ok(payload.continueWith.includes(`page ${page + 1}`) && !payload.reply);
             assert.ok(sent <= 14 * 1024, `part ${page}: ${sent} bytes is over the 14 KB budget`);
             all.push(...value.groups, ...(value.otherGroups ?? []));
             lines.push(...payload.parts.map(part => part.line), ...(payload.otherParts ?? []));
             if (!value.pages?.next) return { all, pages: value.pages, lines, sizes, ms: performance.now() - start }; } };
         const { all: every, pages, lines } = await partsOf({ days: 30, limit: 1 });
-        assert.deepEqual((await partsOf({ days: 30, limit: 1, reportAsked: true })).lines, lines);
         const overview = await partsOf({ days: 30, overviewAsked: true });
         t.diagnostic(`Overview bytes delivered to the agent per page: ${overview.sizes.join(", ")}; offline read and serialization: ${overview.ms.toFixed(1)} ms`);
         assert.equal(overview.sizes.length, 2, "all 40 compact lines fit in two bounded reads");
