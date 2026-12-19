@@ -945,7 +945,11 @@ export function repeatReading(item) {
         if (success.tied) return `${first} Multiple matches at that time completed.`;
         return `${first} ${success.run ? `Run ${success.run}` : "One match"} at that time completed${success.ended ? ` (ended ${success.ended})` : ""}.`;
     }
-    if (success) return `${first} ${success.tied ? "Earliest matches that completed" : "First match that completed"}: ${timing(success, success.started, success.afterPeriod)}.`;
+    if (success) {
+        const qualifier = success.orderUnknown ? "confirmed " : "";
+        const which = success.tied ? `Earliest ${qualifier}matches` : `First ${qualifier}match`;
+        return `${first} ${which} that completed: ${timing(success, success.started, success.afterPeriod)}.`;
+    }
     if (item.firstRepeat === "completed") return first;
     return `${first} ${item.laterCompleted === false ? "No later repeat completed." : "Later completion unknown."}`;
 }

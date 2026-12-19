@@ -1298,6 +1298,17 @@ test("timed repeats identify the recorded runs, not the next displayed row or a 
     const tiedSuccess = await read([a, b, done, row("also", "09T11:25:12", "09T11:25:23", "success")]);
     assert.match(tiedSuccess.lines[0], /failed.*tied at Dec 9, 11:25:12 AM/i);
     assert.doesNotMatch(tiedSuccess.lines[0], /11:25:(23|53)/, "a shared earliest start has no unique end");
+    const between = row("between", "08T10:24:38", "08T10:24:42", "success");
+    for (const possible of [{ ...between, endpoint: null }, { ...between, outcome: "unknown" }]) {
+        const limited = await read([done, possible, b, a]);
+        assert.match(limited.lines[0], /10:24:22 AM.*failed\. First confirmed match that completed: started Dec 9, 11:25:12 AM/i);
+        assert.deepEqual([limited.counts.firstFailed, limited.counts.completed, limited.counts.completionUnknown], [1, 1, 0]);
+        const multiple = await read([a, b, possible, done, row("also", "09T11:25:12", "09T11:25:23", "success")]);
+        assert.match(multiple.lines[0], /earliest confirmed matches that completed: starts tied at Dec 9, 11:25:12 AM/i);
+        assert.doesNotMatch(multiple.lines[0], /11:25:(23|53)/);
+    }
+    const clear = await read([a, b, { ...between, endpoint: { path: "/other" } }, done, row("later", "09T11:26:00", null, "unknown")]);
+    assert.match(clear.lines[0], /failed\. First match that completed: started Dec 9, 11:25:12 AM/i);
     const uncertain = await read([a, { ...b, startedAt: null }, done]);
     assert.match(uncertain.lines[0], /confirmed match.*11:25:12 AM.*unknown/i);
     for (const candidate of [{ ...done, completedAt: a.completedAt }, { ...done, conflict: true }, { ...done, completedAt: null }]) {

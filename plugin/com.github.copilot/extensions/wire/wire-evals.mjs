@@ -171,7 +171,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         if (!chat || !call.tool || !Number.isFinite(start) || !(toolOnly(call.tool, call.operation) || call.operation?.startsWith("/")))
             return { repeated: null, completed: null, first: null, ...(missingOperation && { missingOperation: true }) };
         let firstAt = Infinity, uncertainAt = Infinity, first = null, completed = false, uncertainCompletion = false, firstCall = null;
-        let firstTied = false, successAt = Infinity, successCall = null, successTied = false;
+        let firstTied = false, successAt = Infinity, successCall = null, successTied = false, possibleSuccessAt = Infinity;
         for (const candidate of [...callsInChat.get(chat) ?? [], ...afterPeriodInChat.get(chat) ?? []]) {
             if (candidate === call || candidate.tool !== call.tool || candidate.source !== call.source) continue;
             const at = ms(candidate.startedAt);
@@ -179,7 +179,11 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             const match = operationMatch(call.tool, call.operation, candidate);
             if (match === false) continue;
             const outcome = candidate.outcome === "success" ? true : candidate.outcome === "failure" ? false : null;
-            if (!match || !Number.isFinite(at) || at === start) {
+            const uncertainMatch = !match || !Number.isFinite(at) || at === start;
+            // The first match can be a known failure while the earliest successful start is still uncertain.
+            if (timed && outcome !== false && (uncertainMatch || outcome === null))
+                possibleSuccessAt = Math.min(possibleSuccessAt, Number.isFinite(at) ? at : start);
+            if (uncertainMatch) {
                 uncertainAt = Math.min(uncertainAt, Number.isFinite(at) ? at : start);
                 uncertainCompletion ||= outcome !== false;
                 continue;
@@ -197,7 +201,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             completed: completed ? true : uncertainCompletion ? null : false, first: firstAt < uncertainAt ? first : null,
             // When the first confirmed repeat started, and whether that was after the period asked about.
             ...(firstCall && { firstRepeat: { startedAt: firstCall.startedAt, started: timed ? firstCall.started : local(firstCall.startedAt), afterPeriod: Boolean(firstCall.afterPeriod) } }),
-            ...(timed && firstCall && { firstCall, firstTied, successCall, successTied }) };
+            ...(timed && firstCall && { firstCall, firstTied, successCall, successTied, successOrderUnknown: Boolean(successCall) && possibleSuccessAt <= successAt }) };
     }
 
     function afterward(problemCalls) {
@@ -409,6 +413,7 @@ function timedCalls(items, outcomes) {
             firstRepeat: repeated !== true ? null : first === true ? "completed" : first === false ? "failed" : "unknown",
             laterCompleted: completed,
             ...(successCall && first !== true && { success: { ...identity(successCall, successTied), started: successCall.started,
+                ...(outcome.successOrderUnknown && { orderUnknown: true }),
                 afterPeriod: Boolean(successCall.afterPeriod), sameStart: ms(successCall.startedAt) === ms(firstCall.startedAt) } }),
             ...(call.evidenceUrl && { evidenceUrl: call.evidenceUrl }),
         };
