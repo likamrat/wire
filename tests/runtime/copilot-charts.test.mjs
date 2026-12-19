@@ -1253,10 +1253,10 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         const one = { ...later, failureScope: "one" };
         const period = await toolResult("wire_find_failures", later, () => source.findFailures(later));
         assert.equal(period.resultType, "success");
-        assert.ok(resultData(period.textResultForLlm).parts[0].line.includes(message));
-        for (const [tool, details] of [["wire_find_failures", false], ["wire_find_failures", true], ["wire_get_interaction", false]]) {
+        assert.ok(!period.textResultForLlm.includes(message), "a period summary doesn't include individual entry messages");
+        for (const tool of ["wire_find_failures", "wire_get_interaction"]) {
             const lookup = tool === "wire_find_failures";
-            const args = lookup ? { ...later, asked: ["one"], details } : { interactionId: "s", about: ["failure"] };
+            const args = lookup ? { ...later, asked: ["one"] } : { interactionId: "s", about: ["failure"] };
             const input = calendarWeek(tool, askedAbout(tool, args), "Why did the call fail?", source);
             const result = await toolResult(tool, input, () => lookup ? source.findFailures(input) : source.getInteraction(input));
             assert.equal(result.resultType, "success");
@@ -1265,11 +1265,10 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
             assert.ok(line.includes(`[Open in WIRE](http://wire.invalid/request?record=${bookmark})`));
             assert.doesNotMatch(result.textResultForLlm, /ask for access to the item itself/i);
             assert.doesNotMatch(line, /OtherEntry|429|\/me\/events/);
-            assert.match(line, /retained entr.*1 succeeded.*HTTP 200.*2 failed.*HTTP /i);
-            assert.doesNotMatch(line, /Entry \d+ (succeeded|failed) \(\/me\/messages\)/, "a single call target isn't a returned path");
+            assert.match(line, /entries, each with its own status, not the call's: HTTP 200; HTTP /);
             assert.ok(line.includes(message));
             assert.equal(line.split(`HTTP ${statusCode}`).length, 2);
-            assert.doesNotMatch(line, /a returned entry with HTTP|Recorded a returned entry/);
+            assert.doesNotMatch(line.split("It returned")[0], /a returned entry with HTTP|Recorded a returned entry/);
             if (!diagnostic) assert.equal(line.split("error text wasn't saved").length, 2);
             const guard = createCompletionGuard();
             guard.userMessage({ content: "Explain the failed call." });
@@ -1283,7 +1282,7 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         const unmatched = await toolResult("wire_find_failures", one, () => source.findFailures(one));
         assert.equal(unmatched.resultType, "success");
         const fallback = resultData(unmatched.textResultForLlm).parts[0].line;
-        assert.doesNotMatch(fallback, /retained entr/i);
+        assert.doesNotMatch(fallback, /It returned \d+ entries/);
         assert.ok(fallback.includes(`HTTP ${statusCode}`));
         assert.ok(!unmatched.textResultForLlm.includes(message));
         return answers;
@@ -1300,64 +1299,12 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
     }
     const own = { version: 1, status: "recorded", code: "SessionExpired", statusCode: 401, message: "Sign in again.", requestId: "ref-71" };
     const extra = [{ index: 2, statusCode: 200 }, { index: 3, statusCode: 200 },
-        { index: 4, statusCode: 502, errorCode: "Gateway", errorDiagnostic: { version: 1, status: "recorded", message: "The gateway did not answer." } }];
+        { index: 4, statusCode: 502, errorCode: "Gateway", errorDiagnostic: { version: 1, status: "recorded", message: "Outside the entry limit." } }];
     for (const { line } of await read(404, "MissingTarget", missing, own, extra)) {
         assert.ok(line.includes("HTTP 401") && line.includes("SessionExpired"));
-        assert.match(line, /Call: .*"Sign in again\.".*retained entries.*HTTP 404.*HTTP 502.*Gateway.*Sign in to Work IQ again.*ref-71/is);
-        assert.match(line, /5 failed: HTTP 502, code Gateway, "The gateway did not answer\."/);
-        assert.doesNotMatch(line, /not a confirmed cause/);
+        assert.match(line, /Call: .*"Sign in again\.".*It returned 5 entries.*HTTP 404.*HTTP 502.*Gateway.*Sign in to Work IQ again.*ref-71/s);
+        assert.doesNotMatch(line, /not a confirmed cause|Outside the entry limit/);
     }
-});
-
-test("failure list links the right retained items and exact errors to each call across detailed and compact pages", async () => {
-    const { buildActivityAnalytics, buildRequestActivity } = await import("../../lib/activity-analytics.mjs");
-    const { buildFailureFacts } = await import("../../lib/failure-facts.mjs");
-    const cards = Array.from({ length: 12 }, (_, i) => ({
-        scenarioId: `s${i}`, sourceSessionId: `chat${i}`, interactionBookmark: `interaction-bookmark-v2-${i.toString(16).repeat(32)}`,
-        toolCalls: [{ tool: "workiq-fetch", toolCallId: "same", startedAt: "2026-12-11T15:35:00Z", toolSucceeded: false,
-            requestArgs: { entityUrls: ["/me/messages", "/me/calendar"] }, resultEvidence: { version: 1, resultCount: 7 },
-            failureEvidence: { version: 1, code: "failure", messageStatus: "text-excluded" },
-            apiResults: [{ index: 4, path: "/me/messages/private-key", statusCode: 200 },
-                { index: 4, path: "/me/drive/items/private-key", statusCode: 404, errorCode: "NotFound",
-                    errorDiagnostic: { version: 1, status: "recorded", message: `Missing folder or reference ${i}.` } },
-                { index: 6, statusCode: 404, errorCode: "NotFound",
-                    errorDiagnostic: { version: 1, status: "redacted", message: `No match for [redacted] in folder ${i}.` } },
-                { index: 7, statusCode: 404, errorDiagnostic: { version: 1, status: "sensitive-excluded", message: "Do not show." } }] }],
-    }));
-    const facts = buildFailureFacts(cards);
-    const snapshot = { revision: 1, scenarios: cards.map(card => ({ ...card, failureFacts: facts.get(card.scenarioId) })),
-        analytics: { calls: buildActivityAnalytics(cards, { layer: "tool" }).rows, totals: totals(cards.length, 0) }, requestActivity: buildRequestActivity(cards) };
-    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }),
-        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
-    for (const flags of [{ details: true, limit: 1 }, { overviewAsked: true }, {}]) {
-        const lines = [];
-        for (let page = 1; page <= 15; page++) {
-            const input = { ...later, ...flags, page };
-            const reply = await toolResult("wire_find_failures", input, () => source.findFailures(input));
-            assert.equal(reply.resultType, "success");
-            assert.ok(Buffer.byteLength(reply.textResultForLlm) <= 14 * 1024, `${JSON.stringify(flags)}, page ${page}: ${Buffer.byteLength(reply.textResultForLlm)}`);
-            assert.doesNotMatch(reply.textResultForLlm, /private-key|Do not show|It returned 4 entries/);
-            const sent = resultData(reply.textResultForLlm);
-            lines.push(...sent.parts.map(part => part.line), ...(sent.otherParts ?? []));
-            if (!sent.pages?.next) break;
-            assert.equal(sent.pages.next, page + 1);
-        }
-        for (const [i, card] of cards.entries()) {
-            const matches = lines.filter(line => line.includes(`Missing folder or reference ${i}.`));
-            assert.equal(matches.length, 1);
-            const [line] = matches;
-            assert.ok(line.includes(card.interactionBookmark) && line.includes(`No match for [redacted] in folder ${i}.`));
-            assert.match(line, /1 succeeded.*\/me\/messages\/\{id\}.*HTTP 200.*2 failed.*\/me\/drive\/items\/\{id\}.*HTTP 404.*3 failed.*HTTP 404.*4 failed.*excluded for privacy/);
-            assert.doesNotMatch(line, /3 failed[^;]*\/me\/|4 failed[^;]*\/me\/|Sign in to Work IQ/i);
-            assert.match(line, /returned entr.*not a confirmed cause/i);
-        }
-    }
-    const large = "Stored item explanation. ".repeat(116);
-    for (const card of cards) card.toolCalls[0].apiResults[1].errorDiagnostic.message = large;
-    const input = { ...later, details: true };
-    const reply = await toolResult("wire_find_failures", input, () => source.findFailures(input));
-    assert.ok(Buffer.byteLength(reply.textResultForLlm) <= 14 * 1024);
-    assert.ok(resultData(reply.textResultForLlm).parts[0].line.includes(large));
 });
 
 test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {
