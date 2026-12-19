@@ -41,10 +41,10 @@ For each model report passes / graded separately for repeated and new
 questions. List gaps and time from fix to result. Compare familiar and
 unseen cases even within a grade. Neither model may lose a pass.
 
-- **Repair:** group misses by the first mismatch between records and visible
-  reply. Fix one cause, never individual questions. Prefer producer code
-  over more rules. Require more unseen passes for that cause. Stop after
-  two attempts at most.
+- **Repair:** group misses by where records and replies first differ.
+  Fix one cause, not individual questions. Prefer producer code over rules.
+  More unseen answers must get that point right, even if they fail elsewhere.
+  Two attempts maximum.
 - **Cleanup:** require less duplication and less text loaded on affected
   routes. Preserve meaning, not exact prose. Reject any regression on either
   model, including new unsupported claims, missing delivery or lost required
