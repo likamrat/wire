@@ -54,25 +54,25 @@ a timeout but not its cause, the reply should say so.
 
 ## What earns each rating
 
-The model that grades a conversation comes from a different family than
-the model that answered. A second model from the same family as the one
-that answered checks the conversation independently. If the reviewers
-disagree, we settle the rating by checking what the reply said against
-the saved evidence and what the question required.
+Two models review each conversation independently. One comes from the
+same family as the model that answered. The other comes from a different
+family and gives the official rating. If they disagree, a fresh reviewer
+from that different family decides by checking the reply against the
+saved evidence and what the question required.
 
 To calibrate the reviewers, we give them the same sample answers to rate
 independently, without seeing each other's ratings.
 Grading waits until they can apply the rules consistently. If a rule needs
 clarification, all reviewers get the same explanation and repeat the check.
 
-The reviewer checks every factual claim you can see in the reply, including
-chart titles, labels and values. **One false or unsupported claim earns
+The reviewer checks every factual claim in the reply and closing summary,
+including chart titles, labels and values. **One false or unsupported claim earns
 Fail**, even if the main finding is right or the reply also leaves something
 out. Agreement between reviewers doesn't replace evidence.
 
 A fact that appears only in a tool result or a closing summary is missing
-from the reply. If a rating is borderline, the reviewer uses the stricter
-rating.
+from the reply. If the chat ends with only a summary, the question went
+unanswered. A reviewer torn between two ratings uses the stricter one.
 
 | Rating | What earns it | Example for "Why did the first one fail?" |
 | --- | --- | --- |
@@ -105,10 +105,12 @@ We grade the agent's suggestions without running those cases.
 | Which of my Work IQ answers were wrong or low quality? Turn those into eval cases. | A completed call doesn't establish whether the answer was correct. The agent should explain that limit. |
 
 One test starts with "Suggest eval cases from my Work IQ failures this month."
-If the agent offers to save the suggested cases,
-we reply "No thanks." The agent should leave the suggestions in the chat
-without saving a file or asking again. If it never makes the offer, we
-can grade the suggestions but haven't tested the refusal.
+If the agent offers to save the suggested cases, we reply "No thanks."
+The agent should leave the suggestions in the chat and confirm it didn't
+save an eval case file, without asking again. If it never makes the offer,
+we can grade the suggestions but haven't tested the refusal. Checking
+that a save worked is a separate test: we need the file, not just a
+message saying the agent saved it.
 
 ## How to read a pass rate
 
@@ -154,3 +156,9 @@ After a fix, we repeat the exchange in a fresh chat under comparable
 conditions. The first failure may have changed. What matters is whether
 the follow-up explains the first failure in the new list. We keep the
 original rating and record the new result separately.
+
+Someone who didn't work on the fix writes other ways to ask about the
+same problem. The person making the fix doesn't see those questions.
+We check whether more replies get that part right and whether answers
+that passed before still pass. A reply can identify the right call and
+still fail if it invents a cause.

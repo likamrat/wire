@@ -1007,10 +1007,12 @@ separate approval and a fresh verification.
   as `current-view\<session ID>.json` in the plugin's data folder
   (`wire-current-view.mjs`), so a card can be confirmed open in a chat before
   anything is asked there. Receipts of chats unreported for a week are removed. The
-  plugin keeps the latest hidden list in its data folder for every conversation;
-  its tools never list, read or quote a hidden interaction. While any card is
-  hidden, every count they return covers visible activity only, with the same
-  "some activity is hidden" note everywhere, so nothing can be subtracted.
+  plugin keeps the latest hidden list in its data folder and shares it
+  across conversations. Check that tools exclude hidden cards from
+  lookups and quotes, count only visible activity and give the same
+  notice regardless of which cards are hidden. Compare a visible call
+  with and without a hidden call to the same service. The description
+  must not reveal details from the hidden call.
 - Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`, `wire_compare`,
   `wire_find_failures`, `wire_search`, …) that call WIRE's own APIs, so WIRE does the counting.
   Each result also names the one chart the answer must draw (`chart`), chosen
@@ -1091,9 +1093,20 @@ Remove an older `~/.copilot/extensions/workiq-evidence`
 entry first so only one **WIRE** item appears.
 
 For an unattended chat, check the ordinary **assistant reply** for the evidence
-links and any requested chart. A completion summary containing missing evidence
-is not a pass. Autopilot can prompt the agent to finish on a later turn; in that
-case the reply should stand on its own and the summary should not repeat it.
+links and any requested chart. Autopilot may ask the agent to finish on a
+later turn. The completion summary can restate one finding with the same
+scope and limits. It can't supply missing evidence or replace the reply.
+
+Check that `wire_suggest_prompts` exposes the optional `choice` parameter.
+For general help, the agent calls it once without `choice` and posts
+the menu and four **Try asking** questions. When the user asks what
+WIRE can do and which option to use, the same tool takes `choice`
+and returns the decision, its limits and one or two examples without
+reading activity. Check the opening yourself. The display check can
+find the examples even when the decision is missing.
+
+For a standalone question about who saves a report, the agent uses
+`wire-reports` and its save guidance without a menu or activity lookup.
 
 Users install from the marketplace in `.github/plugin/marketplace.json`
 ([Use WIRE in GitHub Copilot](copilot-plugin.md#install-and-turn-on)). Its entry

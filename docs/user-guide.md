@@ -117,7 +117,7 @@ to connect one later:
 ## Analyze
 
 **Analyze** opens on your latest interactions. Four figures above them sum up
-the selected dates, and each of their rows narrows the list. Below the list
+the selected dates. Use them to filter or sort the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
@@ -787,11 +787,10 @@ you just restored, and **Results** takes you back to where you were.
 - While any interaction is hidden in a tab, saved reports and comparisons stay
   closed there and out of Search, because they could quote it. Drafts keep
   their selection, and files you've saved don't change.
-- Interactions you hide in the WIRE panel in GitHub Copilot are hidden from
-  the WIRE agent too, in every chat: it won't show, quote or summarize them.
-  While any interaction is hidden, the numbers it gives cover only the activity
-  you can see, and it says some activity is hidden. Interactions hidden in a
-  browser tab stay hidden in that browser only.
+- If you hide an interaction in the WIRE panel in GitHub Copilot, the
+  WIRE agent leaves it out of its failure list across chats. Check the
+  visible call count before comparing the answer with Analyze. Hiding an
+  interaction in a browser tab affects only that browser.
 
 ## Trends
 

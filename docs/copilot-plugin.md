@@ -437,10 +437,13 @@ still collects to narrow the results.
   side, compare counts only. There's no rate or percentage-point change.
   If both sides have measured rates but either has fewer than 5 calls,
   the difference describes those calls, not which side is more reliable.
-- **Timing.** Check how many calls had a recorded duration. **Slowest 5%**
-  is a threshold, the 95th percentile of those durations. It doesn't mean
-  exactly 5% of calls took longer.
-  With one timed call, both the median and the threshold equal its duration.
+- **Timing.** The **Slowest 5%** cutoff is the 95th percentile of the recorded
+  durations. If the answer shows **faster**, **equal** and **slower**,
+  those shares use only the timed calls in each group. WIRE compares
+  durations before rounding. For example, if 18 of 20 calls were faster
+  than the cutoff and two took exactly that long, none was slower.
+  If the breakdown is missing, don't assume 5% took longer.
+  With one timed call, both the median and the cutoff equal its duration.
   With none, neither is available.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
   tokens.
@@ -450,7 +453,28 @@ still collects to narrow the results.
 If WIRE's tools aren't loaded in a chat, the agent says how to turn them on
 instead of answering from chat history.
 
-Ask "What can you do?" for a short list. Try:
+With **WIRE** selected, ask "What can you do?" for the full menu and
+four questions under **Try asking**. A question may name a tool you used
+in the last 30 days. General examples don't mean you had no calls.
+WIRE also uses them when it can't read your activity or some of it is hidden.
+
+To get help choosing, ask "What can you do, and should I use a report
+or a deck?" Look for the advice first, then one or two examples.
+WIRE can explain the options without reading your activity or running
+the examples.
+
+- **Who saves a report or a deck?** You review the preview in **Reports**
+  and choose **Save report** yourself. With your approval, the agent can
+  add selected interactions to a draft or save an HTML deck summarizing
+  a period.
+- **What if I need to file a bug?** Ask for an engineering report in the
+  chat. WIRE doesn't save it as a report. If you see `generatedAt`, it
+  tells you when WIRE prepared the findings, not when the call failed.
+- **Does skipping the deck prevent file saves?** No. Even when a question
+  only reads WIRE records, the Copilot app automatically saves any chart
+  it displays to the session's files.
+
+Here are other questions you can ask:
 
 > What failed in Work IQ over the last three days?
 
@@ -530,8 +554,9 @@ Only a permitted prompt read gives the sender and recorded reason for each
 message. A record of Copilot delivering a message doesn't identify who
 wrote it. The next saved message isn't necessarily part of the same request.
 
-Interactions you've hidden in the WIRE panel stay out of every answer. While
-any are hidden, the agent says its numbers cover only what you can see.
+If you [hide an interaction](user-guide.md#hide-and-restore-interactions)
+in the WIRE panel, the agent's visible call count can differ from the
+total in Analyze. Hiding a row doesn't change that total.
 
 ## Remove WIRE
 
