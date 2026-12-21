@@ -8,7 +8,7 @@ grades or prove completion.
 Under standing instructions no separate approval is needed. A round-only
 hold doesn't pause this check. Stop for a quick-test hold, evals custody
 or uncertain control. No installation, repair or release authority is implied.
-Exclude Search, file writes and consent cases unless separately authorized.
+Exclude file writes and consent cases unless separately authorized.
 
 ## Keep one private question set
 

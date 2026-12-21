@@ -24,7 +24,7 @@ Match neighboring `SKILL.md` frontmatter. Use the folder name for `name`.
 Describe the task and symptoms in `description`. Route nearby tasks elsewhere.
 Update the index.
 
-State what must remain true, how to check it and when to stop. For example,
+Privately cite user-imposed testing/scope restrictions; otherwise development may adjust them. Approvals stay user-only. For example,
 compare dates and filters before comparing totals. Without matching scopes,
 report differences without calling either total wrong.
 
