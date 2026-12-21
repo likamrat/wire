@@ -1,4 +1,4 @@
-import { callTiming, callTimings, cutoffCounts, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1308,36 +1308,6 @@ function groupSummary(group) {
         medianMs: group.duration?.p50Ms ?? null, p95Ms: group.duration?.p95Ms ?? null,
         ...(Number.isSafeInteger(group.duration?.sampleCount) && { timedCalls: group.duration.sampleCount }),
         ...(Number.isFinite(group.duration?.p50Ms) && { typical: readableDuration(group.duration.p50Ms), slowest5Percent: readableDuration(group.duration.p95Ms) }),
-    };
-}
-
-// A capped list still has all the filtered calls and each group's member IDs, including Other.
-function timedGroupSummary({ calls, totals }) {
-    if (!Array.isArray(calls) || calls.length !== totals?.total) return groupSummary;
-    const durations = new Map();
-    for (const row of calls) {
-        if (typeof row?.id !== "string" || !row.id || durations.has(row.id)) return groupSummary;
-        durations.set(row.id, row.durationMs);
-    }
-    return group => {
-        const summary = groupSummary(group);
-        const { timedCalls, p95Ms } = summary, ids = group.drilldownIds;
-        if (!(timedCalls > 0) || !Number.isFinite(p95Ms) || !Array.isArray(ids)
-            || ids.length !== summary.calls || new Set(ids).size !== ids.length) return summary;
-        let faster = 0, equal = 0, slower = 0;
-        for (const id of ids) {
-            if (!durations.has(id)) return summary;
-            const ms = durations.get(id);
-            if (!Number.isFinite(ms) || ms < 0) continue;
-            if (ms < p95Ms) faster++;
-            else if (ms === p95Ms) equal++;
-            else slower++;
-        }
-        // Verify the reported nearest rank falls in the observed tie, not just that the counts add up.
-        const rank = Math.ceil(timedCalls * 0.95);
-        if (faster + equal + slower === timedCalls && faster < rank && rank <= faster + equal)
-            summary[cutoffCounts] = { faster, equal, slower };
-        return summary;
     };
 }
 
@@ -2655,8 +2625,6 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         // WIRE's period reading of Copilot's own facts counts hidden activity too, so it isn't shared while any card is hidden.
                         ...(analytics.copilotFacts && { copilotFactsWithheld: true }), ...(analytics.fetchPatterns && { fetchPatternsWithheld: true }), ...(analytics.runFacts && { runFactsWithheld: true }) };
                 }
-                const summarize = about === "timing" && (layer ?? "tool") === "tool" && analytics.layer === "tool"
-                    && (!groupBy || groupBy === analytics.groupBy) ? timedGroupSummary(analytics) : groupSummary;
                 // Copilot's own facts about these calls and their chats over the period (saved to a file, how full the chat was, its failure
                 // types, the chats' Copilot version and effort), as WIRE reads them, each model named as WIRE's screens name it.
                 const named = id => typeof snapshot.modelNames?.[id] === "string" && snapshot.modelNames[id].trim() ? snapshot.modelNames[id].trim() : id;
@@ -2675,9 +2643,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     // How the period's requests ended, who ended them, trims, model switches and agents, as WIRE's debug facts read them.
                     ...(analytics.runFacts && { runFacts: analytics.runFacts, ...(runFactLinesOf(analytics.runFacts) && { runFactLines: runFactLinesOf(analytics.runFacts) }) }),
                     totals: totals(analytics.totals),
-                    groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(summarize)
+                    groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary)
                         .map(group => (analytics.groupBy ?? groupBy) === "workload" ? namedService(group, analytics.serviceReadings) : group),
-                    otherGroup: analytics.otherGroup ? summarize(analytics.otherGroup) : null,
+                    otherGroup: analytics.otherGroup ? groupSummary(analytics.otherGroup) : null,
                     // A day-by-day series only when asked for, or when there's no grouping for a chart: it's the bulkiest part.
                     timeSeries: analytics.timeSeries && (bucket || (analytics.visibleGroups ?? analytics.groups ?? []).length < 2) ? {
                         bucket: analytics.timeSeries.bucket,
