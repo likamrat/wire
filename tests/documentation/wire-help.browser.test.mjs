@@ -10,6 +10,9 @@ test("sidebar Help reads topics and returns to the exact workspace without chang
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    const help = page.locator("#wireHelpView");
+    const back = { name: /^Back to /, includeHidden: true };
+    const backControls = help.getByRole("button", back).or(help.getByRole("link", back));
     const effects = [];
     page.on("request", r => { if (r.method() !== "GET" && /\/api\/(?:collection\/(?:now|configure|enabled)|preview|export)$/.test(r.url())) effects.push(r.url()); });
     for (const [origin, narrow] of [["/settings?section=reports", false], ["/?range=14", true]]) {
@@ -29,7 +32,7 @@ test("sidebar Help reads topics and returns to the exact workspace without chang
         await page.locator("#openEvidenceHelp").click();
         const nav = page.getByRole("navigation", { name: "Help topics" });
         await expect(page.getByRole("heading", { level: 1, name: "WIRE Help" })).toBeVisible();
-        await expect(page.locator("#wireHelpView").getByRole("button", { name: /^Back to / })).toHaveCount(0);
+        await expect(backControls).toHaveCount(0);
         await expect(page.getByRole("heading", { level: 2, name: "Prepare a report" })).toBeVisible();
         const topic = nav.getByRole("link", { name: "Understand activity counts" });
         await topic.focus(); await page.keyboard.press("Enter");
@@ -55,11 +58,12 @@ test("sidebar Help reads topics and returns to the exact workspace without chang
     await page.getByRole("link", { name: "When an update stops" }).click();
     await expect(page).toHaveURL(/\/help\?topic=updates$/);
     await page.reload();
-    await expect(page.locator("#wireHelpView").getByText("Check restart status", { exact: true })).toBeVisible();
+    await expect(help.getByText("Check restart status", { exact: true })).toBeVisible();
     await page.goto(new URL("/help?topic=tokens", runtime.url).href);
     await expect(page.getByRole("heading", { level: 2, name: "How to read token numbers" })).toBeVisible();
     await expect(page).toHaveURL(/\/help\?topic=tokens$/);
-    await expect(page.locator("#wireHelpView").getByText(/^Back to /)).toHaveCount(0);
+    await expect(help.locator("[data-help-article]:visible")).toHaveCount(1);
+    await expect(backControls).toHaveCount(0);
     await page.goto(new URL("/settings?section=troubleshooting&setting=activity-counts", runtime.url).href);
     await expect(page.locator("#help-counts")).toBeVisible();
     await expect(page).toHaveURL(/\/help\?topic=counts$/);

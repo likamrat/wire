@@ -535,6 +535,30 @@ test("a failure says what the record can't show only when it changes the next st
         kind === "sign-in" ? "Re-authentication required" : "Something unusual happened"))), /doesn’t show whether you’re signed in|can’t say more/);
 });
 
+test("a retained transport status identifies the delivery failure, not the responding component or a missing item", async () => {
+    const { failureMetadata } = await import("../../lib/history.mjs");
+    const message = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
+    const failureEvidence = failureMetadata({ success: false, error: { code: "failure", message: `MCP server 'workiq': ${message}` } }, "workiq");
+    const retained = JSON.stringify({ tool: "workiq-fetch", failureEvidence });
+    const results = createRecordedResults({ screen: true });
+    for (const count of [1, 3]) {
+        const call = JSON.parse(retained);
+        const guide = results.failureGuide(call, count);
+        assert.equal(guide.kind, "delivery");
+        assert.equal(guide.status, 404);
+        assert.ok(guide.reported.includes(message));
+        assert.match(guide.meaning, /couldn.t deliver.*doesn.t identify.*responded.*why/i);
+        assert.doesNotMatch(guide.meaning, /connector answered|item.*not found/i);
+        assert.match(guide.next, /check.*connector.*ask Copilot again/i);
+        assert.equal(JSON.stringify(call), retained);
+    }
+    const item = results.failureGuide({ tool: "workiq-fetch", failureEvidence: { version: 1, code: "failure" },
+        resultEvidence: { version: 1, source: "sdk-result", statusCode: 404 } });
+    assert.equal(item.kind, "not-found");
+    assert.match(item.meaning, /couldn.t find/i);
+    assert.doesNotMatch(item.next, /connector/);
+});
+
 test("a 502 or 503 quoted in the error is a service the call couldn't reach, even when its text says connection timeout", () => {
     const results = createRecordedResults({ screen: true });
     const failed = message => ({ tool: "workiq-search_paths", durationMs: 11800, failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure",

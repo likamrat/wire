@@ -1130,7 +1130,7 @@ test("compiled Trends uses the exact daily populations on both chart types and k
         assert.deepEqual(markText,counts[id],`${label}: dated mark values from the source fixture`);
         assert.deepEqual(await panel.locator(".trends-plot").evaluate(obscuredValues),[],`${label} column values`);
         if (id === "authors") {
-            await expect(panel).toContainText("WIRE couldn't read who sent 1 prompt. This is a problem in WIRE, not your data; each card says why.");
+            await expect(panel).toContainText("WIRE couldn't identify who sent 1 prompt. It counts toward the total but not under Human or Agent.");
             await expect(panel.locator('[data-trend-mark][data-series="unknown"]')).toHaveCount(0);
             for (const [actor, text, role] of [["user","Human prompts","author-user"],["agent","Agent prompts","author-agent"]]) {
                 const legend = panel.locator(".trends-series").filter({has:page.getByRole("checkbox",{name:`Show ${text}`,exact:true})});
@@ -1499,10 +1499,12 @@ test("a Source choice narrows Trends, its drill-down and the period comparison t
     wsl.originalModelEvidence.sourceSessionId = wsl.sourceSessionId;
     const { page, reads } = await setup(t, false, { records });
     await page.locator("#trendsView .filter-entry").click();
+    await expect(page.locator("#trendsSource-control")).toHaveAccessibleName(/Chat history/);
     await selectActivityOption(page, "trendsSource", "cli-wsl");
     const reading = page.waitForRequest("**/api/trends");
     await page.getByRole("button", { name: "Apply filters" }).click();
     assert.deepEqual((await reading).postDataJSON().filters, { origins: ["cli-wsl"] });
+    await expect(page.locator("#trendsView .filter-entry")).toHaveAttribute("title", "Chat history: GitHub Copilot CLI (WSL)");
     await page.getByRole("navigation", { name: "Trends sections" }).getByRole("button", { name: "Overview" }).click();
     await page.locator(".trends-discover").getByRole("button", { name: "Compare measures", exact: true }).click();
     const pair = page.locator(".trends-panel-pair");

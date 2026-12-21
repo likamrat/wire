@@ -1,10 +1,5 @@
 export const settingsStyles = `
 #usageCountDialog #usageCountBoundary{color:var(--muted);margin:0 0 16px}
-#usageCountPreviewResult{margin:0;padding:4px 0 4px 16px;border-left:3px solid var(--accent)}
-#usageCountPreviewResult h3{margin:0;font-size:var(--type-reading);line-height:var(--leading-reading)}
-#usageCountPreviewResult p{margin:8px 0}
-#usageCountReasons{margin:0;padding-left:20px}
-#usageCountReasons li+li{margin-top:4px}
 .release-reader>header,.release-meta{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .release-reader>header{margin:16px 0 8px}
 .release-meta{justify-content:space-between;color:var(--muted);font-size:var(--type-small);border-bottom:1px solid var(--surface-divider);padding-bottom:var(--space-md);margin-bottom:var(--space-sm)}
@@ -483,6 +478,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .source-records-facts dt {color:var(--muted);overflow-wrap:anywhere}
 #sourceUsageRecordsFile {white-space:break-spaces}
 .source-records-facts dd {margin:0;overflow-wrap:anywhere}
+.source-records-facts .source-record-start:not(:first-child),.source-records-facts .source-record-start:not(:first-child)+dd {padding-block-start:var(--space-sm)}
 .source-records-count {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-top:var(--space-md);padding-top:var(--space-md);border-top:1px solid var(--rule)}
 .source-records-count h4 {font-size:var(--type-body)}
 .settings-view .source-records-count .settings-help {margin-top:2px}
@@ -603,6 +599,7 @@ body .notice.settings-draft-notice>* {margin-block:0}
  .settings-view .source-toggle {white-space:normal}
  .source-records-facts {grid-template-columns:minmax(0,1fr);gap:0}
  .source-records-facts dd {margin-bottom:8px}
+ .source-records-facts .source-record-start:not(:first-child)+dd {padding-block-start:0}
  .settings-view .settings-preferences {grid-template-columns:minmax(0,1fr)}
  .settings-view .settings-task-row>:is(button,.button-link,.ux-disabled-help),.settings-display-field>.select-control {justify-self:start}
  .settings-display-field>.select-control {width:100%}

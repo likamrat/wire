@@ -34,19 +34,24 @@ Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 - No period given: the last 30 days for both sides.
 - Resolve relative dates to exact local dates silently and give them in the answer's reading line, never in a message of their own: "this week" is the last 7 days including today; "last week" is the 7 days before that, or the previous calendar week (see the answer patterns).
-- Prefer equal periods. If they differ, say so and compare rates, not counts.
+- Keep the periods the person named, even if they differ in length. "This year" runs from January 1 through today; "last year" is the full preceding January 1 through December 31. Only shorten it for a requested matching period or explicit dates. Compare rates, not raw counts, across unequal periods.
 
 ## 3. Read the result
 
-See the `reading-comparisons` reference (`wire_reference`). Key rules:
+**Source coverage:** Immediately after a `wire_compare` with the same dates and time zone on both sides and only `origins` filters, the user may ask whether those histories account for all recorded calls. Use one unfiltered `wire_query` for tool calls with the same explicit dates or the period now requested. Preserve any new constraints. If the period needs clarification, ask before comparing.
+
+For this check, give the returned `sourceCoverage` finding and any unread-chat warning. Include its `chartBlock` when supplied. Keep other histories separate from unknown ones. If membership is incomplete, give the dated limitation, not a zero. Without a history breakdown, equal totals don't prove coverage. Don't give success rates or repeat the earlier comparison.
+
+For a two-sided comparison, see the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 - Under about 20 calls on either side, say so once, each side percentage first with its count ("66.7% (2 of 3)").
-- Keep WIRE's difference line whole (`change`, or `say.phrases.change`: the percentage points between the sides) and each side's WIRE link: `wireLink` as written, or `wireUrl` under words naming that side and its dates ("[Open workiq-ask, Nov 12 to Dec 11, in WIRE](…)"). Never drop either for a shorter answer.
+- Keep WIRE's difference line when supplied and both dated WIRE links. A difference in percentage points describes the recorded calls, not which side is more reliable. When one side had no calls, it has no rate: give the counts and the other side's rate, not a difference or a verdict.
+- For failure rates across two periods, compare failed calls out of all calls on each side. Don't filter to failures or subtract success from 100%: incomplete and unknown outcomes are separate. Keep the same measure in the headline, chart and closing.
 - For a change in ranking, use a fresh `wire_compare` of the same periods and filters with the requested `groupBy`. Use its group change finding and chart instead of the overall comparison. Give both rates and the change for the named groups, including ties. Never rank from the ten listed alone or treat an absent group as zero. See the reference's "Which group got worse (or better) the most".
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 
-## Show it: always a chart
+## Chart the measured comparison
 
-Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may link after the chart.
+Every measured two-sided comparison needs a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may link after the chart. A source coverage check uses the separate rule above.
 
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.

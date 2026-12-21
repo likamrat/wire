@@ -1,4 +1,4 @@
-import { dayLabel, failureLabels, historyOf, missingText, periodLabel, spanEnds, splitBucket, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { callTiming, callTimings, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -9,6 +9,13 @@ import { scopedDeckRequest } from "./deck-consent.mjs";
 import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
 
 const CAPABILITY = /^[a-f0-9]{64}$/;
+// Only fixed read routes may appear in error details, never URLs, headers or request bodies.
+const READ_PATHS = new Set(["/api/session", "/api/snapshot", "/api/interaction/client-ids", "/api/collection/status",
+    "/api/trends", "/api/period-comparison", "/api/search/query", "/api/report-drafts/list"]);
+// A lost acknowledgment isn't a refusal. Stop before another edit could create a second draft.
+const unconfirmedDraft = cause => Object.assign(new WireToolError("wire_draft_unconfirmed", "WIRE couldn't confirm the report draft change."), {
+    next: "Check the draft in Reports before making another change.", cause,
+});
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SHOWN_MESSAGE = new Set(["recorded", "redacted"]);
 const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?|sdks?)\b|\b(versions?|address(es)?|endpoints?|urls?|servers?|plugins?|connectors?|sdks?)\b[^.?!]*\bwork ?iq\b|\bmcp\b/i;
@@ -75,8 +82,10 @@ const PERIOD_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends",
 const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 // A question about how long calls take: its answer gives times only, never a failure list it didn't ask for.
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
+const CALL_COUNTS = /\b(?:calls|call[ -]counts?)\b/i;
 const COST_WORDS = /\b(costs?|costing|prices?|pricing|priced|dollars?|spend|spent|spending|money|bill|billed|billing|charged?|expensive|cheap)\b|\$/i;
 const SPLIT_WORDS = /\b(models?|authors?|tools?|agents?|services?|by|per|each|which|who|whose|breakdown|break (it )?down|split|compare)\b/i;
+const MEASURES = /\b(?:rates?|percent(?:age)?s?|shares?|proportions?|how (?:many|often|frequently)|counts?|charts?|plots?|graphs?|compar\w*|versus|vs)\b/i;
 const PERIOD_WORDS = /\b(today|yesterday|tonight|week|weekend|month|quarter|year|days?|since|ago|lately|recently|this|last|past|previous|(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|\d{4}|\d{1,2}\/\d{1,2})\b/i;
 const TOO_FEW_CALLS = 5;
 // A period the user named exactly (a number of days, a month by name, a date) has one reading: WIRE names no other reading of it.
@@ -94,13 +103,85 @@ const DIMENSION_WORDS = [["fetch", /\bnext page\b|\bpag(e|ed|es|ing) through\b|\
     ["changes", /\btrim(s|med|ming)?\b|\bcompact(ed|ion|ing)?\b|\bswitch(es|ed|ing)?\b[^.?]*\bmodels?\b|\bmodel switch/i],
     ["endedBy", /\bwho (ended|stopped|cancell?ed)\b/i],
     ["endings", /\bend\s*\?*\s*$|\bended\b|\bstopped\b(?!\s+working)/i]];
+// What the model says the person asked for (a tool's `asked`, or `about` for one request), in WIRE's own facet names. When it is
+// given, it decides these parts of the answer, whatever words the question used; WIRE reads the words only when it isn't.
+const DECLARED = {
+    wire_eval_patterns: (asked, input, read) => {
+        if (read.caseAftermath) return { requestRetryAsked: asked.has("requests") || undefined };
+        // Records and rates describe how to present the subject, not which calls to count.
+        const retry = asked.has("retry") || ((asked.has("calls") || asked.has("rates")) && read.retryAsked);
+        const byCall = !asked.has("followUp") && !asked.has("quality");
+        return { retryAsked: retry || undefined, followUpAsked: asked.has("followUp") || undefined, qualityAsked: asked.has("quality") || undefined,
+            requestRetryAsked: asked.has("requests") || undefined, clarifyRetryUnit: undefined,
+            outcomeRates: asked.has("rates") && !retry && byCall && !asked.has("requests") && !input.authors || undefined,
+            retrySummary: retry && byCall && !asked.has("calls") || undefined,
+            incidentAsked: retry && byCall && !asked.has("rates") || undefined };
+    },
+    wire_find_failures: asked => {
+        const values = ["requestId", "code", "time"].filter(value => asked.has(value));
+        return { overviewAsked: asked.has("overview") || undefined, reportAsked: asked.has("report") || undefined, errorsAsked: asked.has("errors") || undefined,
+            valueAsked: values.length ? values : undefined, supportId: values.length === 1 && values[0] === "requestId" || undefined,
+            failureScope: asked.has("one") ? "one" : asked.has("list") ? "period" : undefined };
+    },
+    wire_query: asked => {
+        const dimension = asked.has("afterLargeResult") ? "paging" : ["paging", "endings", "endedBy", "agents", "changes"].find(item => asked.has(item));
+        const copilot = ["file", "limits", "context", "copilotFailure", "version", "effort", "experiment"].filter(item => asked.has(item))
+            .map(item => item === "copilotFailure" ? "failure" : item);
+        return { linkOnly: asked.has("link") || undefined, about: asked.has("timing") ? "timing" : undefined, dimension: dimension === "paging" ? "fetch" : dimension,
+            countAsked: dimension && asked.has("count") || undefined, afterAsked: dimension === "paging" && asked.has("afterLargeResult") || undefined,
+            breakdownOnly: asked.has("breakdown") || undefined, failedAsked: asked.has("failures") || undefined, copilotAsked: copilot.length ? copilot : undefined };
+    },
+    // A usageBy the model passed is itself what was asked: it stays.
+    wire_trends: (asked, input, read) => ({ changeAsked: asked.has("change") || undefined, costAsked: asked.has("cost") || undefined,
+        countsAsked: asked.has("counts") || !asked.size && read.compareVolumeSuccess && read.countsAsked || undefined,
+        failedAsked: asked.has("failures") || undefined, tokenSplit: asked.has("tokenSplit") || undefined,
+        usageBy: input.usageBy }),
+    wire_compare: asked => ({ movement: asked.has("largestDecline") ? "largestDecline" : asked.has("largestRise") ? "largestRise" : undefined }),
+    wire_collection_status: asked => ({ coverageAsked: asked.has("coverage") || undefined, setupAsked: asked.has("setup") || undefined,
+        workIqAsked: asked.has("workIqPlugin") || asked.has("sdk") || asked.has("version") || undefined, sdkAsked: asked.has("sdk") || undefined,
+        pluginAndSdk: asked.has("sdk") && asked.has("workIqPlugin") || undefined, versionOnly: asked.has("version") && !asked.has("sdk") || undefined }),
+    wire_get_interaction: asked => ({ ...Object.fromEntries(Object.entries(ABOUT_FLAGS).map(([facet, flag]) => [flag, asked.has(facet) || undefined])),
+        // A failure asked about is also one the answer mentions; a page marker is a paging question.
+        failureMentioned: asked.has("failure") || asked.has("copilotFailure") || undefined, pageAsked: asked.has("paging") || asked.has("pageMarker") || undefined }),
+};
+const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsked", experiment: "experimentAsked", tokens: "tokensAsked",
+    ending: "endingAsked", timing: "timingAsked", elapsed: "elapsedAsked", entries: "entriesAsked", reasoning: "reasoningAsked",
+    failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked", textSize: "textSizeAsked", requestContext: "requestContextAsked",
+    resultMetadata: "resultMetadataAsked", completion: "completionAsked", replyAvailability: "replyAvailabilityAsked", modelDetails: "modelDetailsAsked",
+    usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function calendarWeek(name, input, words, evidence) {
+    let read = readWords(name, input, words, evidence);
+    if (name === "wire_get_interaction") {
+        // A failure timing read can supply both clocks without assuming which one the question starts from.
+        const failure = input.failureAsked || input.copilotFailureAsked || read.failureMentioned;
+        const timing = input.timingAsked || input.elapsedAsked || read.timingAsked || read.failureClock || /\b(?:interval|how far|seconds?|milliseconds?|minutes?|time)\b/i.test(words);
+        const anchor = /\b(?:into|after|since|from|between)\b/i.test(words) && /\b(?:request|prompt|message|interaction|asking|asked|submitting|submitted)\b/i.test(words);
+        if (failure && timing && !/\b(?:final (?:answer|response|reply)|end[- ]to[- ]end)\b/i.test(words)) {
+            if (anchor && (!input.asked || input.asked.some(topic => ["failure", "copilotFailure", "timing", "elapsed", "completion"].includes(topic))))
+                read = { ...read, failureOffsetAsked: true };
+            else if (input.asked ? input.timingAsked && (input.failureAsked || input.copilotFailureAsked) : !read.elapsedAsked)
+                read = { ...read, failureBoundaries: true };
+        }
+    }
+    if (!DECLARED[name] || !Array.isArray(input?.asked)) return read;
+    const flags = DECLARED[name](new Set(input.asked), input, read);
+    const kind = name === "wire_eval_patterns" && flags.retryAsked && !read.kind && !read.rateClasses ? { kind: "failed" } : {};
+    // With a declared list, a split measure the model passed is the measure: its words no longer override it.
+    const measure = name === "wire_trends" && input.splitMeasure ? { splitMeasure: input.splitMeasure, countsAsked: input.splitMeasure === "calls" || flags.countsAsked,
+        failedAsked: ["failures", "failureRate"].includes(input.splitMeasure) || flags.failedAsked } : {};
+    const merged = { ...read, ...flags, ...kind, ...measure };
+    for (const key of Object.keys(flags)) if (merged[key] === undefined) delete merged[key];
+    return merged;
+}
+function readWords(name, input, words, evidence) {
     if (name === "wire_save_findings_deck" && /\b(power\s?point|pptx?)\b/i.test(words ?? "")) return { ...input, powerPointAsked: true };
     if (name === "wire_compare" && input.groupBy && /\b(tools?|services?|operations?|groups?|models?)\b/i.test(words ?? "")) {
         const down = /\b(worse|declin\w*|drop\w*|fell|decreas\w*)\b/i.test(words), up = /\b(better|improv\w*|rose|increas\w*)\b/i.test(words);
         if (down !== up && /\b(which|most|largest|biggest|rank\w*)\b/i.test(words)) input = { ...input, movement: down ? "largestDecline" : "largestRise" };
     }
-    if (name === "wire_query" && /\b(link|url)\b/i.test(words ?? "") && !/\b(and|also|chart|breakdown|compare|how|why|list|summari[sz]e)\b/i.test(words)) input = { ...input, linkOnly: true };
+    if (name === "wire_query" && /\b(link|url)\b/i.test(words ?? "")
+        && !/\b(and|also|chart|breakdown|compare|how|why|list|summari[sz]e|summary|percent(age)?|rates?|counts?|totals?|which|when|what (failed|worked|happened))\b/i.test(words))
+        input = { ...input, linkOnly: true };
     if (name === "wire_query" && /\bthis week\b/i.test(words ?? "")) input = { ...input, currentWeek: true };
     if (name === "wire_query" && words && scopedDeckRequest(words)) input = { ...input, scopedDeck: true };
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
@@ -110,8 +191,8 @@ export function calendarWeek(name, input, words, evidence) {
     else if (PERIOD_TOOLS.has(name) && words && !PERIOD_WORDS.test(words) && (input.days || input.from || input.to || name === "wire_eval_patterns")) input = { ...input, periodNamed: true };
     // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
     // to a Monday): dates ending today within a week of N days become that N-day window. A narrower look inside it (one day) stays.
-    const lastDays = /\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/i.exec(words ?? ""), n = Number(lastDays?.[1]);
-    if (lastDays && PERIOD_TOOLS.has(name) && n >= 1 && n <= 366 && input.from && input.to && evidence?.thisWeek) {
+    const [n] = requestedDays(words);
+    if (PERIOD_TOOLS.has(name) && n >= 1 && n <= 366 && input.from && input.to && evidence?.thisWeek) {
         const today = evidence.thisWeek().to, span = Math.round((Date.parse(`${input.to}T00:00:00Z`) - Date.parse(`${input.from}T00:00:00Z`)) / 86400000) + 1;
         if (input.to === today && span !== n && Math.abs(span - n) <= 7) {
             const { from: _from, to: _to, ...rest } = input;
@@ -121,10 +202,66 @@ export function calendarWeek(name, input, words, evidence) {
     // A question about Copilot's own record of the calls (results saved to a file, how full the chat was, Copilot's failure types, its
     // version or the chats' effort setting): answered from WIRE's period reading of those facts.
     // A question about calls tried again after a problem: the answer leads with WIRE's own figures for it, pattern by pattern.
-    if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
-    if (name === "wire_eval_patterns" && /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow[ -]?ups?\b|\breword\w*\b/i.test(words ?? "")) input = { ...input, followUpAsked: true };
+    if (name === "wire_eval_patterns" && /\btr(y|ied|ying)\b[^.?]*\bagain\b|\bretr(y|ied|ies|ying)\b|\bcalled again\b|\bsame call\b|\b(?:next matching|repeated) calls?\b|\bcalls?\b[^.?!]*\b(?:repeated|ran again|called again)\b/i.test(words ?? "")) input = { ...input, retryAsked: true };
+    // The model says, by its repeatTimes argument, that the person asked when the failed calls were tried again (the times or dates
+    // of the repeats): that is a question about calls tried again after a failure, whatever its words.
+    if (name === "wire_eval_patterns" && input.repeatTimes === true) input = { ...input, retryAsked: true, ...(!input.kind && { kind: "failed" }) };
+    if (name === "wire_eval_patterns" && words) {
+        // Asking for each candidate's aftermath doesn't restrict which candidates qualify.
+        const ranking = input.details?.length || /\b(?:cases?|patterns?|scenarios?|candidates?)\b/i.test(words)
+            || /\bevidence\b/i.test(words) && /\b(?:rank\w*|order\w*|strongest|shortlist|top)\b/i.test(words);
+        const followUp = /\b(?:ask(?:ed)?|wrote|write|prompted)\b[^.!?]*\bagain\b|\bfollow(?:ed)?[ -]?ups?\b|\breword\w*\b/i.test(words);
+        const joint = followUp && (input.retryAsked || /\bcomplet(?:e[ds]?|ions?)\b/i.test(words));
+        const describe = /\b(?:each|per (?:case|pattern)|whether|what happened (?:next|after\w*)|did I (?:write|ask|follow))\b/i.test(words);
+        // In a comparison, "requests with a follow-up" names a group to count, not a filter on the ranked cases.
+        const overlap = joint && /\b(?:distinct|unique|overlap\w*|double[- ]?count\w*)\b/i.test(words);
+        const selection = overlap ? words.replace(/\b(requests?|interactions?)\s+with\b/gi, "$1") : words;
+        const restrict = /\b(?:only (?:those|where|if|when|requests?|interactions?)|limited to|restricted to|where I|in which I|that I|(?:cases?|patterns?|candidates?) I followed up|which (?:failures|requests) did I|with (?:a |my |human )?follow[- ]?ups?)\b/i.test(selection);
+        const later = /\b(?:after\w*|later|again|follow[- ]?ups?|repeats?|retr\w+)\b/i.test(words);
+        if (ranking && later && /\b(?:(?:un)?resolved?|resolution)\b/i.test(words)) input = { ...input, caseResolutionAsked: true };
+        const descriptive = overlap && input.asked?.includes("followUp") && input.asked.includes("retry")
+            ? ["requests", "followUp", "retry"] : ["requests"];
+        if (ranking && (joint || describe && later) && !restrict && !input.repeatTimes && !input.asked?.some(topic => !descriptive.includes(topic))) {
+            const { retryAsked: _retry, ...rest } = input;
+            input = { ...rest, caseAftermath: true };
+        } else if (followUp) input = { ...input, followUpAsked: true };
+    }
+    if (name === "wire_eval_patterns" && words && !input.kind) {
+        // Outcome words can modify the result on either side, including a coordinated pair sharing one noun.
+        const modifiers = [];
+        for (const match of words.matchAll(/\b(?:(\w+)\s+(?:and|or)\s+)?(\w+)\s+(?:reads?|results?|responses?|answers?)\b/gi))
+            modifiers.push(match[1], match[2]);
+        for (const match of words.matchAll(/\b(?:reads?|results?|responses?|answers?)\s+(?:(?:is|are|was|were)\s+)?(\w+)(?:\s+(?:and|or)\s+(\w+))?\b/gi))
+            modifiers.push(match[1], match[2]);
+        const missing = /\b(?:no|missing|without(?: a)?) (?:recorded )?results?\b/i.test(words) || modifiers.some(word => /^(missing|unrecorded)$/i.test(word));
+        const empty = /\bno items\b/i.test(words) || modifiers.some(word => /^empty$/i.test(word)) || (missing && /\bempty(?=\s*(?:[,.;?!]|$|and\b|or\b))/i.test(words));
+        const failed = /\bfail(?:ed|ures?|s|ing)?\b/i.test(words);
+        if (!/\b(incomplete|partial|problems?|undelivered)\b/i.test(words)) {
+            if (failed && !empty && !missing) input = { ...input, kind: "failed" };
+            if (!failed && (empty || missing)) input = { ...input, kind: empty && missing ? "empty-or-missing" : empty ? "completed-empty" : "no-result" };
+            if (failed && (empty || missing)) input = { ...input, rateClasses: ["failed", ...(empty ? ["completed-empty"] : []), ...(missing ? ["no-result"] : [])] };
+        }
+    }
     if (name === "wire_eval_patterns" && /\b(?:answers?|responses?|replies)\b/i.test(words ?? "")
         && /\b(?:wrong|incorrect|quality|accuracy|inaccurate)\b/i.test(words)) input = { ...input, qualityAsked: true };
+    if (name === "wire_eval_patterns" && input.retryAsked && input.kind === "failed" && !input.followUpAsked && !input.qualityAsked) {
+        const detail = /\b(?:which|list|details?|diagnos\w*|why|reasons?|errors?|status(?:es)?|codes?|ids?|messages?|examples?|breakdown|evals?|cases?|(?:by|per) (?:tool|operation|request))\b/i;
+        // The short answer is the default. One failed call in scope is said in words (evalSummary checks the count, not the wording),
+        // unless rates or a chart were asked for; a list of the calls replaces the summary only when the words ask for records.
+        // Asked when each one was tried again, "each" asks for the times, which the short answer lists; it isn't a request for the failure records.
+        const summary = !detail.test(words ?? "") && (input.repeatTimes === true || !/\b(?:each|every) (?:failed )?(?:call|failure|request)\b/i.test(words ?? ""));
+        // One failed call in scope is said in words, its records included (evalSummary checks the count), unless rates or a chart were asked.
+        if (!input.details && !input.authors) input = { ...input, ...(summary && { retrySummary: true }), ...(!MEASURES.test(words ?? "") && { incidentAsked: true }) };
+    }
+    if (name === "wire_eval_patterns" && input.retryAsked && !input.followUpAsked && !input.qualityAsked && /\b(requests?(?! ids?\b)|interactions?|prompts?)\b/i.test(words ?? "")) {
+        // A request can contain failed calls, and calls can be counted within a request. Use the noun
+        // being counted, not the mere presence of either unit in a qualifying clause.
+        const unit = /\b(?:how many|which|among|of|per|for each)\s+(?:(?:all|the|these|those|my|your|failed|affected|recorded|work iq|tool)\s+)*(requests?|interactions?|prompts?|calls?|operations?)\b/i.exec(words)?.[1];
+        if (!/\b(calls?|operations?)\b/i.test(words) || unit && /^(request|interaction|prompt)/i.test(unit))
+            input = { ...input, requestRetryAsked: true };
+        else if (!unit && input.kind === "failed" && !/\bfailed (?:tool )?calls?\b/i.test(words))
+            input = { ...input, clarifyRetryUnit: true };
+    }
     if (name === "wire_find_failures" && /\b(report|hand[ -]?off|json)\b/i.test(words ?? "")) input = { ...input, reportAsked: true };
     if (name === "wire_query") {
         const dimension = DIMENSION_WORDS.find(([, pattern]) => pattern.test(words ?? ""))?.[0];
@@ -141,6 +278,31 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && input.groupBy === "model" && words) input = { ...input, modelWords: words };
     if (name === "wire_query") {
         const asked = Object.entries(COPILOT_WORDS).filter(([, pattern]) => pattern.test(words ?? "")).map(([topic]) => topic);
+        if (/\bsignals?\b/i.test(words) && /\b(?:keep|kept|retain\w*|retention|coverage|details?)\b/i.test(words))
+            input = { ...input, signalCoverageAsked: true };
+        const chat = /\b(?:chat|conversation)\b/i;
+        const extrema = /\b(?:max(?:imum)?s?|min(?:imum)?s?|largest|smallest|biggest|most text)\b/i;
+        const omission = /\b(?:omit\w*|left out|subtract\w*)\b/i;
+        const omitted = chat.test(words) && omission.test(words);
+        const file = /\b(?:files?|saved results?)\b/i.test(words) || input.asked?.includes("file") && chat.test(words);
+        if (file && (omitted || extrema.test(words) || /\b(?:sizes?|bytes?|how large|how big)\b/i.test(words))) {
+            if (!asked.includes("file")) asked.push("file");
+            // File size, chat residue and coverage are independent. A shared byte unit can qualify both locations.
+            const clauses = words.split(/[.?!;]|\b(?:and|versus|vs|compared with)\b/i);
+            const coverage = part => /\bsizes?\b/i.test(part) && /\b(?:measur\w*|recorded|known|missing|coverage|unmeasured|every|all|how many (?:saved )?(?:results?|files?)|number of|count of)\b/i.test(part);
+            const sizeCoverageAsked = clauses.some(part => coverage(part) && !omission.test(part));
+            const amounts = clauses.filter(part => !coverage(part) || extrema.test(part) || /\b(?:bytes?|text|median|average|how large|how big)\b/i.test(part));
+            const chatSizeAsked = omitted || amounts.some(part => chat.test(part));
+            const fileSizeAsked = omitted || amounts.some(part => /\bfiles?\b|\b(?:original|full|saved result) (?:sizes?|bytes?)\b/i.test(part)
+                || /\bsaved results?\b/i.test(part) && (extrema.test(part) || /\b(?:sizes?|how large|how big)\b/i.test(part)))
+                || !sizeCoverageAsked && !chatSizeAsked;
+            const fileToolsAsked = /\b(?:(?:by|per|each) tool|which tools?)\b/i.test(words)
+                || input.groupBy === "tool" && input.asked?.includes("breakdown");
+            input = { ...input, sizeCoverageAsked, chatSizeAsked, fileSizeAsked, fileToolsAsked,
+                omittedTextAsked: omitted, compareExtrema: fileSizeAsked && chatSizeAsked && extrema.test(words),
+                fileLimitOnly: omitted && !/\b(?:context|limits?|thresholds?)\b/i.test(words),
+                fileDetailsAsked: fileToolsAsked || input.asked?.includes("breakdown") || /\bexamples?\b/i.test(words) };
+        }
         // A yes-or-no question gets its yes or no first, from the same figures.
         // Settings that change rarely (Copilot's limits, version, effort) asked with no period: the last 30 days, not whatever short window
         // was picked, so the answer rests on enough calls; the reading line names the period.
@@ -152,25 +314,87 @@ export function calendarWeek(name, input, words, evidence) {
     }
     // Collection status opens with Yes or No only for a question asked as yes or no; otherwise with what WIRE found.
     if (name === "wire_collection_status" && YES_NO.test(words ?? "")) input = { ...input, yesNo: true };
+    if (name === "wire_collection_status") {
+        const wsl = /\b(?:WSL|Windows Subsystem for Linux)\b/i.test(words);
+        const cli = /\b(?:CLIs?|terminals?|command[- ]line)\b/i.test(words);
+        const app = /\b(?:Copilot app|desktop app|app (?:chats?|histor(?:y|ies)|sessions?))\b/i.test(words)
+            || (cli || wsl) && /\bapp\b/i.test(String(words).replace(/\bWIRE app\b/gi, ""));
+        const windows = (!app || cli || wsl) && /\bWindows\b(?! Subsystem for Linux)/i.test(words);
+        const bySource = app || cli || wsl || windows || /\b(?:sources?|histories)\b/i.test(words);
+        const proof = /^\s*(?:does|do|can|could|is|did|has|have)\b[^.?!]*\b(?:prove|confirm|establish|show|evidence)\b/i.test(words);
+        const canRead = /\b(?:can (?:WIRE|it)|is (?:WIRE|it) able to) read\b/i.test(words);
+        const read = (!canRead && /\b(?:read|checked|collected|included|scanned|covered|skipped)\b/i.test(words))
+            || /\b(?:did|last|latest|saved)\b[^.?!]*\b(?:check|cover|collect|include|scan|skip)\b/i.test(words);
+        const availability = canRead || /\b(?:available|unavailable|detect\w*|found|approved|paused|connected|see)\b/i.test(words);
+        const sourceGap = bySource && /\b(?:unread\w*|missing chats?|gaps?|partly read|partially read)\b/i.test(words);
+        const inventory = /\b(?:today|now|current\w*|listed|list|saved chats?)\b/i.test(words);
+        const sourceCounts = bySource && (!sourceGap || /\b(?:listed|saved|current)\s+chats?\b/i.test(words)) && (inventory || !read)
+            && /\b(?:chat (?:counts?|totals?)|how many (?:saved )?chats|chats (?:per|by) source)\b/i.test(words);
+        const compareChatTotals = inventory && /\bchats?\b/i.test(words) && /\b(?:check(?:ed)?|refresh|eligible)\b/i.test(words)
+            && /\b(?:counts?|totals?|numbers?|how many|miss\w*|subtract\w*|eligible)\b/i.test(words)
+            && /\b(?:differ\w*|compar\w*|subtract\w*|mismatch\w*)\b/i.test(words);
+        const fullReadAsked = /\b(?:(?:fully|completely) read|read (?:in full|completely))\b/i.test(words);
+        if (fullReadAsked || compareChatTotals || sourceGap || sourceCounts || /\b(miss\w*|coverage|unread|excluded|gaps?|complet\w*|up to date|fresh\w*|last check)\b/i.test(words ?? "")
+            || bySource && (input.asked?.includes("coverage") || read || availability || /\b(read\w*|check\w*|collect\w*|includ\w*|skip\w*)\b/i.test(words))) {
+            const origins = [app && "app", (windows || cli && !wsl) && "cli-windows", (wsl || cli && !windows) && "cli-wsl"].filter(Boolean);
+            const focus = sourceGap ? { sourceReadAsked: true, sourceGap: true, proofAsked: input.yesNo || /^\s*(?:can|could) (?:I|we)\b/i.test(words) }
+                : read ? { sourceReadAsked: true, proofAsked: proof } : (availability || sourceCounts) && { availabilityAsked: true };
+            input = { ...input, coverageAsked: true, ...(fullReadAsked && { fullReadAsked }),
+                ...(bySource && { bySource: true, origins: origins.length ? origins : Object.keys(SURFACES), ...(sourceCounts && { sourceCounts }), ...focus }),
+                ...(compareChatTotals && { compareChatTotals, proofAsked: /(?:^|[.?!]\s+)(?:can|could|does|do|is|are|would)\b[^.?!]*\b(?:miss\w*|subtract\w*)\b/i.test(words) }),
+                ...(/\bexclu\w*\b/i.test(words) && { exclusionsAsked: true }) };
+        }
+    }
+    if (name === "wire_collection_status" && /\b(set ?up|install)\b/i.test(words ?? "")) input = { ...input, setupAsked: true };
     // A question about the Work IQ plugin itself (its version, address or server): a request read adds what WIRE's collection checks
     // recorded for that request's source at its time.
     if (["wire_get_interaction", "wire_collection_status"].includes(name) && WORKIQ_SETUP.test(words ?? "")) input = { ...input, workIqAsked: true, ...(/\bsdks?\b/i.test(words) && { sdkAsked: true }) };
+    if (["wire_get_interaction", "wire_collection_status"].includes(name) && /\b(?:calls?|requests?|interactions?)\b/i.test(words)
+        && /\b(?:since|now|today|current\w*|(?:last|latest) check)\b/i.test(words) && /\b(?:since|chang\w*|differ\w*|same|compare\w*)\b/i.test(words)
+        && !/\b(?:sources|histories|per source|each source|every source|by source|across|breakdown)\b/i.test(words))
+        input = { ...input, compareRequestSettings: true };
     if (input.sdkAsked && /\bplugins?\b/i.test(words ?? "")) input = { ...input, pluginAndSdk: true };
     if (name === "wire_collection_status" && input.workIqAsked && /\bversions?\b/i.test(words) && !/\b(servers?|mcp|addresses|address|urls?|endpoints?|settings?|configuration|sdks?)\b/i.test(words))
         input = { ...input, versionOnly: true };
     // Request or session IDs asked for: a request read adds the IDs Copilot shows for it, read for that one interaction only.
-    if (name === "wire_get_interaction" && /\b(request|session|correlation|trac(e|ing)|call|error)[ -]?ids?\b|\bidentifiers?\b/i.test(words ?? "")) input = { ...input, idsAsked: true };
+    if (name === "wire_get_interaction" && /\b(request|chat|session|correlation|trac(e|ing)|call|error)[ -]?ids?\b|\bidentifiers?\b/i.test(words ?? "")) {
+        input = { ...input, idsAsked: true };
+        if (/\b(?:who (?:sent|wrote|asked)|sender|author)\b/i.test(words)) input.requestContextAsked = true;
+    }
     // An experiment asked about: a request read adds Copilot's per-call experiment signal, in WIRE's words.
     if (name === "wire_get_interaction" && COPILOT_WORDS.experiment.test(words ?? "")) input = { ...input, experimentAsked: true };
     // Effort asked about: a request read adds the effort Copilot recorded on each model request, beside the chat's starting effort.
     if (name === "wire_get_interaction" && COPILOT_WORDS.effort.test(words ?? "")) input = { ...input, effortAsked: true };
+    if (name === "wire_get_interaction" && /\btokens\b|\btoken (?:use|usage|counts?|split|breakdown)\b|\b(?:input added|added input|how much did copilot write)\b/i.test(words ?? "")
+        && !/\b(?:access|authentication|refresh|bearer) tokens?\b/i.test(words)) input = { ...input, tokensAsked: true };
     // How the request ended, or how long it took: its closing sentence is that line, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bend(ed|ing|s)?\b|\bstopp?(ed)?\b|\bcancell?ed\b|\binterrupted\b|\bfinish(ed)?\b/i.test(words ?? "")) input = { ...input, endingAsked: true };
-    if (name === "wire_get_interaction" && TIMING_WORDS.test(words ?? "")) input = { ...input, timingAsked: true };
+    if (name === "wire_get_interaction") {
+        const timeWords = (words ?? "").replace(/\bhow long (?:is|was) (?:the |this |my |that )?(?:prompt|message)\b(?![- ]to\b)/ig, "");
+        const timing = TIMING_WORDS.test(timeWords)
+            || /\b(?:elapsed|end[- ]to[- ]end|time from|wait(?:ed|ing)? time)\b/i.test(words ?? "");
+        if (timing) input = { ...input, timingAsked: true };
+        const callTime = /\b(?:calls?|tool|api|entr(?:y|ies)|operations?)\b/i.test(words ?? "");
+        const replyTime = /\b(?:final (?:answer|reply|response)|end[- ]to[- ]end|prompt to|wait(?:ed|ing)? for (?:a |the )?(?:answer|reply|response))\b/i.test(words ?? "");
+        if (timing && (replyTime || !callTime && /\b(?:prompt|request|interaction|card|reply|answer|response)\b/i.test(words))) input = { ...input, elapsedAsked: true };
+        if (/\b(?:bytes?|returned text|text size|file size|original size|how (?:much text|large|big))\b/i.test(words ?? "")) input = { ...input, textSizeAsked: true };
+        if (/\b(?:returned|reported|api) (?:api )?(?:entr(?:y|ies)|results?)\b|\b(?:each|every|individual) (?:returned )?(?:entr(?:y|ies)|result)\b/i.test(words ?? "")) input = { ...input, entriesAsked: true };
+        if (timeWords !== (words ?? "") || /\b(?:project|archived|deleted chat|chat (?:state|status)|characters?|prompt (?:size|length|state|time|timestamp|link|association)|card time|request link)\b|\b(?:when|how (?:big|large)|what time)\b[^.?]*\b(?:prompt|message)\b|\b(?:prompt|message)\b[^.?]*\b(?:sent|linked|recorded at|bytes|truncated)\b/i.test(words ?? "")) input = { ...input, requestContextAsked: true };
+        if (/\b(?:targets?|requested (?:sources?|services?|paths?|operations?)|search scope|result (?:content|description|coverage)|status conflict|conflicting (?:reported )?statuses|directly observed)\b|\b(?:sources?|apps?|services?)\b[^.?]*\b(?:search|requested)\b|\b(?:entries|results?)\b[^.?]*\b(?:retained|supplied|available|excluded|kept)\b/i.test(words ?? "")) input = { ...input, resultMetadataAsked: true };
+        if (/\b(?:completion (?:evidence|event|time)|execution (?:outcome|success)|reported outcome)\b|\b(?:calls?|tools?)\b[^.?]*\b(?:end|ended|finish|finished|completion)\b|\b(?:when|what time)\b[^.?]*\b(?:calls?|tools?)\b[^.?]*\bcompleted?\b/i.test(words ?? "")) input = { ...input, completionAsked: true };
+        if (/\b(?:saved|retained|available|recorded at|when|what time)\b[^.?]*\b(?:reply|answer|response)\b|\b(?:reply|answer|response)\b[^.?]*\b(?:saved|retained|available|timestamp|recorded at)\b/i.test(words ?? "")) input = { ...input, replyAvailabilityAsked: true };
+        if (/\b(?:model|effort)s?\b/i.test(words ?? "") && /\b(?:calls?|linked|each|counts?|how many|breakdown)\b/i.test(words)) input = { ...input, modelDetailsAsked: true };
+        if (/\b(?:(?:gross|total|full) input|cache(?:d| reads?| writes?)?|model (?:steps?|receipts?|charges?)|tool (?:operation )?tokens?|shared charge|tool[- ]reported (?:token|input|output))\b/i.test(words ?? "")
+            || input.tokensAsked && /\b(?:per|each|individual) (?:model|tool|call|operation)\b/i.test(words)) input = { ...input, usageDetailsAsked: true };
+    }
     if (name === "wire_get_interaction" && /\b(skills?|chat errors?|model switch\w*|history trims?|sub-?agents?)\b/i.test(words ?? "")) input = { ...input, runAsked: true };
     if (name === "wire_get_interaction" && /\bchat (?:itself )?(?:(?:hit|have|record|show) (?:any )?)?(?:copilot )?errors?\b/i.test(words ?? "")) input = { ...input, chatErrorsAsked: true };
     if (name === "wire_get_interaction" && /\b(fail\w*|errors?)\b/i.test(words ?? "")) input = { ...input, failureMentioned: true };
-    if (name === "wire_get_interaction" && /\b(settings?|configuration|clock)\b/i.test(words ?? "") && !WORKIQ_SETUP.test(words)) input = { ...input, unkeptAsked: true };
+    if (name === "wire_get_interaction" && !WORKIQ_SETUP.test(words ?? "")) {
+        const settings = /\b(settings?|configuration)\b/i.test(words ?? "");
+        const clock = /\bclocks?\b/i.test(words ?? "");
+        if (settings || clock) input = { ...input, unkeptAsked: true, ...(clock && { unkeptClock: settings ? "also" : "only" }) };
+    }
     // Why a request failed, whether a call was the next page or the same data again, or the model's reasoning: each closes on its own
     // lines, never the request's share of calls that completed.
     if (name === "wire_get_interaction" && /\bwhy\b[^.?]*\bfail(s|ed|ing|ure)?\b|\bwhat went wrong\b/i.test(words ?? "")) input = { ...input, failureAsked: true };
@@ -191,11 +415,31 @@ export function calendarWeek(name, input, words, evidence) {
         input = rest;
     }
     // Calls per period asked for (not how they went): charted as each period's calls.
-    if (["wire_trends", "wire_query"].includes(name) && /\bcalls\b/i.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
+    if (["wire_trends", "wire_query"].includes(name) && CALL_COUNTS.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
         && !/\b(success|succeed\w*|rates?|fail\w*|errors?|problems?|went|go)\b/i.test(words ?? "")) input = { ...input, countsAsked: true };
     // Failures over time asked for (not successes): a trend by result is read and charted as each period's failure rate.
     // Asked how many (a count, not a rate): each period's calls by result, counted, with the failed ones named.
     if (name === "wire_trends" && /\bfail(s|ed|ing|ures?)?\b|\berrors?\b/i.test(words ?? "") && !/\b(success\w*|succeed\w*)\b/i.test(words ?? "")) input = { ...input, failedAsked: true, ...(/\bhow many\b|\bnumber of\b|\bcount(s|ed)?\b/i.test(words ?? "") && { countsAsked: true }) };
+    if (name === "wire_trends" && (!input.splitBy || input.splitBy === "outcome") && (!input.bucket || input.bucket === "day")
+        && /\b(?:busiest|most (?:work iq |tool )?calls|highest (?:call count|volume))\b/i.test(words)
+        && /\b(?:least successful|(?:lowest|worst) success rates?)\b/i.test(words)) {
+        // The first measure requested for the chart is independent of the comparison that follows.
+        const daily = /\b(?:daily|(?:by|per|each|every) day|day by day)\b/i;
+        const chart = /\b(?:chart|plot|graph)\b/i.exec(words);
+        const target = chart && words.slice(chart.index + chart[0].length);
+        const series = target && daily.test(target) ? target : words;
+        const count = series.search(CALL_COUNTS), rate = series.search(/\b(?:rates?|success\w*|succeed\w*)\b/i);
+        const dailyCounts = count >= 0 && (rate < 0 || count < rate);
+        input = { ...input, compareVolumeSuccess: true, ...(daily.test(series) && { countsAsked: dailyCounts }) };
+    }
+    if (name === "wire_trends" && input.splitBy && input.splitBy !== "outcome" && (words || input.splitMeasure)) {
+        const rate = /\b(rates?|percent(?:age)?s?|how often|proportion|share)\b/i.test(words ?? "");
+        const failures = input.failedAsked || /\bproblems?\b/i.test(words ?? "");
+        const volume = /\b(activity|traffic|volume|calls|counts?)\b/i.test(words ?? "");
+        const measure = failures ? (rate ? "failureRate" : "failures")
+            : rate && /\b(success\w*|succeed\w*)\b/i.test(words) ? "successRate" : input.splitMeasure ?? (volume && !rate ? "calls" : null);
+        input = { ...input, splitMeasure: measure, countsAsked: measure === "calls", failedAsked: measure === "failures" || measure === "failureRate" };
+    }
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };
     // Whether a failures question is about one failure (a singular request or call) or the period's failures (a count, a plural list or
@@ -204,7 +448,7 @@ export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_find_failures" && words) {
         const unkept = /\bsettings?\b|\bconfigur\w*|\bconfig\b|\bclocks?\b/i.test(words);
         const period = /\bhow many\b|\b(calls|requests|failures|errors|problems|issues)\b|\breports?\b|\blist\b|\bany\b/i.test(words);
-        const one = /\b(my|the|that|this|a|one)\s+(work ?iq\s+)?(request|call|prompt|failure|error)\b(?!s)|\bthe (first|second|last|latest) one\b|\bdid it fail\b/i.test(words);
+        const one = /\b(my|the|that|this|a|one)\s+(work ?iq\s+|[\w-]+\s+)?(request|call|prompt|failure|error)\b(?!s)|\bthe (first|second|last|latest) one\b|\bdid it fail\b/i.test(words);
         if (unkept) input = { ...input, unkeptAsked: true };
         else if (period || one) input = { ...input, failureScope: period ? "period" : "one" };
     }
@@ -214,13 +458,22 @@ export function calendarWeek(name, input, words, evidence) {
     // How many calls failed (a share, rate or number of failures): the answer opens with the failed share, not only the success rate.
     if (name === "wire_query" && /\bfail(s|ed|ing|ures?)?\b/i.test(words ?? "") && /\b(share|percent(age)?|rate|proportion|fraction|how (many|much|often))\b/i.test(words ?? "")) input = { ...input, failedAsked: true };
     // A specific recorded value asked for (a request ID, a code or status, the time a call failed): the answer opens with it.
+    if ((name === "wire_find_failures" || name === "wire_get_interaction" && input.failureMentioned && !input.requestContextAsked && !input.chatErrorsAsked)
+        && /\b(?:timestamps?|what time|exact time|when exactly|(?:failure|error) time|time of (?:the )?(?:failure|error))\b/i.test(words ?? ""))
+        input = { ...input, failureClock: true };
     const values = name === "wire_find_failures" ? [/\brequest[ -]ids?\b|\bcorrelation ids?\b/i.test(words ?? "") && "requestId",
         /\b(error|status|http|response) codes?\b|\bhttp status\b|\b(what|which) (error )?codes?\b/i.test(words ?? "") && "code",
-        /\b(at )?what time\b|\bexact time\b|\bwhen exactly\b/i.test(words ?? "") && "time"].filter(Boolean) : [];
+        input.failureClock && "time"].filter(Boolean) : [];
     if (values.length) input = { ...input, valueAsked: values };
     if (values.length === 1 && values[0] === "requestId" && /\bsupport\b/i.test(words) && !/\b(all|each|every)\b/i.test(words)) input = { ...input, supportId: true };
+    if ((name === "wire_compare_periods" || name === "wire_compare") && /\breliab(?:le|ility)\b|\bsuccess(?:ful)?\s+rates?\b|\bhow often\b.*\bsucceed\w*/i.test(words ?? ""))
+        input = { ...input, successRateAsked: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
-    if (name === "wire_compare_periods") return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
+    if (name === "wire_compare_periods") {
+        if (/\b(?:failures?|failed|fail|fails)\b/i.test(words) && /\b(?:rates?|share|percent(?:age)?|proportion|fraction|how often|more often|less often)\b/i.test(words)
+            && !/\b(?:success(?:ful)?|succeed\w*)\b/i.test(words)) input = { ...input, failureRateAsked: true };
+        return /\b(this|so far this) week\b|\bso far\b/i.test(words ?? "") ? { ...input, relative: true } : input;
+    }
     if (!WEEK_TOOLS.has(name)) return input;
     const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
     if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
@@ -259,7 +512,11 @@ function index(scenarios) {
     const byId = new Map(), calls = new Map();
     for (const scenario of scenarios ?? []) {
         byId.set(scenario.scenarioId, scenario);
-        for (const call of scenario.toolCalls ?? []) if (call.toolCallId) calls.set(`${scenario.scenarioId}\n${call.toolCallId}`, call);
+        for (const call of scenario.toolCalls ?? []) if (call.toolCallId) {
+            const key = `${scenario.scenarioId}\n${call.toolCallId}`;
+            if (!calls.has(key)) calls.set(key, call);
+            else if (JSON.stringify(calls.get(key)) !== JSON.stringify(call)) calls.set(key, null);
+        }
     }
     return { byId, calls };
 }
@@ -301,17 +558,142 @@ function namedService(group, readings) {
         ...(reading.nextStep && { nextStep: reading.nextStep }) } : group;
 }
 
+// The standalone plugin uses the same qualified catalog mapping as web/request-timing.mjs.
+// The unqualified timing on a scenario and the times of its calls cannot establish this interval.
+function finalResponseTiming(assessment, id) {
+    const unavailable = { status: "unavailable", durationMs: null }, error = { status: "error", durationMs: null };
+    if (!Array.isArray(assessment?.catalog)) return unavailable;
+    const rows = assessment.catalog.filter(row => row.scenarioId === id);
+    if (rows.length > 1) return error;
+    const [row] = rows, timing = row?.responseTiming;
+    if (row?.status !== "retained" || timing === undefined) return unavailable;
+    if (timing?.schemaVersion !== 1 || !Number.isSafeInteger(timing.sourceRevision) || timing.sourceRevision < 0
+        || timing.sourceRevision !== assessment.basis?.sourceRevision || !row.interactionRef || timing.interactionRef !== row.interactionRef
+        || row.interactionRefs?.length !== 1 || row.interactionRefs[0] !== row.interactionRef
+        || timing.boundary !== "recorded-request-to-final-answer") return error;
+    if (timing.status === "unavailable" && timing.durationMs === null) return unavailable;
+    return timing.status === "measured" && Number.isFinite(timing.durationMs) && timing.durationMs >= 0
+        ? { status: "measured", durationMs: timing.durationMs } : error;
+}
+
+// Only typed, screened fields from this entry. Never forward an error object, tracing ID or returned body.
+function returnedError(entry) {
+    const code = value => Number.isSafeInteger(value) || typeof value === "string" && value !== "failure" && /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(value);
+    const fields = item => ({
+        ...(code(item.code) && { code: item.code }),
+        ...(Number.isInteger(item.statusCode) && item.statusCode >= 100 && item.statusCode <= 599 && { httpStatus: item.statusCode }),
+        ...(typeof item.message === "string" && item.message && { message: item.message }),
+    });
+    const result = code(entry.errorCode) ? { errorCode: entry.errorCode } : {};
+    const diagnostic = entry.errorDiagnostic;
+    if (diagnostic?.version !== 1) return result;
+    const { status, details } = diagnostic;
+    if (SHOWN_MESSAGE.has(status)) result.diagnostic = { status, ...fields(diagnostic),
+        ...(Array.isArray(details) && details.length && { details: details.map(fields) }) };
+    else if (["not-supplied", "unsupported-format", "size-excluded", "sensitive-excluded"].includes(status)) result.diagnostic = { status };
+    return result;
+}
+
+// Never turn a minute-only label or a local clock without a zone into a precise event.
+const eventTime = value => typeof value === "string" && /T\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+
+// WIRE keys each returned row by parent and filtered metadata offset, not by the optional, reusable source index.
+// Only read duration and path provenance from retained metadata. The path itself must be WIRE's normalized template.
+function interactionResults(scenario, activity, topics, promptVisible, local) {
+    const byParent = Array.isArray(activity?.["reported-api"]) ? Map.groupBy(activity["reported-api"]
+        .filter(entry => entry.scenarioId === scenario.scenarioId), entry => entry.parentCallId) : null;
+    const callKey = call => call.toolCallId ? `call:${JSON.stringify([scenario.sourceSessionId, call.toolCallId])}`
+        : call.startEventId && `event:${JSON.stringify([scenario.sourceSessionId, call.startEventId])}`;
+    const retained = Map.groupBy(scenario.toolCalls ?? [], callKey);
+    return row => {
+        const sources = retained.get(row.toolCallId ? callKey(row) : row.id);
+        const source = sources?.length && (!row.sourceSessionId || row.sourceSessionId === scenario.sourceSessionId)
+            && sources.every(item => item === sources[0] || JSON.stringify(item) === JSON.stringify(sources[0])) ? sources[0] : null;
+        const bytes = source?.returnedTextBytes;
+        const returnedTextBytes = Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
+        const details = { returnedTextBytes };
+        if ((topics.failureOffsetAsked || topics.failureBoundaries) && row.outcome === "failure") {
+            const prompt = scenario.userPrompt, link = source?.promptLink;
+            // A nearby message or the card's fallback clock doesn't establish when this call's request started.
+            const linked = promptVisible && prompt?.sourceEventId && !prompt.capture?.conflict && prompt.capture?.reason !== "ambiguous-link"
+                && link?.version === 1 && link.promptEventId === prompt.sourceEventId && typeof link.requestEventId === "string" && link.requestEventId.trim()
+                && !source.delegation && source.agentMarkerEvidence !== "conflict" && row.toolCallId && source.startedAt === row.startedAt;
+            const at = linked ? eventTime(prompt.sourceTimestamp) : NaN;
+            const start = eventTime(row.startedAt), end = eventTime(source?.completedAt);
+            details.promptOffsets = start >= at ? { prompt: local(prompt.sourceTimestamp), startMs: start - at, endMs: end >= start ? end - at : null } : null;
+            if (!Number.isFinite(start)) details.started = null;
+            if (!Number.isFinite(end) || end < start) { details.completedAt = null; details.ended = null; }
+        }
+        if (topics.completionAsked) details.completion = source ? {
+            completedAt: Number.isFinite(Date.parse(source.completedAt)) ? source.completedAt : null,
+            eventRecorded: Boolean(source.completionEventId),
+            reportedOutcome: ["succeeded", "failed", "partial", "unknown"].includes(source.reportedOutcome) ? source.reportedOutcome : null,
+            executionSucceeded: typeof source.toolSucceeded === "boolean" ? source.toolSucceeded : null,
+        } : null;
+        if (topics.resultMetadataAsked || topics.entriesAsked) details.resultMetadata = resultMetadata(row, source);
+        if (topics.usageDetailsAsked) {
+            const charge = source?.requestingModelCharge, amounts = source?.toolTokenConflict ? null : source?.toolTokens;
+            details.toolTokenConflict = source?.toolTokenConflict === true;
+            details.toolTokens = amounts ? { input: amounts.input, output: amounts.output, total: amounts.total } : null;
+            details.requestingModelCharge = charge ? { total: charge.total, linkedCalls: charge.linkedCalls } : null;
+        }
+        if (!source || !byParent || !row.id) return { ...details, returnedEntries: null };
+        const rows = byParent.get(row.id) ?? [];
+        const entries = new Map(rows.map(entry => [entry.id, entry]));
+        const metadata = (source.apiResults ?? []).filter(entry => entry && typeof entry === "object"
+            && (Number.isSafeInteger(entry.index) || Object.hasOwn(entry, "statusCode") || Object.hasOwn(entry, "status") || Object.hasOwn(entry, "errorCode")));
+        const returnedEntries = metadata.map((entry, offset) => {
+            const result = entries.get(`result:${JSON.stringify([row.id, offset])}`);
+            if (!result || result.toolCallId !== row.toolCallId || result.sourceSessionId !== row.sourceSessionId) return null;
+            const services = result.serviceAssociation?.layer === "reported-api" ? result.serviceAssociation.services : null;
+            const operation = result.endpoint?.path?.startsWith("/") ? result.endpoint.path : null;
+            return { service: services?.join(", ") || null, operation,
+                ...(operation && entry.path == null && entry.requestedApiPath == null && { operationSource: "single call target" }),
+                outcome: result.outcome, httpStatus: result.status ?? null, ...returnedError(entry),
+                durationMs: Number.isFinite(entry.durationMs) && entry.durationMs >= 0 ? entry.durationMs : null };
+        });
+        return { ...details, returnedEntries: rows.length === returnedEntries.length && returnedEntries.every(Boolean) ? returnedEntries : null };
+    };
+}
+
+function resultMetadata(row, source) {
+    const evidence = source?.resultEvidence?.version === 1 ? source.resultEvidence : null;
+    const conflict = evidence?.statusConflict;
+    const scope = source?.tool === "workiq-retrieve" && source.requestedSearchScope;
+    const association = row.serviceAssociation?.layer === "tool" ? row.serviceAssociation : null;
+    return {
+        requestedTargets: row.targets?.map(target => target.path?.startsWith("/") ? target.path : null) ?? null,
+        requestedServices: association?.basis === "recorded-target" ? association.services : null,
+        attribution: association?.status ?? null,
+        ...(association?.gaps?.length && { limits: association.gaps.map(gap => gap.description) }),
+        directlyObserved: typeof source?.observedGraphHttp === "boolean" ? source.observedGraphHttp : null,
+        ...(scope && { requestedSearchScope: { label: scope.label, description: scope.description } }),
+        supplied: evidence?.resultCount ?? null, retained: source?.apiResults?.length ?? null,
+        contentStatus: evidence?.contentStatus ?? null, sourceDescriptionStatus: evidence?.description?.status ?? null,
+        applicationError: evidence?.applicationError ?? null, reportedStatus: evidence?.statusCode ?? null,
+        ...(conflict && { statusConflict: { structured: conflict.structured, text: conflict.text } }),
+    };
+}
+
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
-function projectCall(row, evidence, origin, local = () => null, names = {}) {
+function projectCall(row, evidence, origin, local = () => null, names = {}, repeatTimes = false) {
     const scenario = evidence.byId.get(row.scenarioId);
-    const call = evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`);
+    const call = row.toolCallId && (!row.sourceSessionId || !scenario?.sourceSessionId || row.sourceSessionId === scenario.sourceSessionId)
+        ? evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`) : null;
+    // A repeat's end must come from the same recorded call, never start plus duration.
+    const recordedEnd = repeatTimes
+        ? call && (!call.tool || call.tool === row.tool) && (!call.startedAt || eventTime(call.startedAt) === eventTime(row.startedAt))
+            && (!row.startedAt || eventTime(call.completedAt) >= eventTime(row.startedAt))
+        : row.outcome === "failure";
+    const ended = recordedEnd && local(call?.completedAt);
     const result = call?.resultEvidence;
     return {
         interactionId: row.scenarioId,
         toolCallId: row.toolCallId ?? null,
         startedAt: row.startedAt ?? null,
         started: local(row.startedAt),
+        ...(ended && { completedAt: call.completedAt, ended }),
         durationMs: row.durationMs ?? null,
         ...(Number.isFinite(row.durationMs) && { duration: readableDuration(row.durationMs) }),
         tool: row.tool ?? null,
@@ -320,7 +702,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}) {
         queryFields: row.endpoint?.queryShape ?? [],
         service: serviceOf(row),
         ...(serviceReadingOf(row.serviceReading) && { serviceReading: serviceReadingOf(row.serviceReading) }),
-        source: row.sourceOrigin ?? row.sourceId ?? null,
+        source: scenario && Object.hasOwn(scenario, "chatOrigin") ? chatOrigin(scenario) : row.sourceOrigin ?? row.sourceId ?? null,
         outcome: row.outcome ?? null,
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
@@ -335,6 +717,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}) {
         // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
         // Only a kind that says something: a failure WIRE couldn't classify ("Unrecognized error") is named by its recorded code or message instead.
         ...(row.outcome === "failure" && row.failureTitle && !["unknown", "not-recorded"].includes(row.failureKind) && { failureTitle: row.failureTitle }),
+        ...(row.failureBasis === "returned-entry" && { failureBasis: row.failureBasis }),
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
@@ -359,7 +742,8 @@ function spansYears(snapshot) {
     if (!yearSpans.has(data)) {
         const { timeZone } = snapshot.context ?? {};
         const year = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
-        const years = new Set([...(data.analytics?.calls ?? []).map(call => call.startedAt), ...(data.scenarios ?? []).map(item => item.userPrompt?.sourceTimestamp)]
+        const years = new Set([...(data.analytics?.calls ?? []).map(call => call.startedAt), ...(data.scenarios ?? []).flatMap(item =>
+            [item.userPrompt?.sourceTimestamp, ...(item.toolCalls ?? []).map(call => call.completedAt)])]
             .filter(value => value && !Number.isNaN(Date.parse(value))).map(value => year.format(new Date(value))));
         yearSpans.set(data, years.size > 1);
     }
@@ -368,16 +752,54 @@ function spansYears(snapshot) {
 
 // The time a WIRE card shows ("Recorded Dec 3, 2:54 PM"): the message's own time, else its first
 // timed call, so the agent names a card the way the user sees it.
-function cardTime(snapshot, scenario, own) {
-    const starts = own.map(call => call.startedAt).filter(Boolean).sort();
-    const when = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt].find(value => value && !Number.isNaN(Date.parse(value))) ?? null;
+function cardTime(snapshot, scenario, own, contextAsked = false) {
+    const starts = own.map(call => call.startedAt).filter(value => value && Number.isFinite(Date.parse(value))).sort();
+    const times = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt];
+    const index = times.findIndex(value => value && Number.isFinite(Date.parse(value)));
+    const when = times[index] ?? null;
     const { timeZone, locale } = snapshot.context;
-    return { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
+    const clock = { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
+    if (contextAsked) {
+        const size = scenario.promptSize;
+        const chatState = scenario.chatState ?? snapshot.data.analytics?.calls?.find(row => row.scenarioId === scenario.scenarioId)?.chatState;
+        const row = snapshot.data.analytics?.calls?.find(item => item.scenarioId === scenario.scenarioId && item.toolCallId === own[0]?.toolCallId);
+        clock.requestContext = {
+            // Who sent the prompt, as the request line and the reader say it: a question about when or how big it was can also ask who sent it.
+            author: requestOf(scenario, row, null, { parts: true }).author,
+            promptSize: size ? { state: size.state, characters: size.characters ?? null, bytes: size.bytes ?? null, ...(size.typed === false && { typed: false }) } : null,
+            promptRecordedAt: index === 0 ? when : null, cardTimeSource: ["prompt", "first timed call", "capture"][index] ?? null,
+            association: scenario.promptAssociation ?? null, chatOrigin: chatOrigin(scenario),
+            chatState: ["active", "archived", "deleted"].includes(chatState) ? chatState : null,
+            project: scenario.projectId || scenario.project ? "associated" : null,
+        };
+    }
+    return clock;
 }
 
 // What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
 // who wrote it, the model that answered, the chat and app it came from, and when. A field WIRE didn't record says so; none is guessed.
-const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
+// The history location isn't a claim about which client made an individual call.
+function chatOrigin(scenario) {
+    if (Object.hasOwn(scenario, "chatOrigin")) return Object.hasOwn(SURFACES, scenario.chatOrigin) ? scenario.chatOrigin : null;
+    if (!["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)) return null;
+    const qualified = /^(cli-windows|cli-wsl)\./.exec(scenario.sourceSessionId ?? "")?.[1];
+    if (scenario.sourceOrigin === undefined) return qualified ?? "app";
+    return Object.hasOwn(SURFACES, scenario.sourceOrigin) && (!qualified || qualified === scenario.sourceOrigin) ? scenario.sourceOrigin : null;
+}
+function chatOf(item) {
+    const origin = chatOrigin(item);
+    const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
+    return origin && raw ? `${origin}\n${raw}` : null;
+}
+// Copilot displays the raw ID. Analyze filters on the exact retained key, which includes the CLI origin.
+function chatDayScope(scenario, sessionId, context, timeZone) {
+    const origin = context.chatOrigin;
+    if (!origin || !context.promptRecordedAt || !sessionId || scenario.sourceOrigin !== undefined && scenario.sourceOrigin !== origin) return null;
+    const key = scenario.sourceSessionId;
+    if (!key || key !== (origin === "app" ? sessionId : `${origin}.${sessionId}`) || /^(cli-windows|cli-wsl)\./.test(sessionId)) return null;
+    const day = civilDay(new Date(context.promptRecordedAt), timeZone);
+    return { from: day, to: day, filters: { sourceSessionIds: [key] } };
+}
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
 // With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once.
@@ -397,12 +819,13 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const named = recordedModel(scenario, names, row);
     // The effort this prompt itself ran at, or the gap in this reading.
     // Never the chat's starting setting: every prompt has its own.
-    const ran = promptModelRequests(scenario.runFactsReading?.requestEffort, names)[0];
-    const effort = !ran ? "effort unavailable for this request" : ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
-    const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
+    const receipt = scenario.runFactsReading?.requestEffort;
+    const ran = receipt && Object.hasOwn(receipt, "first") ? receipt.first : promptModelRequests(receipt, names)[0];
+    const effort = !ran ? "effort unavailable for this request" : ran.status === "recorded" && ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
+    const surface = SURFACES[chatOrigin(scenario)] ?? null;
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
     if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
-    // The request's time is when it was asked, said so, never read as when a call failed (that is each failure's own time).
+    // Only a prompt timestamp can identify when the request was made.
     return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", effort, chat, when && `asked ${when}`].filter(Boolean).join(" · ");
 }
 
@@ -417,27 +840,109 @@ export function copilotNotesOf(calls) {
 // A chat's reasoning effort in WIRE's words ("High effort", "Extra high effort"); none when not recorded.
 export const effortWords = value => typeof value === "string" && value.trim()
     ? `${value.trim().toLowerCase() === "xhigh" ? "Extra high" : value.trim()[0].toUpperCase() + value.trim().slice(1).toLowerCase()} effort` : null;
-// One prompt's model requests in time order, each with the model and effort Copilot recorded on that request (WIRE's run reading
-// `requestEffort`), in words. The first is what the prompt ran at; a later one differs only if the model or effort changed mid-prompt.
+// Current snapshots supply request order and a separate first receipt. Arrival time is only a legacy fallback.
 const EFFORT_GAP = { "not-recorded": "effort not recorded on its model request", "not-kept": "effort not kept (WIRE saved its model request before it kept effort)",
     unreadable: "an effort WIRE can't read", conflicting: "effort not shown (WIRE has conflicting records of its model request)" };
 export function promptModelRequests(requestEffort, names = null) {
     const name = model => typeof model === "string" && model ? typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model : "a model not recorded";
-    return [...(requestEffort?.requests ?? [])].sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? ""))).map(request => ({ at: request.at ?? null,
+    const requests = [...(requestEffort?.requests ?? [])];
+    if (!Object.hasOwn(requestEffort ?? {}, "first")) requests.sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
+    return requests.map(request => ({ at: request.at ?? null,
         status: request.status, effort: request.status === "recorded" ? request.effort : null,
         text: request.status === "recorded" ? `${name(request.model)} at ${effortWords(request.effort)}` : `${name(request.model)}, ${EFFORT_GAP[request.status] ?? EFFORT_GAP["not-recorded"]}` }));
 }
 // Asked which model and effort a prompt used: that prompt's own first, then any change later in it. Never the chat's starting setting,
 // a later call's effort or a guess; a gap is said as one.
 export function promptEffortLines(reading, names, local = iso => iso, responseModel = null) {
-    const runs = promptModelRequests(reading?.requestEffort, names);
-    if (!runs.length) {
+    const receipt = reading?.requestEffort, runs = promptModelRequests(receipt, names);
+    if (receipt?.first === null) {
+        const known = [...new Set(runs.map(run => run.text))];
+        return [`- The first model request's model and effort are unknown${receipt.partial ? " (partial record)" : ""}.`,
+            ...(known.length ? [`- Recorded model calls, without assuming which came first: ${known.join("; ")}`] : [])].join("\n");
+    }
+    const first = receipt?.first ? promptModelRequests({ requests: [receipt.first] }, names)[0] : runs[0];
+    if (!first) {
         const gap = reading?.requestEffort === null ? "not recorded" : "not kept (WIRE has no record of its model requests)";
         return responseModel ? `- Recorded response model: ${responseModel}; effort ${gap}` : `- That prompt's model and effort: ${gap}`;
     }
     const changes = runs.filter((run, index) => index && run.text !== runs[index - 1].text);
-    return [`- That prompt used ${runs[0].text}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${local(run.at) ?? "At a time not recorded"}: ${run.text}`)] : [])].join("\n");
+    const time = run => Object.hasOwn(receipt, "first") ? "" : `${local(run.at) ?? "At a time not recorded"}: `;
+    return [`- That prompt used ${first.text}${receipt.partial ? " (partial record)" : ""}`, ...(changes.length ? ["- It changed later in that prompt:", ...changes.map(run => `  - ${time(run)}${run.text}`)] : [])].join("\n");
 }
+function modelUsageOf(usage, names) {
+    if (!usage) return null;
+    const counts = ({ total, tokens }) => ({ input: total - tokens.output, output: tokens.output,
+        freshInput: tokens.freshInput, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite });
+    const { input, ...rest } = counts(usage);
+    return { grossInput: input, ...rest, steps: usage.steps.map((step, i) => ({
+        model: names?.[step.model] || step.model, at: step.at, ...counts(step),
+        ...(step.subagent && { subagent: true }), ...(usage.answer?.step === i && { finalAnswer: true }),
+    })) };
+}
+// Use only the drawer's verified figures. A change in input is neither the size of the result text nor a charge per tool call.
+export function tokenLinesOf(scenario) {
+    const { usage, usageSources, usageGap, usageProgress, usageUnfinished } = scenario;
+    if (!usage) {
+        const reason = ["writing", "seen"].includes(usageProgress?.state) ? "WIRE hasn't verified the end of this response."
+            : usageGap === "partial-receipts" ? "Some model calls have no token counts."
+            : usageGap === "shared-model-charge" ? "Different prompts claim the same model charge."
+            : ["conflicting-link", "conflicting-receipt", "receipt-source-conflict"].includes(usageGap) ? "The records disagree about this request."
+            : null;
+        return ["WIRE has no verified token count for this prompt.", reason].filter(Boolean).join("\n");
+    }
+    const p = usage.prompt, output = usage.tokens.output, final = usage.answer?.output;
+    const n = value => value.toLocaleString("en-US");
+    const tokens = value => `${n(value)} token${value === 1 ? "" : "s"}`;
+    const lines = [`Input added: ${p?.input == null ? "unavailable" : tokens(p.input)}; Copilot output: ${tokens(output)}.`];
+    if (p?.input == null) {
+        lines.push(!p && usage.steps?.length && usage.steps.every(step => step.subagent) ? "Only sub-agent model calls were recorded. WIRE can't measure the input added to the main chat."
+            : !p ? "WIRE has no separate count for the input this prompt added."
+            : p.reason === "call-before-unmetered" ? "The preceding model request had no token count. WIRE can't separate this prompt's input from earlier context."
+            : "WIRE has no count for the preceding model request, so it can't separate this prompt's input from earlier context.");
+        if (p?.work) lines.push(`Later model calls added ${tokens(p.work)}; that isn't the full input for this prompt.`);
+    } else if (!usageSources) {
+        lines.push("This WIRE version doesn't provide the split between the message, tool results and other context.");
+    } else {
+        if (p.basis !== "condensed") lines.push(`- ${p.basis === "chat-start" ? "Copilot setup, prompt and attached context" : "Prompt and attached context"}: ${tokens(usageSources.message)}.`);
+        if (usageSources.tools.length > 1) lines.push(`Linked tool results together: ${tokens(usageSources.tools.reduce((sum, group) => sum + group.tokens, 0))}.`);
+        for (const group of usageSources.tools) lines.push(`- ${group.tool} results: ${tokens(group.tokens)}.`);
+        if (usageSources.other) lines.push(`- Other tools and context: ${tokens(usageSources.other)}.`);
+        if (!usageSources.tools.length) lines.push("WIRE couldn't link any of this growth to a Work IQ result, so results aren't shown separately. That doesn't mean the tools returned nothing.");
+    }
+    // What the input was measured from, in the reader's words ("How WIRE counted input").
+    if (p?.input != null) lines.push({
+        "chat-start": "This prompt started the chat, so its input includes Copilot's setup.",
+        condensed: "The first request was smaller than the one before this prompt. WIRE counted growth after that first request.",
+        cache: "WIRE counted what Copilot didn't already have cached.",
+    }[p.basis] ?? "WIRE measured growth since the last model request before this prompt.");
+    // Each smaller request in the reader's words: one Copilot's recorded history trim explains is named as that trim; the others
+    // leave a separate request open.
+    if (p?.condensed?.length) {
+        const list = items => new Intl.ListFormat("en", { type: "conjunction" }).format([...items.slice(0, 3).map(c => `${n(c.from)} to ${n(c.to)}`),
+            ...(items.length > 3 ? [`${n(items.length - 3)} more`] : [])]);
+        const trimmed = p.condensed.filter(c => c.trim), open = p.condensed.filter(c => !c.trim);
+        if (trimmed.length) {
+            const one = trimmed.length === 1;
+            lines.push(`${one ? "One request was" : `${n(trimmed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${list(trimmed)} tokens) because Copilot ${
+                one ? `${trimmed[0].trim.kind === "truncation" ? "truncated" : "summarized"} the chat history between them` : "trimmed the chat history before each"}. ${one ? "It adds" : "They add"} nothing.`);
+        }
+        if (open.length) {
+            const one = open.length === 1;
+            lines.push(`${one ? `${trimmed.length ? "Another" : "One"} request was` : `${n(open.length)} ${trimmed.length ? "other " : ""}requests were`} smaller than the one before ${one ? "it" : "each"} (${
+                list(open)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
+                one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+        }
+    }
+    if (p?.reread != null) lines.push(`Re-read from cache: ${tokens(p.reread)}, not added input.`);
+    else if (p) lines.push("Re-read context: no separate count available.");
+    if (p?.input != null && p.resent) lines.push(`Re-sent context: ${tokens(p.resent)}, not added input.`);
+    if (p?.own) lines.push(`Earlier Copilot replies read again (${tokens(p.own)}) count only once, in output.`);
+    if (usage.steps?.some(step => step.subagent)) lines.push("Output includes sub-agent writing; a sub-agent's own input isn't added to the main chat.");
+    if (final != null) lines.push(`Final answer: ${tokens(final)}; working steps: ${tokens(output - final)}.`);
+    else lines.push(usageUnfinished ? "This exchange stopped before a final answer." : "WIRE can't separate final-answer tokens from working steps.");
+    return lines.join("\n");
+}
+
 // The chat's setup as WIRE's drawer reads it: its effort and Copilot version, each "not recorded" (null) or "not kept" (no setup).
 const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null, reasoningEffort: setup.reasoningEffort ?? null,
     effort: effortWords(setup.reasoningEffort) ?? "Effort not recorded", version: setup.copilotVersion ?? "Not recorded" }
@@ -453,7 +958,9 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
     const derived = run.ending?.basis === "derived" ? " (WIRE's reading of the order of events Copilot recorded, not a recorded cause)" : "";
     const timed = [...calls].filter(call => call.startedAt).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
     const after = at => timed.filter(call => Date.parse(call.startedAt) > Date.parse(at));
+    const completedTrim = trim => trim.scope === "main" && (trim.kind === "truncation" || trim.kind === "compaction" && trim.success === true);
     const trims = (run.trims ?? []).map(trim => {
+        if (!completedTrim(trim)) return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}`;
         const later = after(trim.at), shown = later.slice(0, 5).map(call => `${call.tool} at ${call.started ?? local(call.startedAt)}`);
         return `  - ${trim.text}, at ${local(trim.at) ?? "a time not recorded"}; ${later.length ? `Work IQ calls after it: ${shown.join(", ")}${later.length > 5 ? `, and ${later.length - 5} more` : ""}` : "no Work IQ call after it"}`;
     });
@@ -463,7 +970,7 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
     const none = run.complete === false ? "none seen; part of this run wasn't read" : "none recorded";
     const listed = (label, items, line) => items.length ? [`- ${label}:`, ...items.map(item => `  - ${line(item)}, at ${local(item.at) ?? "a time not recorded"}`)] : [`- ${label}: ${none}`];
     const errorIds = error => [error.serviceRequestId && `Copilot service request ID ${error.serviceRequestId}`, error.providerCallId && `provider call ID ${error.providerCallId}`].filter(Boolean).join(", ");
-    const problems = [...listed("Copilot chat errors", run.errors ?? [], error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
+    const problems = [...listed("Copilot chat errors", requestErrors(run), error => `${error.text}${error.scope === "sub-agent" ? " (in a sub-agent)" : ""}${errorIds(error) ? ` (${errorIds(error)})` : ""}`),
         ...listed("Copilot warnings", run.warnings ?? [], warning => warning.text), ...listed("Sub-agents that didn't finish", run.subAgents ?? [], agent => agent.text)];
     // The skills Copilot recorded loading: for this request, then earlier in the chat. A load is never tied to one call.
     const skills = reading?.skills;
@@ -472,7 +979,7 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
         : `- Skills Copilot loaded for this request: ${skills.plain?.loaded ?? "not recorded"}`, ...loads,
         ...(skills.kept ? [`- Skills loaded earlier in this chat: ${skills.plain?.earlier ?? "not recorded"}`] : [])];
     return [`- How it ended: ${plain.ending ?? run.ending?.text ?? "not recorded"}${derived}`, `- Who ended it: ${plain.endedBy ?? run.endedBy?.text ?? "not recorded"}`,
-        trims.length ? "- Chat history trimmed:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
+        trims.length ? run.trims.every(completedTrim) ? "- Chat history trimmed:" : "- History changes and summary attempts:" : `- Chat history trimmed: ${plain.trims ?? "not recorded"}`, ...trims,
         switches.length ? "- Model switches:" : `- Model switches: ${plain.modelSwitches ?? "not recorded"}`, ...switches, ...problems, ...skillLines].join("\n");
 }
 
@@ -480,17 +987,31 @@ export function runLinesOf(reading, calls = [], local = iso => iso) {
 // its count, and what it's out of. Order only, never a cause; "can't tell" is never a loop, and unavailable is never "no next page".
 export function fetchLinesOf(summary) {
     if (!summary?.calls) return null;
-    const of = (share, unit) => share?.text ? `${share.text} of ${share.of.toLocaleString("en-US")} ${unit}` : null;
+    // The standard share phrase, "0% (0 of 3 calls)": a count outside its parentheses reads as a different figure and gets reworded.
+    const of = (share, unit) => share?.text ? share.text.replace(/\)$/, ` of ${share.of.toLocaleString("en-US")} ${unit})`) : null;
     const { nextPage: page = {}, repeats = {}, afterLargeResult: large = {}, afterHistoryTrim: trim = {} } = summary;
+    const coverage = [[page.present, "pointed to another page"], [page.absent, "had no next page link"],
+        [page.unavailable, "had unreadable page information"], [page.noResult, "had no result to check"]];
+    const kept = page.kept?.count;
+    const share = count => `${Math.round(count / kept * 1000) / 10}% (${count} of ${kept})`;
+    const parts = coverage.filter(([value]) => value?.count).map(([value, meaning]) => `${share(value.count)} ${meaning}`);
+    const other = kept - coverage.reduce((sum, [value]) => sum + (value?.count ?? 0), 0);
+    if (other > 0) parts.push(`${share(other)} were not classified`);
+    if (page.savedToFile?.count) parts.push(`${share(page.savedToFile.count)} were saved to files (included in unreadable)`);
+    if (page.notKept?.count) parts.push(`page information wasn't kept for ${of(page.notKept, "Work IQ tool calls")}`);
     return [
-        repeats.calls?.count === 0 && "- WIRE found no linked repeats. It can't tell whether an unlinked fetch was the next page or fetched the same data again.",
-        page.kept?.of && `- Next-page marker: present in ${page.present?.text ?? "0% (0)"}, absent in ${page.absent?.text ?? "0% (0)"}, not readable in ${page.unavailable?.text ?? "0% (0)"} (saved to a file: ${page.savedToFile?.text ?? "0% (0)"})${page.notKept?.count ? `; not kept for ${of(page.notKept, "Work IQ tool calls")}` : ""}`,
-        repeats.calls && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
+        repeats.calls?.count === 0 && `- WIRE can't tell whether a fetch was the next page or fetched the same data again. It linked ${of(repeats.calls, "calls")} to an earlier fetch in the same request.`,
+        parts.length && `- Page information: ${parts.join("; ")}.`,
+        repeats.calls?.count && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
             + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
-        large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`,
+        large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`
+            + (large.unclear ? `; ${large.unclear} may have been next pages` : ""),
         trim.calls?.of && `- After Copilot trimmed the chat history: ${of(trim.calls, "repeats excluding known next pages")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
             // A trim record WIRE read only in part can hide a trim, so none recorded there doesn't rule one out.
-            + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : ""),
+            + (trim.trimsPartial?.count ? `; the trim record was only partly read for ${of(trim.trimsPartial, "such repeats")}, so a trim before those can't be ruled out` : "")
+            // A trim WIRE can't place between the linked calls is said apart, never counted as between them or as none.
+            + (trim.timingUnknown?.count ? `; for ${of(trim.timingUnknown, "such repeats")} Copilot trimmed after the earlier call started, but that call's completion time wasn't recorded, so WIRE can't tell whether the trim came between them` : "")
+            + (trim.duringEarlierCall?.count ? `; for ${of(trim.duringEarlierCall, "such repeats")} Copilot trimmed while the earlier call was still running, which isn't counted as between them` : ""),
         summary.meaning && `- ${summary.meaning}`,
     ].filter(Boolean).join("\n");
 }
@@ -504,13 +1025,15 @@ export function runFactLinesOf(summary) {
     // Trims and switches are counted only over the requests WIRE read whole: one it didn't read whole could hold either, so those are
     // said as unknown, never counted as none.
     const whole = summary.readWhole, notWhole = whole && Number.isFinite(whole.of) && Number.isFinite(whole.count) ? whole.of - whole.count : 0;
+    const unresolved = whole?.count - summary.trimmed?.of;
     const wholeOf = n => whole ? `the ${n.toLocaleString("en-US")} request${n === 1 ? "" : "s"} WIRE read whole` : `${n.toLocaleString("en-US")} requests`;
     const unread = what => notWhole > 0 ? `; ${notWhole.toLocaleString("en-US")} more ${notWhole === 1 ? "wasn't" : "weren't"} read whole, so whether ${notWhole === 1 ? "it was" : "they were"} ${what} isn't known` : "";
     return [
         `- Requests with how they ran kept: ${summary.kept?.text ?? "0% (0)"} of ${summary.interactions.toLocaleString("en-US")}${summary.notKept?.count ? `; not kept for ${summary.notKept.text}` : ""}`,
         kept && `- How they ended, of those ${kept}: ${list(summary.endings)}`,
         kept && `- Who ended them, as Copilot recorded it: ${(summary.endedBy ?? []).map(item => `${item.label} ${item.text}`).join(", ")}`,
-        summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${wholeOf(summary.trimmed.of)}${unread("trimmed")}`,
+        unresolved > 0 ? `- History trimmed: ${summary.trimmed.of ? `${summary.trimmed.text} of ${summary.trimmed.of} requests with a known outcome` : "unknown"}; ${unresolved} read whole with an unresolved summary outcome${unread("trimmed")}`
+            : summary.trimmed?.of && `- Copilot trimmed the chat history in ${summary.trimmed.text} of ${wholeOf(summary.trimmed.of)}${unread("trimmed")}`,
         summary.modelSwitched?.of && `- The model was switched mid-chat in ${summary.modelSwitched.text} of ${wholeOf(summary.modelSwitched.of)}${unread("switched")}`,
         // Calls with no agent kept are counted apart: none of them is shown to be the main agent's or a sub-agent's.
         summary.agents?.byAgent?.length && `- Agents behind the Work IQ calls, of the ${summary.agents.kept?.count ?? 0} with an agent kept: ${summary.agents.byAgent.map(item => `${item.label} ${item.text}`).join(", ")}`
@@ -526,10 +1049,11 @@ const MODEL_REQUEST = {
     "fingerprint-only": "model request ID not kept (WIRE keeps only a fingerprint of it)",
     "not-confirmed": "no confirmed model request ID (the ID on its usage record isn't on a recorded model response, so it may be another kind of ID)",
     "not-linked": "no model request linked to this call",
-    conflicting: "no model request ID (Copilot's records name more than one model request for this call)",
+    conflicting: "no confirmed model request ID (Copilot's records disagree about the link to this call)",
     unavailable: "model request ID not available from this WIRE",
     unread: "model request ID not read (WIRE couldn't read it just now, so ask again in a moment)",
 };
+const requestErrors = run => (run.errors ?? []).filter(error => error.linkedToPrompt !== false);
 export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso) {
     const sessionId = ids?.sessionId ?? fallbackSession ?? null;
     const byCall = new Map((ids?.calls ?? []).map(entry => [entry.toolCallId, entry.modelRequest]));
@@ -537,10 +1061,13 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
     // Copilot's chat errors in this request, each with the two IDs Copilot recorded on that error: its service request ID and the
     // provider's call ID. They belong to the error, never to a Work IQ call.
     const errors = run?.kept === false || !run ? [`- Copilot chat errors: not kept (WIRE read this request before it kept them)`]
-        : !(run.errors ?? []).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
-        : run.errors.map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
+        : !requestErrors(run).length ? [`- Copilot chat errors: ${run.complete === false ? "none seen; part of this request wasn't read" : "none recorded in this request"}`]
+        : requestErrors(run).map(error => `- Copilot chat error at ${local(error.at) ?? "a time not recorded"}${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).length ? ` (${[error.errorType, error.statusCode && `HTTP ${error.statusCode}`].filter(Boolean).join(", ")})` : ""}`
             + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
-    return [`- Copilot session ID: ${sessionId ? `${sessionId} (this chat's own ID in Copilot)` : "not recorded"}`,
+    const unlinked = ids && !ids.unread && timed.length && timed.every(call => !call.failure?.requestId
+        && (!byCall.has(call.toolCallId) || byCall.get(call.toolCallId)?.status === "not-linked"));
+    const role = unlinked ? "the chat containing the recorded request, not a request ID" : "the chat containing the recorded request";
+    return [`- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`,
         ...timed.map(call => {
             const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
             const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
@@ -573,16 +1100,16 @@ export function workIqAt(log, at) {
 // settings have no field for it and its chat records carry none. The reading says so rather than leaving the plugin version to stand in.
 const onOff = value => value === false ? "off" : "on";
 const NO_SDK = "Work IQ's SDK version isn't reported: Copilot's plugin and MCP settings have no field for it and its chat records include none, so WIRE has none to show; the plugin version isn't the SDK version.";
-export function workIqReading(span, versionOnly = false) {
+export function workIqReading(span, versionOnly = false, historical = false) {
     const plugins = span?.plugins ?? [];
     if (!plugins.length) return "no Work IQ plugin installed in its Copilot home; that doesn't mean Work IQ wasn't used, since a GitHub-managed Work IQ connection isn't defined in local configuration and its version and address aren't available";
     return plugins.map(plugin => {
         if (versionOnly) return `plugin ${plugin.version ?? "version not recorded"}`;
         // Each server's on/off is Copilot's MCP setting for that server, apart from the plugin's own on/off; neither says it was reached.
-        const servers = (plugin.servers ?? []).map(server => `MCP server ${server.name} ${server.address ? `at ${server.address}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
-            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address in its settings"}${server.transport ? ` over ${server.transport}` : ""}, ${server.enabled === false ? "turned off" : "on"} in Copilot's MCP settings`);
+        const servers = (plugin.servers ?? []).map(server => `MCP server ${server.name} ${server.address ? `at ${server.address}${historical && server.partsRemoved ? " (private parts not kept)" : ""}` : server.transport === "stdio" || server.transport === "local" ? "run as a local command, so it has no address"
+            : server.partsRemoved ? "with an address WIRE didn't keep, because it could carry a key" : "with no address in its settings"}${server.transport ? ` over ${server.transport}` : ""}, ${historical && server.enabled == null ? "setting not recorded" : server.enabled === false ? "turned off" : "on"} in Copilot's MCP settings`);
         const missing = plugin.mcpConfig === "unreadable" ? ", whose MCP settings WIRE couldn't read" : plugin.mcpConfig !== "read" ? ", with no MCP settings found" : ", naming no MCP server";
-        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (plugin ${onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : missing}`;
+        return `Work IQ plugin ${plugin.name ?? plugin.id}${plugin.marketplace ? `@${plugin.marketplace}` : ""} ${plugin.version ? `version ${plugin.version}` : "with no version recorded"} (plugin ${historical && plugin.enabled == null ? "setting not recorded" : onOff(plugin.enabled)})${servers.length ? `, ${servers.join("; ")}` : missing}`;
     }).join("; ");
 }
 // The source's current reading for collection status, one ready line.
@@ -593,19 +1120,50 @@ export function workIqStatusLine(label, workIq, at, versionOnly = false) {
     const { observedAt, confirmedAt } = workIq.current;
     return `- ${label}: ${workIqReading(workIq.current, versionOnly)}. Seen at WIRE's checks ${observedAt === confirmedAt ? `on ${at(observedAt)}` : `from ${at(observedAt)} to ${at(confirmedAt)}`}.${problem}`;
 }
-// What WIRE recorded for one request's source at the request's own time, one ready line; never a reading from before or after it as its own.
-export function workIqRequestLine(label, workIq, iso, at) {
-    const when = at(iso) ?? "this request's time";
+// One call's own start time, never the time of the prompt or of collection.
+export function workIqRequestLine(label, workIq, iso, at, callDate) {
+    const when = callDate ?? at(iso);
+    if (!when) return `${label}: WIRE has no call start time to match to a settings check.`;
     if (!workIq) return `${label}: WIRE has no record of its Work IQ plugin for this source.`;
     const found = workIqAt(workIq, iso);
     switch (found.state) {
-        case "recorded": return `${label}, at this request's time (${when}): ${workIqReading(found.span)}.`;
-        case "between-checks": return `${label}: WIRE wasn't checking at this request's time (${when}); the check before, on ${at(found.before.confirmedAt)}, recorded ${workIqReading(found.before)}, and the check after, on ${at(found.after.observedAt)}, recorded ${workIqReading(found.after)}.`;
-        case "after-last-check": return `${label}: WIRE's last check before this request (${when}) was on ${at(found.before.confirmedAt)} and recorded ${workIqReading(found.before)}; no check has recorded it since.`;
-        case "before-recording": return `${label}: WIRE started recording its Work IQ plugin on ${at(found.recordedSince)}, after this request (${when}), so it has none for it.`;
-        case "no-longer-kept": return `${label}: WIRE no longer keeps its Work IQ plugin readings from this request's time (${when}); the oldest it keeps is from ${at(found.keptSince)}.`;
-        default: return `${label}: WIRE hasn't recorded its Work IQ plugin yet, so it has none for this request.`;
+        case "recorded": return `${label}, at this call's start (${when}): ${workIqReading(found.span, false, true)}.`;
+        case "between-checks": return `${label}: no check covered this call (${when}); the check before, on ${at(found.before.confirmedAt)}, recorded ${workIqReading(found.before, false, true)}, and the check after, on ${at(found.after.observedAt)}, recorded ${workIqReading(found.after, false, true)}.`;
+        case "after-last-check": return `${label}: no check covered this call (${when}); WIRE's last check was on ${at(found.before.confirmedAt)}.`;
+        case "before-recording": return `The Work IQ plugin version is unknown for this call (${when}); WIRE began checking plugin settings for ${label} on ${at(found.recordedSince)}.`;
+        case "no-longer-kept": return `${label}: WIRE no longer keeps its Work IQ plugin readings from this call (${when}); the oldest it keeps is from ${at(found.keptSince)}.`;
+        default: return `${label}: WIRE hasn't recorded its Work IQ plugin yet, so it has none for this call.`;
     }
+}
+
+function workIqForCalls(source, calls, log, at, callDate) {
+    if (calls.length === 1) {
+        const iso = calls[0].startedAt;
+        return { state: workIqAt(log, iso).state, finding: workIqRequestLine(source, log, iso, at, callDate) };
+    }
+    const groups = new Map();
+    for (const call of calls) {
+        const when = at(call.startedAt);
+        const found = when ? workIqAt(log, call.startedAt) : { state: "unknown-time" };
+        const reading = found.state === "recorded" ? workIqReading(found.span, false, true)
+            : found.state === "between-checks" ? `no check covered the time between ${at(found.before.confirmedAt)} and ${at(found.after.observedAt)}`
+            : found.state === "before-recording" ? `checks started later, on ${at(found.recordedSince)}`
+            : found.state === "after-last-check" ? `the last check was earlier, on ${at(found.before.confirmedAt)}`
+            : found.state === "no-longer-kept" ? `settings no longer kept before ${at(found.keptSince)}`
+            : found.state === "unknown-time" ? "start time not recorded" : "no settings recorded for this source";
+        const group = groups.get(reading) ?? { state: found.state, names: [] };
+        group.names.push(when ? `${call.tool} at ${when}` : call.tool);
+        groups.set(reading, group);
+    }
+    const [first] = groups.values();
+    if (groups.size === 1 && first.state === "recorded") {
+        return { state: "recorded", finding: `${source}: the same settings were recorded at every call's start: ${groups.keys().next().value}.` };
+    }
+    const complete = [...groups.values()].every(group => group.state === "recorded");
+    const covered = [...groups.values()].some(group => group.state === "recorded");
+    const finding = `${source}: ${complete ? "Work IQ settings differed between calls" : `the Work IQ plugin version and address are unknown for ${covered ? "some" : "all"} calls`}.`;
+    const lines = [...groups].map(([reading, group]) => `- ${group.names.join(", ")}: ${reading}.`);
+    return { state: groups.size === 1 ? first.state : "mixed", finding, line: [finding, ...lines, "These settings don't identify which server handled the calls."].join("\n") };
 }
 
 const CARD_REF = /^card-[a-f0-9]{32}$/;
@@ -642,7 +1200,7 @@ function visibleSummary(rows, { tool = row => row.tool, service = row => row.ser
 // which tools hidden activity used can't be told apart; the request's own counts stay.
 function visibleFacts(facts, hiding) {
     if (!facts || !hiding) return facts ?? null;
-    const failures = (facts.failures ?? []).map(entry => ({ ...entry, recurrence: null, laterInChat: null, arguments: null, durations: null }));
+    const failures = (facts.failures ?? []).map(({ laterOperationUnknown, ...entry }) => ({ ...entry, recurrence: null, laterInChat: null, arguments: null, durations: null }));
     const shown = facts.shown && { ...facts.shown, failures: (facts.shown.failures ?? []).map(item => ({ toolCallIds: item.toolCallIds, sentences: [] })) };
     return { ...facts, failures, ...(shown && { shown }),
         historyWithheld: "Some activity is hidden in WIRE, so WIRE's history counts for these tools are withheld. Use only this request's own counts." };
@@ -677,7 +1235,9 @@ function tokensOf(population, members, origin, context) {
 }
 function promptSizesOf(members, calls, origin, context, period) {
     const sized = members.filter(scenario => scenario.promptSize?.state === "measured" && Number.isFinite(scenario.promptSize.characters));
-    if (!sized.length) return null;
+    const automatic = members.filter(scenario => scenario.promptSize?.state === "automatic").length;
+    const coverage = { measured: sized.length, of: members.length, automatic, unmeasured: members.length - sized.length - automatic, unit: "characters" };
+    if (!sized.length) return members.length ? coverage : null;
     const failed = new Set([...calls.filter(row => row.outcome === "failure").map(row => row.scenarioId),
         ...members.filter(scenario => scenario.toolCalls?.some(call => call.toolSucceeded === false)).map(scenario => scenario.scenarioId)]);
     const median = list => { const values = list.map(scenario => scenario.promptSize.characters).sort((a, b) => a - b), mid = values.length / 2;
@@ -686,7 +1246,7 @@ function promptSizesOf(members, calls, origin, context, period) {
     const side = list => ({ interactions: list.length, medianCharacters: median(list) });
     const authorOf = scenario => ({ user: "you", agent: "agents" })[own(scenario)[0]?.promptAuthor] ?? "author not recorded";
     return {
-        measured: sized.length, of: members.length, unit: "characters",
+        ...coverage,
         // Each author's median over the whole period, the same way as the halves (two middle values averaged), so the figures agree.
         byAuthor: Object.fromEntries(["you", "agents"].map(author => [author, side(sized.filter(scenario => authorOf(scenario) === author))]).filter(([, value]) => value.interactions)),
         largest: [...sized].sort((a, b) => b.promptSize.characters - a.promptSize.characters).slice(0, 5).map(scenario => ({
@@ -709,7 +1269,7 @@ function promptSizesOf(members, calls, origin, context, period) {
             return { halves: [half(period.from, shiftDay(cut, -1)), half(cut, period.to)] };
         })()),
         scope: "Size counts the original prompt's characters, including spaces and Markdown; attachments and text the host adds aren't included. bySize compares how often prompts above and at or below the median size had a failed call: "
-            + "it shows whether failures were more common among bigger prompts in this period, not that size caused them, and few interactions make it a weak signal.",
+            + "it shows whether failures were more common among bigger prompts in this period, not that size caused them.",
     };
 }
 // WIRE's own note on the chats behind the selected rows (only gaps that can change them), as one line with its link.
@@ -746,6 +1306,7 @@ function groupSummary(group) {
         label: group.label, ...totals(group),
         sharePercent: group.sharePercent == null ? null : Math.round(group.sharePercent * 10) / 10,
         medianMs: group.duration?.p50Ms ?? null, p95Ms: group.duration?.p95Ms ?? null,
+        ...(Number.isSafeInteger(group.duration?.sampleCount) && { timedCalls: group.duration.sampleCount }),
         ...(Number.isFinite(group.duration?.p50Ms) && { typical: readableDuration(group.duration.p50Ms), slowest5Percent: readableDuration(group.duration.p95Ms) }),
     };
 }
@@ -808,16 +1369,32 @@ export function searchGap(unreadable) {
     return rest ? `Search couldn't read ${rest} saved ${rest === 1 ? "item" : "items"}, so there may be more matches.` : null;
 }
 
-// WIRE titles a retained message (an interaction, context or reply) by its first 120 characters (graphemes), less any spaces it
-// ends on, which can stop inside a word ("Kelly’s sha") or mid-sentence. Such a title ends instead on its last whole word, marked
-// "…", as WIRE's Search excerpts do; `keep` is where a match in the title ends, so the match itself is never cut. `end` is where
-// WIRE's own text stops.
+function searchProvenance(hit) {
+    if (!["interaction", "context", "reply"].includes(hit.type)) return null;
+    const field = hit.textMatch?.field;
+    if (field === "source") return "Source label";
+    if (field === "title" && hit.titleExtent === "label") return "Record label";
+    if (field !== "title" && field !== "content") return "Match location unverified";
+    const { author, authorBasis, activityState, completeness } = hit.coverage ?? {};
+    const limit = completeness === "partial" ? " · partial text" : "";
+    if (hit.type === "reply") return `Copilot reply${limit}`;
+    if (activityState === "automatic") return "Automatic continuation";
+    if (authorBasis === "wire-settings-action") return "Settings action";
+    if (completeness === "unavailable") return "Record label";
+    const kind = hit.type === "interaction" ? "Prompt" : "Follow-up";
+    const sender = author === "user" ? "you sent" : author === "agent" ? "from an agent" : "(sender unverified)";
+    return `${kind} ${sender}${limit}`;
+}
+
+// Older runtimes don't mark clipped titles and may end inside a word. Never cut the match itself.
 const TITLE_GRAPHEMES = 120;
 // The context WIRE's Search keeps on each side of a match (lib/search-text.mjs), before widening it to a whole word.
 const EXCERPT_CONTEXT = 96;
 const titleGraphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
 const WORD = /[\p{L}\p{N}\p{M}_'’-]/u;
-export function wholeWordTitle(title, keep = 0) {
+export function wholeWordTitle(title, keep = 0, extent) {
+    if (extent) return { text: extent === "prefix" && !title.endsWith("…") ? `${title}…` : title,
+        end: title.length, shortened: extent === "prefix" };
     const length = [...titleGraphemes.segment(title)].length;
     // A title a few characters short of the limit was cut where WIRE dropped trailing spaces, unless it ends a sentence.
     if (length < TITLE_GRAPHEMES - 2 || (length < TITLE_GRAPHEMES && /[.!?…:;)"”]$/u.test(title))) return { text: title, end: title.length, shortened: false };
@@ -866,7 +1443,7 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
-const RESULT_BUDGET = 14 * 1024, GUIDE_FIRST = 9.75 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
+const RESULT_BUDGET = 14 * 1024, GUIDE_FIRST = 9.75 * 1024, GUIDANCE_ROOM = 5.5 * 1024;
 const EVAL_RESULT_BUDGET = 7400;
 // How long one request to WIRE may take before the agent is told WIRE didn't answer in time.
 export const READ_WAIT_MS = 90000;
@@ -892,16 +1469,18 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
         // A group from one request also carries that request's share of calls that completed, its card and its link. A group from
         // several requests never carries one request's sentences or card.
-        const single = Boolean(key) && new Set(members.map(call => call.interactionId)).size === 1, oneRequest = single && groups.length <= 3;
+        const single = members.length && new Set(members.map(call => call.interactionId)).size === 1;
+        const oneRequest = single && key && groups.length <= 3;
         const history = oneRequest && !hiding ? historyOf(cards.get(key).failureFacts, members.map(call => call.toolCallId)) : null;
         const inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
-        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(single && { evidenceUrl: evidenceUrl(origin, cards.get(key)) }) };
+        const link = single && (members[0].evidenceUrl ?? evidenceUrl(origin, cards.get(key)));
+        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, failedAt, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
-        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(failedAt && { failedAt }), ...(!request && models?.length && { models }),
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
+        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
@@ -915,7 +1494,8 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
         // Calls that recorded different messages, or a message and none, are never one group, even with the same status or signal: each
         // group's message and count are its own calls'. Its HTTP status and codes are too: a group keyed by WIRE's signal never shows one
         // call's status or code for calls that recorded another. WIRE's own reason (reasonKey) is unchanged for other uses.
-        const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded", call.failure?.message ?? "", call.httpStatus ?? "", (call.failure?.codes ?? []).join(",")].join("\n");
+        const key = JSON.stringify([call.tool, call.operation, reasonKey(call), call.failure?.message, call.httpStatus,
+            call.failure?.codes, call.failure?.returnedStatuses?.toSorted((a, b) => a - b)]);
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
             message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],
@@ -932,7 +1512,7 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
         if (call.model && !group.models.includes(call.model)) group.models.push(call.model);
         // Each model's own calls in the group, so a group behind several models says which model was behind which failure.
         if (call.model) { const own = (group.byModel ??= new Map()).get(call.model) ?? { count: 0, starts: [] }; own.count++; if (call.startedAt) own.starts.push(call.startedAt); group.byModel.set(call.model, own); }
-        (group.each ??= []).push({ at: call.startedAt ?? "", started: call.started ?? null, model: call.model ?? "model not recorded", link: call.evidenceUrl ?? null });
+        (group.each ??= []).push({ at: call.startedAt ?? "", started: call.started, ended: call.ended, model: call.model ?? "model not recorded", link: call.evidenceUrl ?? null });
         (group.copilot ??= []).push(call.copilotFacts?.plain?.copilotFailure ?? null);
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
@@ -948,10 +1528,9 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
             ...(copilot[0] && copilot.every(text => text === copilot[0]) && { copilotFailure: copilot[0] }),
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
             ...(byModel?.size > 1 && { modelSplit: each.sort((p, q) => p.at.localeCompare(q.at)).slice(0, 8)
-                .map(call => `${call.started ?? "time not recorded"}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
+                .map(call => `${callTiming(call)}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
                 + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: days(day(earliest), day(group.latest)) }),
-            // When the calls themselves failed, for a few calls behind one model: never the request's time, which is when it was asked.
-            ...(!(byModel?.size > 1) && each.length <= 4 && each.some(call => call.started) && { failedAt: [...new Set(each.sort((p, q) => p.at.localeCompare(q.at)).map(call => call.started).filter(Boolean))].join(", ") }) }));
+            ...(!(byModel?.size > 1) && each.length <= 4 && { timing: callTimings(each.sort((p, q) => p.at.localeCompare(q.at))).join("; ") }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -993,12 +1572,61 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return ids;
     }
     const anyHidden = () => { const { refs, unknown } = hiddenCards(); return unknown || refs.size > 0; };
+    // A message on a visible card may also be the prompt or a later message of a hidden card.
+    function visibleMessages(data, scenario) {
+        if (!anyHidden()) return () => true;
+        const hidden = hiddenIds(data);
+        const events = new Set(), chat = chatOf(scenario);
+        for (const other of data.scenarios) {
+            if (!hidden.has(other.scenarioId)) continue;
+            const otherChat = chatOf(other);
+            if (chat && otherChat && chat !== otherChat) continue;
+            for (const message of [other.userPrompt, ...(other.followUpPrompts ?? [])]) {
+                if (message?.sourceEventId) events.add(message.sourceEventId);
+            }
+        }
+        return message => Boolean(chat && message?.sourceEventId && !events.has(message.sourceEventId));
+    }
+    // The standalone plugin can't import web/request-context.mjs. Match its select/sameMessage
+    // boundary only for a permitted, visible later message. Use the host's own sender reading.
+    function laterSender(data, scenario, message) {
+        const own = message.senderReading, id = message.sourceEventId;
+        const disputed = item => item.capture?.conflict || item.capture?.reason === "ambiguous-link" || item.requestRelation === "conflicting";
+        if (message.authorship !== undefined || message.provenance !== "recorded-user-message-origin-unverified"
+            || typeof scenario.sourceSessionId !== "string" || !scenario.sourceSessionId || !scenario.chatOrigin || !chatOrigin(scenario)
+            || typeof id !== "string" || !id
+            || message.status !== "full" || typeof message.text !== "string" || disputed(message)
+            || typeof message.sourceTimestamp !== "string" || !Number.isFinite(Date.parse(message.sourceTimestamp))
+            || scenario.followUpPrompts.some(item => item !== message && item.sourceEventId === id)) return own;
+
+        let match;
+        for (const other of data.scenarios) {
+            if (other.scenarioId === scenario.scenarioId || other.sourceSessionId !== scenario.sourceSessionId
+                || other.sourceHost !== scenario.sourceHost || other.chatOrigin !== scenario.chatOrigin
+                || (other.sourceOrigin ?? "app") !== (scenario.sourceOrigin ?? "app")) continue;
+            for (const copy of [other.userPrompt, ...(other.followUpPrompts ?? [])]) {
+                if (copy?.sourceEventId !== id) continue;
+                if (match || copy.status !== "full" || copy.text !== message.text || copy.sourceTimestamp !== message.sourceTimestamp
+                    || disputed(copy) || !copy.authorship) return own;
+                const reading = copy === other.userPrompt ? other.promptSender : copy.senderReading;
+                if (!(reading?.sender === "Human" && copy.authorship.actor === "user"
+                    || reading?.sender === "Agent" && copy.authorship.actor === "agent")) return own;
+                match = reading;
+            }
+        }
+        return match ?? own;
+    }
     // One read of a period for eval patterns. Pattern ids depend only on the period, so a save can find them again.
-    async function evalRead({ days, from, to }) {
+    async function evalRead({ days, from, to, repeatTimes = false }) {
         const context = timeContext();
         const period = periodFilters({ days: days ?? 30, from, to }, { now: now(), timeZone: context.timeZone });
         const snapshot = await read(period);
-        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot), hidden: hiddenIds(snapshot.data),
+        // A past period's failed calls can be tried again after it ends: read on through today for that alone.
+        const today = civilDay(now(), context.timeZone);
+        const later = period.to && period.to < today ? await read({ from: shiftDay(period.to, 1), to: today }) : null;
+        const topics = { repeatTimes, repeatYears: repeatTimes && period.from?.slice(0, 4) !== today.slice(0, 4) };
+        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot, null, topics), hidden: hiddenIds(snapshot.data),
+            ...(later && { after: { snapshot: later.data, calls: calls(later, null, topics), hidden: hiddenIds(later.data), through: today } }),
             timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration, years: yearLong(period.from, period.to),
             // Each named failure's request line, without its time (the evidence link carries it).
             request: (call, options) => {
@@ -1047,13 +1675,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
-    function whyFailed(data, session, hidden, filters) {
+    function whyFailed(data, session, hidden, filters, versions = false) {
         const snapshot = { data, context: session.context, origin: session.origin };
         const failed = calls(snapshot).filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
         if (!failed.length) return {};
         // A usage answer names why its failures happened: the largest groups (up to seven) in full, each with what was asked (who
         // wrote it, the model and the chat), the rest in brief with the same facts, then WIRE's list of them all.
-        const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, failed, groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) })),
+        const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) }), false, versions),
             data, session.origin, 7, { hiding: anyHidden() });
         // Smaller groups in brief while they fit (a usage answer stays short); any left are counted with WIRE's link to them all.
         let room = 1024;
@@ -1067,13 +1695,51 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // A trend split into one series per value of a dimension, counted from WIRE's own call rows in one read:
     // calls, failed calls and interactions per day or week, for the busiest values plus "Other".
+    const histories = snapshot => new Map((snapshot.scenarios ?? []).map(item => [item.scenarioId, item]));
+    function historyKey(row, records) {
+        if (row.sourceId && row.sourceId !== "github-copilot") return "Other history";
+        const record = records.get(row.scenarioId);
+        if (record && (Object.hasOwn(record, "chatOrigin") || row.sourceOrigin === undefined)) return chatOrigin(record) ?? "Unknown history";
+        return Object.hasOwn(SURFACES, row.sourceOrigin) ? row.sourceOrigin : "Unknown history";
+    }
     const SPLITS = { tool: row => row.tool, service: serviceOf, outcome: row => row.outcome,
-        operation: row => row.endpoint?.path ?? null, source: row => row.sourceOrigin ?? row.sourceId ?? null };
+        operation: row => row.endpoint?.path ?? null, source: historyKey };
     // A series named the way WIRE names it to the user; the ID stays for filters.
     function seriesName(name, splitBy, analytics) {
+        if (splitBy === "source" && Object.hasOwn(SURFACES, name)) return { label: SURFACES[name], source: name };
         const reading = splitBy === "service" ? analytics?.serviceReadings?.[name] : splitBy === "outcome" ? analytics?.outcomeReadings?.[name] : null;
         return reading?.label && name !== "Other" ? { label: reading.label, [splitBy === "service" ? "category" : "outcome"]: name,
             ...(reading.description && { description: reading.description }) } : { label: name };
+    }
+    // Classify each visible call once in the all-calls read. Equal totals from separate reads
+    // do not establish membership, and an unknown origin is not a Copilot app call.
+    function sourceCoverage({ period, timeZone, origins }) {
+        if (!period) return { responseType: "clarification", reply: "Ask for one period before checking coverage.",
+            opening: "Which dates should I use to check whether those histories cover your calls?" };
+        const at = now();
+        const filters = periodFilters(period, { now: at, timeZone });
+        return withSession(async session => {
+            if (timeZone !== session.context.timeZone || !origins.every(key => Object.hasOwn(SURFACES, key)))
+                throw new WireToolError("invalid_selection", "The previous sources or time zone changed. Compare the sources again before checking coverage.");
+            const snapshot = await snapshotOf(session, { filters });
+            const hidden = hiddenIds(snapshot), hiding = anyHidden(), analytics = snapshot.analytics;
+            const view = views.analyze(filters);
+            const base = { period: { ...filters, timeZone }, ...(filters.to === civilDay(at, timeZone) && { openDay: filters.to }),
+                wireView: view, wireUrl: `${session.origin}${view}`, ...withheld(hiding) };
+            if (!Array.isArray(analytics?.calls) || analytics.calls.length !== analytics.totals?.total)
+                return { ...base, sourceCoverage: { incomplete: true } };
+            const rows = analytics.calls.filter(row => !hidden.has(row.scenarioId));
+            const records = histories(snapshot);
+            const counts = new Map(origins.map(key => [key, 0]));
+            for (const row of rows) {
+                const key = historyKey(row, records);
+                counts.set(key, (counts.get(key) ?? 0) + 1);
+            }
+            const groups = [...counts].map(([key, calls]) => ({ label: SURFACES[key] ?? key, calls, included: origins.includes(key) }))
+                .sort((a, b) => b.calls - a.calls);
+            return { ...base, sourceCoverage: { calls: rows.length, groups },
+                ...withUnread(snapshot, session.origin, rows, { ranges: [filters], timeZone, hiding }) };
+        });
     }
     async function splitTrends({ period, filters, splitBy, bucket }) {
         if (!SPLITS[splitBy]) throw new WireToolError("invalid_split", `Split by ${Object.keys(SPLITS).join(", ")}. For prompt authors or models, use the authors or models measure.`);
@@ -1095,7 +1761,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // A point's bucket is the first day it covers inside the period, the same day its bucket is listed under: a week cut off by
             // the period's start begins on that start, not its Monday.
             const pointOf = iso => { const start = bucketOf(iso); return start < period.from ? period.from : start; };
-            const key = row => SPLITS[splitBy](row) ?? "Unknown";
+            const records = splitBy === "source" ? histories(snapshot) : null;
+            const key = row => SPLITS[splitBy](row, records) ?? "Unknown";
             const totalsByKey = rows.reduce((all, row) => all.set(key(row), (all.get(key(row)) ?? 0) + 1), new Map());
             const ranked = [...totalsByKey].sort((x, y) => y[1] - x[1]);
             // "Other" only combines two or more values; a single leftover keeps its own name.
@@ -1137,6 +1804,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // answer into a failed step, and a repeat adds the same read again. So a request waits up to READ_WAIT_MS, and one that
     // still runs out says so in words.
     async function post(origin, path, body, capability, { waitMs = readWaitMs } = {}) {
+        const call = READ_PATHS.has(path) ? `POST ${path}` : undefined;
         let response;
         try {
             response = await fetchImpl(origin + path, {
@@ -1149,22 +1817,25 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 body: JSON.stringify(body),
                 signal: AbortSignal.timeout(waitMs),
             });
+            return { ok: response.ok, status: response.status, body: await response.json(), call };
         } catch (error) {
-            if (error?.name !== "TimeoutError" && error?.name !== "AbortError") throw error;
+            // The server can refuse a request even when its explanation couldn't be read.
+            if (response && !response.ok) return { ok: false, status: response.status, body: null, call };
+            if (!call || (error?.name !== "TimeoutError" && error?.name !== "AbortError")) {
+                if (response && call) throw Object.assign(new WireToolError("wire_invalid_response", "WIRE couldn't read the response."), { call });
+                throw error;
+            }
             throw Object.assign(new WireToolError("wire_slow", `WIRE didn't answer within ${waitMs / 1000} seconds.`), {
-                recorded: "WIRE was still working on the request when the wait ran out; nothing was changed.",
+                call, recorded: "The wait ended before WIRE returned the read result.",
                 next: "Your computer or WIRE is busy. Wait a minute, then ask again.",
             });
         }
-        let payload = null;
-        try { payload = await response.json(); } catch {}
-        return { ok: response.ok, status: response.status, body: payload };
     }
     function refused(result, fallback) {
         const reason = result.body?.error || fallback;
         // WIRE turns work away while it has too many open connections; that's WIRE being busy, not a broken read.
         if (result.status === 429) return Object.assign(new WireToolError("wire_busy", "WIRE is busy right now and turned this request away."), {
-            status: 429, recorded: `${reason} (WIRE answered 429.)`,
+            call: result.call, status: 429, recorded: `${reason} (WIRE answered 429.)`,
             next: "Close WIRE tabs and panels you aren't using, wait a minute, then ask again.",
         });
         return Object.assign(new WireToolError(result.body?.code || `wire_http_${result.status}`, `${reason} (WIRE answered ${result.status}.)`),
@@ -1266,7 +1937,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 attribution: counted.attribution ?? null,
                 ...(!hiding && copilotAsked?.length === 1 && copilotAsked[0] === "version" && analytics.copilotFacts?.chats
                     && merged.outcomes?.length === 1 && merged.outcomes[0] === "failure"
-                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged) }),
+                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged, true) }),
                 ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding }),
                 ...withheld(hiding),
                 wireView: views.analyze(merged), wireUrl: `${session.origin}${views.analyze(merged)}`,
@@ -1291,19 +1962,31 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
             data: await snapshotOf(session, { filters }) }));
     }
-    function calls(snapshot) {
-        const evidence = index(snapshot.data.scenarios);
+    function calls(snapshot, scenario = null, topics = {}, promptVisible = false) {
+        const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
         const { timeZone, locale } = snapshot.context ?? {};
-        const format = new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
-        const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
-        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local, snapshot.data.modelNames));
+        const clock = { timeZone, ...((topics.repeatYears || spansYears(snapshot)) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+            ...((topics.failureOffsetAsked || topics.failureBoundaries) && { year: "numeric", fractionalSecondDigits: 3 }) };
+        const format = new Intl.DateTimeFormat(locale, clock);
+        const precise = topics.repeatTimes && new Intl.DateTimeFormat(locale, { ...clock, fractionalSecondDigits: 3 });
+        const local = value => value && !Number.isNaN(Date.parse(value))
+            ? (precise && Date.parse(value) % 1000 ? precise : format).format(new Date(value)) : null;
+        const rows = snapshot.data.analytics?.calls ?? [];
+        const names = snapshot.data.modelNames;
+        const project = row => projectCall(row, evidence, snapshot.origin, local, names, topics.repeatTimes);
+        if (!scenario) return rows.map(project);
+        const results = interactionResults(scenario, snapshot.data.requestActivity, topics, promptVisible, local);
+        return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row),
+            ...(topics.modelDetailsAsked && { responseModel: row.responseModel ? names?.[row.responseModel] || row.responseModel : null,
+                responseModelBasis: row.responseModelBasis ?? null }) }));
     }
     // The request line for one projected call, from its interaction and WIRE's own row for that call.
-    function requestFor(snapshot, call) {
+    function requestFor(snapshot, call, { excerpt = true, timed = true } = {}) {
         if (!call) return null;
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-        return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
+        const when = timed && Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp)) ? cardTime(snapshot, scenario, []).recorded : null;
+        return scenario ? requestOf(scenario, row, when, { excerpt, names: snapshot.data.modelNames }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
     // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
@@ -1312,41 +1995,78 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
         catch (error) { return error?.status === 404 && /^Not found\./.test(error.message ?? "") ? null : { unread: true }; }
     }
-    // The Work IQ plugin WIRE's collection checks recorded for a request's own source at the request's time, as one ready line. Status
-    // carries each source's latest readings; every kept reading is read only when the request is older than those.
-    async function workIqForRequest(scenario, iso, { sdkAsked = false } = {}) {
+    async function workIqForRequest(scenario, input, own) {
+        const { sdkAsked } = input;
+        const selected = selectedFailureFor(input, scenario.scenarioId, own);
+        const selectedFailureId = selected?.id;
         // The SDK sentence only for a question about the SDK: a plugin-version answer doesn't need it.
-        const withSdk = finding => sdkAsked ? `${finding} ${NO_SDK}` : finding;
-        const origin = ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app", source = SURFACES[origin];
+        const withSdk = line => sdkAsked ? { line: `${line} ${NO_SDK}`, sdk: NO_SDK } : { line };
+        const origin = chatOrigin(scenario), source = SURFACES[origin];
+        if (!origin) {
+            const finding = "WIRE can't identify this chat's history source, so it can't match a Work IQ plugin check to this request.";
+            return { source: null, state: "unknown-source", finding, ...withSdk(finding) };
+        }
+        const calls = (scenario.toolCalls ?? []).filter(call => call.tool?.startsWith("workiq-") && (!selectedFailureId || call.toolCallId === selectedFailureId));
+        if (selected && (calls.length !== 1 || (input.bookmarkedFailure && !selected.call))) {
+            const finding = `${source}: WIRE couldn't match the failed call to a unique start time, so its settings are unknown.`;
+            return { source, state: "unknown-time", finding, ...withSdk(finding) };
+        }
+        if (!calls.some(call => Number.isFinite(Date.parse(call.startedAt)))) {
+            const finding = `${source}: WIRE has no Work IQ call start time to match to a settings check.`;
+            return { source, state: "unknown-time", finding, ...withSdk(finding) };
+        }
         try {
             return await withSession(async session => {
                 const { timeZone, locale } = session.context, zone = timeZoneName(timeZone);
+                const clock = new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric",
+                    hour: "numeric", minute: "2-digit", ...(calls.length > 1 && { second: "2-digit" }) });
                 const at = value => value && !Number.isNaN(Date.parse(value))
-                    ? `${new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value))} ${zone}` : null;
+                    ? `${clock.format(new Date(value))} ${zone}` : null;
                 const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
                 let log = await logOf(false);
-                if (log && workIqAt(log, iso).state === "no-longer-kept" && (log.spanCount ?? 0) > (log.spans?.length ?? 0)) log = await logOf(true) ?? log;
-                // The finding alone is the answer's one closing sentence; for an SDK question the line adds that the SDK version isn't reported.
-                const finding = workIqRequestLine(source, log, iso, at);
-                return { source, state: log ? workIqAt(log, iso).state : "not-recorded", finding, line: withSdk(finding) };
+                if (log?.spanCount > log?.spans?.length && calls.some(call => workIqAt(log, call.startedAt).state === "no-longer-kept")) log = await logOf(true);
+                // The selected failure line already gives its precise start. Keep the date in the finding and closing.
+                const callDate = selectedFailureId ? `${calls[0].tool}, ${dayLabel(civilDay(new Date(calls[0].startedAt), timeZone), true)}` : undefined;
+                const { state, finding, line } = workIqForCalls(source, calls, log, at, callDate);
+                return { source, state, finding, ...withSdk(line ?? finding) };
             });
         } catch {
             const finding = `${source}: WIRE couldn't read its Work IQ plugin record just now; ask again in a moment.`;
-            return { source, state: "unread", finding, line: withSdk(finding) };
+            return { source, state: "unread", finding, ...withSdk(finding) };
         }
     }
     // Each failure group's request, from the group's own latest call, in list order. A request several groups come from (the same
     // interaction) is named in full by the first of them; each later one keeps it in `request` for reports and names it in its line
     // (`requestAgain`) by its own words only, so a failure list gives each request's author, model and chat once. Separate requests
     // always stay whole. A group whose calls came from several requests (same tool, operation and reason) never takes one request's
-    // line: it names each request, earliest first, with that request's own failure times, Work IQ request IDs and card.
-    function requestsOnce(snapshot, failed, groups, overview = false) {
+    // line: it names each request, earliest first, with that request's own call times, Work IQ request IDs and card.
+    function requestsOnce(snapshot, groups, overview = false, versions = false) {
+        const requestLine = call => {
+            const line = requestFor(snapshot, call);
+            if (!versions || !line) return line;
+            const scenario = snapshot.data.scenarios.find(item => item.scenarioId === call.interactionId);
+            return `${line} · Copilot at chat start: ${setupOf(scenario?.chatSetup).version}`;
+        };
         const named = new Map(), byTime = (a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""));
+        const shared = new Set(), seen = new Set();
+        for (const group of groups) for (const id of new Set(group.members.map(call => call.interactionId))) {
+            if (seen.has(id)) shared.add(id);
+            seen.add(id);
+        }
         // Assign references before paging, by interaction rather than excerpt, time or reused call ID.
         const compact = overview && groups.length > 7;
         const reference = (call, request) => {
             const id = call.interactionId;
             if (!id || !request) return request;
+            if (!compact) {
+                const earlier = named.get(id);
+                if (earlier) {
+                    const scenario = snapshot.data.scenarios.find(item => item.scenarioId === id);
+                    return `${requestOf(scenario, {}, null, { parts: true }).asked} · same request as the ${earlier} in this list`;
+                }
+                named.set(id, `${call.tool ?? "Work IQ"} call${call.started ? ` started ${call.started}` : ""}`);
+                return request;
+            }
             if (named.has(id)) return `same request ${named.get(id)}`;
             named.set(id, named.size + 1);
             return `${named.get(id)}: ${request}`;
@@ -1359,35 +2079,43 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // The per-call model split otherwise repeats the same times and
                 // card URLs already carried by each request. Keep the split for
                 // any request whose calls won't all be shown here.
-                const inlineModels = compact && group.modelSplit && requests.length <= 3 && own.length <= 8;
+                const brief = !overview && !own.some(call => shared.has(call.interactionId));
+                const inlineModels = !brief && group.modelSplit;
                 const lineOf = calls => {
-                    const times = inlineModels ? calls.map(call => `${call.started ?? "time not recorded"} (${call.model ?? "model not recorded"})`)
-                        : [...new Set(calls.map(call => call.started).filter(Boolean))];
+                    const times = inlineModels ? calls.map(call => `${callTiming(call)} (${call.model ?? "model not recorded"})`)
+                        : callTimings(calls);
                     const ids = [...new Set(calls.map(call => call.failure?.requestId).filter(Boolean))];
                     const link = calls.find(call => call.evidenceUrl)?.evidenceUrl;
-                    const last = calls.at(-1), request = requestFor(snapshot, last);
-                    return `${(compact ? reference(last, request) : request) ?? "request not recorded"}${times.length ? ` · failed at ${times.join(", ")}` : ""}`
+                    const last = calls.at(-1), request = requestLine(last);
+                    return `${reference(last, request) ?? "request not recorded"} · ${times.join("; ")}`
                         + `${ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : ""}${link ? ` [Open in WIRE](${link})` : ""}`;
                 };
-                const lines = requests.slice(0, 3).map(lineOf);
-                const { failedAt: _failedAt, ...whole } = group;
+                // A single group still has to fit a tool read. Don't point subsequent groups at an attribution we didn't send.
+                const lines = [];
+                let room = GUIDANCE_ROOM;
+                for (const calls of requests) {
+                    const id = calls[0].interactionId, previous = named.has(id);
+                    const line = lineOf(calls);
+                    room -= Buffer.byteLength(JSON.stringify(line));
+                    if (room < 0 && lines.length) {
+                        if (!previous) named.delete(id);
+                        break;
+                    }
+                    lines.push(line);
+                }
+                const { timing: _timing, ...whole } = group;
                 if (inlineModels) delete whole.modelSplit;
-                // A group in brief names only its latest request in full and counts the rest, so a busy period's parts stay few.
-                return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${requests.length > 3 ? `; and ${requests.length - 3} more on the cards in WIRE` : ""}`,
+                const remaining = requests.length - lines.length;
+                return { ...whole, request: `${requests.length} requests: ${lines.join("; ")}${remaining ? `; ${remaining} more on the cards in WIRE` : ""}`,
                     // The request holding the group's latest failing call, with its own times, IDs and link (never the last one to appear).
-                    ...(!compact && { requestBrief: `${requests.length} requests, the one with the latest failing call: ${lineOf(requests.find(calls => calls.includes(own.at(-1))))}; the other ${requests.length - 1} on the cards in WIRE` }) };
+                    ...(brief && !remaining && { requestBrief: `${requests.length} requests, the one with the latest failing call: ${lines[requests.findIndex(calls => calls.includes(own.at(-1)))]}; the other ${requests.length - 1} on the cards in WIRE` }) };
             }
             // No exact call: no request, never one found by tool, operation and time.
             const latest = own.at(-1);
-            const request = latest ? requestFor(snapshot, latest) : null;
+            const request = latest ? requestLine(latest) : null;
             if (!request) return group;
-            if (compact) return { ...group, request: reference(latest, request) };
-            // A request already named by an earlier group is pointed back to by that group's own failure (its tool and time), never as
-            // "above": another request's failure can sit between them.
-            if (!named.has(latest.interactionId)) { named.set(latest.interactionId, `${group.tool ?? "Work IQ"} failure${latest.started ? ` at ${latest.started}` : ""}`); return { ...group, request }; }
-            const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === latest.interactionId);
-            const earlier = named.get(latest.interactionId);
-            return { ...group, request, requestAgain: `${requestOf(scenario, {}, null, { parts: true }).asked} · same request as the ${earlier || "earlier failure"} in this list` };
+            const line = reference(latest, request);
+            return compact ? { ...group, request: line } : { ...group, request, ...(line !== request && { requestAgain: line }) };
         });
     }
     function scenarioOf(snapshot, interactionId, record) {
@@ -1413,9 +2141,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async findFailures(input = {}) {
             return widened(input, await this.findFailuresPeriod(input), next => this.findFailuresPeriod(next), { failures: true });
         },
-        async findFailuresPeriod({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = {}) {
+        async findFailuresPeriod(input = {}) {
+            const { days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = input;
             const context = timeContext();
-            const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
+            const instant = now();
+            const period = periodFilters({ days, from, to }, { now: instant, timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const snapshot = await read(filters);
             const hiding = anyHidden(), hidden = hiddenIds(snapshot.data);
@@ -1427,15 +2157,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(queryFields?.length && { queryFields }), ...(applicationError && { applicationError }) });
             const detailFor = count => {
                 const shown = failed.slice(0, count).map(slim);
-                const shownIds = new Set(shown.map(call => call.interactionId)), shownCalls = new Set(shown.map(call => call.toolCallId));
-                const mine = entry => entry.toolCallIds?.some(id => shownCalls.has(id));
-                const onlyShown = facts => facts && { ...facts, failures: (facts.failures ?? []).filter(mine)
+                const shownByRequest = Map.groupBy(shown, call => call.interactionId);
+                const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownByRequest.has(scenario.scenarioId)).map(scenario => {
+                    const own = shownByRequest.get(scenario.scenarioId);
+                    const mine = entry => own.some(call => entry.toolCallIds?.includes(call.toolCallId));
+                    const facts = visibleFacts(scenario.failureFacts, hiding);
+                    const onlyShown = facts && { ...facts, failures: (facts.failures ?? []).filter(mine)
                         .map(({ toolCallIds, kind, limit: meaning, codes, status, message }) => ({ toolCallIds, kind, limit: meaning, ...(codes?.length && { codes }), ...(status && { status }), ...(message && { message }) })),
-                    ...(facts.shown && { shown: { ...facts.shown, failures: (facts.shown.failures ?? []).filter(mine) } }) };
-                const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownIds.has(scenario.scenarioId)).map(scenario => {
-                    const own = all.filter(call => call.interactionId === scenario.scenarioId);
+                        ...(facts.shown && { shown: { ...facts.shown, failures: (facts.shown.failures ?? []).filter(mine) } }) };
                     return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own),
-                        request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0]), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
+                        request: requestFor(snapshot, own[0]), failureFacts: onlyShown,
                         evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
                 });
                 // How many calls the size budget left out is a detail of this result, not of the user's activity: every group still lists them.
@@ -1444,15 +2175,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Every group in full or in brief, each complete: its kind, recorded error, what was asked (the request line of its latest
             // call) and its link. The largest groups come in full; the rest in brief, as many as fit this result, and the remainder on
             // further pages (`page`), so a busy period never leaves a group bare. Pages are cut the same way on every call.
-            const groups = requestsOnce(snapshot, failed, groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }), overviewAsked && !details);
-            const size = value => JSON.stringify(value ?? []).length;
+            const groups = requestsOnce(snapshot, groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }), overviewAsked && !details);
+            const size = value => Buffer.byteLength(JSON.stringify(value ?? []));
             // A group in brief becomes one ready line: its data plus its step and labels.
             // A group's line adds its heading, share and step to its data.
-            const lineSize = group => size(group) + 190;
             // With details (a report), fewer groups in full, so per-call details fit too.
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 3 : 7, { hiding });
             // Groups in full reach the agent as a ready line and their counts, so they cost about twice their data; fewer when they'd crowd out the rest.
-            for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - GUIDE_FIRST; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            const firstOverhead = !details && groups.length <= 7 ? GUIDANCE_ROOM : GUIDE_FIRST;
+            for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - firstOverhead; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
             // Each tool's failed calls by WIRE's own failure reason (the card's kind, its words and every code its calls recorded), as the
             // screen's "Why calls failed" groups them: counted over the visible failed calls, in WIRE's words for each group.
             const rowOf = new Map((snapshot.data.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
@@ -1474,12 +2205,19 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
             const failedByTool = Object.entries(failed.reduce((all, call) => ({ ...all, [call.tool ?? "Tool not recorded"]: (all[call.tool ?? "Tool not recorded"] ?? 0) + 1 }), {}))
                 .map(([tool, count]) => ({ tool, count, ...(reasonsOf(tool).length && { reasons: reasonsOf(tool) }) })).sort((a, b) => b.count - a.count || a.tool.localeCompare(b.tool));
+            // Tools used in the same scope that never failed stay in the summary as empty rows, last, with how many calls they made.
+            const usedOnly = Object.entries(visible.reduce((all, call) => call.tool && !failedByTool.some(item => item.tool === call.tool) ? { ...all, [call.tool]: (all[call.tool] ?? 0) + 1 } : all, {}))
+                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+            if (failed.length) failedByTool.push(...usedOnly.map(([tool, calls]) => ({ tool, count: 0, calls })));
             // The answer leads with that summary as a ready line, so the first part leaves room for it.
             // (and its main-reasons line across tools)
             const whereRoom = 2 * JSON.stringify(failedByTool.map(item => item.reasons ?? [])).length + 320;
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
-            const firstRoom = RESULT_BUDGET - GUIDE_FIRST - 2 * size(grouped.groups) - (details ? 4096 : 0) - whereRoom, laterRoom = RESULT_BUDGET - 2.5 * 1024;
+            const compact = overviewAsked && !details && groups.length > 7 ? overviewSizes(grouped, failed.length) : null;
+            const lineSize = group => compact?.brief.get(group) ?? size(group) + 190;
+            const firstRoom = RESULT_BUDGET - (compact ? GUIDANCE_ROOM + compact.full : GUIDE_FIRST + 2 * size(grouped.groups)) - (details ? 4096 : 0) - whereRoom;
+            const laterRoom = RESULT_BUDGET - 2.5 * 1024;
             const pages = [[]];
             let left = firstRoom;
             for (const group of grouped.otherGroups ?? []) {
@@ -1506,6 +2244,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 .map(([label, count]) => ({ label, count })).sort((a, b) => (a.label === "Model not recorded") - (b.label === "Model not recorded") || b.count - a.count);
             const result = {
                 period: { ...period, timeZone: context.timeZone },
+                ...(period.to === civilDay(instant, context.timeZone) && { openDay: period.to }),
                 filters: { tool: tool ?? null, service: service ?? null },
                 ...(details && at === 1 && byModel.length > 1 && { byModel }),
                 // Where the failed calls came from, by tool, over every group (not only this part's), for the summary above the lines.
@@ -1535,13 +2274,27 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const hiddenWide = hiddenIds(wide.data), wideCalls = calls(wide).filter(call => !hiddenWide.has(call.interactionId));
                     const wideFailed = wideCalls.filter(call => call.outcome === "failure").sort(newestFirst);
                     // The other reading answered in full: each group's recorded error, when, what was asked and its evidence link.
-                    const wideGroups = requestsOnce(wide, wideFailed, groupFailures(wideFailed, context.timeZone));
+                    const wideGroups = requestsOnce(wide, groupFailures(wideFailed, context.timeZone));
                     const wideGrouped = kindsOf(wideGroups, wide.data, snapshot.origin, 4, { hiding });
                     const wideFilters = { ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }), outcomes: ["failure"] };
                     result.lastSevenDays = { from: week.from, to: week.to, calls: wideCalls.length, failed: wideFailed.length,
                         ...(wideCalls.length && { failedPhrase: `${Math.round(wideFailed.length / wideCalls.length * 1000) / 10}% (${wideFailed.length} of ${wideCalls.length} Work IQ tool calls) failed` }),
                         ...(wideFailed.length && { groups: wideGrouped.groups, ...(wideGrouped.otherGroups?.length && { otherGroups: wideGrouped.otherGroups }),
                         wireUrl: `${snapshot.origin}${views.analyze(wideFilters)}` }) };
+                }
+            }
+            const incident = singleFailureGroup(input, result);
+            if (incident && failed.length === 1) {
+                const [call] = failed;
+                if (call.failureBasis) incident.failureBasis = call.failureBasis;
+                const card = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
+                if (card && call.toolCallId) {
+                    const match = selectedFailureFor({ selectedFailureId: call.toolCallId }, call.interactionId, calls(snapshot, card));
+                    const entries = returnedEntries(match?.call, true);
+                    if (entries) {
+                        incident.entries = entries.text;
+                        if (call.failure?.mcpError) incident.mcpError = call.failure.mcpError;
+                    }
                 }
             }
             return result;
@@ -1569,14 +2322,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction({ interactionId, record, latest = false, previousOf, inChat = false, workIqAsked = false, sdkAsked = false, experimentAsked = false, effortAsked = false }) {
+        async getInteraction(input) {
+            const { interactionId, record, latest, previousOf, inChat, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
             const snapshot = await read();
-            const all = calls(snapshot);
+            const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
             const newest = () => {
-                const hidden = hiddenIds(snapshot.data), withCalls = new Set(all.map(call => call.interactionId));
+                const hidden = hiddenIds(snapshot.data), withCalls = new Set(all.map(call => call.scenarioId));
                 const found = (snapshot.data.scenarios ?? []).filter(item => withCalls.has(item.scenarioId) && !hidden.has(item.scenarioId))
-                    .map(item => ({ item, at: cardTime(snapshot, item, all.filter(call => call.interactionId === item.scenarioId)).recordedAt ?? "" }))
+                    .map(item => ({ item, at: cardTime(snapshot, item, all.filter(call => call.scenarioId === item.scenarioId)).recordedAt ?? "" }))
                     .sort((a, b) => b.at.localeCompare(a.at))[0]?.item;
                 if (!found) throw new WireToolError("interaction_not_found", "WIRE has no visible recorded interaction with Work IQ tool calls.");
                 return found;
@@ -1588,12 +2342,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const before = () => {
                 const anchor = scenarioOf(snapshot, previousOf);
                 refuseHidden(snapshot.data, anchor.scenarioId);
-                const chatOf = item => { const origin = ["cli-windows", "cli-wsl"].includes(item.sourceOrigin) ? item.sourceOrigin : "app";
-                    const raw = typeof item.sourceSessionId === "string" && item.sourceSessionId ? /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(item.sourceSessionId)?.[1] ?? item.sourceSessionId : null;
-                    return raw ? `${origin}\n${raw}` : null; };
                 const chat = chatOf(anchor);
                 if (inChat && !chat) throw new WireToolError("chat_not_recorded", "WIRE didn't record which chat that request was in, so it can't find the one before it in the same chat.");
-                const byInteraction = Map.groupBy(all, call => call.interactionId), hidden = hiddenIds(snapshot.data);
+                const byInteraction = Map.groupBy(all, call => call.scenarioId), hidden = hiddenIds(snapshot.data);
                 const key = item => [cardTime(snapshot, item, byInteraction.get(item.scenarioId) ?? []).recordedAt ?? "", item.scenarioId];
                 const earlier = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
                 const limit = key(anchor);
@@ -1610,32 +2361,50 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const prior = previousOf ? before() : null;
             const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const id = scenario.scenarioId, own = all.filter(call => call.interactionId === id);
+            const promptVisible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt);
+            const id = scenario.scenarioId, cardCalls = calls(snapshot, scenario, input, promptVisible);
+            // Project the same failed call into timings, identifiers and any additional requested call details.
+            const selected = input.failureOffsetAsked && selectedFailureFor(input, id, cardCalls);
+            const failures = input.failureOffsetAsked ? cardCalls.filter(call => call.outcome === "failure") : [];
+            const matched = selected ? selected.call : failures.length === 1 ? failures[0] : null;
+            const own = matched ? [matched] : cardCalls;
             // How the request ran and which agent ran (and who ended) each call, from WIRE's run reading; not kept when WIRE has none.
             const reading = scenario.runFactsReading ?? null;
             const { timeZone, locale } = snapshot.context;
             const local = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat(locale, { timeZone, ...(spansYears(snapshot) && { year: "numeric" }), month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(iso)) : null;
             const ran = own.map(call => { const facts = reading?.calls?.[call.toolCallId];
+                const linked = facts?.requestEffort?.model;
                 return { ...call, agent: facts?.agent?.text ?? "Agent not kept: WIRE has no record of which agent ran this call", ...(facts?.endedBy?.text && { endedBy: facts.endedBy.text }),
+                    ...((input.modelDetailsAsked || effortAsked) && { linkedModel: linked ? snapshot.data.modelNames?.[linked] || linked : null }),
                     // The effort on the model request that made this call, as the reader's Call details show it; for a question about one call.
                     ...(facts?.requestEffort?.plain && { effortUsed: facts.requestEffort.plain }) }; });
             // Copilot's own one-line description of what each call was for (Settings > Privacy & saved data > Save what each Work IQ call
             // was for; on by default). Off only when the user turned it off; on but inactive while no Copilot source is connected. An older
             // WIRE without `on` was opt-in.
-            const intentions = snapshot.data.toolIntentions, kept = intentions?.calls?.[id] ?? {}, consent = intentions?.consent;
-            const signal = experimentAsked && own[0]?.copilotFacts?.plain?.experimentSignal;
-            const sharedSignal = signal && own.length > 1 && own.every(call => call.copilotFacts?.plain?.experimentSignal === signal);
+            const intentions = snapshot.data.toolIntentions, consent = intentions?.consent;
+            const kept = consent?.active ? intentions?.calls?.[id] ?? {} : {};
+            const signalFor = call => call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details.";
+            const sharedSignal = experimentAsked && own.length > 1 && own.every(call => signalFor(call) === signalFor(own[0]));
+            const ids = await clientIdsOf(id);
+            const clock = promptVisible ? cardTime(snapshot, scenario, cardCalls, input.requestContextAsked) : { recordedAt: null, recorded: null };
+            if (input.idsAsked && clock.requestContext)
+                clock.requestContext.chatDay = chatDayScope(scenario, ids?.sessionId, clock.requestContext, timeZone);
+            const requestCall = selected ? selected.call : own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id };
             return {
                 interactionId: id,
                 ...(prior && { previousOf: prior.label }),
-                ...cardTime(snapshot, scenario, own),
+                ...clock,
+                ...(input.replyAvailabilityAsked && { replyAvailability: "WIRE cannot verify whether a reply was saved or when it was sent from this card's timing record." }),
+                responseTiming: finalResponseTiming(snapshot.data.assessment, id),
                 timeZone: snapshot.context.timeZone,
                 capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
+                chatOrigin: chatOrigin(scenario),
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
-                promptAvailable: Boolean(scenario.userPrompt?.text),
-                request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }),
+                promptAvailable: promptVisible && Boolean(scenario.userPrompt?.text),
+                request: promptVisible && (!input.requestContextAsked || input.failureOffsetAsked)
+                    ? requestFor(snapshot, requestCall, { excerpt: !input.requestContextAsked, timed: !input.failureOffsetAsked }) : null,
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
@@ -1643,23 +2412,25 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 calls: ran.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
                     + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),
                 callIntentions: (consent?.active
-                    ? "Each call's copilotIntention is its call description: the one line Copilot recorded about what the call was for, in Copilot's words. A call without one had none recorded, or ran before saving started."
+                    ? "Each call's copilotIntention is its call description in Copilot's words. If it is missing, WIRE has no description to show for that call."
                     : consent?.on === true ? "WIRE isn't connected to a Copilot source right now, so it isn't saving call descriptions."
                     : consent?.on === false || consent?.state === "revoked" ? "The user turned off \"Save what each Work IQ call was for\" (WIRE Settings > Privacy & saved data), so WIRE has no call descriptions. Turning it back on applies to calls from then on."
                     : "WIRE isn't saving call descriptions. The user can turn on \"Save what each Work IQ call was for\" in WIRE Settings > Privacy & saved data; it applies to calls from then on.")
                     + " Call descriptions are kept in WIRE's local data on the computer running WIRE, never written into Copilot or OneDrive.",
                 ...(copilotNotesOf(own) && { copilotNotes: copilotNotesOf(own) }),
-                // Asked about the Work IQ plugin: what WIRE's checks recorded for this request's source at its own time.
-                ...(workIqAsked && { workIq: await workIqForRequest(scenario, cardTime(snapshot, scenario, own).recordedAt, { sdkAsked }) }),
+                ...(workIqAsked && { workIq: await workIqForRequest(scenario, input, own) }),
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
-                idLines: idLinesOf(await clientIdsOf(id), own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
+                idLines: idLinesOf(ids, own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
-                ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signal}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
-                    .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${call.copilotFacts?.plain?.experimentSignal ?? "Not kept: WIRE read this call before it kept Copilot's details."}`).join("\n") }),
+                ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signalFor(own[0])}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
+                    .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${signalFor(call)}`).join("\n") }),
                 // Asked about effort (or model and effort): what this prompt itself ran at, from its own model requests as Copilot recorded
                 // them, then any change later in it. Never the chat's starting setting, call counts or a guess.
                 ...(effortAsked && { effortLines: promptEffortLines(reading, snapshot.data.modelNames, local, recordedModel(scenario, snapshot.data.modelNames)) }),
+                ...(input.modelDetailsAsked && { effortCounts: reading?.requestEffort?.plain ?? null }),
+                ...(input.usageDetailsAsked && { modelUsage: modelUsageOf(scenario.usage, snapshot.data.modelNames) }),
+                ...(tokensAsked && { tokenLines: tokenLinesOf(scenario) }),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },
@@ -1704,16 +2475,24 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
         // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
         // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
-        async evalPatterns({ days, from, to, tool, service, kind, details, authors, retryAsked, qualityAsked } = {}) {
-            const { snapshot, analysis, period } = await evalRead({ days, from, to });
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors, repeatTimes, retryAsked, retrySummary, incidentAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked, caseAftermath } = {}) {
+            if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
+                opening: "Should I count each failed call, or each request with at least one failed call?" };
+            const { snapshot, analysis, period } = await evalRead({ days, from, to, repeatTimes });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
+            const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
+                followUpAsked, qualityAsked, caseAftermath, origin: snapshot.origin, rows }));
+            // Empty reads are successful calls. A view limited to problem outcomes would exclude the very records being counted.
+            const failures = kind === "failed" || summary.afterFailedCalls;
+            const wireView = views.analyze(failures ? { ...scope, outcomes: ["failure"] } : scope);
             return {
                 period: { ...period, timeZone: snapshot.context.timeZone },
+                ...(period.to === civilDay(now(), snapshot.context.timeZone) && { openDay: period.to }),
                 ...((tool || service || kind) && { filters: { tool: tool ?? null, service: service ?? null, kind: kind ?? null } }),
-                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, retry: retryAsked, qualityAsked, origin: snapshot.origin, rows })),
+                ...summary,
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(anyHidden()),
-                wireView: views.analyze({ ...scope, outcomes: ["failure", "unknown", "partial", "transport"] }),
+                wireView, ...(!summary.details && !summary.incident && { wireUrl: `${snapshot.origin}${wireView}` }),
             };
         },
 
@@ -1731,7 +2510,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (checked.problems) return notSaved(checked.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
             const { snapshot, analysis } = await evalRead(checked.document.source.period);
             const hidden = hiddenIds(snapshot.data);
-            const filled = fillEvidence(checked.document, analysis, { scenarios: snapshot.data.scenarios, hidden });
+            const filled = fillEvidence(checked.document, analysis, { scenarios: snapshot.data.scenarios, hidden, scope });
             if (filled.problems?.some(item => item.hidden)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
             if (filled.problems) return notSaved(filled.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
             const byId = new Map((snapshot.data.scenarios ?? []).map(scenario => [scenario.scenarioId, scenario]));
@@ -1778,17 +2557,25 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId);
             refuseHidden(snapshot.data, scenario.scenarioId);
-            const prompt = value => value?.text ? { text: value.text, provenance: value.provenance ?? null, recordedAt: value.sourceTimestamp ?? null } : null;
+            const visible = visibleMessages(snapshot.data, scenario);
+            const prompt = (value, reading) => ({ text: value.text, recordedAt: value.sourceTimestamp ?? null,
+                sender: reading?.sender ?? null, senderReason: reading?.senderReason ?? null });
+            const root = scenario.userPrompt?.text && visible(scenario.userPrompt) ? prompt(scenario.userPrompt, scenario.promptSender) : null;
+            const messages = (scenario.followUpPrompts ?? []).filter(item => item?.text && visible(item)).map(item => ({
+                ...prompt(item, laterSender(snapshot.data, scenario, item)), requestRelation: item.requestRelation ?? "unknown",
+            }));
             return {
                 interactionId,
-                prompt: prompt(scenario.userPrompt),
-                followUps: (scenario.followUpPrompts ?? []).map(prompt).filter(Boolean),
-                association: scenario.promptAssociation ?? null,
+                prompt: root,
+                followUps: messages.filter(item => item.requestRelation === "same-request"),
+                contextMessages: messages.filter(item => item.requestRelation !== "same-request"),
+                association: root && Object.hasOwn(scenario, "chatOrigin") ? scenario.promptAssociation ?? null : null,
             };
         },
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
         async query(input = {}) {
+            if (input.sourceCoverage) return sourceCoverage(input.sourceCoverage);
             const result = await widened(input, await nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next)), next => this.queryPeriod(next));
             // A breakdown of failed calls only: each group's calls of every outcome too, and over time each period's calls, so its
             // failures can be read against them as a rate.
@@ -1808,8 +2595,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about, copilotAsked } = {}) {
-            // A question about one service, with no breakdown asked for, splits by tool (WIRE's default, by service, would be one row).
-            const groupBy = asked ?? ([].concat(filters.workloads ?? []).length === 1 && !filters.tools?.length ? "tool" : undefined);
+            // A call summary needs every tool, including those without failures. Keep a single tool split by service.
+            const byTool = !filters.tools?.length && ([].concat(filters.workloads ?? []).length === 1 || ((!layer || layer === "tool") && !bucket));
+            const groupBy = asked ?? (byTool ? "tool" : undefined);
             if (groupBy === "model") return byModel({ days, from, to, filters, copilotAsked });
             const { from: _from, to: _to, ...rest } = filters;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
@@ -1875,19 +2663,19 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                     ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
-                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged)),
+                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged, copilotAsked?.includes("version"))),
                 };
             });
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trendsPeriod({ days = 30, from, to, measures, filters: given = {}, splitBy, bucket, usageBy } = {}) {
+        async trendsPeriod({ days = 30, from, to, measures, filters: given = {}, splitBy, bucket, usageBy, countsAsked } = {}) {
             // Dates in filters are the period (Trends itself takes only its supported filters).
             const { from: _from, to: _to, ...filters } = given;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
             if (splitBy) {
-                const used = splitBucket(period, bucket);
+                const used = splitBucket(period, bucket, { splitBy, countsAsked });
                 return { ...await splitTrends({ period, filters, splitBy, bucket: used }), ...(bucket && bucket !== used && { bucketAsked: bucket }) };
             }
             // Without named measures, the two that answer most questions; each other measure is one request away.
@@ -1935,6 +2723,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 };
                 return {
                     period: { ...period, timeZone: session.context.timeZone },
+                    ...(period.to === civilDay(now(), session.context.timeZone) && { openDay: period.to }),
                     filters,
                     totals: { calls: value.totals?.calls ?? null, interactions: value.totals?.interactions ?? null },
                     measures: Object.fromEntries(chosen.map(measure => {
@@ -2005,8 +2794,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     scenarioIds: (snapshot.scenarios ?? []).map(record => record.scenarioId).filter(id => !hidden.has(id)).sort(),
                     withinServices: [],
                 }, "WIRE couldn't compare these periods.");
+                const today = civilDay(now(), session.context.timeZone);
                 const side = (range, period) => ({
                     ...range,
+                    ...(range.to === today && { openDay: today }),
                     wireUrl: `${session.origin}${views.analyze({ ...scope, ...range }, { layer })}`,
                     totals: totals(period?.analytics?.totals),
                     topGroups: (period?.analytics?.visibleGroups ?? period?.analytics?.groups ?? []).slice(0, 10).map(groupSummary),
@@ -2044,11 +2835,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         // Compare: any two scopes side by side. Each side has its own period and WIRE filters; WIRE counts each
         // side, and the plugin lines them up. Period-only comparisons stay with WIRE's own Compare (comparePeriods).
-        async compareScopes({ a, b, groupBy = "tool" } = {}) {
+        async compareScopes({ a, b, groupBy = "tool", sourceCoverage: coverage } = {}) {
             if (!a || !b) throw new WireToolError("invalid_selection", "Give both sides, a and b.");
             const modelFilter = [a, b].some(side => side.filters?.models);
             if (!["tool", "workload", "endpoint"].includes(groupBy)) throw new WireToolError("invalid_selection", "Group by tool, workload or endpoint.");
+            if (coverage) return sourceCoverage(coverage);
             const context = timeContext();
+            const today = civilDay(now(), context.timeZone);
             const hiding = anyHidden();
             const field = { tool: row => row.tool, workload: serviceOf, endpoint: row => row.endpoint?.path ?? null }[groupBy];
             // Nearest rank over the available samples, as WIRE computes durations.
@@ -2073,6 +2866,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ? snapshot.analytics.groups.map(groupSummary).map(group => namedService(group, snapshot.analytics?.serviceReadings)) : snapshot.analytics.groups.map(groupSummary)) : null;
                     return Object.defineProperty({
                         label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
+                        ...(period.to === today && { openDay: today }),
                         totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
                         interactions: new Set(rows.map(row => row.scenarioId)).size,
                         durationMs,
@@ -2090,7 +2884,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return {
                     countUnit: "Work IQ tool calls", groupBy, a: sideA, b: sideB,
                     difference: { calls: delta(sideA.totals?.calls, sideB.totals?.calls), failed: delta(sideA.totals?.failed, sideB.totals?.failed),
-                        successPoints: delta(sideA.totals?.successPercent, sideB.totals?.successPercent),
+                        successPoints: rateComparison(sideA, sideB)?.points ?? null,
                         medianMs: delta(sideA.durationMs.median, sideB.durationMs.median) },
                     groupChange: groupChange(sideA, sideB),
                     ...withheld(hiding),
@@ -2165,28 +2959,31 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const merged = [];
                 for (const hit of visibleHits) {
                     const { href, interactionId } = target(hit);
-                    const key = [interactionId ?? href, hit.type, hit.title, hit.excerpt].join("\n");
+                    const provenance = searchProvenance(hit);
+                    const key = JSON.stringify([interactionId ?? (href || hit.id), hit.type, provenance, hit.textMatch?.field, hit.title, hit.excerpt,
+                        hit.titleExtent, hit.excerptTruncated, hit.textMatch?.excerptStart]);
                     const same = merged.find(item => item.key === key);
                     if (same) { same.count++; continue; }
                     const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
                     const card = interactionId ? cards.get(interactionId) : null;
-                    // A retained message's title, and a match in it, end on a whole word; the excerpt of a title match is that title.
+                    // A retained title can cut through an unusually long word. Keep the match intact.
                     const inTitle = hit.textMatch?.field === "title", start = hit.textMatch?.excerptStart ?? 0;
-                    const cut = ["interaction", "context", "reply"].includes(hit.type) && typeof hit.title === "string"
-                        ? wholeWordTitle(hit.title, inTitle ? hit.textMatch.end ?? 0 : 0) : null;
+                    const cut = provenance && typeof hit.title === "string"
+                        ? wholeWordTitle(hit.title, inTitle ? hit.textMatch.end ?? 0 : 0, hit.titleExtent) : null;
                     const words = cut?.shortened && inTitle && start + String(hit.excerpt ?? "").length >= cut.end ? String(hit.excerpt).slice(0, Math.max(0, cut.end - start)) : null;
-                    const excerpt = words === null ? hit.excerpt : `${words}…`;
-                    // The line of the excerpt that holds the words searched, whole, so a quote of it is WIRE's text exactly, marked "…"
-                    // where WIRE's excerpt cut it: after a start inside the text, or before an end WIRE's excerpt context (96 characters
-                    // past the match, then on to a whole word) reached rather than the text's own end.
-                    const lines = String(excerpt ?? "").split("\n"), line = lines.findIndex(text => text.toLowerCase().includes(String(query).toLowerCase()));
-                    let quote = line < 0 ? null : lines[line].trim();
-                    if (quote && (line > 0 || start > 0) && !quote.startsWith("…")) quote = `…${quote}`;
-                    const clipped = line < lines.length - 1 || (Number.isInteger(hit.textMatch?.end)
-                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT);
+                    const excerpt = words === null ? hit.excerpt : words.replace(/…?$/u, "…");
+                    // Search maps displayed and normalized words back to the original field. Don't match the query again.
+                    const text = String(excerpt ?? ""), from = hit.textMatch?.start - start, to = hit.textMatch?.end - start;
+                    const located = from >= 0 && to > from && to <= text.length;
+                    const left = located && from ? text.lastIndexOf("\n", from - 1) + 1 : 0;
+                    const right = located ? text.indexOf("\n", to) : -1;
+                    let quote = text.slice(left, right < 0 ? text.length : right).trim().replace(/\r?\n/g, " ");
+                    if (quote && (left || start) && !quote.startsWith("…")) quote = `…${quote}`;
+                    const clipped = right >= 0 || (hit.excerptTruncated ?? (Number.isInteger(hit.textMatch?.end)
+                        && start + String(hit.excerpt ?? "").length - hit.textMatch.end >= EXCERPT_CONTEXT));
                     if (quote && clipped && !quote.endsWith("…")) quote = `${quote}…`;
                     merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: cut ? cut.text.replace(/\s+/gu, " ") : hit.title, excerpt, ...(quote && { quote }), field: hit.textMatch?.field ?? null,
-                        ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
+                        ...(provenance && { provenance }), ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
                         ...(card?.evidenceUrl ? { evidenceUrl: card.evidenceUrl } : view && { wireView: view, wireUrl: `${session.origin}${view}` }) } });
                 }
                 const lines = merged.map(({ count, match }) => ({ ...match, ...(count > 1 && { count }) }));
@@ -2248,12 +3045,22 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ...(id ? { id } : { name: name.trim() }), scenarioId: interactionId, expected: catalog.version, included: !remove,
                     }, "WIRE didn't change the draft.");
                     let result;
-                    try { result = await edit(); }
-                    catch (error) {
-                        if (error.status !== 409) { skipped.push({ interactionId, reason: error.message }); continue; }
-                        catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
-                        try { result = await edit(); } catch (again) { skipped.push({ interactionId, reason: again.message }); continue; }
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            result = await edit();
+                        } catch (error) {
+                            if (error.status === 409 && !attempt) {
+                                catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
+                                continue;
+                            }
+                            if (!error.status) throw unconfirmedDraft(error);
+                            skipped.push({ interactionId, reason: error.message });
+                            break;
+                        }
+                        if (!result?.catalog) throw unconfirmedDraft();
+                        break;
                     }
+                    if (!result) continue;
                     catalog = result.catalog;
                     id = result.draftId ?? id;
                     changed.push(interactionId);
@@ -2269,7 +3076,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async collectionStatus({ versionOnly } = {}) {
+        async collectionStatus({ versionOnly, sourceCounts, compareChatTotals } = {}) {
             return withSession(async session => {
                 const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");
                 const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources", "historyGap"];
@@ -2279,18 +3086,22 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const at = iso => iso && !Number.isNaN(Date.parse(iso))
                     ? `${new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso))} ${zone}` : null;
                 const times = Object.fromEntries([["lastChecked", status.lastCheckedAt], ["lastNewActivity", status.lastNewDataAt], ["lastSavedCheck", status.lastCheck?.completedAt],
+                    ["windowStart", status.checkedWindow?.since], ["windowEnd", status.checkedWindow?.until],
                     ["lastFailure", status.lastFailure?.failedAt]].map(([key, iso]) => [key, at(iso)]).filter(([, value]) => value));
                 // Each checked source's Work IQ plugin, version and address, as WIRE's checks recorded them, as ready lines; the readings
                 // themselves stay out of the result.
+                // Local discovery and approved sources both carry machine paths. Only the status facts leave WIRE.
                 const sources = status.sources && Object.fromEntries(Object.entries(status.sources).map(([origin, entry]) => {
-                    if (!entry?.workIq) return [origin, entry];
-                    const { workIq: _workIq, ...rest } = entry;
-                    return [origin, rest];
+                    const { approved, paused, state, chats, interactions, detected } = entry ?? {};
+                    return [origin, { approved, paused, state, chats, interactions,
+                        detected: detected == null ? detected : { available: detected.available, reason: detected.reason } }];
                 }));
                 const sourceLines = Object.entries(status.sources ?? {}).map(([origin, entry]) => workIqStatusLine(SURFACES[origin] ?? origin, entry?.workIq, at, versionOnly)).filter(Boolean);
                 // Work IQ's SDK version is the same for every source: not reported. Said once, after the sources.
                 const workIqLines = sourceLines.length ? [...sourceLines, `- Work IQ SDK: ${NO_SDK}`].join("\n") : "";
+                const savedChats = status.historyCoverage?.eligible;
                 return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, key === "sources" ? sources : status[key]]))), times,
+                    ...((sourceCounts || compareChatTotals) && Number.isSafeInteger(savedChats) && savedChats >= 0 && { savedChats }),
                     ...(workIqLines && { workIqLines }), wireUrl: `${session.origin}${views.collection()}` };
             });
         },

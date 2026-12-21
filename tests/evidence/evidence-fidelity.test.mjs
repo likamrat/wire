@@ -258,7 +258,7 @@ test("new author and error facts reach exact filters and report artifacts withou
     }
 });
 
-test("normal collection qualifies new envelopes and rechecks older unclear author caches from the original", async t => {
+test("normal collection qualifies new envelopes without rechecking earlier saved sender gaps", async t => {
     const app = await promptInstallation(t), human = app.cases.find(row => row.name === "human");
     const file = app.sourceFiles[1], source = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     const original = source.find(event => event.id === human.promptId);
@@ -291,14 +291,13 @@ test("normal collection qualifies new envelopes and rechecks older unclear autho
         await writeFile(checkpointFile, JSON.stringify(checkpoint));
         await writeFile(indexFile, JSON.stringify(index));
     });
-    await app.runtime().collector.collectNow();
+    assert.equal((await app.runtime().collector.collectNow()).metrics.lastBytesRead, 0);
     state = await loadBoardState(app.context);
     const legacy = state.evidence.find(row => row.scenarioId === human.scenarioId);
-    assert.deepEqual(legacy.userPrompt.authorship, { actor: "user", basis: "host-direct-input" }, "The automatic recheck reads the original");
-    assert.equal(legacy.userPrompt.authorshipVersion, promptAuthorship.version);
+    assert.deepEqual(legacy.userPrompt, v5Prompt(record.userPrompt));
     const beforeAppend = JSON.parse(await readFile(indexFile, "utf8"));
     const cachedBefore = JSON.parse(await readFile(checkpointFile, "utf8")).events.find(event => event.id === human.promptId);
-    assert.equal(cachedBefore.data.wirePromptAuthorshipVersion, 5, "The saved record, not the replay cache, carries the rechecked sender");
+    assert.equal(cachedBefore.data.wirePromptAuthorshipVersion, 5);
     const added = events("user", Date.now() - 35000);
     for (const event of added) {
         event.id = randomUUID();

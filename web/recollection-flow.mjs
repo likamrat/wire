@@ -65,7 +65,7 @@ export const recollectionMarkup = `
     <p id="recollectSourceHelp" class="muted">Choose up to 128 chats and a date range before previewing. Search stays in this panel.</p>
     <div class="recollect-dates"><label><span id="recollectFromLabel">From</span><input id="recollectFrom" type="date" required></label><label id="recollectToChoice"><span>To</span><input id="recollectTo" type="date" required></label></div>
     <label id="recollectPromptsChoice" class="delete-choice"><input id="recollectPrompts" type="checkbox"><span>Also restore original prompts for these requests</span></label>
-    <p id="recollectPromptsHelp" class="muted">Off by default. Includes available prompts and associated follow-ups.</p>
+    <p id="recollectPromptsHelp" class="muted">Off by default. Only includes available prompts and follow-ups for missing interactions. Saved interactions stay unchanged.</p>
     <label id="recollectCorrectionsChoice" class="delete-choice" hidden><input id="recollectCorrections" type="checkbox"><span>Also add results Copilot saved later for calls WIRE already has</span></label>
     </div>
   </form>
@@ -756,7 +756,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
     // A scoped entry names one call's chat and day, or several chats and a date range. It only fills choices.
     function scopedPreset(preset) {
         if (typeof preset?.sourceSessionId === "string" && /^\d{4}-\d{2}-\d{2}$/.test(preset.day ?? "")) {
-            return { sourceSessionIds: [preset.sourceSessionId], from: preset.day, to: preset.day, correctExisting: true };
+            return { sourceSessionIds: [preset.sourceSessionId], from: preset.day, to: preset.day };
         }
         return Array.isArray(preset?.sourceSessionIds) && preset.sourceSessionIds.length
             ? { sourceSessionIds: [...new Set(preset.sourceSessionIds)], from: preset.from, to: preset.to, correctExisting: preset.correctExisting === true } : null;

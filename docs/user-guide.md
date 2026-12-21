@@ -27,22 +27,24 @@ Open the address WIRE prints to start in **Analyze**. To start elsewhere,
 bookmark `/trends`, `/reports`, `/compare`, `/settings`, a Settings category or
 a [Documentation](#documentation) section.
 
-- Dates and filters aren't part of the address, so a copied address opens the
-  page with its defaults. Older links that include dates or filters still open
-  that scope.
-- An interaction's address keeps opening the same record after WIRE restarts or
-  updates, after you sign in to WIRE again and after you change collection
-  settings, including addresses from v0.2.14. It opens only while you're
-  signed in to this WIRE, stops working after you delete any activity, and
-  doesn't contain the chat or record ID. An address made before
-  v0.2.13 says so; open the interaction from Analyze instead.
+- A copied page address usually opens the page with its defaults. A link
+  that includes dates or filters, such as a dated link from the WIRE agent,
+  opens that selection.
+- An interaction link opens the same record after a restart, update or
+  change to collection settings. You must be signed in to the same WIRE.
+  The address contains neither the chat ID nor the record ID. Deleting
+  any activity invalidates interaction links. If you see **This link was
+  made before a WIRE update**, open the interaction from Analyze instead.
+  **This interaction is unavailable** can mean it was deleted or the link
+  came from a different WIRE instance. Check that you're in the right
+  instance, then look for the interaction in Analyze.
 - Search words, exact calls and chat or source filters stay only in the open
   page. **Back** in the same tab returns to them; a reload or a copied address
   doesn't. WIRE then offers **Open this view without the private selection**.
 
 ## Connect local history
 
-A new WIRE opens with **Welcome to WIRE** and two steps:
+The first time you open WIRE, **Welcome to WIRE** offers two steps:
 
 - **Connect your Copilot history**, or **Connect your Copilot app and CLI
   history** when WIRE found a Copilot CLI: choose **Review and connect** to
@@ -58,8 +60,8 @@ Sources**.
 1. Under **GitHub Copilot app**, check that **Metadata database** (`data.db`)
    and **Chat history folder** (`session-state`) point to the right Copilot
    app. To change one, choose **Browse** or type its full path.
-2. Leave **Token records** on to get token counts for older chats. WIRE reads
-   the counts Copilot already recorded, which uses no tokens and costs nothing.
+2. Leave **Token records** on to include counts for new activity. Reading
+   Copilot's counts uses no tokens and costs nothing.
 3. If WIRE found a Copilot CLI, it's listed below the app with **Connects when
    you approve** on, so one approval connects both. Turn it off to leave that
    CLI out; you can connect it later.
@@ -70,15 +72,13 @@ Sources**.
    is included).
 6. Choose **View activity**. The first read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Connects when you approve, switched on. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. All five sources share one list. Below it, Schedule sets History to include and Check frequency on one row, then What approving allows lists the app, its token records and the Windows CLI's folder." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection. The Copilot app and Windows CLI are selected. Token records is on for new activity only. Archived and deleted chats are off. What approving allows lists the paths and the schedule: the last 30 days, checked every 5 seconds." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun
 prompts, make Work IQ requests or connect to Microsoft 365 Chat or Cowork.
 Saving Copilot replies is off by default; turn it on under **Settings >
-Privacy & saved data > Recorded replies**.
+Privacy & saved data > Save Copilot replies locally**.
 
-Token records apply the next time collection reads a changed chat; for chats
-already read, see [Count tokens in chats already read](collection.md#count-tokens-in-chats-already-read).
 If WIRE can't identify the Copilot account, the source connects with token
 records off ([change them later](#token-records-for-a-connected-source)).
 
@@ -86,7 +86,7 @@ records off ([change them later](#token-records-for-a-connected-source)).
 | --- | --- |
 | A source is missing or a read failed | Read the reason in Settings. If the source settings **were not saved**, correct the paths or restore access before approving again. |
 | A change is **unconfirmed** | Check the current connection in Settings. Don't repeat the approval while its result is unknown. |
-| Some calls are missing | Open **Collection status**. It shows which history is pending, blocked, missing or only partly checked. |
+| Some calls are missing | Open **Collection status**. Check for pending, blocked, missing or partly read chats. The total across sources doesn't identify which history WIRE read. |
 
 Each instance has its own approval, settings, collection progress and saved
 reports. Dismissing the welcome lasts for this browser and address, and
@@ -121,7 +121,7 @@ the selected dates, and each of their rows narrows the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
-![Analyze's four figures, each with a share bar: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; Why calls failed with 4 calls, all from workiq-fetch at 100% (4), opened to show its reasons as a share of all 4 failed calls, each 25% (1): Not found with ErrorItemNotFound, Throttled with TooManyRequests, Timed out, and Service unavailable (HTTP 503) with ServiceUnavailable; and 1.01M tokens, 74.8% (752.3K) read from cache, 23.3% (234.75K) new input and 1.9% (18.95K) output, with Show most tokens first.](images/analyze-figures.png)
+![Analyze's four figures: 16 interactions, 62.5% (10) from Human prompts, 31.3% (5) from Agent prompts and one unknown sender. Of 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) had no recorded result. In Why calls failed, workiq-fetch accounts for all 4 failures. Its open row shows 25% (1) each for Not found (ErrorItemNotFound), Throttled (TooManyRequests), Timed out and Service unavailable (HTTP 503, ServiceUnavailable). The workiq-get_schema row shows 0% (0) with no arrow to open it. Of 1.01M tokens, 74.8% (752.3K) came from cache, 23.3% (234.75K) were new input and 1.9% (18.95K) were output. Show most tokens first appears below.](images/analyze-figures.png)
 
 ### Start from the figures
 
@@ -129,12 +129,19 @@ response models and prompt authors. **Filters** narrows all of them.
 | --- | --- |
 | **Interactions** | **Human prompts** or **Agent prompts** shows only the interactions that person or agent asked. |
 | **Tool calls** | **Tool completed** or **Tool failed** shows the interactions with calls of that outcome. |
-| **Why calls failed** | The number beside the title is how many calls failed. Each row is a tool that failed, such as **workiq-fetch**, with its share of those calls. Open a tool to see why: each reason in the same words its cards use, such as **Service error**, with the codes its calls recorded beneath it, such as **InternalServerError**. Reasons are shares of all failed calls, so a tool's reasons add up to its own share. When WIRE has no reason to show, the line says why, such as **Error text not kept**, or **Source gave no reason** when the source sent none. If WIRE couldn't fully read some chats behind these failures, a line says the counts may be low. Choose a reason to see the interactions behind it. **Show N more tools** lists every tool. |
+| **Why calls failed** | The number beside the title is how many calls failed. Each row shows one tool's share of those failures. Open a tool with failures to see the reasons and recorded codes, such as **Service error** and **InternalServerError**. Choose a reason to see the interactions behind it. Tools you used without a failure appear last at **0% (0)**. Those rows don't open. **Show N more tools** lists every tool. |
 | **Tokens** | The verified token total, split into input read from cache, new input and output, each as a share of all tokens, and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
 
-Choosing a row again, or removing its chip, removes that filter. Rows combine,
-so **Agent prompts** with **Tool failed** shows agent interactions that had a
-failed call. In the list, interactions are grouped under their day, newest
+Each reason's share uses all failed calls, so a tool's reasons add up to its
+share. If a reason is missing, look for **Error text not kept** or **Source
+gave no reason**. If WIRE could read some chats only in part, it warns that
+the counts may be low.
+
+Choose a filter row again or remove its chip to clear that filter. Combine
+**Agent prompts** with **Tool failed** to see agent interactions that had a
+failed call. With **Tool failed** chosen, the tools chart below becomes
+**Failed Work IQ tool calls** and still lists tools that were used without a
+failure, at **0% (0)**. In the list, interactions are grouped under their day, newest
 first, and each row shows its time.
 
 On a long page, a round arrow appears as you scroll: **Go to bottom** while you
@@ -145,7 +152,7 @@ scroll down and **Go to top** while you scroll up.
 The charts build to their counts when Analyze opens; this isn't collection
 progress.
 
-![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
+![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. Nov 20 has a zero at the baseline. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
 
 - The number above a daily column is that day's calls. In the example,
   November 23 had three and November 20 had none.
@@ -156,8 +163,8 @@ progress.
   **Show all matching activity** returns to the interactions.
 - Select a model, an author or a segment of a dated bar to see its matching
   interactions.
-- With two or more sources, **By source** beside **Over time** counts each
-  source's calls.
+- **By chat history** beside **Over time** compares calls recorded in the
+  Copilot app and each Copilot CLI when more than one has activity.
 
 When you read the numbers:
 
@@ -203,8 +210,10 @@ came from a person. **Agent prompts** came from an agent or from Copilot
 itself: a schedule, automation, autopilot continuation, skill or system
 message. Calls and follow-ups don't add prompts.
 
-If WIRE couldn't read a sender, that's a WIRE problem, not a third kind of
-prompt. The widget counts those prompts below the rows; see
+Sometimes Copilot recorded only that it delivered a message, without saying
+who wrote it. In other cases WIRE couldn't read the sender details. WIRE
+tracks these gaps as problems, not a third kind of sender. The widget
+counts those prompts below the rows; see
 [Prompt sender](#prompt-sender).
 
 ### Failed calls and returned entries
@@ -227,34 +236,39 @@ For a request with failed calls, the reader shows:
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
 - For a service error, the next step names Work IQ's request ID, or the time
   the call started when it recorded none. Give it to Work IQ support if the
-  error keeps happening. **Call details** shows the request ID too. For
-  failures saved before WIRE kept request IDs, WIRE adds the ID when the chat's
-  history still has it.
+  error keeps happening. **Call details** shows the request ID when WIRE has it.
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
-    in that chat completed, and how soon. For example: "100% (3 of 3) of the
-    later workiq-fetch calls to /chats/{id}/messages completed; the first came
-    4 minutes after these, on the same path." When the same call failed the
-    same way more than once, WIRE counts from the first failure and says so
-    first: "Called again once after the first of these, failing the same way;
-    a workiq-ask call completed 3 minutes after the first of these." The WIRE
-    agent's suggested eval cases count "called again" the same way.
+    completed. WIRE compares start times, even if another call finished
+    sooner. For example: "100% (3 of 3) of the later workiq-fetch calls to
+    /chats/{id}/messages completed. Among those that completed, the earliest
+    start was 4 minutes after the failed call started, on the same path."
+    For a group of failures, WIRE measures from the first failed call's
+    start: "Called again once after the first of these, failing the same way;
+    one other workiq-ask call completed. It started 3 minutes after the
+    first failed call in this group started."
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to
     /chats/{id}/messages WIRE kept since Sep 8 asked for attachments in
     $select; these did."
   - **Timing**, for a timeout: how many calls of the same tool ran longer and
-    still completed. WIRE doesn't record the deadline itself.
+    still completed. Only calls with a recorded duration can be compared.
+    WIRE doesn't record the deadline itself.
 - Times in these explanations read to a tenth below 10 seconds, such as
   **0.4 seconds**, and the quickest calls read **under 0.1 seconds**.
 
 If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
-couldn't deliver the call to Work IQ, for example because the connector
-answered **HTTP 404 Not Found**, the reader quotes Copilot instead. If no reason
-was saved, it says why, such as **Error text withheld as sensitive**; a reason
-still in the chat's history is read once on its own. The reader shows the full
-wording, code and status.
+couldn't deliver the call to Work IQ, the reader quotes Copilot instead.
+A transport error such as **HTTP 404 Not Found** doesn't tell you which
+component responded, why, or whether the requested item exists. A 404
+from an item lookup means the service couldn't find the item or path.
+If only one returned entry has a 404, it applies to that entry alone.
+If no reason was saved, the reader says why, such as
+**Error text withheld as sensitive**. It shows the wording, code and status
+WIRE kept.
+
+<a id="look-for-a-missing-result-again"></a>
 
 ### Calls without a result
 
@@ -264,26 +278,12 @@ failure. The reader says which case applies:
 | Message | What it means |
 | --- | --- |
 | **The request was stopped before this call finished.** | Copilot recorded the stop. Ask Copilot again in that chat. |
-| **Copilot hasn't saved the result yet** or **WIRE hasn't read the result yet** | A later check fills it in. |
+| **Copilot hasn't saved the result yet** or **WIRE hasn't read the result yet** | The result may arrive in a later check. |
 | **Copilot didn't record a result for this call.** | WIRE read the whole chat; there's nothing to recover. |
-| **WIRE couldn't read**, **doesn't have** or **couldn't use the result of this call** | With **Look for this result again**, WIRE may restore it. Without it, the entry is too large or doesn't match its call; Copilot's reply in that chat may show what the tool returned. See [Large results](collection.md#large-results). |
+| **WIRE couldn't read**, **doesn't have** or **couldn't use the result of this call** | The entry may be too large or may not match its call. Copilot's reply in that chat may show what the tool returned. See [Large results](collection.md#large-results). |
 
 To list them all, choose **No result recorded** under **Filters > Outcome**.
-WIRE groups them by cause, with **Look for these N results again** where that
-can help. When a WIRE update can read results it couldn't before, collection
-fills them in on its own; see [Large results](collection.md#large-results).
-
-#### Look for a missing result again
-
-1. Choose **Look for this result again**. **Check chats for missing calls**
-   opens with that chat and day chosen.
-2. Choose **Preview what WIRE finds**. Nothing changes yet. For a long chat,
-   choose **Read next part** until the preview is ready.
-3. Confirm to restore the results, or choose **Record what WIRE found** when
-   nothing needs restoring.
-
-If the check can't restore a result, the reader then says what it found instead
-of offering the check again.
+WIRE groups them by cause.
 
 ### Filters and dates
 
@@ -303,8 +303,9 @@ Other filters:
 
 - **Prompt author** and **Outcome** apply when you choose **Apply**. **Reset
   filters** clears browsing restrictions only.
-- With two or more sources, **Source** chooses **App**, **CLI (Windows)**,
-  **CLI (WSL)** or a combination.
+- **Chat history** lets you choose the GitHub Copilot app, the GitHub
+  Copilot CLI on Windows or in WSL, or a combination. **Chat history unknown**
+  stays in the unfiltered results but doesn't count toward a named history.
 - To read one conversation, choose **More filters > Chat** and pick it; type to
   narrow a long list. Choosing a chat doesn't switch accounts or read new
   history, and it isn't kept on reload.
@@ -352,6 +353,10 @@ the first day with calls.
 
 ### Token usage
 
+In the **Tokens** figure, **0** is a measured total. **No verified token
+totals** means there are matching interactions but WIRE couldn't verify a
+count for any of them. **No matching interactions** means the selection is empty.
+
 **Token usage** labels each day in the range. A column is a token count, a dot
 on the baseline is a measured zero, and the reading on an empty day says
 whether there was activity without a count. WIRE doesn't estimate missing
@@ -366,16 +371,13 @@ counts says so and names the page that has them.
 
 #### Check a missing count
 
-1. Open the interaction and choose **Tokens**, or open the day's calls from
-   Trends.
-2. If **Token usage** offers **Check this chat log**, choose it. It reads only
-   that chat, plus that chat's rows in
-   Copilot's token records when they're approved, and saves nothing.
-3. Review the total and **View model calls**, then choose **Save count**, or
-   **Cancel**.
+Open the interaction and choose **Tokens**. **Token usage** tells you when
+WIRE last saw Copilot writing the response or why it couldn’t verify a count.
+If you see **Input unavailable**, use the **?** next to it to see what’s missing.
 
-If the log can't support a total, WIRE says why. See
-[Check one chat log](collection.md#check-one-chat-log).
+If a count you saved is still unconfirmed, choose **Check saved count** under
+**Tokens** in that interaction, or **Check result** in **Settings > Sources**
+if you started there. Both check the original save without counting again.
 
 ### Analyze Guide
 
@@ -404,14 +406,17 @@ Each interaction in Analyze is one row: when it was asked, whether a person or
 an agent asked (**Human prompt** or **Agent prompt**), where (for example
 **GitHub Copilot app**), the start of the prompt and its outcome, such as **1 of
 2 tool calls failed**. Select the row to open it in the reader; a row with
-failed calls opens on them. In this example the first mail fetch timed out and
-the second completed. **Result** names the failed call with its recorded
-reason; open the call in **Calls** for what it means and what you can do.
+failed calls opens on them. In this example the Mail call timed out and the
+Files call completed. **Result** names the failed call with its recorded
+reason. Choose **Calls** to compare them.
 
-![Analyze lists interactions as rows, such as one where 1 of 2 tool calls failed. Opened beside them, the reader's top row jumps to Prompt, Result, Calls (1 failed), Tokens and Details, with Collapse all, Add to report and Hide. Below are the row's 747-character prompt and Result: 50% of the tool calls completed, and the failed call, Call #1 workiq-fetch, timed out with Work IQ's recorded reason.](images/interaction.png)
+![Analyze beside two workiq-fetch calls. Mail timed out after 30 seconds. WIRE has durations for 17 of the 18 other workiq-fetch calls. Files completed in 240 milliseconds and returned one entry.](images/interaction.png)
 
-**Collection status** above the list shows the contributing chats and source
-coverage.
+To check whether WIRE could read your chats, choose **Details > View
+collection status**. This opens [Collection status](#collection-status)
+at the top, with the latest checks and any gaps in chat history. Opening
+it doesn't start a check or change your settings. Use your browser's
+**Back** button to return to the link at the same place in the reader.
 
 ### Ask the WIRE agent
 
@@ -424,8 +429,8 @@ browser doesn't show it. For other questions to ask the agent, see
 
 ### Calls and results
 
-The reader reads top to bottom: **Prompt**, **Result**, **Calls**, **Tokens**,
-then **Interaction details**. The row at the top jumps to each part, and
+Use the top row to jump to **Prompt**, **Result**, **Calls**, **Tokens**
+or **Details**. The reader opens the section you choose.
 **Calls** shows how many failed, such as **Calls (3 failed)**. **Collapse all**
 folds every part and **Expand all** opens them again; **Add to report** and
 **Hide** sit beside them. Close or Back returns to your results.
@@ -434,39 +439,43 @@ folds every part and **Expand all** opens them again; **Add to report** and
   errors, then names each failed call with its recorded reason, then shows
   Copilot's reply when it was saved. Choose a failed call to open it in
   **Calls**; **Back to Result** returns to the same place.
-- **Calls** lists every call with its tool, outcome and time. Open a call for
-  its **Call details**.
+- In **Calls**, compare **Call and target**, **Tool outcome**, **Time** and
+  **Returned** across rows. Both calls in this example used `workiq-fetch`, but only
+  the Files call has a saved entry.
+- Open a call to see its details. Select **1 entry** on the Files row to
+  see the path and status it returned. You can keep the entry open while
+  you expand or collapse the call. Entries with errors are already visible.
 - **1 tool call failed** opens the failed call; it doesn't mean the whole
   request failed. **4 tool calls completed** opens those calls within your
   filters.
-- Each call has its own outcome and **Call duration**. Its returned entries
-  keep their order, status and timing. **Full diagnostic** opens a shortened
-  error in full.
+- A returned entry's status and time belong to that item. The Files entry
+  shows **HTTP 200** and **Entry duration: Not recorded**. The 240 ms is
+  the call's duration. An **HTTP 403** on one item wouldn't make a completed
+  tool call a failure.
+  A successful entry doesn't tell you whether Copilot's answer was correct.
+  **Full diagnostic** opens a shortened error in full.
 - Tools, requested targets and operations are separate. A search or Copilot
   request doesn't show which apps were used.
 - **What Copilot said it was for** on a call is Copilot's one-line description
   of the call, in its own words. It appears while
   [Save what each Work IQ call was for](#privacy--saved-data) is on, which it
   is by default, for calls recorded after WIRE began saving them.
-- **Interaction details** names where the interaction was recorded, its
-  **Session ID** and its other identifiers. For a CLI chat, the session ID
-  works with `copilot --resume`.
-- **Work IQ plugin** and **Work IQ MCP server** in **Interaction details** are what
-  the source's Copilot settings named when the calls ran, as WIRE's collection
-  checks recorded them. The plugin shows its version and whether it's on. Each
-  MCP server it declares shows its name, connection type, address and whether
-  Copilot's MCP settings turn it on or off. That's a setting, not proof the
-  server was reached, and it doesn't say which server handled a call. A call
-  that no check covered says why, such as **Not
-  recorded: no check ran between** two times, instead of showing today's
-  value. With no Work IQ plugin installed, the server reads **Not on this
-  device**: a GitHub-managed Work IQ connection, which the Copilot app uses,
-  isn't defined on this computer. That doesn't mean Work IQ wasn't used.
+- In **Details**, **This request** shows the model, timing and skills for
+  this prompt. **Chat settings and history** names the chat, where Copilot
+  recorded it and its **Session ID**. For a CLI chat, use that ID with
+  `copilot --resume`. Open **Record identifiers** for the other IDs.
+- **Work IQ settings at the time** matches each call's recorded start
+  time to the app or CLI's **Plugin** and **MCP server** settings.
+  Two calls from the same prompt can have different settings. **Server setting** and
+  **Address** don't prove that Copilot reached the server or tell you
+  which server handled a call. If no check covered that time, WIRE says
+  why instead of substituting today's settings. **Not on this device**
+  means a GitHub-managed connection has no local address to show.
 - **WIRE interpretation** explains a recorded condition or gap with fixed
   local rules, without AI. It doesn't suggest fixes.
-- **Tool latency** is the recorded call interval. **Prompt to final response**
-  runs from the message to its final response. Concurrent calls aren't added
-  together, and missing timing isn't zero.
+- **Time** is how long the call ran. **Prompt to final response** measures
+  how long you waited for the reply. Calls can overlap, so don't add their
+  durations to estimate that wait. A missing time isn't zero.
 
 Prompts and replies show Markdown formatted. Long prompts start as a short
 preview; **Show full prompt** expands it. Copy controls copy the exact
@@ -479,47 +488,49 @@ turning on reply saving doesn't restore replies already omitted.
 Copilot keeps a few facts of its own about each call and chat. The reader shows
 them beside WIRE's reading, never in its place.
 
-- **Result too large for the chat:** the call's row adds a **Result** line,
-  such as **Large (32 KB) · the AI got it as a file instead of reading it in
-  the chat**. **Why the AI got a file** in **Call details** explains that
-  Copilot puts large results in a file, and that the AI sometimes fetches the
-  same data again.
+- **Result saved to a file:** if the full result exceeded the recorded
+  limit, the call's **Result** line reads, for example,
+  **Large (32 KB) · Copilot saved the full result to a file**.
+  If the size was at or below the limit, or either value is missing,
+  **Saved to a file** shows the size when known, including **0 bytes**.
+  In those cases, Copilot doesn't say why it saved the file. Check
+  **Why the AI got a file** in **Call details** for the limit.
+  **Returned text** measures the text left in the chat separately.
 - **How full the chat was:** for example **19.1% (38,211 of 200,000 tokens)
   when this call finished**.
 - **Copilot's failure record:** for a failed call, Copilot's own failure type
   and the step it failed at, such as **Server error (server_error), during the
   call (invoke)**. The failure's kind line adds it too: **Service error ·
   Copilot recorded a server error during the call**.
-- **Model and effort:** in **Interaction details**, the model line adds the
-  effort this prompt's first model request used, such as **Claude Opus 5.5,
-  High effort**. If that request used another model, it gets its own
-  **First model request** row. When the prompt's model requests didn't all use
-  the same model and effort, **Model requests** counts each, such as
-  **Effort on this request's 3 model calls: High (2), Medium (1)**.
-  **Starting effort** (the setting the chat began with) and **Copilot
-  version** follow on their own rows. A request can run at a different effort
-  from the one the chat started with.
+- **Model and effort:** under **This request**, look for **First model
+  request**. It shows the model and effort when known. If WIRE can't
+  identify that request, **First request effort** explains the gap.
+  **Model requests** can show changes or gaps across the prompt's model
+  calls. **Starting effort** under **Chat settings and history** is the
+  setting the chat began with. It can differ from what this prompt used.
 - **Effort used:** **Call details** shows, for each call, the effort Copilot
   recorded on the model request that made it, with that request's model, such
   as **Medium effort, recorded on the model request that made this call
   (Claude Opus 5.5)**. When there's none, it says why: **Not recorded**, **Not
   kept**, **Not linked** (WIRE can't tie the call to one model request) or
   **Conflicting**. WIRE never fills it in from the starting effort.
+  A call can show its effort before WIRE has a token total for the whole
+  interaction.
 - **Model request ID:** **Call details** shows the ID of the model request
   that made the call. When it can't, it says why, such as **Not shown:
   Copilot's records don't tie this call to one model request**.
-- **Experiment signal:** in **Call details**, whether Copilot's service marked
-  the AI request behind the call as part of an experiment. **Signal present**
-  doesn't say which experiment; Copilot doesn't record that. **No positive
-  experiment signal reported** doesn't rule one out, because Copilot records
-  the same thing when the service sent no signal. **Not available** means WIRE
-  has no record of it for that call.
+- **Experiment signal:** in **Call details**, **Signal present** means
+  Copilot recorded a signal for the model request behind this call. It
+  doesn't name an experiment or tell you whether you were assigned to one
+  or took part. **No positive experiment signal reported** can mean the
+  service sent no signal. It doesn't rule out an experiment. **Not available**
+  means WIRE has no record of the signal for this call.
 
 A missing fact is never zero:
 
-- **Not recorded**, or **effort not recorded** on the model line: Copilot didn't record it.
-- **Not kept**: WIRE saved the call or chat before it kept these facts. WIRE
-  adds them from the chat's history while it's still on this computer.
+- **Not recorded**: Copilot didn't record it.
+- **Not kept**: WIRE didn’t save that detail, for example because it saved
+  the call before it began keeping that information.
 
 The WIRE agent uses the same sentences in its answers.
 
@@ -558,11 +569,10 @@ there were any.
   requests, which stay in the chat's context. The row appears only when WIRE
   holds some, so a missing row doesn't mean none were loaded.
 
-Only a load Copilot recorded counts. A skill that's installed but wasn't
-loaded isn't listed, and neither is a guide read some other way, such as the
-WIRE agent reading its guide when a skill couldn't load. Copilot's record
-doesn't name the call a skill was loaded for, so skills appear for the
-request, never on a call.
+Loading a skill doesn't prove Copilot used it. The list excludes skills
+that were only installed and guides read another way, such as when the WIRE
+agent reads its guide after a skill fails to load. Copilot records the load
+for the request, not for a particular call.
 
 **None recorded** means WIRE read the whole request. **None seen; part of this
 run wasn't read** means there could have been some. The same holds for a list
@@ -575,10 +585,9 @@ details** names the agent for every call, and for a failed or stopped call
 **Ended by**, such as **The Work IQ server** for a server error or **The
 network** for a connection failure.
 
-**Not kept** means WIRE read the request before it kept these facts. Like the
-call facts above, WIRE adds them from the chat's history while it's still on
-this computer. A request whose history is gone, or has a gap, stays **Not
-kept**.
+**Not kept** means WIRE didn’t save those details. For example, if WIRE
+didn’t keep skill loads when it read the request, it can’t tell you whether
+Copilot loaded a skill.
 
 ### Next page or fetched again
 
@@ -586,15 +595,19 @@ When a later call in a request goes to an operation an earlier call already
 fetched, its row adds **Follows**: a link to the earlier call, then one of:
 
 - **Next page**: the earlier result pointed to another page, and this call
-  asked for it.
+  asked for one after the earlier call finished. WIRE doesn't keep the link,
+  so it can't tell if Copilot followed that exact link.
 - **Fetched again**: the same request or page again, or the same operation
-  with different details. It isn't a next page.
-- **Can't tell**: this call asked for another page, but the earlier call's
-  page information wasn't available, or its result had no next page.
+  with different details. For a repeated request or page, **Follows** links
+  to the most recent match.
+- **Can't tell**: the earlier call's page information or finish time was
+  missing, the result didn't point to another page, or the calls overlapped.
 
-A second line can say what came between, such as the earlier result going to a
-file or Copilot trimming the chat history. WIRE shows the order these happened
-in, not the reason.
+A second line can say that an earlier result went to a file or that Copilot
+trimmed the chat history between the linked call's end and this call's start.
+A trim while the linked call was still running isn't counted as between them,
+and when that call's finish time is missing WIRE says it can't place the trim.
+None of these tells you why Copilot asked again.
 
 **Next page** in **Call details** says whether that call's own result pointed
 to another page. **Next page unknown** means WIRE couldn't read it, for example
@@ -602,27 +615,34 @@ because the result went to a file. It doesn't mean there was none.
 
 ### Tokens and returned text
 
-Choose **Tokens** in the reader. **Token usage** starts with the prompt's
-**Input** and **Output**, for example 5,980 and 800 tokens.
+Choose **Tokens** in the reader. In this example the prompt added 5,980
+tokens to the conversation and Copilot wrote 800.
 
-- **Input** is what this prompt brought into the conversation, counted once:
-  your message and attachments, tool results and anything else that came in
-  while Copilot worked.
-- **Output** is everything Copilot wrote, including working steps and
-  sub-agents.
+- **Input added** groups **Prompt and attached context**, results WIRE can
+  link to Work IQ tools and **Other tools and context**. At the start of a
+  chat the first group also includes Copilot's setup.
+- **Output** includes sub-agent writing. WIRE separates **Final answer**
+  and **Working steps** only when it can identify the model request that
+  wrote the final answer.
 - **Input unavailable** means WIRE can't separate this prompt's part. Hover over
   or tab to the **?** beside it to see why.
 
-It also shows where the input came from, what isn't counted and how the output
-splits into the final answer and working steps.
+**How WIRE counted input** explains what WIRE left out. Open **Details by
+token type and model request** for the full counts, including what Copilot
+read again. The period total in Analyze includes those repeated reads for
+all matching interactions with a verified count.
 
-<img src="images/interaction-tokens.png" alt="The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers." width="523">
+In the WIRE panel of the Copilot chat you're asking in, leave the interaction
+open and ask the
+[WIRE agent](copilot-plugin.md#ask-the-wire-agent) for its token breakdown.
+WIRE open in another chat or in a browser doesn't count.
+Look for **Input added** and **Copilot output** in the answer. Ask about
+the preceding request in the same chat to see its own counts.
 
-WIRE fills in counts on its own over the next collection checks, including in
-very long chats. Until a count is ready, **Token usage** says when WIRE last saw
-Copilot writing the response, or that WIRE has no verified token count for this
-prompt. That isn't zero: it gives the reason, and offers a
-[check](#check-a-missing-count) when one can help.
+<img src="images/interaction-tokens.png" alt="Input added: 5,980 tokens, including 5,200 for the prompt and attached context and 780 for other tools and context. WIRE couldn't measure the Work IQ results separately. Output: 800 tokens, including 680 for the final answer and 120 for working steps." width="523">
+
+A [missing count](#check-a-missing-count) doesn’t mean the prompt used zero
+tokens.
 
 **Call details** on a call row adds three figures. Don't add them to the model
 total:
@@ -650,17 +670,20 @@ To report on token totals, choose **Add to report** in the reader; see
 
 Copilot calls the model several times for one prompt: it plans, calls a tool,
 reads the result and writes the answer. Each call sends the whole conversation
-again, so WIRE counts **Input** as how much each call grew from the one before
+again, so WIRE counts **Input added** as how much each call grew from the one before
 it, starting from the last call before your prompt.
 
-- **Counted:** your message and attachments, one line per Work IQ tool such as
-  **workiq-fetch results**, and **Other tools and context**.
-- **Not counted:** the conversation each call re-reads, setup or conversation
-  sent again when Copilot's cache expired, and Copilot's own replies read by
-  its next call (they're in **Output**). A call smaller than the one before it
-  adds nothing: Copilot condensed the conversation or sent a separate request,
-  and the records don't say which. A call with no recorded input isn't
-  compared.
+- **Counted:** your message and attachments, Work IQ results such as
+  **workiq-fetch results**, and **Other tools and context**. If one model
+  request started several Work IQ tools, their results can share a line.
+  The number applies to the group once. WIRE can't divide it among the
+  tools or reconstruct the returned text from the count.
+- **Not counted:** earlier conversation and setup sent again, and Copilot's
+  own replies read by the next model request. Those replies count as **Output**.
+  If a model request has less input than the previous one, WIRE adds nothing
+  for that step. It names a history trim if Copilot recorded one between the
+  two requests. Otherwise the smaller count alone can't tell you why the
+  input shrank. WIRE skips comparisons when an input count is missing.
 
 A chat's first prompt includes Copilot's setup once. WIRE shows the final
 answer separately only when it can tell which call wrote it.
@@ -677,23 +700,28 @@ questions from a meeting:
 | Total | | | 3,600 | 950 |
 
 The reader shows an input of 3,600 and an output of 950, even if the cache
-expired and call 1 sent all 20,600 tokens again. When the call before your
-prompt is missing or has no count, it shows **Input unavailable**, with the
-reason behind its **?**. See
+expired and call 1 sent all 20,600 tokens again. If WIRE can't separate the
+new input from the earlier conversation, it shows **Input unavailable**.
+The **?** explains why. WIRE can still show the recorded output. See
 [The call before a prompt](collection.md#the-call-before-a-prompt).
 
 ### Prompt sender
 
 The sender tells you who asked, not who carried out each call. When a
 coordinator or another agent passes on your words, it's an Agent prompt.
-**Interaction details** says what Copilot recorded about the sender and whether a
-call links directly to the prompt or by message order.
+**Details > What was recorded** explains how calls link to the prompt.
+**Message in this request** means
+the record links that message to the request. **Next saved message** came
+later in the chat. It isn't necessarily a follow-up or a retry.
 
-If WIRE couldn't read the sender, the row says so, with the reason. The prompt
-stays in **All prompts** and totals, but not under Human or Agent. WIRE rechecks
-it on its own while collection is on, unless the chat was deleted or is no
-longer collected. **Analyze > Guide > Recorded prompt authors** lists the
-reasons. See [Prompt authorship](collection.md#prompt-authorship).
+If the sender is unknown, open the interaction in **Analyze** and choose
+**Prompt**. The warning beside the original message gives the saved reason
+when available. For a linked message, read the warning beside that message.
+The prompt stays in
+**All prompts** and totals, but not under Human or Agent. **Refresh** doesn't
+recheck old messages to identify a missing sender. **Analyze > Guide >
+Recorded prompt authors** lists the reasons. See
+[Prompt authorship](collection.md#prompt-authorship).
 
 A request from **Optional network diagnostic** in Settings is a Human prompt
 that you confirmed; no Copilot prompt started it.
@@ -722,11 +750,12 @@ activity can't be prepared until you turn the switch back on. See
 ### Resize or maximize the reader
 
 Drag the reader's left edge or use its minus and plus buttons to resize it.
-**Maximize interaction** gives calls, replies and tables more room;
-**Restore reader width** keeps your place. On a narrow screen the reader fills
-the window.
+Choose **Maximize interaction** for more room. In this view, select
+**Call details** beside the duration to expand a call. **Restore reader
+width** takes you back to the narrower view without losing your place.
+On a narrow screen the reader fills the window.
 
-![Maximized reader with its jumps, Collapse all, Add to report and Hide in one row, the full prompt and its size, then Result with how the request ended and its failed call.](images/interaction-maximized.png)
+![Maximized reader showing the full prompt and the failed Mail call. Result lists the timeout but says the request's ending wasn't kept. Call details is beside the 30-second duration.](images/interaction-maximized.png)
 
 ### Add to a report
 
@@ -790,9 +819,10 @@ line under the chart names the empty dates and the dates shown instead.
 - Long periods page through 90 days at a time with **Earlier days** and
   **Later days**, opening on the latest page, or on the page with the latest
   activity if the latest page has none; totals cover the whole period.
-- **Filters** chooses authors, tools, services, a response model and, with
-  several sources, **Source**. A source or model chosen in Analyze carries
-  over. A model counts Work IQ tool calls the same way as in Analyze.
+- Use **Filters** to choose authors, tools, services, a response model or
+  **Chat history** when several histories are available. A history or model
+  chosen in Analyze carries over. A model counts Work IQ tool calls the same
+  way as in Analyze.
 - Series checkboxes show or hide series without changing percentages.
 - A reload keeps the measure and dates, but not private chat or tool filters.
 - If new activity arrives while Trends loads your dates, it loads them again.
@@ -832,7 +862,7 @@ Measures with different units or denominators get aligned charts instead.
 describes the paired daily values, not causation.
 
 **Compare periods** is different: it opens [Compare](#compare) with this period
-and the one before it, keeping the source. **Back to Trends** returns.
+and the one before it, keeping the chat history filter. **Back to Trends** returns.
 
 #### What each chart measures
 
@@ -890,13 +920,17 @@ Choose **Compare** in the sidebar to compare two periods. To compare two
 measures over *one* period, stay in Trends. See [Compare two periods](reporting.md#compare)
 for baseline and selected dates, missing values, token usage, prompt size and the calls behind a change.
 
+In **What changed**, select a measure's name to see both periods' values
+and the calls behind them. A change in percentage points describes the
+share. The line below it shows how many more or fewer interactions were affected.
+
 **Response models** in Compare puts the models side by side for each period:
 the share of their Work IQ tool calls that succeeded, such as **84.6% (11 of 13
 Work IQ tool calls)**, their interactions and typical call time. Small counts
 are shown as they are; read the count before the percentage. Calls in an
 interaction that used several models, where WIRE can't tell which model made
 the call, are listed as **Several models**. Select a rate to see its calls.
-A report made with a model filter names that model in its scope.
+A report made with a model filter names the selected model.
 
 ## Make a report
 
@@ -906,8 +940,8 @@ open a draft under **Drafts** and choose **Prepare preview**. Preparing doesn't
 save files; read the finding, then choose **Save report**. Saved reports are in
 **Saved library**.
 
-See [Create and read reports](reporting.md) for scope, text masking, files and
-deletion.
+See [Create and read reports](reporting.md) to choose which interactions
+to include, mask text and manage saved files.
 
 ### Suggest Work IQ eval cases
 
@@ -917,19 +951,82 @@ case describes the kind of request, never your own words.
 
 1. Ask the WIRE agent, for example: "Which of last month's failures would make
    good eval cases?"
-2. Read the suggested cases in the chat, with WIRE's counts and links to the
-   failures behind each one. Each case has a prompt template with placeholders,
-   the expected behavior, pass criteria for a grader and the error WIRE
-   recorded, word for word. A JSON block in the
+2. Check the dates and how many calls had a problem. Read the cases in
+   order of evidence strength, not by case number or severity. Follow each
+   case's links to the recorded errors. Check what happened next for that
+   case: a message from you and a repeat of the same tool and operation are
+   separate events. Each case has a prompt template with placeholders,
+   the expected behavior, pass criteria and the recorded error, word for
+   word. A JSON block in the
    [`wire.eval-cases` format](../plugin/skills/wire-evals/references/eval-case-format.md)
    follows for eval tools to read.
-3. To keep them, say yes when the agent offers to save. Copilot asks your
-   permission first. WIRE writes a Markdown file to the **WIRE eval cases**
-   folder in your Documents, with the cases as JSON at the end.
+3. In the same chat, say "Save these cases to a file" or choose yes when
+   the agent asks whether to save them. A message relayed from another
+   chat doesn't count as permission. If Copilot asks to write the file,
+   review the request.
+   The Markdown file goes in **Documents > WIRE eval cases**, with the
+   cases as JSON at the end.
 
-WIRE records outcomes, not whether an answer was right, so it can't point to
-wrong answers; it suggests cases from requests you asked again instead. To add
-the agent, see [Use WIRE in GitHub Copilot](copilot-plugin.md).
+Ask for failures to see failed calls, including errors marked **Not delivered**.
+Problems also include partial results, connection failures without a response,
+empty reads and calls with no recorded result.
+
+An empty read completed and returned no items. If no result was recorded,
+WIRE can't tell what came back. You can ask for both counts in one question.
+A list filtered to failures leaves out successful reads, even empty ones.
+
+For each pattern, WIRE counts each request once by prompt author, even if
+several calls failed. If the records disagree about who wrote the prompt,
+the author stays unknown.
+
+When you ask what happened after a failure, say whether to count failed
+calls or requests. If two calls in one request failed and only one ran
+again, that's 50% (1 of 2) of the failed calls but 100% (1 of 1) of the
+affected requests.
+
+For each failed call, WIRE looks for later calls to the same tool and
+operation in the same chat. Only visible calls count. If your dates are in
+the past, WIRE also looks after them through today, because a call tried
+again days later still counts. The reply then says how many repeats came
+after your dates and how far WIRE read. The failures themselves come only
+from the dates you asked about. Both chart bars use all the failed calls
+you asked about. One shows the share with a later match. The other shows
+the share with a later match that completed. Don't add the two shares.
+
+The first match can fail even if a later one completes. Its completion
+rate uses only first matches with a known outcome. Missing chat or operation
+details, tied or missing start times and unrecorded outcomes can leave gaps.
+The chart counts only confirmed matches. If WIRE can't verify any matches
+or their outcomes, you may see an explanation instead of a chart.
+
+A later call doesn't prove anyone intended to retry. A completed call can
+still return an error for one item.
+
+Ask the WIRE agent when failed calls ran again. The gap runs from the
+failed call's start to the start of the first confirmed match. Check that
+match's outcome. If it failed or its outcome is unknown, look for the
+earliest start among the matches WIRE can verify as completed. Another
+call may have finished sooner.
+
+Use run labels only within one answer. If two lines say **run B**, they
+refer to the same recorded call. Matching times alone don't prove that.
+
+The list shows up to 10 failed calls. This limit doesn't affect the
+totals. To narrow the list, ask about one tool or one day.
+
+For each suggested case, you can ask how often you wrote again and how
+often a later matching call completed. **Both** counts each original
+request once when WIRE can confirm both events. A separate request in
+the same chat isn't a follow-up within the original request. The same
+request can appear in several cases, so don't add their counts.
+
+If you ask for **only** cases where you wrote again, every request in a pattern
+must have a message from you after the problem in that same request.
+That message alone doesn't mean the answer was wrong.
+You can still see matching requests even if no whole pattern qualifies
+for a case. Before saving that selection, WIRE checks that each case
+has a matching pattern.
+See [Use WIRE in GitHub Copilot](copilot-plugin.md).
 
 ## Find saved text
 
@@ -949,9 +1046,9 @@ Type in **Search**. Results appear as you type.
   shows every type again.
 - Back from a result returns to its row.
 
-Search runs on this device, without AI, providers or new collection. Your
-query isn't saved or put in the address. A notice names any content Search
-can't include.
+Search runs on this device without AI or new collection. WIRE doesn't save
+your search words or put them in the address. If a notice says some items
+couldn't be searched, **No matches** applies only to the items WIRE could read.
 
 <a id="find-a-setting"></a>
 
@@ -967,7 +1064,7 @@ Type in **Search settings** to find a setting by its name, description or
 keywords: `record` finds reply saving, token records and deletion; `city`
 finds Time zone.
 
-<img src="images/settings-search.png" alt="Settings results for record include saved replies, deletion, Missing calls and results, token records and the network diagnostic." width="248">
+<img src="images/settings-search.png" alt="Search settings for record. Missing calls explains that collection is paused or history isn't ready. Token records appears under Sources." width="248">
 
 Selecting a result reveals the setting without changing anything. Escape
 clears the search. It's separate from the main Search and doesn't read your
@@ -1042,20 +1139,23 @@ comparisons start in this browser:
 | Category | What you can change |
 | --- | --- |
 | Analyze | Open on All dates or the last 7, 14 or 30 days. Start the list with **Most recent**, **Most tokens** or **Largest prompt**, choose Guide's opening topic, or [reorder the homepage](#homepage-layout). |
-| Trends | The chart a fresh visit shows. |
+| Trends | **Default trend chart** sets the chart for a fresh visit. A link that names a chart opens that chart. A link with just the dates doesn't specify a chart. |
 | Reports | Preselected formats (at least one) and the last 7, 14 or 30 days. |
 | Compare | The last 7, 14 or 30 complete days, ending yesterday, versus the period before. |
 
 Defaults apply to fresh views and drafts, not ones already open or saved.
 
+<img src="images/trends-default.png" alt="Settings > Trends with Errors & failures selected as the default trend chart. Direct links open their own chart." width="744">
+
 <a id="keep-collection-and-saved-data-separate"></a>
 
 ## Collection, privacy and account
 
-**Settings > Sources** shows each source, its Work IQ plugin, its token records
-and the schedule.
+Open **Settings > Sources** to choose which Copilot app and CLI histories
+WIRE reads and how often it checks them. **Chat history** in a filter only
+changes which saved activity you see.
 Edit anything and **What changes** lists the effect before you save; **Cancel**
-puts everything back. Claude Code and Codex are **Coming soon**.
+puts everything back. You can't connect Claude Code or Codex here.
 
 - **Read older history**: choose a longer **History to include**, up to 120
   days, then **Save preferences**. A shorter window keeps what WIRE has.
@@ -1076,9 +1176,9 @@ version its Copilot settings name, each **MCP server** it declares, and
 **Recorded since** the check that first saw them. A server shows its name,
 connection type, address and whether Copilot's MCP settings turn it on or off,
 which is separate from the plugin's own on or off. That's a setting, not proof
-the server was reached. An address that could hold private parts keeps only the
-server's location and says **private parts not kept**. WIRE notes all of this
-again at every check, so the reader can show what a source had when a call ran.
+the server was reached. WIRE leaves out private parts of an address and
+may omit the whole address. If a check fails or skips that app or CLI,
+WIRE leaves a gap, even if the next check finds the same settings.
 **Last check** appears when WIRE couldn't read the settings.
 
 <a id="token-records-for-a-connected-source"></a>
@@ -1091,8 +1191,8 @@ To change **Token records** for the Copilot app:
    off**.
 3. Confirm **Approve token records** or **Stop reading token records**.
 
-Turning them off keeps totals already counted, and approving them doesn't
-recount chats already read ([count those](collection.md#count-tokens-in-chats-already-read)).
+Turning them off keeps totals already counted. Approving token records
+doesn't recount chats already read.
 They stay on when you switch between Copilot app projects that use different
 GitHub accounts, and when you sign out and back in with the same account.
 Signing in with a different account, or changing the source's paths, turns
@@ -1100,12 +1200,27 @@ them off until you approve again.
 
 ### Collection status
 
-- **Refresh** checks approved local history now. Paused collection stays
-  paused. **Read stored activity** only rereads what WIRE already saved.
-- **Collection status** opens with **Collecting on schedule**, or **Collecting
-  only when you choose Refresh** while collection is paused, and when WIRE last
-  found new activity. One line counts the saved chats it couldn't read in full;
-  **See which chats and why** explains each gap, such as a missing history file.
+Open **Settings > Sources > Collection status**. **Collection paused** means
+automatic checks are off. **History not checked** means WIRE doesn't have a
+check to report yet. You can still see previously collected activity.
+
+![Collection paused with Resume in Settings and About Refresh open. Chat history says History not checked.](images/collection-status.png)
+
+WIRE can add a result to an open call when Copilot records it later. It
+can also pick up a token count that arrives late or a follow-up message
+linked to the same request. Updating WIRE or choosing **Refresh** doesn't
+make it go back through old chats to fill in missing details.
+
+- **Refresh** checks approved local history once without resuming automatic
+  checks. **About Refresh** explains what it reads. To restart automatic
+  checks, choose **Resume in Settings**. **Read stored activity** only rereads
+  what WIRE already saved.
+- **Collecting on schedule** means automatic checks are on. Look under
+  **Chat history** for missing files and chats WIRE could read only in part.
+  The saved check counts chats that were eligible at the time, across all
+  sources. Today's list can contain different chats. Subtracting the counts
+  won't tell you how many chats WIRE missed. A source can be available even
+  if WIRE didn't read it during that check.
 - **Collection cannot check history** means a check failed; open **Collection
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.
@@ -1120,14 +1235,19 @@ See [Refresh and uncertain outcomes](collection.md#refresh-and-uncertain-outcome
 
 ### Privacy & saved data
 
+- **Save Copilot replies locally** is off by default. To save replies, turn it
+  on and confirm **Turn on response saving**. **Turn off and delete responses**
+  removes saved replies from your activity. Saved reports can still contain them.
 - **Review deletion** previews the activity you choose before you delete it.
   Saved reports and downloads can keep copies.
-- **Missing calls and results > Choose chats** opens **Check chats for missing
-  calls**. Choose chats and dates, then **Preview what WIRE finds**; nothing
-  changes until you confirm. **Also add results Copilot saved later for calls
-  WIRE already has** can fill in a saved call's result. It can't restore
-  deleted calls or prompts.
-- With several sources, both show **Sources** so you can leave one out.
+- **Missing calls > Choose chats** opens **Check chats for missing
+  calls**. Use it when a call is missing entirely. Choose chats and dates,
+  then **Preview what WIRE finds**. Only confirmation adds the missing calls.
+  This can't supply a result for a call already listed or restore deleted
+  calls or prompts. If you don't see confirmation after saving, choose
+  **Check recollection result** instead of saving again.
+- If you connected more than one app or CLI, use **Sources** to leave one
+  out of a deletion or a check for missing calls.
 - **Save what each Work IQ call was for** is on by default. When Copilot
   records a one-line description of a Work IQ call, WIRE keeps it with the
   call in WIRE's local data on the computer running WIRE, and shows it in that

@@ -447,7 +447,7 @@ test("a later claim naming a different origin withdraws direct linkage from the 
         for (const record of after.evidence) {
             await page.locator(`[data-view-key="request:${record.scenarioId}"] .card-glance-open`).press("Enter");
             const reader = page.locator("#contextSidebar");
-            await reader.locator(".reader-section-jumps").getByRole("button", { name: "Source", exact: true }).click();
+            await reader.locator(".reader-section-jumps").getByRole("button", { name: "Details", exact: true }).click();
             await expect(reader.locator(`[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first()).toHaveText(expected);
             await page.locator("#closeContextSidebar").click();
         }
@@ -547,4 +547,16 @@ test("a uniquely linked pending interaction owns new calls from the same recover
     assert.equal(state.evidence[0].scenarioId, first.evidence[0].scenarioId);
     assert.deepEqual(state.evidence[0].toolCalls.map(call => call.toolCallId), ["call", "new-call"]);
     assert.equal(state.evidence[0].userPrompt.text, "Synthetic linked original");
+});
+
+test("an unlinked call whose own start recorded its agent is never said to have no agent record", () => {
+    const record = agents => ({ scenarioId: "s", workloadKind: "recorded-history", userPrompt: { sourceEventId: "p" },
+        toolCalls: agents.map((agentAttribution, n) => ({ toolCallId: `c${n}`, ...(agentAttribution ? { agentAttribution } : {}) })) });
+    const main = { version: 1, scope: "main", basis: "no-selection-recorded" };
+    const sub = { version: 1, scope: "sub-agent", basis: "sub-agent-start-not-kept" };
+    const cantSay = /before it kept whether a sub-agent made a call/;
+    assert.doesNotMatch(promptAuthorship.requestLink(record([main])).note, cantSay);
+    assert.match(promptAuthorship.requestLink(record([sub])).note, /Copilot marked this tool call as made by a sub-agent/);
+    assert.match(promptAuthorship.requestLink(record([null])).note, /WIRE saved this tool call before it kept whether a sub-agent made a call/);
+    assert.match(promptAuthorship.requestLink(record([main, null])).note, /WIRE saved 1 of the unlinked tool calls before it kept/);
 });

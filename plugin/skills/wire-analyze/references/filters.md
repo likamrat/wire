@@ -13,7 +13,9 @@ All filters combine with AND; values inside one filter combine with OR.
 | how each model did, by response model | `groupBy: "model"` (not a filter) | WIRE's per-model counts; an older WIRE answers with a rejection |
 | failed, succeeded, no result | `outcomes` | `success`, `failure`, `unknown`, `partial`, `other`, `transport` |
 | my prompts vs agent prompts | `promptAuthors` | `user`, `agent` |
-| a project or chat | `projectIds`, `sourceSessionIds` | IDs from earlier results; `null` = no project |
+| a project or chat | `projectIds`, `sourceSessionIds` | Use WIRE's exact filter key, not Copilot's raw session ID; `null` = no project |
+
+For a matched request's own chat and day, use its bookmark in `wire_get_interaction` with `about: ["ids", "requestContext"]`. Copy `requestContext.chatDay` (dates and filters) into `wire_query`. Calls count by start on that local day. If the scope is absent or null, stop rather than widening it.
 
 ## Grouping (`groupBy`)
 

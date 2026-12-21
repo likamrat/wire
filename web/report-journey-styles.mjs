@@ -537,13 +537,20 @@ body:has(#reportsView.report-file-stage:not([hidden]))>main{display:flex;flex-di
  @starting-style{.report-settings-drawer[open]{transform:translateX(100%)}}
 }
 @media(max-width:32rem){.report-drawer-header .icon-action>span{display:none}.report-drawer-header h2{font-size:1rem}}
-@container preview (max-width:23em){
- .report-preview-drawer .report-drawer-header[data-reading]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 .35em;padding-inline:.35em}
- .report-drawer-header .report-drawer-back{grid-area:1/1;justify-self:start}
- .report-drawer-header>.icon-action{grid-area:1/2;justify-self:end}
- .report-drawer-header>.report-title-field{grid-area:2/1}
- .report-drawer-header>.report-save-slot{grid-area:2/2}
+@container preview (max-width:36rem){
+ .report-preview-drawer .report-drawer-header[data-reading]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px .35em}
+ .report-drawer-header>.report-title-field{grid-area:1/1/2/-1}
+ .report-drawer-header>.report-title-field input{width:100%}
+ .report-drawer-header .report-drawer-back{min-width:0;justify-self:start}
  .report-drawer-header .report-task-nav>a{white-space:normal;min-height:44px}
+ .report-drawer-header>.icon-action>span{display:none}
+ #reportExperienceScope{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-xs) var(--space-lg)}
+ #reportExperienceScope>span{min-width:0;overflow-wrap:anywhere}
+ #reportExperienceScope .report-scope-separator{display:none}
+}
+@container preview (max-width:19rem){
+ .report-preview-drawer .report-drawer-header[data-reading]{grid-template-columns:minmax(0,1fr) auto;padding-inline:.35em}
+ .report-drawer-header>.report-save-slot{grid-column:1/-1;justify-self:end}
 }
 .report-drawer-header{display:flex;align-items:center;justify-content:space-between;gap:.75rem;position:sticky;top:0;z-index:2;background:var(--floating-paper);padding:.4rem 0;margin-bottom:.5rem;border-bottom:1px solid var(--surface-divider)}
 .report-drawer-header h2{margin:0;font-size:var(--type-heading,1.25rem)}
@@ -686,6 +693,7 @@ ${optionRow}:has(>input:disabled){cursor:not-allowed;color:var(--muted)}
 #reportPrivacyOptions .prompt-choice:has(>input[value=original]:enabled) strong{color:var(--disclosure-risk)}
 #reportPrivacyOptions .prompt-choice:has(>input[value=masked]:enabled) strong{color:var(--disclosure-masked)}
 .report-options-popover :is(.report-field,.report-author-choice){display:grid;gap:12px;margin:18px 0}
+.report-options-popover .report-origin-choice:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:inherit}
 .report-options-popover :is(input:not([type=checkbox]):not([type=radio]),select,textarea){width:100%;min-width:0;min-height:44px}
 .report-options-popover .format-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));grid-auto-rows:auto;gap:var(--space-xs) var(--space-sm)}
 .report-options-popover .format-choices label::before{content:none}

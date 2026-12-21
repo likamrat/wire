@@ -216,24 +216,30 @@ export function createRunFacts() {
     function switchReading(event) {
         const by = event.cause ? "Copilot" : event.source ? SWITCH_BY[event.source] ?? `“${words(event.source)}”` : null;
         const effort = event.effortTo && event.effortTo !== event.effortFrom ? `, effort ${event.effortFrom ? `${event.effortFrom} → ` : ""}${event.effortTo}` : "";
-        return { at: event.at, eventId: event.eventId, from: event.from ?? null, to: event.to ?? null, cause: event.cause ?? null, source: event.source ?? null,
+        const subject = event.scope === "sub-agent" ? `Model for sub-agent ${event.agentName ?? "(name not recorded)"}`
+            : event.beforeRequest ? "Before this request, model" : "Model";
+        return { at: event.at, eventId: event.eventId, scope: event.scope, agentName: event.agentName ?? null,
+            from: event.from ?? null, to: event.to ?? null, effortFrom: event.effortFrom ?? null, effortTo: event.effortTo ?? null,
+            cause: event.cause ?? null, source: event.source ?? null,
             beforeRequest: event.beforeRequest === true, by: by ?? "not recorded",
-            text: `${event.beforeRequest ? "Before this request, model" : "Model"} switched ${event.from ? `from ${event.from} ` : ""}to ${event.to ?? "an unrecorded model"}${effort}`
+            text: `${subject} switched ${event.from ? `from ${event.from} ` : ""}to ${event.to ?? "an unrecorded model"}${effort}`
                 + `${event.cause ? ` (${CAUSE_TEXT[event.cause] ?? words(event.cause)})` : ""}${by ? `, by ${by}` : ", by whom not recorded"}` };
     }
     const TRIGGER_TEXT = { threshold: "the chat was getting full", context_limit_retry: "the model said the chat was too long", manual: "you asked",
         memory_pressure: "Copilot was low on memory", model_switch: "the new model has a smaller context" };
     function trimReading(event) {
+        const details = { at: event.at, eventId: event.eventId, kind: event.kind, scope: event.scope, agentName: event.agentName ?? null,
+            preTokens: event.preTokens ?? null, postTokens: event.postTokens ?? null, tokensRemoved: event.tokensRemoved ?? null };
         const sizes = event.preTokens !== undefined && event.postTokens !== undefined
             ? `${event.preTokens.toLocaleString("en-US")} → ${event.postTokens.toLocaleString("en-US")} tokens`
             : event.tokensRemoved !== undefined ? `${event.tokensRemoved.toLocaleString("en-US")} tokens removed` : null;
         const who = event.scope === "sub-agent" ? ` in ${event.agentName ? `sub-agent ${event.agentName}` : "a sub-agent"}` : "";
-        if (event.kind === "truncation") return { at: event.at, eventId: event.eventId, kind: event.kind, scope: event.scope,
+        if (event.kind === "truncation") return { ...details,
             text: `Copilot cut older messages${who} to fit${sizes ? ` (${sizes})` : ""}` };
         const why = event.trigger ? ` because ${TRIGGER_TEXT[event.trigger] ?? `“${words(event.trigger)}”`}` : "";
         const result = event.success === false ? `, but it failed${event.failureReason ? ` (${event.failureReason})` : ""}` : event.success === undefined ? ", with no completion recorded" : "";
-        return { at: event.at, eventId: event.eventId, kind: event.kind, scope: event.scope, success: event.success ?? null, trigger: event.trigger ?? null,
-            text: `Copilot summarized the chat history${who}${why}${sizes && event.success !== false ? ` (${sizes})` : ""}${result}` };
+        return { ...details, success: event.success ?? null, trigger: event.trigger ?? null,
+            text: `Copilot ${event.success ? "summarized" : "tried to summarize"} the chat history${who}${why}${sizes && event.success ? ` (${sizes})` : ""}${result}` };
     }
 
     // The trims that actually shortened history, for patterns such as "history trimmed, then the same data fetched again".
@@ -251,10 +257,11 @@ export function createRunFacts() {
     function runReading(record) {
         const facts = keptRunFacts(record?.runFacts);
         if (!facts) return { kept: false, text: "Not kept: WIRE read this request before it kept how runs end" };
-        const ending = runEnding(facts, record?.responseTiming);
+        const timing = record.responseTiming;
+        const ending = runEnding(facts, timing?.promptEventId === record.userPrompt?.sourceEventId ? timing : null);
         const complete = facts.seenFromPrompt && !facts.gaps && facts.closedBy !== "history-gap" && facts.omittedEvents === 0;
         const ofKind = kind => facts.events.filter(event => event.kind === kind);
-        const errors = ofKind("error").map(event => ({ at: event.at, eventId: event.eventId, scope: event.scope, ...classifyError(event),
+        const errors = ofKind("error").filter(event => event.linkedToPrompt !== false).map(event => ({ at: event.at, eventId: event.eventId, scope: event.scope, ...classifyError(event),
             errorType: event.errorType ?? null, errorCode: event.errorCode ?? null, statusCode: event.statusCode ?? null,
             providerCallId: event.providerCallId ?? null, serviceRequestId: event.serviceRequestId ?? null, text: errorText(event) }));
         const warnings = ofKind("warning").map(event => ({ at: event.at, eventId: event.eventId, warningType: event.warningType ?? null,
@@ -302,16 +309,19 @@ export function createRunFacts() {
         const actor = { server_error: call.tool?.startsWith("workiq-") ? "work-iq-server" : null, transport_failure: "network" }[category] ?? null;
         if (!call.copilotFacts) return { actor: null, basis: "not-kept", text: "Not kept: WIRE saved this call before it kept Copilot's failure type" };
         return actor ? { actor, basis: "recorded", text: ACTOR_TEXT[actor] }
-            : { actor: null, basis: "recorded", text: category ? `Not recorded: Copilot recorded “${words(category)}” without saying who` : "Not recorded: Copilot recorded no failure type" };
+            : { actor: null, basis: "recorded", text: category ? `Not recorded: Copilot recorded “${words(category)}” without saying who` : "Copilot didn't record who ended this call" };
     }
 
     // The compact form an Analyze tool row carries (the full reading stays on the interaction).
     function rowRunFacts(record) {
         const run = runReading(record);
         if (!run.kept) return { kept: false };
+        const unresolved = run.trims.some(trim => trim.scope === "main" && trim.kind === "compaction" && trim.success === null);
+        const trimmed = run.trims.some(trim => trim.scope === "main" && (trim.kind === "truncation" || trim.success === true));
         return { kept: true, complete: run.complete, ending: { kind: run.ending.kind, actor: run.ending.actor, text: run.ending.text },
             endedBy: { actor: run.endedBy.actor, text: run.endedBy.text },
-            trimmedMain: run.trims.some(trim => trim.scope === "main" && trim.success !== false), modelSwitched: run.modelSwitches.length > 0 };
+            trimmedMain: !trimmed && unresolved ? null : trimmed,
+            modelSwitched: run.modelSwitches.some(change => change.scope === "main" && change.from !== change.to) };
     }
 
     // A period's reading over Analyze's tool rows (each carries `runFacts` from rowRunFacts and `agent` from callAgentReading).
@@ -325,6 +335,8 @@ export function createRunFacts() {
         const interactions = new Map();
         for (const row of calls) if (!interactions.has(row.scenarioId)) interactions.set(row.scenarioId, row.runFacts ?? { kept: false });
         const runs = [...interactions.values()], kept = runs.filter(run => run.kept), complete = kept.filter(run => run.complete);
+        // A pending summary leaves only the trim question open, and only if no other trim succeeded.
+        const knownTrims = complete.filter(run => typeof run.trimmedMain === "boolean");
         const group = (list, key) => [...Map.groupBy(list, key)].sort((a, b) => b[1].length - a[1].length)
             .map(([label, items]) => ({ label, ...share(items.length, list.length) }));
         const agents = calls.filter(row => row.agent?.kept);
@@ -333,7 +345,7 @@ export function createRunFacts() {
             endedBy: group(kept, run => run.endedBy.text),
             // Out of requests read whole, since a trim or switch in an unread part can't be ruled out.
             readWhole: share(complete.length, kept.length),
-            trimmed: share(complete.filter(run => run.trimmedMain).length, complete.length),
+            trimmed: share(knownTrims.filter(run => run.trimmedMain).length, knownTrims.length),
             modelSwitched: share(complete.filter(run => run.modelSwitched).length, complete.length),
             agents: { calls: calls.length, kept: share(agents.length, calls.length),
                 byAgent: group(agents, row => row.agent.scope === "sub-agent" ? `Sub-agent ${row.agent.agentDisplayName ?? row.agent.agentName ?? "(name not kept)"}`
@@ -346,7 +358,7 @@ export function createRunFacts() {
     const EFFORT_PLAIN = {
         "not-recorded": "Not recorded: Copilot's record of the model request behind this call has no effort level",
         unreadable: "Not readable: Copilot recorded an effort level WIRE can't read for the model request behind this call",
-        "not-kept": "Not kept: WIRE saved this model request before it kept effort. It's added from the chat's history while it's still on this computer",
+        "not-kept": "Not kept: WIRE saved this model request before it kept effort",
         conflicting: "Conflicting: WIRE has different records of the model request behind this call, so it shows none",
     };
     const UNLINKED_PLAIN = {
@@ -359,27 +371,49 @@ export function createRunFacts() {
     const effortWords = value => EFFORT_WORDS[value] ?? value.replaceAll(/[_-]/g, " ");
     const keptEffort = value => plain(value) && (value.status === "recorded" && code(value.value) || ["not-recorded", "unreadable"].includes(value.status))
         ? value.status === "recorded" ? { status: "recorded", value: value.value } : { status: value.status } : null;
+    // Receipts can arrive out of order. Only the replies belonging to this prompt establish request order.
+    function effortReceipts(record) {
+        const journal = (record.usageCalls ?? []).filter(u => u?.source !== "copilot-usage-index");
+        if (!journal.length) {
+            const receipts = record.requestEfforts ?? [];
+            const first = receipts.filter(u => u.first === true);
+            return { receipts, partial: true, first: first.length === 1 && first[0] === receipts[0] ? first[0] : null };
+        }
+        const evidence = record.originalModelEvidence;
+        const order = new Map();
+        if (evidence?.version === 1 && !evidence.invalid && !evidence.ambiguous && !evidence.conflict
+            && evidence.sourceSessionId === record.sourceSessionId && evidence.promptEventId === record.userPrompt?.sourceEventId) {
+            for (const response of evidence.responses) {
+                const key = response.apiCallRef ?? response.apiCallId;
+                if (key && !order.has(key)) order.set(key, order.size);
+            }
+        }
+        const ordered = journal.every(u => order.has(u.apiCallId));
+        if (ordered) journal.sort((a, b) => order.get(a.apiCallId) - order.get(b.apiCallId));
+        return { receipts: journal, partial: false, first: ordered || journal.length === 1 ? journal[0] : null };
+    }
     function requestEffortReadings(records) {
         const out = new Map();
         for (const group of Map.groupBy((records ?? []).filter(r => r?.sourceSessionId), r => r.sourceSessionId).values()) {
             const claims = { request: new Map(), receipt: new Map(), start: new Map() }, efforts = new Map();
             const claim = (map, key, owner) => { if (key) map.set(key, !map.has(key) || map.get(key) === owner ? owner : null); };
-            for (const r of group) for (const u of r.usageCalls ?? []) {
-                if (u?.source === "copilot-usage-index") continue;
-                const owner = JSON.stringify([r.userPrompt?.sourceEventId ?? r.scenarioId, u.apiCallId, u.receiptId, u.linkedToolStarts ?? []]);
+            const readings = new Map(group.map(r => [r, effortReceipts(r)]));
+            const ownerOf = (r, u) => JSON.stringify([r.userPrompt?.sourceEventId ?? r.scenarioId, u.apiCallId, u.receiptId, u.model, u.linkedToolStarts ?? []]);
+            for (const [r, { receipts }] of readings) for (const u of receipts) {
+                const owner = ownerOf(r, u);
                 claim(claims.request, u.apiCallId, owner); claim(claims.receipt, u.receiptId, owner);
                 for (const start of u.linkedToolStarts ?? []) claim(claims.start, start, owner);
                 const effort = keptEffort(u.effort);
                 if (effort) { const prior = efforts.get(u.apiCallId); efforts.set(u.apiCallId, prior === undefined || JSON.stringify(prior) === JSON.stringify(effort) ? effort : null); }
             }
-            for (const r of group) {
-                const journal = (r.usageCalls ?? []).filter(u => u?.source !== "copilot-usage-index");
-                const requests = journal.map(u => {
-                    const owner = JSON.stringify([r.userPrompt?.sourceEventId ?? r.scenarioId, u.apiCallId, u.receiptId, u.linkedToolStarts ?? []]);
-                    const trusted = claims.request.get(u.apiCallId) === owner && claims.receipt.get(u.receiptId) === owner;
+            for (const [r, { receipts, first, partial }] of readings) {
+                const requests = receipts.map(u => {
+                    const owner = ownerOf(r, u);
+                    const trusted = !r.userPrompt?.capture?.conflict && r.userPrompt?.capture?.reason !== "ambiguous-link"
+                        && claims.request.get(u.apiCallId) === owner && claims.receipt.get(u.receiptId) === owner;
                     const effort = !Object.hasOwn(u, "effort") ? { status: "not-kept" } : efforts.get(u.apiCallId) === null || !trusted ? { status: "conflicting" }
                         : keptEffort(u.effort) ?? { status: "unreadable" };
-                    return { u, owner, trusted, reading: { at: typeof u.at === "string" ? u.at : null, model: typeof u.model === "string" ? u.model : null,
+                    return { u, owner, trusted, reading: { at: trusted && instant(u.at) ? u.at : null, model: trusted && typeof u.model === "string" ? u.model : null,
                         effort: effort.status === "recorded" ? effort.value : null, status: effort.status, linkedCalls: 0 } };
                 });
                 const calls = new Map();
@@ -387,18 +421,19 @@ export function createRunFacts() {
                     if (typeof call?.toolCallId !== "string" || !call.tool?.startsWith("workiq-")) continue;
                     const linked = requests.filter(entry => entry.u.linkedToolStarts?.includes(call.startEventId));
                     let reading;
-                    if (linked.length === 1 && claims.start.get(call.startEventId) === linked[0].owner && linked[0].trusted) {
+                    if (linked.length === 1 && claims.start.get(call.startEventId) === linked[0].owner && linked[0].trusted
+                        && (!call.promptLink || call.promptLink.promptEventId === r.userPrompt?.sourceEventId)) {
                         if (call.delegation || ![undefined, "source-field-absent"].includes(call.agentMarkerEvidence)) reading = { status: "unlinked", reason: "not-main-request" };
                         else { linked[0].reading.linkedCalls++; reading = { ...linked[0].reading }; delete reading.linkedCalls; }
                     } else if (linked.length) reading = { status: "conflicting", effort: null, model: null };
-                    else reading = { status: "unlinked", reason: !r.usageCalls?.length ? "no-counted-request"
-                        : r.usageCalls.every(u => u?.source === "copilot-usage-index") ? "app-index" : "no-link" };
+                    else reading = { status: "unlinked", reason: requests.length ? "no-link" : r.usageCalls?.length ? "app-index" : "no-counted-request" };
                     reading = { effort: null, model: null, at: null, ...reading };
                     reading.plain = reading.status === "recorded" ? `${capital(effortWords(reading.effort))} effort, recorded on the model request that made this call`
                         : reading.status === "unlinked" ? UNLINKED_PLAIN[reading.reason] : EFFORT_PLAIN[reading.status];
                     calls.set(call.toolCallId, reading);
                 }
-                out.set(r.scenarioId, { calls, requests: requests.map(entry => entry.reading) });
+                out.set(r.scenarioId, { calls, partial, first: requests.find(entry => entry.u === first)?.reading ?? null,
+                    requests: requests.map(entry => entry.reading) });
             }
         }
         return out;
@@ -412,10 +447,11 @@ export function createRunFacts() {
         const counts = [...Map.groupBy(requests, label)].map(([text, items]) => [text, items.length]);
         const distinct = [...new Set(requests.filter(item => item.status === "recorded").map(item => item.effort))];
         const calls = n => `${n} model call${n === 1 ? "" : "s"}`;
-        const plainText = counts.length === 1 && requests[0].status === "recorded"
+        const plainText = reading.partial ? `Partial record of model calls: ${counts.map(([text, n]) => `${text} (${n})`).join(", ")}`
+            : counts.length === 1 && requests[0].status === "recorded"
             ? `${capital(counts[0][0])} effort on ${requests.length === 1 ? "this request's model call" : `each of this request's ${calls(requests.length)}`}`
             : `Effort on this request's ${calls(requests.length)}: ${counts.map(([text, n]) => `${text} (${n})`).join(", ")}`;
-        return { requests, distinct, plain: plainText };
+        return { requests, first: reading.first, partial: reading.partial, distinct, plain: plainText };
     }
 
     // The skills Copilot recorded loading: for this request (main agent or a sub-agent), and earlier in the chat by the main agent.

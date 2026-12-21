@@ -73,7 +73,7 @@ test("Analyze does not count the same saved model receipt under two different pr
         if (await usage.locator('.problem-message[data-usage-gap="shared-model-charge"]').count()) withheld.push(id);
         if (id === "separate-chat") {
             await expect(usage.locator(".usage-input-unavailable")).toHaveText("Input unavailable");
-            await expect(usage.locator(".usage-explained")).toContainText("Output: 3 tokens.");
+            await expect(usage.locator(".usage-output")).toHaveText("Output 3");
         } else {
             await expect(usage.locator(".problem-message[data-usage-gap]")).toContainText("WIRE has no verified token count for this prompt.");
             await expect(usage).toContainText("Different prompts in this chat claim the same model charge.");
@@ -82,6 +82,42 @@ test("Analyze does not count the same saved model receipt under two different pr
     }
     assert.deepEqual(withheld, ["shipping", "budget"]);
     assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");
+});
+
+for (const frontend of [undefined, "react"]) test(`the reader shows known prompt input and its sources (${frontend ?? "standalone"})`, async t => {
+    const records = ["growth", "smaller"].map(id => {
+        const record = fixture(id);
+        record.sourceSessionId = `chat-${id}`;
+        Object.assign(record.userPrompt, { text: `Read the ${id} report.`, sourceEventId: `${id}-prompt`, sourceTimestamp: record.capturedAt });
+        record.usageBaseline = { input: 8400, at: "2026-09-30T11:59:00.000Z" };
+        record.usageCalls = [
+            { apiCallId: `${id}-first`, receiptId: `${id}-one`, at: "2026-09-30T12:00:01.000Z", model: "example",
+                tokens: { freshInput: 5200, cacheRead: 8400, cacheWrite: 1120, output: 134 }, linkedToolStarts: [record.toolCalls[0].startEventId] },
+            { apiCallId: `${id}-next`, receiptId: `${id}-two`, at: "2026-09-30T12:00:05.000Z", model: "example",
+                tokens: id === "growth" ? { freshInput: 1260, cacheRead: 14720, cacheWrite: 0, output: 484 }
+                    : { freshInput: 840, cacheRead: 9132, cacheWrite: 0, output: 350 }, linkedToolStarts: [] },
+        ];
+        return record;
+    });
+    const { context } = await privateFixture(t, records);
+    const runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false } });
+    t.after(() => runtime.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    for (const record of records) {
+        const open = page.locator("#activityList article", { hasText: record.userPrompt.text }).locator(".card-glance-open");
+        await open.press("Enter");
+        const usage = page.locator("[data-reader-section=usage] .usage-explained");
+        const growth = record.scenarioId === "growth";
+        await expect(usage.locator(".usage-lead")).toHaveText(growth ? "Input added 7,446" : "Input added 6,320");
+        await expect(usage.locator(".usage-lead + .usage-sources li")).toHaveText([
+            "Prompt and attached context 6,320", ...(growth ? ["workiq-fetch results 1,126"] : []),
+        ]);
+        await expect(usage.locator(".usage-output")).toHaveText(growth ? "Output 618" : "Output 484");
+        await expect(usage.locator(".usage-output-parts")).toHaveCount(0);
+        await page.keyboard.press("Escape"); await expect(open).toBeFocused();
+    }
 });
 
 test("Input unavailable stays a short label; its ? gives the reason on keyboard focus", async t => {

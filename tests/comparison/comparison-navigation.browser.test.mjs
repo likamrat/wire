@@ -159,6 +159,26 @@ test("Compare keeps period headings, readings and exact-call actions aligned thr
         }
     }
 });
+test("Compare opens each measure by name and labels changes to shares separately from counts", async t => {
+    const { page } = await setup(t, "#compare?aFrom=2026-03-07&aTo=2026-03-07&bFrom=2026-03-08&bTo=2026-03-09", { frontend: "react" });
+    await ready(page);
+    const rows = page.locator(".compare-changes tbody tr");
+    await expect(rows.locator("th button")).toHaveText(["Share of interactions with an error or failure", "Matching interactions", "Tool calls", "Failed tool calls"]);
+    await expect(rows.first().locator("td").last()).toContainText("percentage points");
+    await expect(rows.first().locator("td").last()).toContainText("No change in count");
+    await expect(rows.nth(1).locator("td").last()).not.toContainText("percentage");
+    await page.setViewportSize({ width: 390, height: 960 });
+    const download = page.locator(".period-comparison-heading .chart-download");
+    assert.ok((await download.boundingBox()).y < (await page.locator(".comparison-chart-views").boundingBox()).y);
+    const promptChange = page.locator(".compare-prompt-size tbody tr").first().locator("td").last();
+    assert.ok((await promptChange.boundingBox()).width > 250);
+    const action = rows.first().getByRole("button", { name: /Share of interactions.*each period/ });
+    await action.press("Enter");
+    await expect(page.locator(".compare-inspection")).toContainText("Mar 8–9, 2026");
+    await page.getByRole("button", { name: "Back to comparison", exact: true }).press("Enter");
+    await expect(action).toBeFocused();
+});
+
 test("Compare is a single period destination; retired entries return to the library without preparing or saving", async t => {
     const app = await searchFixture(t, { records: periodFixture().records.slice(1, 5), frontend: "react", reply: false,
         formats: ["json", "html"], reportTitles: ["Earlier weekly review", "Later weekly review"] });

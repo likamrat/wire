@@ -11,12 +11,13 @@ export const deckDirectory = () => path.join(os.homedir(), "Documents", "WIRE de
 export async function saveFindingsDeck(evidence, { period, days, from, to, theme = "light", nextSteps = false } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
     const findings = await collectFindings(evidence, { period, days, from, to }, now());
     const label = rangeLabel(findings.period.from, findings.period.to);
+    const coverage = findings.unreadChats ? [findings.unreadChats, ""] : [];
     if (!findings.totals) {
         // A period with no activity: say so, then offer periods that can have a deck, as prompts the user can send as written.
         const reason = `WIRE recorded no Work IQ tool calls ${findings.period.from === findings.period.to ? "on" : "from"} ${label}, so no deck was saved. Nothing was saved in WIRE.`;
         const offers = ["Make me a slide deck of my Work IQ findings from the last 30 days.", "Make me a slide deck of my Work IQ findings from the last 90 days."];
         return { saved: false, period: { ...findings.period, label }, reason,
-            answerBlock: [reason, "", "**Try another period**", ...offers.map(prompt => `- "${prompt}"`)].join("\n"), mustContain: [reason],
+            answerBlock: [reason, "", ...coverage, "**Try another period**", ...offers.map(prompt => `- "${prompt}"`)].join("\n"), mustContain: [reason],
             answer: "Required: post `answerBlock` as written, as your whole reply." };
     }
     const deck = renderDeck(findings, await loadAssets(), { theme, nextSteps });
@@ -36,7 +37,7 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
     const other = findings.alternative;
     const alternative = other ? ` I used the previous calendar ${other.days === 7 ? "week" : "month"}, not the last ${other.days} days (${rangeLabel(other.from, other.to)}).` : "";
     const answerBlock = [`Saved your Work IQ findings as an HTML deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.${alternative}`, "", ...headline,
-        ...(findings.totals.failed ? [] : [`- No Work IQ call failed, so the deck has no failure slides${nextSteps ? " and no What you can do slide" : ""}`]), "", "Nothing was saved in WIRE."].join("\n");
+        ...(findings.totals.failed ? [] : [`- No Work IQ call failed, so the deck has no failure slides${nextSteps ? " and no What you can do slide" : ""}`]), "", ...coverage, "Nothing was saved in WIRE."].join("\n");
     return {
         saved: true, file, slides: deck.slides, slideTitles: deck.titles,
         period: { ...findings.period, label }, theme, ...(nextSteps && { nextSteps: deck.titles.some(title => title.startsWith("What you can do")) }),

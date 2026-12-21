@@ -22,19 +22,25 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 
 ## 2. Match the question to the answer
 
-For a settings question, give just the requested settings by source from `workIqLines`. Reading a configuration does not test reachability. Only include collection status and chat coverage when the user asks about collection.
+For a settings question, give just the requested settings by source from `workIqLines`. Distinguish the plugin switch from each server switch. Reading a configuration does not test reachability. If the user asks about a missing version, lead with what is unknown. Settings checks never establish the SDK version, timeout or retry policy.
+
+When comparing a past request to a later check, compare the same source at both observations. Matching configurations don't rule out changes between checks or establish which plugin or server handled a call.
+
+For setup, keep installation and collection state together in the first line and closing. A running app doesn't establish that collection is active. For questions about which sources were read, include `coverage` in `asked`. For freshness, give the checked window. Keep current history gaps separate from exclusions and unread chats in an older saved check. Don't attribute combined counts to a specific source without its own breakdown.
 
 | The user asks… | Read |
 |---|---|
 | "Is WIRE up to date?", "when did it last check?" | `state`, `lastCheckedAt`, `lastNewDataAt` |
 | "Why don't I see today / yesterday?" | `lastNewDataAt` against the date asked, `checkedWindow`, `state` |
 | "Why is this chat missing?" | `lastCheck.coverage.excluded` (archived, unmapped) and `unavailable` or `limited` counts |
-| "Is the CLI or WSL being collected?" | `sources.<origin>`: `approved`, `paused`, `state` |
+| "Is the CLI or WSL being collected?" | Include `coverage`. Give the named histories' current detection, approval and availability separately. An available source need not have been read; a saved check counts chats across sources. |
 | "Did something go wrong?" | `lastFailure`, `lastCheckWarning`, `error` |
 
 Give WIRE's own values and its time zone. Say what each state means for the user's question, for example "paused: WIRE isn't checking for new activity until collection is turned back on in WIRE".
 
-**Say only what the status proves.** Open with the result's `reading.interpretation`. When the last check result is `partial`, say so and name what it couldn't read (WIRE's `unavailable` and `limited` counts and reasons). A failure followed by a completed check means collection carried on, not that the check succeeded in full or that nothing was missed. Never say "nothing is lost", "fully up to date" or "resolved" unless WIRE's status says it; say instead what the user can check or do on the Collection status page.
+**Say only what the status proves.** Open with the result's `reading.interpretation`. For a question about proof of a read, lead and close with what the check establishes. A combined count of eligible chats doesn't identify which histories were read. The current saved chats and the list for each source aren't a breakdown of that check. For availability alone, give the current source states. Keep the Collection status link once.
+
+When explaining a partial check, use that check's `unavailable` and `limited` counts and reasons. A failure followed by a completed check means collection carried on, not that the check succeeded in full or that nothing was missed. Never say "nothing is lost", "fully up to date" or "resolved" unless WIRE's status says it.
 
 ## 3. What the user can do
 

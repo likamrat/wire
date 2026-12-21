@@ -255,6 +255,36 @@
                         "minimum": 1,
                         "maximum": 100,
                         "description": "Maximum groups."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 19,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "link",
+                                "timing",
+                                "breakdown",
+                                "failures",
+                                "paging",
+                                "endings",
+                                "endedBy",
+                                "agents",
+                                "changes",
+                                "file",
+                                "limits",
+                                "context",
+                                "copilotFailure",
+                                "version",
+                                "effort",
+                                "experiment",
+                                "coverage",
+                                "count",
+                                "afterLargeResult"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. link: only a link to open. timing: how long calls take. breakdown: a split by the groupBy dimension. failures: the share that failed. paging: next page or the same data fetched again. endings, endedBy, agents, changes (history trims, model switches): how requests ran. file, limits, context, copilotFailure, version, effort, experiment: Copilot's own record of the calls. coverage: whether the histories compared just before account for all calls over those dates. count: how many, with a paging or ending facet. afterLargeResult: fetching again after a result too large for the chat or a history trim."
                     }
                 }
             },
@@ -309,6 +339,25 @@
                         "minimum": 1,
                         "maximum": 50,
                         "description": "Which part of a busy period's failure groups to return (default 1). A result with pages.next has more groups: ask again with the same input and that page."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 8,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "one",
+                                "list",
+                                "overview",
+                                "report",
+                                "requestId",
+                                "code",
+                                "time",
+                                "errors"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. one: why one failure happened. list: the period's failures. overview: the main reasons. report: a report or handoff for filing. requestId, code: that recorded value of a failure. time: the failed call's recorded start and end, not an exact failure instant. errors: the user said errors or problems (WIRE names the other reading)."
                     }
                 }
             },
@@ -317,7 +366,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Also gives how the request ended and who ended it, history trims, model switches and the skills Copilot loaded for the request and earlier in the chat (`runLines`), and which agent ran each call, as Copilot recorded them. Asked for request or session IDs, it gives the chat's Copilot session ID and each Work IQ call's model request ID and Work IQ request ID, labelled; never a tool call ID as a request ID. Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Asked which Work IQ plugin version or address a request used, it adds what WIRE's collection checks recorded for its source at its time. Read-only.",
+            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read one interaction by interactionId or record (the interaction-bookmark-… in /request?record=). For its tokens, include tokens in about: added input, grouped tool results, re-read context and Copilot output. Gives each Work IQ call's outcome, operation, HTTP status, error, agent and evidence link. runLines covers how the request ended and who ended it, history trims, model switches and skills loaded for this request or earlier in the chat. Request and session IDs are labelled: Copilot session ID, model request ID and Work IQ request ID, never a tool call ID as a request ID. Work IQ plugin versions and addresses come from checks for this source at each call's start, not proof of which server handled it. The request line includes a short prompt excerpt, author, model, chat and time; full text only through wire_get_prompt_text. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -347,9 +396,37 @@
                     },
                     "about": {
                         "type": "array",
-                        "items": { "type": "string", "enum": ["effort", "ids", "workIqPlugin", "experiment"] },
-                        "maxItems": 4,
-                        "description": "What the question asks about this request: model and effort (effort), request or session IDs (ids), the Work IQ plugin version or address (workIqPlugin), an experiment (experiment). With previousOf, the same as the read it follows asked, even when the follow-up doesn't repeat those words (\"And the prompt before that?\" after an effort question is effort)."
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "effort",
+                                "ids",
+                                "workIqPlugin",
+                                "experiment",
+                                "tokens",
+                                "ending",
+                                "timing",
+                                "elapsed",
+                                "entries",
+                                "reasoning",
+                                "failure",
+                                "paging",
+                                "run",
+                                "chatErrors",
+                                "textSize",
+                                "requestContext",
+                                "resultMetadata",
+                                "completion",
+                                "replyAvailability",
+                                "modelDetails",
+                                "usageDetails",
+                                "unkept",
+                                "copilotFailure",
+                                "pageMarker"
+                            ]
+                        },
+                        "maxItems": 24,
+                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them. Also: how it ended (ending), how long its calls took (timing) or the whole request took (elapsed), each returned entry (entries), the model's reasoning or why it called Work IQ (reasoning), why it failed (failure), next page or the same data again (paging), skills, trims and sub-agents (run), Copilot's own chat errors (chatErrors). Given, it decides which of these the answer covers. Also: the returned text's size (textSize), when or how long the prompt was, its project or chat state (requestContext), the sources, services or paths a call targeted and what was kept (resultMetadata), when each call completed (completion), whether the reply was kept and when (replyAvailability), the model behind each call (modelDetails), per-call or cached tokens (usageDetails), settings or the clock WIRE doesn't keep (unkept), the failure Copilot itself recorded (copilotFailure), whether a result pointed to a next page (pageMarker)."
                     }
                 }
             },
@@ -491,6 +568,15 @@
                         ],
                         "description": "Split the trend into one series per value (the 8 busiest plus Other): calls, failed calls and interactions per bucket. For example failures by tool, or services by outcome (combine with filters). Without splitBy, WIRE's built-in measures are returned. Prompt authors and models are measures, not splits."
                     },
+                    "splitMeasure": {
+                        "enum": [
+                            "calls",
+                            "failures",
+                            "successRate",
+                            "failureRate"
+                        ],
+                        "description": "For a split by tool, service, operation or source, keep the requested measure. On a follow-up changing only the time interval or grouping, pass the prior measure explicitly."
+                    },
                     "bucket": {
                         "enum": [
                             "day",
@@ -506,6 +592,22 @@
                             "tool"
                         ],
                         "description": "With the usage measure: tokens per model, per prompt author, or per Work IQ tool among interactions of 30,000 tokens or more (a tool's figure is the whole interactions that used it, so tools overlap)."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 5,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "change",
+                                "cost",
+                                "counts",
+                                "failures",
+                                "tokenSplit"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. change: how it changed over the period. cost: a cost or price question (WIRE keeps tokens, not prices). counts: how many per period, not rates. failures: failed calls rather than successes. tokenSplit: tokens split by input, output and cache."
                     }
                 }
             },
@@ -514,7 +616,7 @@
         {
             "name": "wire_compare_periods",
             "title": "Compare two periods in WIRE",
-            "description": "First load the wire-compare skill, without a message about it. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
+            "description": "First load the wire-compare skill, without a message about it. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Keep the named dates: last year is the full previous calendar year unless matching dates are requested. Returns the matching WIRE Compare view. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1099,6 +1201,20 @@
                             "endpoint"
                         ],
                         "description": "How to break each side down. Default: tool."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 3,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "coverage",
+                                "largestDecline",
+                                "largestRise"
+                            ]
+                        },
+                        "description": "What the user asked for; WIRE reads their wording only when this is left out. coverage: whether the histories compared just before account for all calls over those dates (compare everything with their union). largestDecline, largestRise: which group fell or rose the most between the two sides."
                     }
                 }
             },
@@ -1111,7 +1227,24 @@
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 5,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "coverage",
+                                "setup",
+                                "workIqPlugin",
+                                "sdk",
+                                "version"
+                            ]
+                        },
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. coverage: which sources or chats WIRE checked, read, missed or excluded. setup: setting WIRE up. workIqPlugin: the Work IQ plugin's version or address. sdk: Work IQ's SDK version. version: only the Work IQ plugin's version."
+                    }
+                }
             },
             "skipPermission": true
         },
@@ -1249,7 +1382,7 @@
                     "kind": {
                         "type": "string",
                         "maxLength": 40,
-                        "description": "Only this kind of problem, as a byKind kind (for example timeout, access, no-result)."
+                        "description": "Only this kind of problem. Use completed-empty for reads that returned nothing, no-result for calls with no result recorded, empty-or-missing for both, or a byKind kind such as timeout or access. Keep the same kind for a follow-up about those calls unless the user changes it."
                     },
                     "details": {
                         "type": "array",
@@ -1265,6 +1398,27 @@
                     "authors": {
                         "type": "boolean",
                         "description": "true only when the user asks about prompts an agent wrote compared with their own: adds byAuthor (each side's success rate and the gap) and agentWritten (patterns from agent-written prompts). Leave it out otherwise."
+                    },
+                    "repeatTimes": {
+                        "type": "boolean",
+                        "description": "true only when the user asks when failed calls were tried again: the times, dates, days or how long after each failure the repeats happened, in any wording (\"when were they tried again?\", \"the timestamps of each retry\", \"if so, when?\"). Adds the failed call's timing, the first repeat's start, the gap between starts and the repeat's outcome. Leave it out for how often, whether, or a usual pattern (\"When a call failed, how often…\", \"When is a failed call usually tried again?\")."
+                    },
+                    "asked": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 6,
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "retry",
+                                "calls",
+                                "rates",
+                                "followUp",
+                                "requests",
+                                "quality"
+                            ]
+                        },
+                        "description": "Use kind for the outcome, asked for what to show. calls: which calls, with each one's recorded error, status, codes, times and links. rates: shares of the requested outcomes, with a chart even for one call. Neither calls nor rates means retry. Include retry when the question asks how often a failed call was tried again (a short answer; one failed call in scope is said in words). followUp: restrict cases to requests where the user wrote again. For a general shortlist with later activity per case, use asked: [] and read the selected details instead. requests: count requests, not calls. quality: answers that looked wrong."
                     }
                 }
             },
@@ -1523,7 +1677,7 @@
         {
             "name": "wire_save_findings_deck",
             "title": "Save a WIRE findings deck",
-            "description": "First load the wire-findings-deck skill, without a message about it. Save an HTML slide deck of the user's recorded Work IQ findings for any period (default the last 30 days) to the user's Documents\\\\WIRE decks folder, in a light or dark theme: how calls went against the same number of days before, which services held up, every kind of failure with its recorded error, the days failures clustered on and the weakest services with the problems behind them, and, when asked for recommendations, a What you can do slide of WIRE's own step for each kind of failure. WIRE counts every figure from its own evidence and the layout is fixed, so the same period, theme and choice always give the same slides. The deck has no prompt text, chat names or models. Saves nothing in WIRE.",
+            "description": "First load the wire-findings-deck skill, without a message about it. Save an HTML slide deck of the user's recorded Work IQ findings for any period (default the last 30 days) to the user's Documents\\\\WIRE decks folder, in a light or dark theme: how calls went against the same number of days before, which services held up, every kind of failure with its recorded error, the days failures clustered on and the weakest services with the problems behind them, and, when asked for recommendations, a What you can do slide of WIRE's own step for each kind of failure. WIRE uses a fixed layout and produces the same slides when the evidence, period and options are unchanged. The deck omits prompt text, chat names and models. The user should review recorded error messages before sharing. Saves nothing in WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1614,11 +1768,16 @@
         {
             "name": "wire_suggest_prompts",
             "title": "Suggest prompts to try",
-            "description": "Only when the user asks what you can do or how you can help: a few prompts WIRE can answer, built from their last 30 days of Work IQ activity when WIRE has it, otherwise generic ones. Read-only; never starts WIRE.",
+            "description": "General WIRE help: four suggestions based on available activity or generic examples. For capabilities plus a choice, give the decision and examples without reading activity. Not for standalone report instructions, app how-tos or requests to act. Read-only; never starts WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                    "choice": {
+                        "type": "string",
+                        "description": "Omit for the general menu. For a decision use Reports for report versus deck or who saves, files for whether files can be avoided, frequency for counts over time, repeats for later matching calls, or another exact capability heading. Never run an example."
+                    }
+                }
             },
             "skipPermission": true
         },

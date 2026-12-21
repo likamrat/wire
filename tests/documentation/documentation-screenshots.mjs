@@ -349,6 +349,7 @@ test("capture documentation through the normal renderer with isolated light-them
                 return rowTop();
             }).toBe(64);
         }
+        await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: /^Calls/ }).click();
         await capture("interaction", { region: "workspace", pad: 0 });
         // The reader's Tokens section holds the token breakdown.
         await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: "Tokens", exact: true }).click();
@@ -364,7 +365,7 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.getByRole("button", { name: "Maximize interaction", exact: true }).click();
         await expect(page.getByRole("button", { name: "Restore reader width", exact: true })).toBeVisible();
         await page.locator("#contextSidebarBody").evaluate(n => n.scrollTo({ top: 0, behavior: "instant" }));
-        await capture("interaction-maximized", { region: [page.locator("#contextSidebar")], pad: 0, height: 700 });
+        await capture("interaction-maximized", { region: [page.locator("#contextSidebar")], pad: 0 });
         await page.getByRole("button", { name: "Restore reader width", exact: true }).click();
         if (!widgetsOnly) {
             await page.locator("#contextSidebar .report-draft-trigger").click();
@@ -577,12 +578,22 @@ test("capture documentation through the normal renderer with isolated light-them
     await expect(page.locator("#settingsSearch")).toBeVisible();
     await navigateSettings(page, "display");
     await capture("settings-display", { region: [page.locator("[data-settings-section=themes]")], pad: 16 });
+    await navigateSettings(page, "trends");
+    await expect(page.locator("#defaultTrendChart-control")).toContainText("Errors & failures");
+    await capture("trends-default", { region: [page.locator("[data-settings-section=trends]")], pad: 16 });
     await page.locator("#settingsSearch").fill("record");
     await expect(page.locator("#settingsSearchResults")).toBeVisible();
     await expect(page.locator("#settingsSearchResults")).toContainText("Privacy & saved data");
     await expect(page.locator("#settingsSearchResults")).toContainText("Collection status");
     await capture("settings-search", { region: [page.locator("#settingsSearch"), page.locator("#settingsSearchResults")], pad: 12 });
     await page.locator("#settingsSearch").fill("");
+    await navigateSettings(page, "connection");
+    await page.locator("#settingsStatusLink a").click();
+    await expect(page.locator("#collectionStatus")).toHaveText("Collection paused");
+    await expect(page.locator("#collectionIssueLabel")).toHaveText("History not checked");
+    await page.locator("#freshHelp summary").press("Enter");
+    await expect(page.locator("#freshHelpBody")).toContainText("Paused collection stays paused");
+    await capture("collection-status", { top: true, region: [page.locator("#pageTitle"), page.locator("#collectionIssues")], pad: 12 });
 
     // The sidebar account opens the account menu with collection's state word and Sign out.
     const accountTrigger = page.locator("#wireAccountTrigger"), accountMenu = page.getByRole("menu", { name: "WIRE account" });

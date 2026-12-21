@@ -21,18 +21,22 @@
 - [Security](#security)
 - [License](#license)
 
-WIRE shows what happened after a person or an agent asked for something in the
-GitHub Copilot app or the GitHub Copilot CLI. Open a recorded interaction to
-see the prompt, the Work IQ tools it used and the results each call returned.
+WIRE shows the Work IQ calls behind a request in the GitHub Copilot app or
+the GitHub Copilot command-line interface (CLI). In **Analyze**, open an
+interaction and choose [Calls](docs/user-guide.md#calls-and-results).
+Check what each tool tried to reach, how long it ran and what it returned.
+A call can complete even when one of the items it returned has an error.
 
-Use those records to find patterns in your own work. If you're building an
-agent, a failed call or an unexpected follow-up can give you a concrete case
-to test that a synthetic evaluation might have missed.
+If you're building an agent, use a recurring failure or an unexpected
+follow-up to [design a test case](docs/user-guide.md#suggest-work-iq-eval-cases).
+See [how we check the WIRE agent's answers](docs/evaluations.md) against
+the recorded calls.
 
-[![Analyze's figures for interactions, tool calls, why calls failed and tokens, beside an open interaction whose Result names its failed call, a workiq-fetch that timed out, with Work IQ's recorded reason.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
+[![Analyze's figures for interactions, tool calls, why calls failed and tokens. All four failures came from workiq-fetch. The workiq-get_schema row shows zero. In the open interaction, one of two calls completed and the workiq-fetch call to Mail timed out.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
 
-Search runs on-device without AI or provider calls. Reports save locally as
-HTML, PDF, JSON or Markdown, with detected personal details hidden by default.
+The [Search box in WIRE](docs/user-guide.md#find-saved-text) finds saved
+text on your computer without AI or provider calls. Reports save locally as
+HTML, PDF, JSON or Markdown. WIRE masks detected personal details by default.
 
 <a id="how-wire-fits"></a>
 
@@ -48,22 +52,22 @@ a private copy on your computer for inspection and reports.
 The [architecture guide](docs/architecture.md) shows what runs inside a WIRE
 instance and where it keeps its data.
 
-### Supported coding agent harnesses
+<a id="supported-coding-agent-harnesses"></a>
+
+### Copilot chat histories WIRE can read
 
 - GitHub Copilot app
-- GitHub Copilot CLI (Windows)
-- GitHub Copilot CLI (WSL)
+- GitHub Copilot CLI on Windows
+- GitHub Copilot CLI in Windows Subsystem for Linux (WSL)
 
 <a id="start"></a>
 
 ## Getting started
 
-Start with the WIRE plugin for GitHub Copilot. In the Copilot app, WIRE opens
-beside your chat, and in the app or the CLI the **WIRE** agent answers
-questions with WIRE's own numbers and turns recurring failures into suggested
-Work IQ eval cases. WIRE itself runs on your computer (Windows,
-WSL or Linux), reads the Copilot app or CLI history stored there, and
-also opens in your browser.
+In the Copilot app, open WIRE beside your chat. In the app or CLI, ask the
+**WIRE** agent about your recorded activity or have it suggest test cases
+from recurring failures. WIRE runs on your computer (Windows, WSL or Linux)
+and also opens in a browser.
 
 <!-- macos-support:start -->
 > [!NOTE]
@@ -76,9 +80,6 @@ also opens in your browser.
 
 <a id="add-the-wire-plugin"></a>
 
-WIRE's agent, skills and panel for Copilot work in both the Copilot app and the
-CLI.
-
 Copilot needs Git to add a plugin marketplace. Check that it's installed:
 
 ```sh
@@ -86,8 +87,7 @@ git --version
 ```
 
 If that fails, install Git from <https://git-scm.com/downloads>, then open a
-new terminal or restart the Copilot app. A Copilot that was already open
-doesn't see Git until it starts again.
+new terminal or restart the Copilot app so it can find Git.
 
 1. In a terminal, add the WIRE marketplace:
 
@@ -101,7 +101,7 @@ doesn't see Git until it starts again.
    copilot plugin install wire@wire
    ```
 
-3. If you use only the Copilot CLI, turn on its experimental features, which
+3. If you use WIRE in the Copilot CLI, turn on its experimental features, which
    WIRE's tools need:
 
    ```sh
@@ -109,7 +109,7 @@ doesn't see Git until it starts again.
    ```
 
 4. Open **WIRE** from the Canvas picker in the Copilot app, or ask the **WIRE**
-   agent a question. The first time, WIRE sets itself up on this computer.
+   agent a question. On Windows or WSL, this starts setup if needed.
 
 If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
 In the CLI, start a new session and allow **Launch extension "plugin:wire:wire"**
@@ -124,9 +124,9 @@ See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
 
 ### Install and start WIRE
 
-**From Copilot (Windows or WSL):** the first time you open WIRE or ask the WIRE
-agent, setup runs by itself, step by step, like a WIRE update. It takes a few
-minutes and gets anything that's missing, such as Node.js or Git.
+**From Copilot (Windows or WSL):** opening WIRE or asking the WIRE agent
+starts setup if needed. The panel or chat shows each step, including any
+downloads such as Node.js or Git.
 
 - To run WIRE in WSL, choose **Use Windows Subsystem for Linux (WSL) instead**.
 - In the CLI, the agent asks where WIRE should run.
@@ -149,9 +149,10 @@ into the Copilot CLI or app. It checks each step and stops if one fails.
 
 ### Connect your history
 
-WIRE asks to connect the first time it opens. Choose **Review and connect**,
-check the local paths and history window, then approve. Reading token records
-uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
+The first time you open WIRE, choose **Review and connect**, check the
+local paths and history window, then approve the sources you want.
+**Not now** leaves your history disconnected. Reading token records uses
+no tokens and costs nothing. To connect later or add the Copilot CLI, see
 [Connect local history](docs/user-guide.md#connect-local-history).
 
 ### Updates and your data
@@ -164,15 +165,16 @@ uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
   WIRE, outside the repository. [What WIRE saves and where](docs/collection.md#what-wire-saves-and-where)
   shows what's kept and the folder for each platform. To run more than one WIRE instance, see
   [platform setup](docs/development.md#windows-wsl-and-linux).
-- Saving Copilot's replies needs your separate approval. What Copilot said
-  each Work IQ call was for is kept by default, in WIRE's data folder; you can
-  turn that off. Review report copies
-  before sharing; local masking can miss confidential information.
+- WIRE saves Copilot's one-line call descriptions by default. Saving replies
+  needs your separate approval. Turning either setting off in
+  [Settings > Privacy & saved data](docs/user-guide.md#privacy--saved-data)
+  deletes that text from WIRE's activity but leaves saved reports intact.
+  Review report copies before sharing; local masking can miss confidential information.
 
 ### Remove WIRE
 
-Stop WIRE, delete its folders, then remove the plugin. Your saved activity and
-reports stay unless you delete them too. See the
+Confirm that WIRE has stopped before deleting its folders or removing the
+plugin. Your saved activity and reports stay unless you delete them too. See the
 [steps for Windows and WSL](docs/copilot-plugin.md#remove-wire).
 
 ## Trends
@@ -203,6 +205,7 @@ usage. Open either period's count to see the calls it includes. See
 - [Read Trends and inspect supporting calls](docs/user-guide.md#trends)
 - [Create and read reports](docs/reporting.md)
 - [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
+- [How we evaluate the WIRE agent](docs/evaluations.md)
 - [Develop and troubleshoot](docs/development.md)
 - [Documentation index](docs/README.md)
 

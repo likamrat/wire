@@ -58,10 +58,10 @@ export function spanIn(when, period) {
 // Today on this computer's clock, as WIRE's agent tools read it.
 const today = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 
-// Calendar periods by name, on this computer's calendar: weeks start on Monday, a "this" period runs to today.
+// Calendar periods by name, on WIRE's calendar: weeks start on Monday, a "this" period runs to today.
 export const NAMED_PERIODS = Object.freeze(["this week", "last week", "this month", "last month", "this quarter", "last quarter", "this year", "last year"]);
-function namedRange(name, now) {
-    const day = today(now), y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7));
+function namedRange(name, day) {
+    const y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7));
     const iso = (year, month, date) => `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
     const lastOf = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
     const monday = shiftDay(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
@@ -77,10 +77,10 @@ function namedRange(name, now) {
 
 // Any period a person can name: a calendar period by name, the last N days, a from-to range, "since" a date (to today)
 // or "until" a date (30 days ending on it).
-export function deckRange({ period, days, from, to } = {}, now = new Date()) {
-    if (period) { const named = namedRange(String(period).toLowerCase(), now); if (named) return named; }
+export function deckRange({ period, days, from, to } = {}, now = new Date(), day = today(now)) {
+    if (period) { const named = namedRange(String(period).toLowerCase(), day); if (named) return named; }
     if (from && to) return { from, to };
-    if (from) return { from, to: today(now) > from ? today(now) : from };
+    if (from) return { from, to: day > from ? day : from };
     if (to) return { from: shiftDay(to, -29), to };
     return { days: days ?? 30 };
 }
@@ -130,7 +130,7 @@ function stepsOf(groups, patterns, kinds) {
 }
 
 export async function collectFindings(evidence, input = {}, now = new Date()) {
-    const range = deckRange(input, now);
+    const range = deckRange(input, now, evidence.thisWeek?.().to);
     // Exactly the period asked: the per-period reads, never the answer tools' swap of a nearly empty period for another one.
     const query = (evidence.queryPeriod ?? evidence.query).bind(evidence), trendsOf = (evidence.trendsPeriod ?? evidence.trends).bind(evidence);
     // Every failure group, from every page WIRE splits a busy period's failures into.
@@ -253,11 +253,12 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const otherDays = { "last week": 7, "last month": 30 }[input.period?.toLowerCase()];
     return {
         period: { from: period.from, to: period.to, timeZone: period.timeZone },
-        periodWords: range.days ? `Last ${length} day${length === 1 ? "" : "s"}` : input.period && namedRange(input.period.toLowerCase(), now)
-            ? input.period[0].toUpperCase() + input.period.slice(1).toLowerCase() : input.to && !input.from ? `${length} days` : null,
+        periodWords: NAMED_PERIODS.includes(input.period?.toLowerCase()) ? input.period[0].toUpperCase() + input.period.slice(1).toLowerCase()
+            : `${range.days || period.to === todayThere ? "Last " : ""}${length} day${length === 1 ? "" : "s"}`,
         ...(otherDays && { alternative: { days: otherDays, from: shiftDay(todayThere, 1 - otherDays), to: todayThere } }),
         ...(period.from <= todayThere && todayThere <= period.to && { openDay: todayThere }),
         visibleOnly,
+        ...(overall.unreadChats && { unreadChats: overall.unreadChats }),
         totals,
         interactions,
         failedPhrase: totals ? phrase(totals.failed, totals.calls, "Work IQ tool calls") : null,
@@ -266,8 +267,9 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         change: baseline && totals ? tenth(totals.successPercent - baseline.successPercent) : null,
         problems: problem && problem.eligible ? { interactions: problem.interactions ?? problem.count, of: problem.eligible,
             phrase: phrase(problem.interactions ?? problem.count, problem.eligible, "interactions") } : null,
-        // What happened after a problem, only when there was one (WIRE's phrases have no percentage when nothing failed).
-        after: problem?.interactions ? { followUp: patterns.afterProblems?.followUpInRequest ?? null, completedLater: patterns.afterProblems?.sameCallCompletedLater ?? null } : {},
+        // What happened after a problem, only when there was one (WIRE's phrases have no percentage when nothing failed). Counted over the
+        // interactions with a failed call, the same ones the problem card beside it counts, not every problem kind.
+        after: problem?.interactions ? { followUp: failedKinds.afterProblems?.followUpInRequest ?? null, completedLater: failedKinds.afterProblems?.sameCallCompletedLater ?? null } : {},
         services, tools,
         kindLabels: Object.fromEntries((patterns.byKind ?? []).map(kind => [kind.kind, kind.label])),
         // The kinds of failure, built from the same failure groups the cards list, so a card's count always equals its errors.

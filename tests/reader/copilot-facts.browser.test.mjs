@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { fixture, privateFixture } from "../support/helpers.mjs";
+import { chooseTheme, fixture, navigateMain, navigateSettings, privateFixture } from "../support/helpers.mjs";
+import { searchFixture } from "../search/live-search-fixture.mjs";
 
 // Invented records: one interaction with a result Copilot handed over as a file and a failed call, and one saved before WIRE kept these facts.
 function records() {
@@ -46,7 +47,7 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(page.locator("#activityList")).not.toContainText(/as a file|effort/i);
     await open("facts-kept");
     const reader = page.locator("#requestContent"), large = reader.locator('[data-tool-call-id="large"]'), failed = reader.locator('[data-tool-call-id="failed"]');
-    await expect(large.locator(".reader-large-result")).toHaveText(/Result\s*Large \(32 KB\) · the AI got it as a file instead of reading it in the chat/);
+    await expect(large.locator(".reader-large-result")).toHaveText(/Result\s*Large \(32 KB\) · Copilot saved the full result to a file/);
     await expect(failed.locator(".reader-large-result")).toHaveCount(0);
     await expect(failed.locator(".reader-failure-kind")).toContainText("· Copilot recorded a server error during the call");
     for (const call of [large, failed]) if (await call.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call.locator(".reader-call-toggle").click();
@@ -68,8 +69,8 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(usage.locator(".usage-timeline")).toContainText("869 bytes (~217 tokens) of returned text in the chat; the full result (1.3 MB) went to a file");
     const source = reader.locator('[data-reader-section="source"]');
     await source.getByRole("button", { name: "Interaction details", exact: true }).click();
-    // No counted model request: the prompt's effort reads as not recorded, and the chat's starting setting is its own row.
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(", effort not recorded");
+    // An absent request is not a recorded request that omitted its effort.
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText("WIRE has no matching model request for this prompt.");
     await expect(source).toContainText("Starting effortHigh");
     await expect(source).toContainText("Copilot version1.0.200");
     await page.locator("#closeContextSidebar").click();
@@ -78,7 +79,7 @@ test("the reader shows Copilot's call facts and chat setup in its existing group
     await expect(older.locator(".reader-large-result")).toHaveCount(0);
     if (await older.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await older.locator(".reader-call-toggle").click();
     await expect(older.locator(".reader-copilot-details")).toContainText("Not kept: WIRE saved this call before it kept these details.");
-    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText(", effort not recorded");
+    await expect(source.locator(".interaction-model-fact .reader-model-effort")).toHaveText("WIRE has no matching model request for this prompt.");
     await expect(source).toContainText("Copilot versionNot kept");
     assert.deepEqual(errors, []);
 });
@@ -90,6 +91,52 @@ const earlier = { observedAt: "2026-09-30T11:00:00.000Z", confirmedAt: "2026-09-
 const latest = { observedAt: "2026-09-30T13:00:00.000Z", confirmedAt: "2026-09-30T14:00:00.000Z", plugins: [] };
 const workIq = details => ({ basis: "collection-time", recordedSince: "2026-09-29T20:00:00.000Z", current: latest, lastReadProblem: null,
     managedConnectorAddress: "not-in-local-configuration", ...(details ? { spans: [earlier, latest] } : { spans: [latest], spanCount: 2 }) });
+
+for (const frontend of ["react", "bundled"]) test(`Sources keeps the server setting ahead of a wrapping Work IQ address (${frontend})`, async t => {
+    const { runtime } = await searchFixture(t, { records: records(), reply: false, cliDetection: {}, frontend });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const address = "https://regional-workspace.services.example.test/teams/research-and-planning/shared-workspace/operations/calendar/mcp";
+    const current = { ...latest, plugins: [{ ...plugin, servers: [{ ...plugin.servers[0], address, enabled: false }] }] };
+    const withPlugin = data => ({ ...data, sources: { ...data.sources,
+        app: { ...data.sources?.app, workIq: { ...workIq(false), current, spans: [current] } },
+        "cli-windows": { ...data.sources?.["cli-windows"], workIq: { ...workIq(false), current: earlier, spans: [earlier] } },
+    } });
+    await page.route(/\/api\/(collection\/status|snapshot)$/, async route => {
+        const response = await route.fetch(), body = await response.json();
+        await route.fulfill({ response, json: body.collection ? { ...body, collection: withPlugin(body.collection) } : withPlugin(body) });
+    });
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    await navigateMain(page, "settings");
+    await navigateSettings(page, "connection");
+    const facts = page.locator("#sourceWorkIqFacts");
+    await expect(facts).toBeVisible();
+    const toggle = page.locator("#connectionSourceToggle");
+    await toggle.press("Enter");
+    await expect(facts).toBeHidden();
+    await toggle.press("Enter");
+    await expect(toggle).toBeFocused();
+    await page.evaluate(() => document.fonts.ready);
+    if (process.env.WIRE_VISUAL_PROOF) for (const theme of ["light", "dark"]) {
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await chooseTheme(page, theme);
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 960 });
+            await facts.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+            await page.screenshot({ path: `${process.env.WIRE_VISUAL_PROOF}\\${frontend}-sources-${width}-${theme}.png`, animations: "disabled" });
+        }
+    }
+    await page.setViewportSize({ width: 390, height: 960 });
+    await expect(facts.locator("dt")).toHaveText(["Plugin", "Plugin setting", "MCP server", "Server setting", "Connection type", "Address"]);
+    await expect(facts.locator("dd")).toHaveText(["workiq@copilot-plugins 3.0.0", "On", "workiq", "Off in Copilot", "HTTP", address]);
+    const where = facts.getByText(address, { exact: true });
+    assert.ok(await where.evaluate(node => node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) && node.scrollWidth <= node.clientWidth));
+    assert.ok((await facts.getByText("Off in Copilot").boundingBox()).y < (await where.boundingBox()).y);
+    await page.locator("#cliWindowsSourceToggle").press("Enter");
+    await expect(page.locator("#cliWindowsWorkIqFacts dd")).toHaveText(["workiq@copilot-plugins 3.0.0", "On", "workiq", "On in Copilot", "HTTP", plugin.servers[0].address]);
+});
 
 test("Settings and the reader show each source's Work IQ plugin as collection checks recorded it, never today's value for an earlier call", { timeout: 60000 }, async t => {
     const cleanup = [];
@@ -123,12 +170,12 @@ test("Settings and the reader show each source's Work IQ plugin as collection ch
     await open("facts-kept");
     await source.getByRole("button", { name: "Interaction details", exact: true }).click();
     // The calls ran before the latest check the summary names, so the reader reads the full record instead of guessing.
-    await expect(source.locator(".reader-workiq")).toContainText("Work IQ pluginworkiq@copilot-plugins 3.0.0");
-    await expect(source.locator(".reader-workiq")).toContainText("Work IQ MCP serverworkiq · HTTP · https://workiq.example.test/mcp · on in Copilot's MCP settings");
+    await expect(source.locator(".reader-workiq dt")).toHaveText(["Plugin", "Plugin setting", "MCP server", "Server setting", "Connection type", "Address"]);
+    await expect(source.locator(".reader-workiq dd")).toHaveText(["workiq@copilot-plugins 3.0.0", "On", "workiq", "On in Copilot", "HTTP", plugin.servers[0].address]);
     assert.equal(detailed.length > 0, true);
     await page.locator("#closeContextSidebar").click();
     await open("facts-older");
-    await expect(source.locator(".reader-workiq")).toHaveText(/^Work IQ pluginNot recorded: WIRE started noting this on Sep 29, 2026, 8:00\s?PM, after this call$/);
+    await expect(source.locator(".reader-workiq dd")).toHaveText(/^Not recorded: WIRE started noting this on Sep 29, 2026, 8:00\s?PM, after this call$/);
     await page.goto(new URL("/settings?section=connection", runtime.url).href);
     const app = page.locator("#sourceWorkIq");
     await expect(app).toBeVisible();
@@ -144,7 +191,7 @@ test("the reader shows how a request ended, who ended it, its history trims, mod
     const [kept, older] = records();
     kept.runFacts = { version: 1, seenFromPrompt: true, gaps: false, closedBy: null, closedAt: null, lastWorkAt: "2026-09-30T12:00:12.000Z", omittedEvents: 0, events: [
         { eventId: "switch", at: "2026-09-30T12:00:00.500Z", kind: "model-switch", scope: "main", from: "invented-model-a", to: "invented-model-b", source: "model_picker" },
-        { eventId: "trim", at: "2026-09-30T12:00:07.000Z", kind: "compaction", scope: "main", trigger: "threshold", success: true, preTokens: 150000, postTokens: 40000 },
+        { eventId: "trim", at: "2026-09-30T12:00:09.500Z", kind: "compaction", scope: "main", trigger: "threshold", success: true, preTokens: 150000, postTokens: 40000 },
         { eventId: "limit", at: "2026-09-30T12:00:13.000Z", kind: "error", scope: "main", errorType: "rate_limit", errorCode: "user_model_rate_limited", statusCode: 429,
             serviceRequestId: "invented-service-request", message: { status: "recorded", text: "Invented rate limit." } },
         { eventId: "skill", at: "2026-09-30T12:00:00.800Z", kind: "skill-loaded", scope: "main", skillName: "wire-analyze", source: "plugin", trigger: "agent-invoked", pluginName: "wire" },
@@ -217,7 +264,7 @@ test("Call details gives Copilot's experiment signal for each call: present, no 
     for (const id of ["large", "failed", "measured"]) if (await call(id).locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") await call(id).locator(".reader-call-toggle").click();
     const details = id => call(id).locator(".reader-copilot-details");
     await expect(details("large")).toContainText("Experiment signalSignal present: Copilot's service sent its experiment signal for the AI request behind this call. Copilot doesn't record which experiment.");
-    await expect(details("failed")).toContainText("Copilot's detailsCopilot didn't record these details for this call.");
+    await expect(details("failed")).toContainText("Copilot didn’t record the chat fullness, file size or failure details for this call.");
     await expect(details("failed")).toContainText("Experiment signalNo positive experiment signal reported for the AI request behind this call. That doesn't rule one out.");
     await expect(details("measured")).toContainText("Experiment signalNot available: WIRE has no record of Copilot's experiment signal for this call.");
     await expect(reader).not.toContainText(/treatment|assigned|experiment name/i);
@@ -258,7 +305,9 @@ test("the reader shows the effort Copilot recorded on each call's model request 
     const source = reader.locator('[data-reader-section="source"]');
     await source.getByRole("button", { name: "Interaction details", exact: true }).click();
     // The prompt's model and effort come from its first model request; the chat's start and the differing requests stay secondary.
-    await expect(source.locator(".interaction-model-fact")).toContainText("invented-model, Medium effort");
+    const first = source.locator(".interaction-model-fact>div").filter({ hasText: "First model request" });
+    await expect(first.locator(".model-name")).toHaveText("invented-model");
+    await expect(first.locator(".reader-model-effort")).toHaveText("Medium effort");
     await expect(source).toContainText("Starting effortHigh");
     await expect(source.locator(".reader-effort-used")).toHaveText("Model requestsEffort on this request's 2 model calls: medium (1), not recorded (1)");
     assert.deepEqual(errors, []);

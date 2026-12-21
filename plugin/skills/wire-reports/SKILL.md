@@ -7,7 +7,9 @@ description: WIRE Reports. Load whenever the user asks for a report of Work IQ a
 
 **No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
 
-Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
+For advice about saving, privacy or a missing confirmation, use the `save-and-consent` reference (`wire_reference`) only. No draft, activity or file access. For an uncertain save, give its recovery paragraph intact, without the normal Save steps. For privacy, explain what stays, where to inspect it and the limits of masking.
+
+**Reports with numbers:** Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
 
 Two kinds of report:
 

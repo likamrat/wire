@@ -35,6 +35,15 @@ export function compareVersions(a, b) {
     return 0;
 }
 
+export function agentVersionLine(installed, published) {
+    if (!installed) return null;
+    const order = compareVersions(installed, published);
+    const copy = /-test\b/i.test(installed) ? "test copy " : "";
+    return `The WIRE agent & skills in Copilot are ${copy}v${installed}; ` + (order === null ? "WIRE couldn't read the published version to compare."
+        : order > 0 ? `the published version is v${published}.` : order === 0 ? "that matches the published version."
+        : `v${published} is published, so a newer version is available.`);
+}
+
 // The published version, from a cache at most a day old, else the catalog; null when it can't be read.
 export async function publishedVersion({ fetchImpl = fetch, cacheFile = null, now = () => Date.now(), timeoutMs = 3000 } = {}) {
     let cached = null;
@@ -59,6 +68,14 @@ const SELF_UPDATE = `or update them yourself by running this in a terminal:\n\n$
 // The steps to update by hand; a new session helps only once that update worked.
 const MANUAL = `To update them yourself, run this in a terminal:\n\n${COMMAND_BLOCK}\n\nIf that works, ${NEW_SESSION} to use the new version.`;
 const FROM_FOLDER = "installed from a folder, so Copilot can't update them. Ask me how to switch to the WIRE marketplace.";
+
+// The steps to update this installation by hand. A test copy's marketplace is pinned to its test channel
+// (lib/plugin-install.mjs), so Copilot's update installs that channel, never the published release.
+export function manualUpdate(installed, published = null) {
+    if (!/-test\b/i.test(String(installed ?? ""))) return MANUAL;
+    return `This test copy comes from a WIRE test channel, so Copilot's update installs that channel's newest test copy, not the published version${published ? ` (v${published})` : ""}. WIRE can't tell whether a newer test copy is there. To update it on that channel, run this in a terminal:\n\n${COMMAND_BLOCK}\n\n`
+        + `To go back to the published version instead, run \`node scripts/install-plugin.mjs\` in your WIRE checkout. After either one, ${NEW_SESSION} to use the new version.`;
+}
 
 // The note for the user, or null: a newer WIRE agent & skills first, then WIRE and its agent & skills out of step.
 // `offer`: the note offers to update them, so the user's short yes typed as their next message is their consent.
@@ -157,16 +174,21 @@ export async function updatePlugin({ run = args => runCli(copilotCli(), args), i
         return { updated: false, answer: declined };
     }
     const published = await Promise.resolve().then(latest).catch(() => null);
-    if (installed && published && compareVersions(installed, published) >= 0) {
-        consent.clear(chat);
-        return { updated: false, to: installed, published, answer: `The WIRE agent & skills are already the newest version (v${installed}).` };
-    }
     const offer = Number.isInteger(turn) ? consent.get(chat) : null;
     const repliedIn = at => [].concat(answers(at) ?? []).slice(offer?.answers ?? 0);
     const chose = Boolean(offer?.question && offer.turn === turn && repliedIn(turn).some(text => CHOSE_YES.test(String(text ?? "").trim())));
     // Typed as the next message, with no answer to the offer in between (a "No" chosen in ask_user is a decline).
     const typed = Boolean(own && offer && offer.turn === turn - 1 && words.trim() && ACCEPTED.test(words) && !repliedIn(offer.turn).length);
-    if (!(own && preapproved(words)) && !chose && !typed) {
+    const agreed = own && preapproved(words) || chose || typed;
+    // Asked how to do it themselves: the steps for this installation first, with no update and no question.
+    if (!agreed && STEPS.test(words)) return { updated: false, installed, published, answer: `Nothing changed. ${manualUpdate(installed, published)}` };
+    if (installed && published && compareVersions(installed, published) >= 0) {
+        consent.clear(chat);
+        return { updated: false, to: installed, published, answer: installed === published
+            ? `The WIRE agent & skills are already the newest version (v${installed}).`
+            : /-test\b/i.test(installed) ? `${agentVersionLine(installed, published)}\n\n${manualUpdate(installed, published)}` : agentVersionLine(installed, published) };
+    }
+    if (!agreed) {
         consent.offer(chat, { turn, answers: [].concat(answers(turn) ?? []).length, question: true });
         // One plain question: what changes, then yes or no.
         const from = installed ? ` from v${installed}` : "";

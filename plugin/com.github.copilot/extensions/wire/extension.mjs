@@ -4,7 +4,7 @@ import { DEFAULT_WIRE_PORT, probePort, wireOrigin } from "./wire-runtime.mjs";
 import { createPanelServer } from "./panel.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, WireToolError } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
-import { createCurrentView } from "./wire-current-view.mjs";
+import { createCurrentView, createViewReceipts } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createFindWire, createLauncher, localAppData, startFailure, withNextStep, wslInstalled } from "./wire-launcher.mjs";
 import { locateWire } from "./wire-locate.mjs";
@@ -21,7 +21,7 @@ import { readReference } from "./wire-reference.mjs";
 import { suggestPrompts } from "./wire-suggest.mjs";
 import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
-import { compareVersions, createVersionNotice, installedVersion, publishedVersion, updatePlugin } from "./wire-version.mjs";
+import { agentVersionLine, createVersionNotice, installedVersion, manualUpdate, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
 import { createDeckConsent } from "./deck-consent.mjs";
@@ -44,6 +44,7 @@ async function where({ fresh = false } = {}) {
 // before anything calls it missing or starts another (wire-launcher.mjs).
 const findWire = createFindWire({ where, fetchImpl });
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire, locate: () => where({ fresh: true }),
+    warn: message => void session.log(message).catch(() => console.warn(message)),
     identify: port => probePort(wireOrigin(port), { fetchImpl, timeoutMs: 3000 }) });
 let session;
 // Why this panel can't set up WIRE on this system (macOS), or null where setup is offered.
@@ -108,7 +109,7 @@ async function firstRunNote() {
 const hiddenCards = createHiddenCards();
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
-const currentView = createCurrentView({ evidence, findWire, hiddenCards });
+const currentView = createCurrentView({ evidence, findWire, hiddenCards, receipt: createViewReceipts({ chat: () => session?.sessionId }) });
 const completion = createCompletionGuard();
 const deckConsent = createDeckConsent();
 // Set when this plugin runs from a local copy, which Update can't reach (wire-plugin-source.mjs).
@@ -137,8 +138,9 @@ const panels = createPanelServer({
     },
     wireUrl: async view => {
         const wire = await findWire();
-        return wire ? `${wire.origin}${safeView(view) ?? "/"}` : null;
+        return wire ? { url: `${wire.origin}${safeView(view) ?? "/"}`, stopRuntime: launcher.stopCheckFor(wire) } : null;
     },
+    stopNotice: runtimeId => launcher.stopNotice(runtimeId),
     ask: request => handoff.ask(request),
     // Set up there, or, while setting up somewhere else, stop that cleanly and set up there instead.
     install: setupUnavailable ? null : async target => {
@@ -164,9 +166,10 @@ const handlers = {
         let wire = await findWire();
         // The WIRE agent & skills' own version beside the published one, so a version question is answered without updating.
         const published = await publishedVersion({ cacheFile: process.env.COPILOT_PLUGIN_DATA ? path.join(process.env.COPILOT_PLUGIN_DATA, "version-check.json") : null }).catch(() => null);
-        const installed = installedVersion(), order = compareVersions(installed, published);
-        const agentVersion = !installed ? null : `The WIRE agent & skills in Copilot are v${installed}; ${!published || order === null ? "WIRE couldn't read the published version to compare." : order >= 0 ? `that's the newest published version (v${published}) or later.` : `v${published} is published, so a newer version is available.`}`;
-        const plugin = { ...(localCopy && { plugin: localCopy }), ...(agentVersion && { agentVersion }) };
+        const agentVersion = agentVersionLine(installedVersion(), published);
+        // The steps for this installation, so a later "how do I update it myself?" never guesses what Update would install.
+        const manual = !localCopy && installedVersion() ? manualUpdate(installedVersion(), published) : null;
+        const plugin = { ...(localCopy && { plugin: localCopy }), ...(agentVersion && { agentVersion }), ...(manual && { manualUpdate: manual }) };
         if (!wire) {
             const result = await launcher.ensure();
             if (result.stage === "ready") wire = await findWire();
@@ -189,7 +192,7 @@ const handlers = {
     wire_get_prompt_text: input => evidence.promptText(input),
     wire_reference: input => readReference(input, undefined, { skillFirst: name => completion.skillFirst(name) }),
     // Never starts WIRE: a capability question gets generic prompts when it isn't running.
-    wire_suggest_prompts: () => suggestPrompts({ running: () => findWire(), evidence }),
+    wire_suggest_prompts: input => suggestPrompts({ running: () => findWire(), evidence, choice: input.choice }),
     wire_eval_patterns: async input => {
         const result = await evidence.evalPatterns(input);
         evalSave.read(input, result);
@@ -224,6 +227,8 @@ function tool(definition) {
             const supporting = completion.supporting(definition.name);
             const words = completion.words() || await questionFrom(session, completion);
             input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, askedAbout(definition.name, input ?? {}), words, evidence), words), words);
+            input = completion.withPriorMeasure(definition.name, completion.withSourceCoverage(definition.name, input));
+            input = completion.withFailureContext(definition.name, input);
             // Read after the answer is ready, waiting briefly for a check still running, so the first answer carries it.
             const note = NO_NOTICE.has(definition.name) || supporting ? null : () => versionNotice.settled(NOTICE_WAIT_MS);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}), { note });

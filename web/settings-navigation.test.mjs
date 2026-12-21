@@ -125,7 +125,18 @@ test("old Help addresses open the corresponding topic, not a setting", () => {
 
 test("every Settings search result names a complete setting, not a phrase cut before its value", () => {
     const model = createSettingsNavigation(createLocalSearch());
+    const description = "Save what each Work IQ call was for";
+    const result = model.find(description).find(entry => entry.id === "tool-intentions");
+    assert.equal(result?.title, description);
+    assert.equal(result.target, "intentionSetupTitle");
+    assert.deepEqual(model.resolve({ setting: result.id }), { section: "privacy", setting: "tool-intentions", warning: "" });
+
+    // The switch names what the call was for. Other titles ending in "for" still need an object.
     const dangling = /\b(to|for|of|in|on|at|by|with|from|the|a|an|and|or)$/i;
-    for (const entry of model.entries) assert.doesNotMatch(entry.title.trim(), dangling, `${entry.id}: "${entry.title}"`);
+    const complete = ({ id, title }) => id === "tool-intentions" ? title === description : !dangling.test(title.trim());
+    for (const entry of model.entries) assert.ok(complete(entry), `${entry.id}: "${entry.title}"`);
+    assert.equal(complete({ ...result, title: "Save what each Work IQ call" }), false);
+    assert.equal(complete({ id: "history-window", title: "Keep history for " }), false);
+    assert.equal(complete({ id: "guide-start", title: "Open Guide to" }), false);
     assert.ok(model.find("Open Guide to").some(entry => entry.id === "guide-start" && entry.title === "First Guide topic"));
 });

@@ -2,12 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, fork, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { release, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { fixture as interaction } from "../support/helpers.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { createDeletionController } from "../../lib/deletion.mjs";
+import { initialSessionState, sessionStorage } from "../../lib/microsoft-session-state.mjs";
 
 const project = fileURLToPath(new URL("../../", import.meta.url));
 const activationTest = process.platform === "win32" || process.platform === "linux" && /microsoft/i.test(release()) ? test : test.skip;
@@ -78,6 +82,7 @@ async function fixture(t, host, releaseFeed = false, development = false) {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
         /^(PATH|PATHEXT|OS|WINDIR|SystemRoot|ComSpec|SystemDrive|NUMBER_OF_PROCESSORS)$/i.test(key)));
     Object.assign(env, { USERPROFILE: base, HOME: base, LOCALAPPDATA: base, APPDATA: base, TMP: base, TEMP: base, TMPDIR: base,
+        COPILOT_HOME: path.join(base, "empty-copilot"), GH_CONFIG_DIR: path.join(base, "empty-gh"), WIRE_RELEASE_NOTES_FETCH: "off",
         GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(base, "no-git-config"), npm_config_offline: "true",
         npm_config_cache: path.join(base, "cache"), WORKIQ_EVIDENCE_DATA_DIR: store });
     const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -87,7 +92,35 @@ async function fixture(t, host, releaseFeed = false, development = false) {
         "lib/update-bridge.mjs", "lib/paths.mjs", "lib/runtime-endpoint.mjs"]) {
         await copyFile(path.join(project, file), path.join(origin, file));
     }
-    if (development && process.platform === "win32") {
+    if (releaseFeed === "published") {
+        // GUI startup strips NODE_OPTIONS. Use the fixture origin and publication
+        // feed in every copy (base, bootstrap, staged child), with real Git checks.
+        env.GIT_ALLOW_PROTOCOL = "file";
+        await mkdir(path.join(origin, "scripts", "windows-host"));
+        const plugin = path.join(origin, "plugin", "com.github.copilot", "extensions", "wire");
+        await mkdir(plugin, { recursive: true });
+        await writeFile(path.join(plugin, "wire-launcher.mjs"), `import {existsSync} from "node:fs";
+            export async function verifyTestShortcuts(binding) {
+                if (existsSync(binding.root+"/.git/no-inventory")) return {verified:false,message:"Cannot read shortcut locations"};
+                return existsSync(binding.root+"/.git/missing-stop") ? {verified:false, missing:["stop"], message:"Missing Stop WIRE"}
+                    : {verified:true,start:true,stop:true};
+            }`);
+        for (const file of ["lib/choose-port.mjs", "scripts/windows-host/install.mjs", "scripts/windows-host/managed.mjs",
+            "scripts/windows-host/background.mjs", "scripts/windows-host/WireHost.cs"]) {
+            await copyFile(path.join(project, file), path.join(origin, file));
+        }
+        const file = path.join(origin, "lib", "update-source.mjs");
+        const implementation = await readFile(file, "utf8");
+        await writeFile(file, implementation.replace("= createUpdateSource();", `= createUpdateSource({
+            fixtureRemote:${JSON.stringify(origin)}, channel:"release", fetcher:async url=>{
+                const {readFile}=await import("node:fs/promises");
+                const release=JSON.parse(await readFile(${JSON.stringify(path.join(base,"offer.json"))},"utf8"));
+                if(url.endsWith("/latest")) return new Response(null,{status:302,headers:{location:release.url}});
+                if(url.endsWith(".atom")) return new Response(null,{status:404});
+                return Response.json({tag_name:release.tag,html_url:release.url,draft:false,prerelease:false,published_at:"2026-10-01T12:00:00Z",body:"Test baseline."});
+            }
+        });`));
+    } else if (development && process.platform === "win32") {
         // The real GUI strips NODE_OPTIONS. Put the existing local source fixture in
         // the invented repository instead; retain production channel and Git checks.
         await rename(path.join(origin, "lib", "update-source.mjs"), path.join(origin, "lib", "fixture-source.mjs"));
@@ -140,15 +173,15 @@ async function fixture(t, host, releaseFeed = false, development = false) {
         return {url:${JSON.stringify("data:text/javascript," + encodeURIComponent(hostModule || ""))},shortCircuit:true};
       if(c.parentURL===${JSON.stringify(pathToFileURL(path.join(root,"lib","update-launch.mjs")).href)} && s==="./update-source.mjs")
         return {url:${JSON.stringify("data:text/javascript," + encodeURIComponent(source))},shortCircuit:true};return next(s,c);}});`);
-    env.NODE_OPTIONS = "--import=" + pathToFileURL(hook).href;
+    if (releaseFeed !== "published") env.NODE_OPTIONS = "--import=" + pathToFileURL(hook).href;
     if (!development) await writeFile(path.join(store, "evidence"), "invented preserved bytes");
-    function launch({ dataDir = store, npm = false, args = [], port = 0, selectedMain, development = false } = {}) {
+    function launch({ dataDir = store, npm = false, args = [], port = 0, selectedMain, development = false, installed = false } = {}) {
         const entry = npm ? [process.env.npm_execpath, path.join(path.dirname(process.execPath), "node_modules/npm/bin/npm-cli.js"),
             path.resolve(path.dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js")].find(file => file && existsSync(file))
             : path.join(root, "scripts", "launch.mjs");
         const childEnv = { ...env, WORKIQ_EVIDENCE_DATA_DIR: dataDir };
         if (dataDir === null) delete childEnv.WORKIQ_EVIDENCE_DATA_DIR;
-        const child = fork(entry, [...(npm ? ["start", "--"] : []), ...(selectedMain ? ["--start-main", selectedMain] : development ? ["--development-main"] : []),
+        const child = fork(entry, [...(npm ? ["start", "--"] : []), ...(selectedMain ? ["--start-main", selectedMain] : development ? ["--development-main"] : installed ? ["--start-installed",root] : []),
             "--port", String(port), ...args], { cwd: root, execArgv: [],
             stdio: ["ignore", "pipe", "pipe", "ipc"], env: childEnv });
         const app = { child, stdout: "", stderr: "", exit: null };
@@ -208,6 +241,356 @@ async function assertRefused(app, reason) {
     assert.match(app.stderr, reason);
 }
 
+async function settledRelease(t) {
+    const f = await fixture(t, undefined, "published");
+    const app = f.launch(), url = await app.ready(), port = Number(new URL(url).port);
+    const stable = await f.commit("settled release");
+    f.git(f.origin, "tag", "v1.0.1", stable);
+    await f.offer(stable, "v1.0.1");
+    assert.equal((await request(url, "check")).candidate, stable);
+    assert.equal((await request(url, "apply", {candidate:stable})).phase, "preparing");
+    assert.equal((await phase(url, "current")).installedRelease.commit, stable);
+    await stop(app);
+    return { ...f, port, url, stable };
+}
+
+async function stampTest(f, channel, version, { previous, incompatible = false, realStore = false } = {}) {
+    const manifests = async (version, ref) => {
+        await writeFile(path.join(f.origin,"plugin","plugin.json"), JSON.stringify({ name:"wire", version }));
+        await writeFile(path.join(f.origin,".github","plugin","marketplace.json"), JSON.stringify({ name:"wire",
+            plugins:[{ name:"wire", version, source:{ source:"github",repo:"likamrat/wire",ref,path:"plugin" } }] }));
+    };
+    await mkdir(path.join(f.origin,"plugin"),{recursive:true});
+    await mkdir(path.join(f.origin,".github","plugin"),{recursive:true});
+    f.git(f.origin,"switch","-qC",channel,previous ?? "main");
+    if (realStore) {
+        // Use the production reader, store, recovery and leases with no source timers or discovery.
+        const module = name => JSON.stringify(pathToFileURL(path.join(project, "lib", name + ".mjs")).href);
+        for (const name of ["runtime-access", "export", "update-launch-recovery"]) {
+            await writeFile(path.join(f.origin, "lib", name + ".mjs"), `export * from ${module(name)};`);
+        }
+        await writeFile(path.join(f.origin, "lib", "server.mjs"), `import {startServer as start} from ${module("server")};
+            export const startServer=(ctx,reports,options)=>start(ctx,reports,{...options, collector:{timers:false,cliDetection:null}});`);
+    }
+    await manifests("1.0.1","v1.0.1");
+    // The fixture has no desktop shortcuts. Stand in only for the plugin's
+    // readback, which has separate in-memory Windows shortcut coverage.
+    const extensions = path.join(f.origin, "plugin", "com.github.copilot", "extensions", "wire");
+    await mkdir(extensions, { recursive: true });
+    await writeFile(path.join(extensions, "wire-launcher.mjs"), `import { readFile } from "node:fs/promises";
+        export async function followRunningHost({installation}) {
+            const host = await readFile(installation + "/.git/fixture-links", "utf8").catch(() => null);
+            return host?.endsWith(".exe") ? { verified:true, host, start:true, stop:true }
+                : { verified:false, missing:host?.split("+"), message:"No matching links." };
+        }`);
+    f.git(f.origin,"add",".");
+    await f.commit(`reviewed test host ${version}`, incompatible);
+    await manifests(version,channel);
+    f.git(f.origin,"commit","-qam","Test stamp only");
+    const stamp = f.git(f.origin,"rev-parse","HEAD");
+    f.git(f.origin,"switch","-q","main");
+    return stamp;
+}
+
+async function registerWindowsHost(f, ...args) {
+    const installer = path.join(f.root, "scripts", "windows-host", "install.mjs");
+    const entry = f.interruptRegistration ? ["--input-type=module", "-e", `
+        import {install} from ${JSON.stringify(pathToFileURL(installer).href)};
+        await install(process.argv.slice(1), {move:async()=>{ throw Error("Interrupted before publishing the binding"); }});
+    `, "--"] : [installer];
+    const { stdout } = await promisify(execFile)(process.execPath, [...entry,
+        "--installation", f.root, "--data-dir", f.store, "--port", String(f.port), ...args],
+    { cwd: f.root, env: f.env, windowsHide: true, timeout: 90000 });
+    return path.dirname(stdout.trim().split(/\r?\n/).at(-1));
+}
+
+const installTestHost = (f, version, stamp) => registerWindowsHost(f, "--start-installed", "--test-version", version, "--test-commit", stamp);
+
+async function resumeInterruptedEnrollment(f, version, stamp) {
+    await assert.rejects(installTestHost({ ...f, interruptRegistration: true }, version, stamp), /Interrupted before publishing/);
+    const recover = selected => registerWindowsHost(f, "--start-installed", "--test-version", version, "--test-commit", selected, "--recover-test");
+    const before = await f.events();
+    await assertRefused(f.launch({ port: f.port }), /not compatible/);
+    await assertRefused(f.launch({ installed: true, port: f.port }), /settled installed release/);
+    await assert.rejects(recover("f".repeat(40)), /does not match/);
+    const registrations = path.join(f.env.LOCALAPPDATA, "WIRE", "WindowsHost");
+    const pending = (await readdir(registrations)).filter(name => name.startsWith("install-"));
+    assert.equal(pending.length, 1);
+    const entry = path.join(registrations, pending[0], "background.mjs");
+    const bytes = await readFile(entry);
+    await writeFile(entry, "changed fixture registration");
+    await assert.rejects(recover(stamp), /could not be verified/);
+    await writeFile(entry, bytes);
+    const home = await recover(stamp);
+    assert.equal(await recover(stamp), home, "a lost registration response returns the same host");
+    assert.deepEqual(await f.events(), before);
+    return home;
+}
+
+async function verifyShortcuts(f, home) {
+    return promisify(execFile)(path.join(home, "WIRE.exe"), ["verify-shortcuts"], { env: f.env, windowsHide: true, timeout: 10000 })
+        .then(() => 0, error => { if (typeof error.code === "number") return error.code; throw error; });
+}
+
+async function withTestHost(f, home, read, { background = false, health = false } = {}) {
+    const exe = path.join(home, "WIRE.exe");
+    const options = { cwd:f.root, env:f.env, windowsHide:true };
+    const child = background
+        ? spawn(process.execPath, [path.join(home,"background.mjs"),home], { ...options, stdio:"ignore" })
+        : spawn(exe, ["start-quiet"], { ...options, stdio:"ignore" });
+    const done = new Promise(resolve => child.once("exit", resolve));
+    try {
+        const status = await eventually(() => child.exitCode !== null ? null : health
+            ? fetch(f.url + "health").then(response => response.json()) : request(f.url,"status"),
+            value => child.exitCode !== null || (health ? value?.build : value?.installed));
+        if (child.exitCode !== null) assert.fail(await readFile(path.join(home,"last-error.txt"),"utf8"));
+        await read(status,child,done);
+    } finally {
+        if (child.exitCode === null && child.signalCode === null) {
+            await promisify(execFile)(exe, ["stop-quiet"], { ...options, timeout:100000 });
+            assert.equal(await done,0);
+        }
+    }
+}
+
+activationTest("test mode fences the installed and original launchers before the new writer starts", { skip: process.platform !== "win32", timeout: 240000 }, async t => {
+    const f = await settledRelease(t);
+    const before = await f.events();
+    const original = await registerWindowsHost(f), installed = await registerWindowsHost(f, "--start-installed");
+    const version = "1.0.2-test.1", channel = "plugin-test-v1.0.2";
+    const missing = path.join(f.root, ".git", "missing-stop");
+    await writeFile(missing, "");
+    await assert.rejects(installTestHost(f, version, "b".repeat(40)), /Missing Stop WIRE/);
+    await rm(missing);
+    const unreadable = path.join(f.root, ".git", "no-inventory");
+    await writeFile(unreadable, "");
+    await assert.rejects(installTestHost(f, version, "b".repeat(40)), /Cannot read shortcut locations/);
+    await rm(unreadable);
+    const lease = path.join(f.store, "collector.lock");
+    await writeFile(lease, "fixture owner", { flag: "wx" });
+    await assert.rejects(installTestHost(f, version, "b".repeat(40)), /not released the data folder/);
+    assert.equal(await readFile(lease, "utf8"), "fixture owner");
+    await rm(lease);
+    const incompatible = await stampTest(f,channel,version,{ incompatible:true });
+    await assert.rejects(installTestHost(f, version, incompatible), /changes the store, launcher or adapter contract/);
+    const stamp = await stampTest(f, channel, version), host = f.git(f.origin,"rev-parse",`${stamp}^`);
+    await assert.rejects(installTestHost(f,version,incompatible),/does not match the selected commit/);
+    await assert.rejects(installTestHost({...f,port:f.port+1},version,stamp),/clean stop/);
+    await assert.rejects(installTestHost(f,"1.0.1-test.2",stamp),/newer test build/);
+    const home = await resumeInterruptedEnrollment(f, version, stamp);
+    for (const stale of [original, installed]) {
+        await assert.rejects(promisify(execFile)(path.join(stale, "WIRE.exe"), ["start-quiet"],
+            { env: f.env, windowsHide: true, timeout: 15000 }), error => error.code === 1);
+        assert.match(await readFile(path.join(stale, "last-error.txt"), "utf8"), /not compatible|settled installed release/);
+    }
+    await assertRefused(f.launch({ installed:true, port:f.port }), /settled installed release/);
+    await assertRefused(f.launch({ port:f.port }), /not compatible/);
+    assert.deepEqual(await f.events(),before);
+    await withTestHost(f,home,async status=>{
+        assert.equal(status.installed,host);
+        assert.equal(status.installedRelease,null);
+        assert.equal(status.packageVersion,version);
+        assert.equal(await verifyShortcuts(f, home), 1);
+        assert.equal((await request(f.url,"check")).candidate,null);
+        assert.ok((await request(f.url,"auto-apply-v1",{candidate:f.stable})).error);
+        await assert.rejects(installTestHost(f,version,stamp),/already has a launcher/);
+    });
+    await assert.rejects(installTestHost(f,version,stamp),/newer test build/);
+    const next = "1.0.2-test.2", second = await stampTest(f,channel,next,{previous:host});
+    const secondHost = f.git(f.origin,"rev-parse",`${second}^`), secondHome = await resumeInterruptedEnrollment(f, next, second);
+    const refuse = await promisify(execFile)(path.join(home,"WIRE.exe"),["start-quiet"],{env:f.env,windowsHide:true}).catch(e=>e);
+    assert.equal(refuse.code,1);
+    assert.match(await readFile(path.join(home,"last-error.txt"),"utf8"),/does not match/);
+    const verifiedExe = path.join(secondHome, "WIRE.exe");
+    await writeFile(path.join(f.root, ".git", "fixture-links"), "stop");
+    await withTestHost(f, secondHome, async () => {
+        await eventually(() => verifyShortcuts(f, secondHome), code => code === 3);
+    });
+    await writeFile(path.join(f.root, ".git", "fixture-links"), verifiedExe);
+    await withTestHost(f,secondHome,async () => {
+        await eventually(() => verifyShortcuts(f, secondHome), code => code === 0);
+    });
+    assert.equal(await verifyShortcuts(f, secondHome), 1, "a closed generation cannot attest to a later restart");
+    await withTestHost(f,secondHome,async status=>{
+        assert.equal(status.installed,secondHost);
+        assert.equal(status.packageVersion,next);
+        f.git(f.origin,"merge","--ff-only",secondHost);
+        const release = await f.commit("forward stable");
+        f.git(f.origin,"tag","v1.0.2",release);
+        await f.offer(release,"v1.0.2");
+        const offer = await request(f.url,"check");
+        assert.equal(offer.candidate,release);
+        assert.equal(offer.installedRelease,null);
+        assert.ok((await request(f.url,"auto-apply-v1",{candidate:release})).error);
+        assert.equal((await request(f.url,"apply",{candidate:release})).phase,"preparing");
+        const promoted = await phase(f.url,"current",90000);
+        assert.equal(promoted.installed,release);
+        assert.equal(promoted.installedRelease.tag,"v1.0.2");
+        assert.equal(promoted.testVersion,undefined);
+    },{background:true});
+    await withTestHost(f,secondHome,async status=>assert.equal(status.installedRelease.tag,"v1.0.2"));
+    const ordinary = f.launch({ installed:true,port:f.port });
+    assert.equal(await ordinary.ready(),f.url);
+    assert.equal((await request(f.url,"status")).installedRelease.tag,"v1.0.2");
+    await stop(ordinary);
+    assert.ok(!(await f.events()).slice(before.length).some(e=>e.build===f.stable));
+    assert.equal(await readFile(path.join(f.store,"evidence"),"utf8"),"invented preserved bytes");
+});
+
+test("an interrupted test promotion resumes the compatible test slot without replay or downgrade", { skip: process.platform !== "win32", timeout: 120000 }, async t => {
+    const f = await settledRelease(t), version = "1.0.2-test.1";
+    const stamp = await stampTest(f, "plugin-test-v1.0.2", version);
+    const home = await installTestHost(f, version, stamp), host = f.git(f.origin, "rev-parse", `${stamp}^`);
+    f.git(f.origin, "merge", "--ff-only", host);
+    const stable = await f.commit("hold");
+    f.git(f.origin, "tag", "v1.0.2", stable);
+    await f.offer(stable, "v1.0.2");
+    const before = (await f.events()).length;
+    await withTestHost(f, home, async (status, child, done) => {
+        assert.equal(status.installed, host);
+        assert.equal((await request(f.url, "check")).candidate, stable);
+        assert.equal((await request(f.url, "apply", { candidate: stable })).phase, "preparing");
+        await eventually(f.events, rows => rows.at(-1).event === "health-pending");
+        assert.ok(child.kill("SIGKILL"));
+        await done;
+        assert.equal(child.signalCode, "SIGKILL");
+        await eventually(f.events, rows => rows.at(-1).event === "close");
+    }, { background: true });
+    await assertRefused(f.launch({ installed: true, port: f.port }), /settled installed release/);
+    await assertRefused(f.launch({ port: f.port }), /not compatible/);
+    await withTestHost(f, home, async status => {
+        assert.equal(status.installed, host);
+        assert.match(status.message, /interrupted/);
+        assert.equal(status.candidate, null);
+    });
+    assert.deepEqual((await f.events()).slice(before).filter(row => row.event === "start").map(row => row.build), [host, stable, host]);
+});
+
+test("test mode resumes the selected writer after a crash and keeps scoped removal on reopen", { skip: process.platform !== "win32", timeout: 120000 }, async t => {
+    const f = await settledRelease(t), context = { dataDir: f.store };
+    const version = "1.0.2-test.1", stamp = await stampTest(f, "plugin-test-v1.0.2", version, { realStore: true });
+    const home = await installTestHost(f, version, stamp), host = f.git(f.origin, "rev-parse", `${stamp}^`);
+    const partial = interaction("open"), other = interaction("unselected");
+    other.sourceSessionId = "cli-windows.55555555-5555-4555-8555-555555555555";
+    other.sourceOrigin = "cli-windows";
+    partial.requestEfforts = [{ first: true, apiCallId: "partial-request", receiptId: "partial-receipt", at: partial.capturedAt,
+        model: "gpt-6.1-sol", effort: { status: "recorded", value: "medium" }, linkedToolStarts: [partial.toolCalls[0].startEventId] }];
+    await replaceEvidence(context, () => ({ records: [partial, other], importCoverage: null }));
+    await sessionStorage(context).write({ ...initialSessionState(), wire: "signed-in" });
+    const before = await loadBoardState(context);
+    const snapshot = async () => {
+        const origin = new URL(f.url).origin;
+        const headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async route => {
+            const response = await fetch(origin + route, { method: "POST", headers, body: "{}" });
+            assert.equal(response.status, 200, route);
+            return response.json();
+        };
+        headers["X-Board-Capability"] = (await post("/api/session")).capability;
+        try { return (await post("/api/snapshot")).scenarios; }
+        finally { await post("/api/session/release"); }
+    };
+    const check = async status => {
+        assert.equal(status.build, host);
+        const item = (await snapshot()).find(row => row.scenarioId === "open");
+        assert.equal(item.runFactsReading.requestEffort.first.effort, "medium");
+        assert.equal(item.runFactsReading.requestEffort.partial, true);
+        assert.doesNotMatch(JSON.stringify(item), /requestEfforts|partial-request|partial-receipt/);
+    };
+    await withTestHost(f, home, async (status, child, done) => {
+        await check(status);
+        const owner = async dir => JSON.parse(await readFile(path.join(f.store, dir, "collector.lock"), "utf8")).pid;
+        const writer = await owner(".");
+        assert.equal(writer, await owner("microsoft-session"));
+        assert.ok(writer > 0 && writer !== process.pid && writer !== child.pid);
+        process.kill(writer, "SIGKILL");
+        assert.notEqual(await done, 0);
+    }, { health: true });
+    await assertRefused(f.launch({ installed: true, port: f.port }), /settled installed release/);
+    await assertRefused(f.launch({ port: f.port }), /not compatible/);
+    await withTestHost(f, home, check, { health: true });
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    const deletion = createDeletionController(context);
+    const preview = await deletion.preview("panel", { scope: "all", origins: ["app"], timeContext: { timeZone: "UTC", locale: "en-US" } });
+    await deletion.confirm("panel", { operationId: preview.operationId, confirmed: true });
+    await withTestHost(f, home, async status => {
+        assert.equal(status.build, host);
+        assert.deepEqual((await snapshot()).map(row => row.scenarioId), ["unselected"]);
+    }, { health: true });
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence.filter(r => r.scenarioId === "unselected"));
+});
+
+// The Copilot panel and the WIRE agent both start WIRE through the plugin's launcher.ensure(); the Start WIRE shortcut runs the
+// same WIRE.exe Start() without start-quiet. Only Windows' WMI detachment is replaced, so the start keeps the disposable environment.
+test("after a restart cuts off the whole host, and after Stop WIRE, the plugin's start reopens the same Windows host", { skip: process.platform !== "win32", timeout: 180000 }, async t => {
+    const { createFindWire, createLauncher } = await import("../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs");
+    const { locateWire } = await import("../../plugin/com.github.copilot/extensions/wire/wire-locate.mjs");
+    const f = await settledRelease(t), context = { dataDir: f.store };
+    const version = "1.0.2-test.1", stamp = await stampTest(f, "plugin-test-v1.0.2", version, { realStore: true });
+    const home = await installTestHost(f, version, stamp), host = f.git(f.origin, "rev-parse", `${stamp}^`);
+    await replaceEvidence(context, () => ({ records: [interaction("kept")], importCoverage: null }));
+    const before = await loadBoardState(context);
+    const appData = async () => ({ windows: f.env.LOCALAPPDATA, local: f.env.LOCALAPPDATA });
+    const noWsl = async () => { throw Error("no WSL in this fixture"); };
+    const where = () => locateWire({ env: { WIRE_PORT: String(f.port) }, appData, wsl: false, exec: noWsl });
+    const started = [];
+    const launch = async commandLine => {
+        const [, exe, rest] = /^"([^"]+)"\s*(.*)$/.exec(commandLine);
+        const child = spawn(exe, rest ? rest.split(" ") : [], { cwd: f.root, env: f.env, windowsHide: true, stdio: "ignore" });
+        started.push({ commandLine, child, done: new Promise(resolve => child.once("exit", resolve)) });
+    };
+    const plugin = () => createLauncher({ port: f.port, appData, launch, locate: where, wsl: async () => false, warn: () => {},
+        relink: async () => ({ alreadyCorrect: true }), findWire: createFindWire({ where, fetchImpl: fetch, appData }) });
+    const exe = path.join(home, "WIRE.exe");
+    const ready = async () => {
+        const result = await plugin().ensure();
+        assert.equal(result.stage, "ready", JSON.stringify(result));
+        assert.equal(result.url, f.url);
+        assert.equal((await (await fetch(f.url + "health")).json()).build, host);
+        assert.equal(started.at(-1).commandLine, `"${exe}" start-quiet`, "the plugin starts the enrolled host quietly, never another launcher");
+    };
+    try {
+        await ready();
+        // A restart: WIRE.exe, its launcher and the writer all vanish at once. Nothing records a clean close.
+        const writer = JSON.parse(await readFile(path.join(f.store, "collector.lock"), "utf8")).pid;
+        await promisify(execFile)("taskkill.exe", ["/PID", String(started[0].child.pid), "/T", "/F"], { windowsHide: true }).catch(() => {});
+        try { process.kill(writer, "SIGKILL"); } catch {}
+        await started[0].done;
+        await eventually(() => fetch(f.url + "health").then(() => false, () => true), gone => gone);
+        // A recovery that refuses says its own reason and next step, not a generic "last time" line.
+        const index = path.join(f.store, "collector", "index.json"), kept = await readFile(index, "utf8").catch(() => null);
+        await mkdir(path.dirname(index), { recursive: true });
+        await writeFile(index, JSON.stringify({ ...(kept && JSON.parse(kept)), completionReferenceMaintenance: { phase: "pending" } }));
+        const refused = await plugin().ensure();
+        assert.equal(refused.stage, "failed", JSON.stringify(refused));
+        assert.match(refused.message, /: a saved file, sign-in or other change from before the stop is unfinished\. Nothing was changed\./);
+        await started[1].done;
+        if (kept === null) await rm(index); else await writeFile(index, kept);
+        await ready();
+        assert.equal(started.length, 3);
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence, "reopening after the cutoff keeps the saved activity");
+        // Stop WIRE (the shortcut passes stop; stop-quiet runs the same Stop() without a dialog), then the next question or panel open starts it again.
+        await promisify(execFile)(exe, ["stop-quiet"], { env: f.env, windowsHide: true, timeout: 100000 });
+        assert.equal(await started[2].done, 0);
+        // The reopening went through restart recovery for the cut-off child, then closed cleanly.
+        const { DatabaseSync } = await import("node:sqlite");
+        const journal = new DatabaseSync(path.join(f.root, ".git", "wire-updates", "child.sqlite"), { readOnly: true });
+        try {
+            const rows = journal.prepare("SELECT key, value FROM kv").all().map(row => [row.key, JSON.parse(row.value)]);
+            assert.equal(rows.filter(([key]) => key.startsWith("interrupted:")).length, 1, JSON.stringify(rows));
+            assert.equal(rows.find(([key]) => key === "child")[1].state, "closed");
+        } finally { journal.close(); }
+        await ready();
+        assert.equal(started.length, 4);
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    } finally {
+        if (started.some(run => run.child.exitCode === null)) {
+            await promisify(execFile)(exe, ["stop-quiet"], { env: f.env, windowsHide: true, timeout: 100000 }).catch(() => {});
+            for (const run of started) if (run.child.exitCode === null) run.child.kill();
+            await Promise.all(started.map(run => run.done));
+        }
+    }
+});
 activationTest("a development operator starts only the selected official main tip after the original clean stop", { timeout: 300000 }, async t => {
     const native = process.platform === "win32";
     const f = await fixture(t, undefined, false, true), occupied = f.store + "-occupied";
@@ -420,6 +803,20 @@ activationTest("a candidate that touches storage and fails before returning a ru
     assert.deepEqual((await f.events()).map(e => e.event), ["start", "close", "touched-store"]);
     assert.equal((await app.done).code, 1);
     await assertRefused(f.launch(), /can't confirm its data is safe to reopen/);
+});
+
+activationTest("a writer that fails while WIRE starts is reported as this start's failure, with its reason, never as last time", { timeout: 90000 }, async t => {
+    const f = await fixture(t), app = f.launch(), url = await app.ready(), port = Number(new URL(url).port);
+    await stop(app);
+    await f.commit("partial-init");
+    f.git(f.root, "pull", "--quiet", "--ff-only");
+    const failed = f.launch({ port });
+    await assertRefused(failed, /could not start/i);
+    assert.equal(failed.stderr.trim().split(/\r?\n/).at(-1), "WIRE could not start. Check the private data directory, source configuration and runtime installation.",
+        "the launcher's last line, the one WIRE.exe shows, is the writer's own reason");
+    assert.doesNotMatch(failed.stderr, /last time/);
+    // The record stays unconfirmed: the next start still checks before reopening.
+    await assertRefused(f.launch({ port }), /can't confirm its data is safe to reopen/);
 });
 
 activationTest("a default store is pinned from the first child even when the staged build selects a different default", { timeout: 90000 }, async t => {

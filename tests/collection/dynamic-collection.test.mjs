@@ -29,7 +29,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { appendFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { createRecollectionController } from "../../lib/recollection.mjs";
-import { createUsageRecordCountController } from "../../lib/usage-record-counting.mjs";
+import { correctionContext } from "../../lib/recollection-corrections.mjs";
+import { createUsageRecordCountController, examineInteraction } from "../../lib/usage-record-counting.mjs";
 import { utimes } from "node:fs/promises";
 import { currentStatePayload, startServer } from "../../lib/server.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
@@ -309,6 +310,36 @@ for (const namesSteering of [false, true]) test(`history compatibility: a steeri
     assert.equal(separated.find(s => s.userPrompt.sourceEventId === root.id).toolCalls.length, 1);
 });
 
+test("history compatibility: a second steering message and a fresh completion survive a disputed agent marker", async t => {
+    const app = await installation(t), id = app.session(), interactionId = randomUUID();
+    const message = (messageId, delivery) => event("user.message", { interactionId, messageId, delivery, content: `Invented ${messageId}` });
+    const root = message("root", "idle"), one = message("one", "steering"), two = message("two", "steering");
+    const start = call("still-running");
+    const finish = event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: true });
+    const batch = [root, one, start, two, finish];
+    batch.forEach((e, i) => { e.timestamp = new Date(Date.now() - 10000 + i * 100).toISOString(); });
+    const file = await logFor(app, id, batch.slice(0, 3));
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+    const read = async () => (await loadBoardState(app.context)).evidence[0];
+    assert.deepEqual((await read()).followUpPrompts.map(p => p.sourceEventId), [one.id]);
+    await appendFile(file, [two, { ...start, agentId: "another-agent" }, finish].map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    const after = await read();
+    assert.equal(after.toolCalls[0].agentMarkerEvidence, "conflict");
+    assert.equal(after.toolCalls[0].completionEventId, finish.id);
+    assert.equal(after.toolCalls[0].reportedOutcome, "succeeded");
+    assert.deepEqual(after.followUpPrompts.map(p => p.sourceEventId), [one.id, two.id]);
+    await appendFile(file, [two, finish].map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    const repeated = (await loadBoardState(app.context)).evidence;
+    assert.equal(repeated.length, 1);
+    assert.equal(repeated[0].toolCalls.length, 1);
+    assert.deepEqual(repeated[0].toolCalls, after.toolCalls);
+    assert.deepEqual(repeated[0].followUpPrompts, after.followUpPrompts);
+});
+
 test("history compatibility: a retained steering-anchored request keeps its identity and later calls in its exchange", async t => {
     const app = await installation(t), id = app.session(), interactionId = randomUUID();
     const root = event("user.message", { interactionId, messageId: "root", delivery: "idle", content: "Review the invented plan." });
@@ -565,14 +596,11 @@ test("history compatibility: with its own approval, an older journal without rec
     await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5, usageRecords: true,
         expectedConfigVersion: (await collector.status()).configVersion });
     assert.equal((await collector.status()).config.usageRecords, true); assert.notEqual(config.usageRecords, true);
-    // Approval applies when collection next reads the chat.
+    // Approval alone cannot fill an already closed exchange, even on unrelated activity.
     await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }),
         timestamp: new Date(Date.parse(batch.at(-1).timestamp) + 100).toISOString() }) + "\n");
     await collector.collectNow();
-    let record = await read();
-    assert.equal(record.usage?.total, 11400);
-    assert.deepEqual(record.usage.tokens, { freshInput: 600, cacheRead: 9500, cacheWrite: 900, output: 400 });
-    assert.equal(record.usageBasis, "copilot-usage-index");
+    assert.equal((await read()).usage, null);
     const later = (type, data, ms) => ({ ...event(type, data), timestamp: new Date(Date.parse(batch.at(-1).timestamp) + ms).toISOString() });
     const extension = [later("assistant.turn_start", { turnId: "c" }, 500), later("assistant.message", { turnId: "c", content: "More work" }, 700)];
     await appendFile(file, extension.map(e => JSON.stringify(e) + "\n").join(""));
@@ -583,6 +611,8 @@ test("history compatibility: with its own approval, an older journal without rec
     await appendFile(file, JSON.stringify(later("assistant.turn_end", { turnId: "c" }, 900)) + "\n");
     await collector.collectNow();
     assert.equal((await read()).usage?.total, 18450, "The closed, extended exchange is counted again with its new call");
+    assert.deepEqual((await read()).usage.tokens, { freshInput: 1600, cacheRead: 15500, cacheWrite: 900, output: 450 });
+    assert.equal((await read()).usageBasis, "copilot-usage-index");
     await appendFile(file, JSON.stringify(later("user.message", { content: "Unrelated later question.", delivery: "idle" }, 2000)) + "\n");
     await collector.collectNow();
     assert.equal((await read()).usage?.total, 18450, "A later prompt neither removes nor changes the indexed total");
@@ -696,9 +726,8 @@ test("admission: still-retained same-text rounds cannot transfer a previously bo
     }
     // Counting chats already read applies the same bindings: neither withdrawn original is counted from the refiled row.
     await chat.enable();
-    const replay=await createUsageRecordCountController(chat.app.context).preview("binding-replay");
-    assert.equal(replay.counts.interactions,0);
-    assert.deepEqual(replay.refusals,[{reason:"interaction-not-verified",count:2}]);
+    await assert.rejects(createUsageRecordCountController(chat.app.context).preview("binding-replay"), { code: "USAGE_COUNT_RETIRED" });
+    assert.deepEqual(await read(), reopened);
 });
 test("history compatibility: a withdrawn total's index bindings stay private, survive revocation, refuse a single check and leave with deleted history", { timeout: 300000 }, async t => {
     const chat = await sameTextIndexedChat(t, { retainedRounds: true });
@@ -737,8 +766,8 @@ test("history compatibility: a withdrawn total's index bindings stay private, su
         headers["X-Board-Capability"] = (await post("/api/session", {})).body.capability;
         for (const r of await evidence()) {
             const single = await post("/api/usage-records/preview", { source: "chat-log", scenarioId: r.scenarioId });
-            assert.equal(single.status, 200); assert.equal(single.body.operationId, undefined);
-            assert.deepEqual(single.body.refusals, [{ reason: "interaction-not-verified", count: 1 }]);
+            assert.equal(single.status, 409); assert.equal(single.body.operationId, undefined);
+            assert.match(single.body.error, /only counts tokens as new activity arrives/);
         }
     } finally { await runtime.close(); await access?.close(); }
     await chat.restart();
@@ -753,7 +782,7 @@ test("history compatibility: a withdrawn total's index bindings stay private, su
     await chat.configure({ enabled: false }); await chat.touch(); await chat.restart(); await chat.touch();
     assert.equal((await evidence()).length, 0); assert.equal(leaks(await stored()), 0);
 });
-test("history compatibility: a legacy indexed total is certified only from its re-read original round, and a refiled legacy row withdraws rather than moves", { timeout: 300000 }, async t => {
+test("history compatibility: a legacy indexed total never gains turn facts, and a refiled legacy row withdraws rather than moves", { timeout: 300000 }, async t => {
     const out = {};
     for (const [name, move] of [["legacy unchanged", null], ["legacy sub-agent row refiled", "sub"], ["certify then refile", "after"]]) {
         const chat = await sameTextIndexedChat(t, { retainedRounds: true });
@@ -774,14 +803,12 @@ test("history compatibility: a legacy indexed total is certified only from its r
         out[name] = { legacy, read, second, restarted: await shape() };
     }
     const legacy = [{ total: 5400, certified: false, turns: "-,-", gap: null, bindings: 0 }, { total: 5100, certified: false, turns: "-", gap: null, bindings: 0 }];
-    const certified = [{ total: 5400, certified: true, turns: "0,0", gap: null, bindings: 0 }, { total: 5100, certified: true, turns: "1", gap: null, bindings: 0 }];
     const withdrawn = [{ total: null, certified: null, turns: null, gap: "index-calls-changed", bindings: 2 }, { total: null, certified: null, turns: null, gap: "index-calls-changed", bindings: 1 }];
     for (const r of Object.values(out)) assert.deepEqual(r.legacy, legacy);
-    // The unchanged prompt and its complete round, read again, certify each total by occurrence and round timing.
-    assert.deepEqual(out["legacy unchanged"], { legacy, read: certified, second: certified, restarted: certified });
+    assert.deepEqual(out["legacy unchanged"], { legacy, read: legacy, second: legacy, restarted: legacy });
     // A legacy row the app refiled under the other same-text turn withdraws both; neither prompt gains it, also after restart.
     assert.deepEqual(out["legacy sub-agent row refiled"], { legacy, read: withdrawn, second: withdrawn, restarted: withdrawn });
-    assert.deepEqual(out["certify then refile"], { legacy, read: certified, second: withdrawn, restarted: withdrawn });
+    assert.deepEqual(out["certify then refile"], { legacy, read: legacy, second: withdrawn, restarted: withdrawn });
 });
 test("history compatibility: token-record approval holds while its Copilot account stays signed in; a signed-out account stops the reads until approved again", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-usage-account-")), cleanup = [];
@@ -881,7 +908,7 @@ test("history compatibility: token-record approval holds while its Copilot accou
     await collector.configure({ ...config, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
     await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(70) }) + "\n");
     await collector.collectNow();
-    assert.equal((await read(signedOut[0].data.content)).usage?.total, 10200, "A fresh approval for the current account reads again");
+    assert.equal((await read(signedOut[0].data.content)).usage, null, "Fresh approval never backfills an exchange collected while signed out");
     assert.equal((await collector.status()).usageRecords, "on");
 
     // The approving account signing out between the index read and the commit refuses that commit.
@@ -1082,7 +1109,30 @@ async function readChatsWithoutTotals(t, { stopped = false, unidentified = false
     return { app, id, other, unmatched, file, index, usage, text, settings, counting, read, after: ms => new Date(Date.parse(unmatched.at(-1).timestamp) + ms).toISOString(),
         collector: () => collector, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
-test("history compatibility: an unchanged chat says why a saved interaction has no total, until the chat is read again", async t => {
+test("history compatibility: token counting declines new historical work, but existing receipts remain private and readable", async t => {
+    const f = await readChatsWithoutTotals(t);
+    const before = await loadBoardState(f.app.context);
+    const operationId = randomUUID(), receiptToken = "a".repeat(64);
+    const owner = "invented-owner";
+    for (const input of [{}, { source: "chat-log", scenarioId: before.evidence[0].scenarioId }]) {
+        await assert.rejects(f.counting.preview(owner, input), { code: "USAGE_COUNT_RETIRED" });
+    }
+    await assert.rejects(f.counting.confirm(owner, { operationId, confirmed: true }), { code: "USAGE_COUNT_RETIRED" });
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, before.evidence);
+    const { deletionHash } = await import("../../lib/deletion-identities.mjs");
+    const receipt = { operationId, phase: "complete", counts: { interactions: 1, tokens: 11400 } };
+    await updateBoardState(f.app.context, state => {
+        state.usageRecordCounts = { schemaVersion: 1, operations: { [operationId]: { ...receipt,
+            ownerHash: deletionHash(owner), receiptHash: deletionHash(receiptToken) } } };
+    });
+    await f.restart();
+    await assert.rejects(f.counting.status("other", { operationId }), { status: 403 });
+    assert.deepEqual(await f.counting.status("other", { operationId, receiptToken }), receipt);
+    assert.deepEqual(await f.counting.confirm(owner, { operationId, confirmed: true }), receipt);
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, before.evidence);
+});
+
+test("history compatibility: an unchanged chat and an unrelated append leave absent totals and reasons alone", async t => {
     const f = await readChatsWithoutTotals(t);
     // A record saved without a total or a reason, as WIRE kept interactions before it counted tokens.
     await replaceEvidence(f.app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
@@ -1094,18 +1144,19 @@ test("history compatibility: an unchanged chat says why a saved interaction has 
     await f.collector().collectNow();
     const unchanged = await f.read();
     assert.equal(unchanged.usage, null, "Explaining the gap never counts tokens");
-    assert.equal(unchanged.usageGap, "not-counted-since-read");
+    assert.equal(unchanged.usageGap, undefined);
     const text = scenario => {
         const nodes = [], el = (tag, cls, value) => { const node = { textContent: value ?? "", append: (...c) => nodes.push(...c), classList: { add() {} } }; nodes.push(node); return node; };
         createUsageReading({}).usageReading(el, el("div"), scenario, String, () => "");
         return nodes.map(n => n.textContent).join(" ");
     };
-    assert.match(text(unchanged), /hasn't counted tokens for this interaction since it read this chat/);
+    assert.doesNotMatch(text(unchanged), /hasn't counted tokens for this interaction since it read this chat/);
     await f.collector().collectNow();
-    assert.equal((await f.read()).usageGap, "not-counted-since-read", "Later unchanged checks keep the same reason");
+    assert.equal((await f.read()).usageGap, undefined);
     await appendFile(f.file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: f.after(100) }) + "\n");
     await f.collector().collectNow();
-    assert.notEqual((await f.read()).usageGap, "not-counted-since-read", "Reading the chat again replaces the reason");
+    assert.equal((await f.read()).usageGap, undefined);
+    assert.equal((await f.read()).usage, null);
 });
 // An invented chat with two exchanges and their own model receipts, read and counted by the current collector.
 // `padding` earlier entries of 800 KiB each come before either prompt.
@@ -1175,6 +1226,32 @@ async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = fal
         collector: () => collector,
         reopen: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); } };
 }
+test("history compatibility: a pending recount from an earlier release skips consumed bytes and still collects the next prompt", async t => {
+    const f = await chatReadBeforeCounting(t);
+    await f.collector().close();
+    const index = JSON.parse(await readFile(f.indexFile)), source = index.sources[f.id];
+    const file = path.join(f.dir, index.fingerprint, `${f.id}.json`);
+    const checkpoint = JSON.parse(await readFile(file));
+    const first = (await readFile(f.file, "utf8")).split("\n")[0] + "\n";
+    const offset = Buffer.byteLength(first);
+    source.usageQualifying = { version: 1, stamp: source.fileStamp };
+    source.cursor = checkpoint.cursor = { ...source.cursor, offset, anchor: createHash("sha256").update(Buffer.from(first).subarray(-128)).digest("hex"),
+        backlogBytes: source.cursor.logBytes - offset };
+    checkpoint.events = [];
+    await writeFile(file, JSON.stringify(checkpoint));
+    await writeFile(f.indexFile, JSON.stringify(index));
+    await f.reopen();
+    const before = await f.records();
+    const next = [event("user.message", { content: "Invented new activity." }), call("new-lookup")].map(e => JSON.stringify(e) + "\n").join("");
+    await appendFile(f.file, next);
+    const check = await f.collector().collectNow();
+    assert.equal(check.metrics.lastBytesRead, Buffer.byteLength(next));
+    assert.equal((await f.sourceIndex()).cursor.offset, (await stat(f.file)).size);
+    const after = await f.records();
+    assert.deepEqual(after.filter(r => r.toolCalls[0].toolCallId !== "new-lookup"), before);
+    assert.equal(after.at(-1).toolCalls[0].toolCallId, "new-lookup");
+});
+
 test("admission: an unchanged idle chat never shows a total before a later existing conflicting charge is read", async t => {
     const f = await chatReadBeforeCounting(t, 6, true);
     const read = async () => {
@@ -1187,43 +1264,29 @@ test("admission: an unchanged idle chat never shows a total before a later exist
     assert.equal(before.total, null); assert.equal(before.offset, f.before[0]); assert.equal(before.backlog, 0);
     await f.collector().collectNow();
     const partial = await read();
-    assert.ok(partial.backlog > 0 && partial.pending === 1 && partial.qualified === null);
-    assert.deepEqual(await f.journal(), f.before);
+    assert.deepEqual(partial, before);
     await f.reopen();
-    const reopened = await read();
     await f.settle();
-    const complete = await read();
+    assert.deepEqual(await read(), before);
+    assert.equal(before.sibling, 65);
     assert.deepEqual(await f.journal(), f.before);
-    t.diagnostic(JSON.stringify({ before, partial, reopened, complete }));
-    assert.deepEqual([before.sibling, partial.sibling, reopened.sibling, complete.sibling], [65, 65, 65, 65]);
-    assert.equal(partial.total, null, "Analyze must not publish the early 98-token reading from an incomplete idle requalification");
-    assert.equal(reopened.total, null);
-    assert.equal(complete.total, null); assert.equal(complete.gap, "conflicting-receipt");
 });
-test("admission: an early valid count in an unchanged idle chat is published once, only after the last part", async t => {
+test("admission: a valid old count is never staged on a later idle check", async t => {
     const f = await chatReadBeforeCounting(t, 6, false, true);
-    const total = async () => (await f.shown(f.budget)).usage?.total ?? null;
-    await f.collector().collectNow();
-    const pending = await f.sourceIndex();
-    assert.ok(pending.cursor.backlogBytes > 0);
-    assert.deepEqual(Object.keys(pending.usageQualifying).sort(), ["stamp", "version"], "The pending marker names no interaction or receipt");
-    assert.equal(await total(), null, "Read but not yet published");
-    assert.equal((await f.records()).find(f.budget).usageCalls, undefined, "Nothing is saved on the interaction");
+    const saved = await f.records();
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0);
     await f.reopen();
-    assert.equal(await total(), null);
     await f.settle();
-    assert.equal(await total(), 98, "The receipt read in the first part is kept until the end");
-    assert.deepEqual((await f.records()).find(f.budget).usageCalls, f.counted.find(f.budget).usageCalls);
+    assert.deepEqual(await f.records(), saved);
+    assert.equal((await f.shown(f.budget)).usage, null);
     assert.equal((await f.shown(f.travel)).usage.total, 65);
-    const done = await f.sourceIndex();
-    assert.equal(done.usageQualification, 1);
-    assert.equal(done.usageQualifying, undefined, "Nothing held remains after publication");
+    assert.equal((await f.sourceIndex()).usageQualifying, undefined);
     assert.deepEqual(await f.journal(), f.before);
 });
-test("admission: deleting an interaction during an idle reread removes what was read for it at once, with no later collection", async t => {
+test("admission: deleting an old uncounted interaction removes its remaining checkpoint entries", async t => {
     const f = await chatReadBeforeCounting(t, 6, false, true, 3);
     await f.collector().collectNow();
-    assert.ok((await f.sourceIndex()).cursor.backlogBytes > 0, "The reread is between parts");
+    assert.equal((await f.sourceIndex()).cursor.backlogBytes, 0, "The original read is complete");
     const budget = (await f.records()).find(f.budget), travel = (await f.records()).find(f.travel);
     const checkpointFile = path.join(f.dir, JSON.parse(await readFile(f.indexFile, "utf8")).fingerprint, `${f.id}.json`);
     assert.match(await readFile(checkpointFile, "utf8"), /budget-api/, "The first part read the budget receipts into the checkpoint");
@@ -1250,7 +1313,7 @@ test("admission: deleting an interaction during an idle reread removes what was 
     assert.equal((await f.shown(f.travel)).usage.total, 65);
     assert.deepEqual(await f.journal(), f.before);
 });
-test("history compatibility: counting an unchanged chat again follows the live originals' log conditions", async t => {
+test("history compatibility: reformatted and oversized originals affect first capture only", async t => {
     // The budget exchange's tool result rewritten with different JSON spacing and 400 KiB of content, as Copilot can write it.
     const spaced = (text, exchange) => text.split("\n").map(line => line.includes(`"id":"${exchange[3].id}"`)
         ? line.replace('"content":"INVENTED"', `"content" :  "${"r".repeat(400 * 1024)}"`).replace(',"data":', ',  "data" : ') : line).join("\n");
@@ -1264,6 +1327,7 @@ test("history compatibility: counting an unchanged chat again follows the live o
     const outcome = {};
     for (const [name, rewrite] of [["reformatted", spaced], ["large-before", large("before")], ["large-inside", large("inside")]]) {
         const f = await chatReadBeforeCounting(t, 0, false, false, 0, rewrite);
+        assert.equal(f.counted.find(f.budget).usageCalls?.length ?? 0, name === "large-inside" ? 0 : 2);
         const before = await f.shown(f.budget);
         await f.settle();
         const after = await f.shown(f.budget);
@@ -1272,14 +1336,13 @@ test("history compatibility: counting an unchanged chat again follows the live o
         assert.deepEqual(await f.journal(), f.before);
     }
     t.diagnostic(JSON.stringify(outcome));
-    assert.deepEqual(outcome.reformatted, { before: [null, null], after: [98, null], sibling: 65, qualified: 1 },
-        "A differently spelled long line doesn't stop ordinary counting");
-    assert.deepEqual(outcome["large-before"], { before: [null, null], after: [98, null], sibling: 65, qualified: 1 },
-        "A large entry outside the exchange doesn't stop it");
-    assert.equal(outcome["large-inside"].after[0], null, "A large unidentified entry inside the exchange still prevents a total");
-    assert.notEqual(outcome["large-inside"].after[1], "not-counted-since-read", "The reason now names the gap");
+    for (const row of Object.values(outcome)) {
+        assert.deepEqual(row.after, row.before);
+        assert.equal(row.sibling, 65);
+        assert.equal(row.qualified, null);
+    }
 });
-test("history compatibility: counting an unchanged chat again isn't blocked by a credential withheld from the next prompt", async t => {
+test("history compatibility: a withheld credential in the next prompt does not invite recounting", async t => {
     // A separate prompt carrying an invented credential right after the budget exchange, before the travel prompt.
     const withheld = (text, exchange) => {
         const entry = JSON.stringify({ id: randomUUID(), type: "user.message", timestamp: exchange.at(-1).timestamp,
@@ -1289,7 +1352,8 @@ test("history compatibility: counting an unchanged chat again isn't blocked by a
     const f = await chatReadBeforeCounting(t, 0, false, false, 0, withheld);
     assert.equal((await f.shown(f.budget)).usage, null);
     await f.settle();
-    assert.equal((await f.shown(f.budget)).usage?.total, 98, "The withheld prompt bounds the exchange without hiding its calls");
+    assert.equal(f.counted.find(f.budget).usageCalls.length, 2, "The withheld prompt bounds the exchange on first collection");
+    assert.equal((await f.shown(f.budget)).usage, null);
     assert.equal((await f.shown(f.travel)).usage?.total, 65);
     assert.doesNotMatch(JSON.stringify(await loadBoardState(f.app.context)), /ghp_/);
     assert.deepEqual(await f.journal(), f.before);
@@ -1301,13 +1365,13 @@ const laterFollowUps = (text, exchange, conflict = false) => text + Array.from({
         JSON.stringify({ id: randomUUID(), type: "assistant.message", timestamp: at, data: { content: "a".repeat(2600), originatingMessageId: msg, interactionId: run, toolRequests: [] } })].join("\n");
 }).join("\n") + "\n" + (conflict ? JSON.stringify({ ...exchange[4], id: randomUUID(), timestamp: new Date().toISOString(),
     data: { usage: { ...exchange[4].data.usage, inputTokens: 900 } } }) + "\n" : "");
-for (const mode of ["valid", "late conflict", "deleted"]) test(`admission: an early exchange in a long idle chat is decided only at the last part (${mode})`, async t => {
+for (const mode of ["valid", "late conflict", "deleted"]) test(`admission: an early exchange in a long idle chat never starts a new pass (${mode})`, async t => {
     const f = await chatReadBeforeCounting(t, 0, false, false, mode === "deleted" ? 3 : 0, (text, exchange) => laterFollowUps(text, exchange, mode === "late conflict"));
     const budget = (await f.records()).find(f.budget), travel = (await f.records()).find(f.travel);
     const expected = f.counted.find(f.budget).usageCalls;
     if (mode !== "late conflict") assert.equal(expected.length, 2);
     await f.collector().collectNow();
-    assert.ok((await f.sourceIndex()).cursor.backlogBytes > 0, "The reread needs more than one part");
+    assert.equal((await f.sourceIndex()).cursor.backlogBytes, 0, "No idle reread");
     assert.equal((await f.shown(f.budget)).usage, null, "No interim total");
     assert.equal((await f.records()).find(f.budget).usageCalls, undefined);
     if (mode === "deleted") {
@@ -1316,11 +1380,11 @@ for (const mode of ["valid", "late conflict", "deleted"]) test(`admission: an ea
         const deletion = createDeletionController(f.app.context);
         const preview = await deletion.preview("panel", { scope: "range", from: day, to: day, timeContext: { timeZone: "UTC", locale: "en-US" } });
         await deletion.confirm("panel", { operationId: preview.operationId, confirmed: true });
-        // Deletion keeps a deleted prompt only as a content-free boundary, as it does for any chat.
+        // The long exchange evicted this prompt. Neither idle collection nor deletion recreates it.
         const boundary = async () => { const fingerprint = JSON.parse(await readFile(f.indexFile, "utf8")).fingerprint;
             return JSON.parse(await readFile(path.join(f.dir, fingerprint, `${f.id}.json`), "utf8")).events
                 .filter(e => e.id === budget.userPrompt.sourceEventId).map(e => ({ ...e, timestamp: undefined })); };
-        assert.deepEqual(await boundary(), [{ id: budget.userPrompt.sourceEventId, type: "user.message", timestamp: undefined, data: { content: null } }]);
+        assert.deepEqual(await boundary(), []);
         const traces = async () => {
             const index = await readFile(f.indexFile, "utf8"), fingerprint = JSON.parse(index).fingerprint;
             const files = { index, checkpoint: await readFile(path.join(f.dir, fingerprint, `${f.id}.json`), "utf8"), state: JSON.stringify(await loadBoardState(f.app.context)) };
@@ -1340,22 +1404,16 @@ for (const mode of ["valid", "late conflict", "deleted"]) test(`admission: an ea
     assert.equal((await f.shown(f.budget)).usage, null, "Still no interim total after a restart");
     await f.settle();
     const shown = await f.shown(f.budget);
-    if (mode === "late conflict") {
-        assert.equal(shown.usage, null, "A later conflicting charge withholds the total");
-        assert.equal(shown.usageGap, "conflicting-receipt");
-    } else {
-        assert.deepEqual((await f.records()).find(f.budget).usageCalls, expected, "Exactly the same 2 calls, once");
-        assert.equal(shown.usage.total, 98);
-    }
+    assert.equal(shown.usage, null);
     assert.equal((await f.shown(f.travel)).usage.total, 65);
-    assert.equal((await f.sourceIndex()).usageQualification, 1);
+    assert.equal((await f.sourceIndex()).usageQualification, undefined);
     const settled = await f.records();
     await f.reopen();
     await f.collector().collectNow();
     assert.deepEqual(await f.records(), settled, "Reopening and collecting again changes nothing");
     assert.deepEqual(await f.journal(), f.before);
 });
-test("admission: two withheld exchanges do not exceed the checkpoint budget on a partial idle reread", async t => {
+test("admission: two withheld exchanges keep their bounded checkpoint on idle checks", async t => {
     const rewrite = text => text.split("\n").map(line => {
         if (!line) return line;
         const row = JSON.parse(line);
@@ -1385,65 +1443,26 @@ test("admission: two withheld exchanges do not exceed the checkpoint budget on a
     assert.deepEqual(totals,[null,null]);
     assert.deepEqual(await f.journal(),f.before);
     assert.ok(contextFits(after.events),"Both proofs must share an enforced bound; don't persist an oversized checkpoint for an idle reread");
-    // Every later part stays within the bound, collection reaches the end and only an exchange that fit is counted.
-    for (let n = 0; n < 6 && (await f.sourceIndex()).cursor.backlogBytes; n++) {
-        await f.collector().collectNow();
-        assert.ok(contextFits(JSON.parse(await readFile(file, "utf8")).events));
-    }
-    const done = await f.sourceIndex();
-    assert.equal(done.cursor.backlogBytes, 0); assert.equal(done.error ?? null, null); assert.equal(done.usageQualification, 1);
-    const budget = await f.shown(f.budget), travel = await f.shown(f.travel);
-    t.diagnostic(JSON.stringify({ budget: [budget.usage?.total ?? null, budget.usageGap ?? null], travel: [travel.usage?.total ?? null, travel.usageGap ?? null] }));
-    // The travel exchange fits; the budget exchange's proof would include the travel prompt that ends it, so it doesn't.
-    assert.equal(travel.usage?.total, 65, "The exchange that fit is counted once");
-    assert.equal(budget.usage, null, "The exchange that didn't fit stays unavailable");
-    assert.ok(budget.usageGap && budget.usageGap !== "not-counted-since-read", "and says why");
-    assert.deepEqual(await f.journal(), f.before);
+    assert.deepEqual(after, initial, "An upgrade cannot stage receipts or evict a second exchange");
+    assert.equal(source.cursor.backlogBytes, 0);
 });
-test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
-    const f = await chatReadBeforeCounting(t);
-    await f.collector().collectNow();
-    assert.deepEqual(await f.journal(), f.before, "Nothing was written to the chat log");
-    const requalified = await f.records();
-    assert.deepEqual(requalified.find(f.budget).usageCalls, f.counted.find(f.budget).usageCalls, "The same receipts, counted once");
-    assert.equal(requalified.find(f.budget).usageGap, null);
-    assert.deepEqual(requalified.find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls, "An existing total is unchanged");
-    assert.equal((await f.shown(f.budget)).usage.total, 98);
-    assert.equal((await f.shown(f.travel)).usage.total, 65);
-    assert.equal((await f.sourceIndex()).usageQualification, 1);
-    await f.collector().collectNow();
-    assert.deepEqual(await f.records(), requalified, "A second unchanged check changes nothing");
-    // Once qualified under the current counting rules, an unchanged chat is not read again.
-    await f.forget();
-    await f.collector().collectNow();
-    const settled = await f.shown(f.budget);
-    assert.equal(settled.usage, null);
-    assert.equal(settled.usageGap, "not-counted-since-read");
-});
-test("history compatibility: counting an unchanged chat again continues across read parts and a restart", async t => {
-    const f = await chatReadBeforeCounting(t, 6);
-    await f.collector().collectNow();
-    const pending = await f.sourceIndex();
-    assert.ok(pending.cursor.backlogBytes > 0 && pending.cursor.droppedBytes === 0, "The first part starts at byte 0 and stops before the prompts");
-    assert.equal(pending.usageQualification, undefined, "A partial reread doesn't qualify the chat");
-    assert.equal(pending.usageQualifying?.version, 1);
-    const partial = await f.records();
-    assert.equal(partial.find(f.budget).usageCalls, undefined, "No count before its exchange is read");
-    assert.deepEqual(partial.find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls);
+for (const padding of [0, 6]) test(`history compatibility: old uncounted exchanges stay uncounted through restart (${padding} padding entries)`, async t => {
+    const f = await chatReadBeforeCounting(t, padding);
+    const saved = await f.records(), cursor = (await f.sourceIndex()).cursor;
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0);
     await f.reopen();
-    await f.settle();
-    const done = await f.sourceIndex();
-    assert.equal(done.usageQualification, 1);
-    assert.equal(done.usageQualifying, undefined);
-    assert.deepEqual((await f.records()).find(f.budget).usageCalls, f.counted.find(f.budget).usageCalls);
-    assert.deepEqual((await f.records()).find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls);
-    assert.equal((await f.shown(f.budget)).usage.total, 98);
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0);
+    assert.deepEqual((await f.sourceIndex()).cursor, cursor);
+    assert.deepEqual(await f.records(), saved);
+    assert.equal((await f.shown(f.budget)).usage, null);
+    assert.deepEqual(saved.find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls);
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
     assert.deepEqual(await f.journal(), f.before);
 });
-test("history compatibility: a chat that changes while it's counted again follows the ordinary rules", async t => {
+test("history compatibility: a new charge dispute withdraws a saved count without filling its sibling", async t => {
     const f = await chatReadBeforeCounting(t, 6);
     await f.collector().collectNow();
-    assert.ok((await f.sourceIndex()).usageQualifying?.stamp, "Existing totals are protected only while the log is unchanged");
+    assert.equal((await f.sourceIndex()).usageQualifying, undefined);
     // A later charge for the travel request that disagrees with the one already counted.
     await appendFile(f.file, JSON.stringify(event("session.usage_record", { usage: { model: f.model, apiCallId: "travel-api",
         interactionId: randomUUID(), inputTokens: 900, outputTokens: 7 } })) + "\n");
@@ -1452,13 +1471,10 @@ test("history compatibility: a chat that changes while it's counted again follow
     assert.equal(travel.usage, null, "A contradicted total is not kept");
     assert.equal(travel.usageGap, "conflicting-receipt");
     assert.equal((await f.sourceIndex()).usageQualifying, undefined, "The interrupted reread is abandoned and its held results discarded");
-    // The budget exchange was read whole after the change, so the ordinary rules count it.
-    assert.equal((await f.shown(f.budget)).usage.total, 98);
-    // Once the chat is idle again, a new reread from byte 0 qualifies it; the contradicted request stays withheld.
+    assert.equal((await f.shown(f.budget)).usage, null);
     await f.settle();
-    assert.equal((await f.shown(f.budget)).usage.total, 98);
     assert.equal((await f.shown(f.travel)).usage, null);
-    assert.equal((await f.sourceIndex()).usageQualification, 1);
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0);
 });
 test("history compatibility: a chat log over the first-read limit is not counted again from part of its history", async t => {
     const f = await chatReadBeforeCounting(t, 82);
@@ -1470,11 +1486,11 @@ test("history compatibility: a chat log over the first-read limit is not counted
     assert.equal(after.usageQualifying, undefined);
     const budget = await f.shown(f.budget);
     assert.equal(budget.usage, null);
-    assert.equal(budget.usageGap, "not-counted-since-read");
+    assert.equal(budget.usageGap, undefined);
     assert.equal((await f.shown(f.travel)).usage.total, 65);
 });
 // As on two real chats of 67 and 104 MiB: WIRE read each from its start as it grew, before it counted tokens.
-test("history compatibility: a chat log that grew past the first-read limit, read whole from its start, is counted again once", { timeout: 120000 }, async t => {
+test("history compatibility: a chat log that grew past the first-read limit, read whole from its start, is not counted again", { timeout: 120000 }, async t => {
     const f = await chatReadBeforeCounting(t);
     const filler = "x".repeat(800 * 1024);
     await appendFile(f.file, Array.from({ length: 82 }, () => JSON.stringify({ ...event("session.info", { infoType: "note", message: filler }),
@@ -1484,12 +1500,12 @@ test("history compatibility: a chat log that grew past the first-read limit, rea
     assert.ok(grown.cursor.offset > TAIL_LIMITS.initialFileBytes && grown.cursor.droppedBytes === 0);
     await f.settle();
     await f.settle();
-    assert.equal((await f.shown(f.budget)).usage.total, 98);
+    assert.equal((await f.shown(f.budget)).usage, null);
     assert.equal((await f.shown(f.travel)).usage.total, 65);
-    assert.equal((await f.sourceIndex()).usageQualification, 1);
-    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    assert.equal((await f.sourceIndex()).usageQualification, undefined);
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0, "No reread is scheduled");
 });
-test("history compatibility: a saved interaction from before the window that WIRE never counted is counted once, and nothing else changes", async t => {
+test("history compatibility: a saved interaction from before the window that WIRE never counted stays unchanged", async t => {
     const f = await chatReadBeforeCounting(t, 6, false, true, 10);
     await f.collector().configure({ ...f.app.config, approved: true, enabled: true, windowDays: 7, pollSeconds: 5 });
     const before = await f.records();
@@ -1497,14 +1513,9 @@ test("history compatibility: a saved interaction from before the window that WIR
     await f.settle();
     await f.settle();
     const after = await f.records();
-    const { usageCalls, usageGap, usageBaseline, ...rest } = after.find(f.budget);
-    assert.deepEqual(usageCalls, f.counted.find(f.budget).usageCalls);
-    assert.equal(usageGap ?? null, null);
-    const { usageGap: _gap, usageBaseline: _baseline, ...restBefore } = before.find(f.budget);
-    assert.deepEqual(rest, restBefore, "Only the total and its baseline change");
-    assert.deepEqual(after.find(f.travel), before.find(f.travel));
-    assert.equal((await f.sourceIndex()).savedUsageQualification, 1);
-    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    assert.deepEqual(after, before);
+    assert.equal((await f.sourceIndex()).savedUsageQualification, undefined);
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0);
     assert.deepEqual(await f.journal(), f.before);
 });
 test("history compatibility: a stopped exchange keeps its recorded usage after the next indexed prompt and restart", async t => {
@@ -1529,181 +1540,61 @@ test("history compatibility: a stopped exchange keeps its recorded usage after t
     await f.collector().collectNow();
     assert.equal((await f.read()).usage, null, "A changed amount is not kept as a verified total");
 });
-test("history compatibility: a sign-out at publication opens no further chat's token records and saves nothing", async t => {
-    const fixture = await readChatsWithoutTotals(t), { app, counting, read, index, other, unmatched } = fixture;
-    const second = "Find the invented budget.", reply = turn => new Date(Date.parse(unmatched.find(e => e.data.turnId === turn && e.type === "assistant.message").timestamp) + 4).toISOString();
-    index.prepare("INSERT INTO turns VALUES (?,0,?,?)").run(other, second, "Invented answer");
-    for (const turn of ["a", "b"]) fixture.usage.run(other, 4000, 200, 3000, 0, reply(turn));
-    await assert.rejects(counting.preview("panel", { origins: ["cli-windows"] }), error => error.code === "USAGE_COUNT_SOURCE_UNSUPPORTED", "A CLI's token file is never read");
-    const before = await loadBoardState(app.context), preview = await counting.preview("panel");
-    assert.equal(preview.counts.chats, 2, "Two chats can be counted");
-    const { default: fsSync } = await import("node:fs"), original = fsSync.statSync, db = path.join(app.root, "session-store.db");
-    let switched = false; const after = [];
-    // The selected histories are stat'ed synchronously only by the publication guard; sign the approving account out at its first run.
-    fsSync.statSync = (target, ...rest) => {
-        const name = String(target);
-        if (!switched && (name.includes(fixture.id) || name.includes(other)) && name.endsWith(".jsonl")) {
-            switched = true; app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
-        } else if (switched && name.startsWith(db)) after.push(name.slice(db.length) || "main");
-        return original(target, ...rest);
-    };
-    syncBuiltinESMExports();
-    t.after(() => { fsSync.statSync = original; syncBuiltinESMExports(); });
-    await assert.rejects(counting.confirm("panel", { operationId: preview.operationId, confirmed: true }));
-    fsSync.statSync = original; syncBuiltinESMExports();
-    assert.ok(switched, "The approving account signed out during publication");
-    for (let n = 0; n < after.length; n += 2) assert.deepEqual(after.slice(n, n + 2), ["main", "-wal"], "Only the boundary pair is stat'ed; no chat's records are opened");
-    const saved = await loadBoardState(app.context);
-    assert.equal(saved.revision, before.revision);
-    assert.equal(saved.usageRecordCounts?.operations?.[preview.operationId], undefined);
-    assert.equal((await read()).usage, null);
-});
-test("history compatibility: a token-record row updated in the write-ahead log before publication refuses the count", async t => {
-    const fixture = await readChatsWithoutTotals(t), { app, counting, read, index } = fixture;
-    index.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
-    const { default: fsSync } = await import("node:fs"), original = fsSync.statSync, db = path.join(app.root, "session-store.db");
-    const mainStamp = () => { const s = original(db); return [s.size, s.mtimeMs, s.ctimeMs].join(":"); };
-    const before = await loadBoardState(app.context), preview = await counting.preview("panel");
-    let updated = false, mainUnchanged = null;
-    // The selected chat's history is stat'ed synchronously only by the write guard, after every chat was reread.
-    fsSync.statSync = (target, ...rest) => {
-        if (!updated && String(target).includes(fixture.id)) {
-            updated = true; const stamp = mainStamp();
-            index.prepare("UPDATE assistant_usage_events SET output_tokens = output_tokens + 1 WHERE id = (SELECT MIN(id) FROM assistant_usage_events WHERE session_id = ?)").run(fixture.id);
-            mainUnchanged = stamp === mainStamp();
-        }
-        return original(target, ...rest);
-    };
-    syncBuiltinESMExports();
-    t.after(() => { fsSync.statSync = original; syncBuiltinESMExports(); });
-    await assert.rejects(counting.confirm("panel", { operationId: preview.operationId, confirmed: true }), { code: "USAGE_COUNT_CHANGED" });
-    fsSync.statSync = original; syncBuiltinESMExports();
-    assert.ok(updated, "The row changed after its reread and before publication");
-    assert.equal(mainUnchanged, true, "The update reached only the write-ahead log");
-    const after = await loadBoardState(app.context);
-    assert.equal(after.revision, before.revision, "Nothing was published");
-    assert.equal(after.usageRecordCounts?.operations?.[preview.operationId], undefined, "No receipt was written");
-    assert.equal((await read()).usage, null);
-});
-test("history compatibility: Check result before a delayed confirm stays unsettled until the original confirm settles it", async t => {
-    const fixture = await readChatsWithoutTotals(t), { app, counting, read } = fixture;
-    let clock = Date.now();
-    const lapsing = createUsageRecordCountController(app.context, { now: () => clock }), stale = await lapsing.preview("panel");
-    clock += 121000;
-    assert.equal((await lapsing.status("panel", { operationId: stale.operationId, receiptToken: stale.receiptToken })).phase, "not-started",
-        "Once the preview can no longer be confirmed, nothing was saved is final");
-    const preview = await counting.preview("panel"), ask = { operationId: preview.operationId, receiptToken: preview.receiptToken };
-    assert.equal((await counting.status("other-panel", ask)).phase, "verification-incomplete", "A valid preview can still be confirmed");
-    await assert.rejects(counting.status("other-panel", { ...ask, receiptToken: "0".repeat(64) }), { status: 403 });
-    assert.equal((await read()).usage, null);
-    assert.equal((await counting.confirm("panel", { operationId: preview.operationId, confirmed: true })).phase, "complete");
-    const settled = await counting.status("other-panel", ask);
-    assert.equal(settled.phase, "complete");
-    assert.equal((await read()).usage?.total, 11400);
-    assert.equal(Object.keys((await loadBoardState(app.context)).usageRecordCounts.operations).length, 1, "One receipt, no second confirm");
-});
-test("history compatibility: Check result never reports nothing was saved while a count is still being confirmed", async t => {
-    const fixture = await readChatsWithoutTotals(t), { app, read } = fixture;
-    let release, held = new Promise(resolve => { release = resolve; });
-    const counting = createUsageRecordCountController(app.context, { coordinateRecorder: async work => { await held; return work(); } });
-    held = Promise.resolve(); const preview = await counting.preview("panel");
-    held = new Promise(resolve => { release = resolve; });
-    const confirming = counting.confirm("panel", { operationId: preview.operationId, confirmed: true });
-    const pending = await counting.status("panel", { operationId: preview.operationId, receiptToken: preview.receiptToken });
-    assert.equal(pending.phase, "verification-incomplete", "A confirm in flight is not reported as unsaved");
-    assert.equal((await counting.status("other-panel", { operationId: preview.operationId, receiptToken: preview.receiptToken })).phase, "verification-incomplete");
-    await assert.rejects(counting.status("other-panel", { operationId: preview.operationId, receiptToken: "0".repeat(64) }), { status: 403 });
-    assert.equal((await read()).usage, null);
-    release();
-    assert.equal((await confirming).phase, "complete");
-    assert.equal((await counting.status("panel", { operationId: preview.operationId, receiptToken: preview.receiptToken })).phase, "complete");
-    assert.equal((await read()).usage?.total, 11400);
-});
-test("history compatibility: counting tokens in chats already read writes only the previewed totals, keeps one receipt and survives restart and the next append", async t => {
-    const fixture = await readChatsWithoutTotals(t), { app, counting, read } = fixture;
-    const before = await loadBoardState(app.context), evidence = structuredClone(before.evidence);
-    const preview = await counting.preview("panel");
-    assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 11400, refused: 1 });
-    assert.deepEqual(preview.refusals, [{ reason: "no-records", count: 1 }]);
-    const unchanged = await loadBoardState(app.context);
-    assert.equal(unchanged.revision, before.revision, "Preview writes nothing");
-    assert.deepEqual(unchanged.evidence, evidence);
-
-    const receipt = await counting.confirm("panel", { operationId: preview.operationId, confirmed: true });
-    assert.deepEqual(receipt.counts, preview.counts);
-    assert.equal(receipt.phase, "complete");
-    const after = await loadBoardState(app.context);
-    assert.equal(after.revision, before.revision + 1);
-    for (const [n, record] of after.evidence.entries()) {
-        const { usageCalls, usageGap, ...rest } = record, { usageCalls: priorCalls, usageGap: priorGap, ...prior } = evidence[n];
-        assert.deepEqual(rest, prior, "Only token totals change");
-        if (record.userPrompt?.text !== fixture.text) assert.deepEqual([usageCalls, usageGap], [priorCalls, priorGap], "Records outside the preview are untouched");
-        else { assert.equal(usageGap, null); assert.ok(usageCalls.every(c => c.source === "copilot-usage-index")); }
-    }
-    const counted = await read();
-    assert.equal(counted.usage?.total, 11400);
-    assert.equal(counted.usageBasis, "copilot-usage-index");
-    const stored = after.evidence.find(r => r.userPrompt?.text === fixture.text).usageCalls;
-
-    assert.deepEqual(await counting.confirm("panel", { operationId: preview.operationId, confirmed: true }), receipt, "A repeated confirmation reads the original receipt");
-    assert.equal((await loadBoardState(app.context)).revision, after.revision, "and writes nothing");
-    assert.deepEqual(await counting.status("another-panel", { operationId: preview.operationId, receiptToken: preview.receiptToken }), receipt);
-    await assert.rejects(counting.status("another-panel", { operationId: preview.operationId }), { status: 403 });
-    assert.equal((await counting.status("panel", { operationId: randomUUID() })).phase, "not-started");
-    assert.equal((await counting.preview("panel")).counts.interactions, 0, "A counted interaction is not offered again");
-
-    await fixture.restart();
-    await fixture.collector().collectNow();
-    assert.equal((await read()).usage?.total, 11400, "Restart keeps the total");
-    await appendFile(fixture.file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: fixture.after(100) }) + "\n");
-    await fixture.collector().collectNow();
-    assert.equal((await read()).usage?.total, 11400, "The next append keeps the total");
-    assert.deepEqual((await loadBoardState(app.context)).evidence.find(r => r.userPrompt?.text === fixture.text).usageCalls, stored,
-        "Ordinary collection qualifies the same calls once it reads the chat again");
-    await fixture.collector().configure({ ...fixture.settings, usageRecords: false, expectedConfigVersion: (await fixture.collector().status()).configVersion });
-    await fixture.restart();
-    await appendFile(fixture.file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: fixture.after(200) }) + "\n");
-    await fixture.collector().collectNow();
-    assert.equal((await read()).usage?.total, 11400, "Turning records off keeps the counted total");
-});
-test("history compatibility: counting tokens in chats already read refuses before writing when the records, history, approval or preview change", async t => {
-    const fixture = await readChatsWithoutTotals(t), { app, counting } = fixture;
-    const refusedWith = async (code, change) => {
-        const preview = await counting.preview("panel");
-        assert.equal(preview.counts.interactions, 1);
-        const revision = (await loadBoardState(app.context)).revision;
-        await change();
-        await assert.rejects(counting.confirm("panel", { operationId: preview.operationId, confirmed: true }),
-            error => error.code === code && error.status === 409 && /^Nothing was saved\./.test(error.message));
-        const state = await loadBoardState(app.context);
-        assert.ok(state.revision === revision || code === "USAGE_COUNT_UNAVAILABLE", "Nothing was saved");
-        assert.equal(state.usageRecordCounts, undefined);
-        assert.equal((await fixture.read()).usage, null);
-        assert.equal((await counting.status("panel", { operationId: preview.operationId })).phase, "not-started");
-    };
-    let row;
-    await refusedWith("USAGE_COUNT_CHANGED", () => { row = fixture.index.prepare("UPDATE assistant_usage_events SET output_tokens = 101 WHERE output_tokens = 100").run(); });
-    fixture.index.prepare("UPDATE assistant_usage_events SET output_tokens = 100 WHERE output_tokens = 101").run();
-    assert.equal(row.changes, 1);
-    await refusedWith("USAGE_COUNT_CHANGED", () => utimes(fixture.file, new Date(), new Date(Date.now() + 5000)));
-    let clock = Date.now();
-    const expiring = createUsageRecordCountController(app.context, { now: () => clock });
-    const preview = await expiring.preview("panel");
-    clock += 121000;
-    await assert.rejects(expiring.confirm("panel", { operationId: preview.operationId, confirmed: true }), { code: "USAGE_COUNT_EXPIRED" });
-    await assert.rejects(counting.confirm("panel", { operationId: preview.operationId, confirmed: true }), { code: "USAGE_COUNT_EXPIRED" },
-        "Another controller's preview is never confirmed");
-    const approving = app.db.prepare("SELECT * FROM accounts WHERE id='workspace'").get();
-    await refusedWith("USAGE_COUNT_UNAVAILABLE", () => { app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run(); });
-    app.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,?,?,?,?,?)").run(...Object.values(approving));
-    await refusedWith("USAGE_COUNT_UNAVAILABLE", async () => {
-        await fixture.collector().configure({ ...fixture.settings, usageRecords: false, expectedConfigVersion: (await fixture.collector().status()).configVersion });
+test("history compatibility: historical counting never opens an index, including after revocation, sign-out and Pause", async t => {
+    const { app, counting, collector, settings } = await readChatsWithoutTotals(t);
+    const { default: fsSync } = await import("node:fs"), original = fsSync.statSync;
+    const opened = [];
+    const spy = t.mock.method(fsSync, "statSync", (file, ...rest) => {
+        if (String(file).endsWith("session-store.db")) opened.push(file);
+        return original(file, ...rest);
     });
-    await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_UNAVAILABLE" }, "Records off hides the operation");
-    await fixture.collector().configure({ ...fixture.settings, enabled: false, usageRecords: true, expectedConfigVersion: (await fixture.collector().status()).configVersion });
-    await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_UNAVAILABLE" }, "Pause blocks the operation");
+    syncBuiltinESMExports();
+    t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+    const before = await loadBoardState(app.context);
+    const blocked = async () => {
+        opened.length = 0;
+        await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_RETIRED" });
+        await assert.rejects(counting.preview("panel", { origins: ["cli-windows"] }), { code: "USAGE_COUNT_RETIRED" });
+        const operationId = randomUUID();
+        await assert.rejects(counting.confirm("panel", { operationId, confirmed: true }), { code: "USAGE_COUNT_RETIRED" });
+        assert.deepEqual(await counting.status("panel", { operationId }), { operationId, phase: "not-started" });
+        assert.deepEqual(opened, []);
+        const saved = await loadBoardState(app.context);
+        assert.deepEqual(saved.evidence, before.evidence);
+        assert.equal(saved.usageRecordCounts, undefined);
+    };
+    await blocked();
+    await collector().configure({ ...settings, usageRecords: false, expectedConfigVersion: (await collector().status()).configVersion });
+    await blocked();
+    await collector().setEnabled(false);
+    app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
+    await blocked();
 });
-test("history compatibility: a chat too large to count leaves the check's reading for smaller chats, and its next interaction still counts", async t => {
+for (const closure of ["matching end", "unrelated end", "later round"]) test(`index totals across a gap require the exact already-open round (${closure})`, async t => {
+    const f = await readChatsWithoutTotals(t);
+    const when = ms => new Date(Date.parse(f.unmatched.at(-1).timestamp) + ms).toISOString();
+    const later = (type, data, ms) => JSON.stringify({ ...event(type, data), timestamp: when(ms) }) + "\n";
+    await appendFile(f.file, later("assistant.turn_start", { turnId: "continued" }, 100)
+        + later("assistant.message", { turnId: "continued", content: "More invented work." }, 200));
+    f.usage.run(f.id, 100, 10, 0, 0, when(205));
+    await f.collector().collectNow();
+    assert.equal((await f.read()).usage, null);
+    const before = (await loadBoardState(f.app.context)).evidence.find(r => r.sourceSessionId === f.id);
+    await appendFile(f.file, later("assistant.message", { turnId: "continued", content: "x".repeat(TAIL_LIMITS.maxLineBytes + 10) }, 300)
+        + (closure === "later round" ? later("assistant.turn_start", { turnId: "unrelated" }, 350) : "")
+        + later("assistant.turn_end", { turnId: closure === "matching end" ? "continued" : "unrelated" }, 400));
+    await f.collector().collectNow();
+    const row = await f.read();
+    assert.equal(row.usage?.total ?? null, closure === "matching end" ? 11510 : null);
+    if (closure === "matching end") assert.equal(row.usageBasis, "copilot-usage-index");
+    const after = (await loadBoardState(f.app.context)).evidence.find(r => r.sourceSessionId === f.id);
+    for (const field of ["usageBaseline", "requestEfforts", "responseTiming", "originalModelEvidence", "userPrompt", "toolCalls"]) {
+        assert.deepEqual(after[field], before[field], field);
+    }
+    assert.equal(row.runFactsReading.requestEffort?.requests?.length ?? 0, 0);
+});
+
+test("history compatibility: after approval only the new interaction in a large chat is counted", async t => {
     const app = await installation(t, { profile: true }), small = app.session(), large = app.session();
     const index = new DatabaseSync(path.join(app.root, "session-store.db"));
     app.cleanup.push(() => index.close());
@@ -1755,12 +1646,9 @@ test("history compatibility: a chat too large to count leaves the check's readin
     assert.equal((await read(older[0].data.content)).usage, null);
     assert.equal((await read(newest[0].data.content)).usage, null);
 
-    const counting = createUsageRecordCountController(app.context), preview = await counting.preview("panel");
-    assert.deepEqual(preview.refusals, [{ reason: "too-large", count: 1 }], "Only the chat that can't fit is refused");
-    assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 11400, refused: 1 });
-    assert.equal((await counting.confirm("panel", { operationId: preview.operationId, confirmed: true })).phase, "complete");
-    assert.equal((await read(older[0].data.content)).usage?.total, 11400);
-    assert.equal((await read(newest[0].data.content)).usage, null, "The refused chat isn't given a total");
+    await assert.rejects(createUsageRecordCountController(app.context).preview("panel"), { code: "USAGE_COUNT_RETIRED" });
+    assert.equal((await read(older[0].data.content)).usage, null);
+    assert.equal((await read(newest[0].data.content)).usage, null);
 
     // A new comparable interaction in the large chat is counted by ordinary collection, and a later read keeps it.
     const next = exchange("Name the invented reviewers.", "next-fetch", ["c", "d"], padding("d"));
@@ -1771,22 +1659,7 @@ test("history compatibility: a chat too large to count leaves the check's readin
     await appendFile(largeFile, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: new Date(base + 1000 * tick++).toISOString() }) + "\n");
     await drain();
     assert.equal((await read(next[0].data.content)).usage?.total, 11400, "The later read keeps the new total");
-    assert.equal((await read(older[0].data.content)).usage?.total, 11400, "and the counted older chat");
-});
-test("history compatibility: counting tokens checks the approval immediately before each chat's records are opened", async t => {
-    const { app, counting } = await readChatsWithoutTotals(t);
-    const { default: fsSync } = await import("node:fs"), original = fsSync.statSync;
-    let opened = 0;
-    fsSync.statSync = (target, ...rest) => {
-        // The approving Copilot account signs out right after the first chat's records are opened.
-        if (String(target).endsWith("session-store.db") && ++opened === 1) app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
-        return original(target, ...rest);
-    };
-    syncBuiltinESMExports();
-    t.after(() => { fsSync.statSync = original; syncBuiltinESMExports(); });
-    await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_UNAVAILABLE" });
-    fsSync.statSync = original; syncBuiltinESMExports();
-    assert.equal(opened, 1, "The next chat's records are never opened after the sign-out");
+    assert.equal((await read(older[0].data.content)).usage, null, "No older total was filled");
 });
 test("history compatibility: a pasted image inside an exchange does not hide its exact receipts, but an unreadable entry still does", async t => {
     for (const [kind, total] of [["session.binary_asset", 4400], ["assistant.message", null]]) {
@@ -1861,7 +1734,7 @@ test("history compatibility: a verified oversized Work IQ result keeps its excha
         }
     }
 });
-test("history compatibility: a count saved before WIRE kept the call before its prompt takes it from the chat's log on the next collection", async t => {
+test("history compatibility: a new count keeps the call before its prompt but a saved count never gains it", async t => {
     const app = await installation(t), id = app.session(), start = call("later-fetch");
     const model = "claude-sonnet-5-5";
     const receipt = (n, apiCallId, interactionId, input, read, output) => event("session.usage_record", { usage: { apiCallId, model, interactionId,
@@ -1892,7 +1765,7 @@ test("history compatibility: a count saved before WIRE kept the call before its 
     await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
     assert.equal((await read()).input, null, "Without the call before, the cold first call can't be separated");
     await collector.collectNow();
-    assert.deepEqual([(await read()).input, (await read()).basis], [3500, "previous-call"], "The same figure, from the chat's own log");
+    assert.deepEqual([(await read()).input, (await read()).basis], [null, null]);
     const index = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json")));
     assert.equal(index.sources[id].usageBaselineRead, undefined, "Nothing is kept once every count has its call");
     const evidence = (await loadBoardState(app.context)).evidence;
@@ -1938,7 +1811,7 @@ test("history compatibility: a request with no token count right before a prompt
     await writeFile(file, JSON.stringify(index));
     assert.equal((await read()).prompt.reason, "no-call-before");
     await collector.collectNow();
-    assert.deepEqual(await reason(), expected, "The next collection names the reason on its own; the count doesn't change");
+    assert.deepEqual(await reason(), [null, "no-call-before", undefined, 400], "The older count and its missing baseline stay unchanged");
 });
 
 test("history compatibility: two explicitly linked usage receipts survive restart without cumulative totals or result text", async t => {
@@ -1980,11 +1853,11 @@ test("history compatibility: two explicitly linked usage receipts survive restar
     assert.equal(record.usage?.total, 34000);
     assert.deepEqual([record.usage.prompt.basis, record.usage.prompt.input], ["chat-start", 16000],
         "The chat's first prompt brings in everything its first call sent, once");
-    // A count saved before WIRE kept the call before each prompt learns the chat's start without the chat changing.
+    // A saved count without a baseline never acquires one from the same checkpoint.
     await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
     assert.equal((await read()).usage.prompt.input, null);
     await collector.collectNow();
-    assert.deepEqual([(await read()).usage.prompt.basis, (await read()).usage.total], ["chat-start", 34000]);
+    assert.deepEqual([(await read()).usage.prompt.basis, (await read()).usage.total], [null, 34000]);
     assert.equal(JSON.stringify(await loadBoardState(app.context)).includes(opaque),false);
     assert.equal(JSON.stringify(record).includes(opaque),false);
     assert.deepEqual(record.usage.tokens, { freshInput: 10000, cacheRead: 20000, cacheWrite: 2000, output: 2000 });
@@ -2348,19 +2221,33 @@ for (const kind of ["existing", "new", "out-of-day receipt", "two-day review", "
         assert.equal((await read(late)).tokens, undefined, "A one-day review cannot establish a subtotal as the whole exchange");
         return;
     }
-    assert.deepEqual(await read(late), expected);
+    assert.deepEqual(await read(late), confirmed);
     await appendFile(file, JSON.stringify(event("session.info", {})) + "\n");
     await c.collectNow();
-    assert.deepEqual(await read(late), expected);
+    assert.deepEqual(await read(late), confirmed);
     if (!knownOnFirstRead) {
         await appendFile(file, JSON.stringify(receipt("another-model-call")) + "\n");
         await c.collectNow();
         assert.equal((await read(late)).tokens, undefined, "A different receipt set cannot inherit the earlier comparison");
-        assert.equal((await loadBoardState(late)).evidence[0].usageGap, "recovered-receipts-changed");
+        assert.deepEqual((await read(late)).tools, expected.tools);
     }
 });
+// The offline, read-only diagnostic still uses this verifier. Keep its ambiguity,
+// privacy and bounds checks independent of the retired count writer.
+async function inspectSavedUsage(context, scenarioId) {
+    const collector = await createCollector(context, { timers: false });
+    try {
+        const scope = await collector.openRecollectionScope("panel");
+        const index = JSON.parse(await readFile(path.join(context.dataDir, "collector", "index.json")));
+        const state = await loadBoardState(context, { readOnly: true });
+        const reading = await examineInteraction({ ...scope,
+            correctionContext: id => correctionContext(context.dataDir, index, id) }, state, scenarioId, Date.now());
+        assert.deepEqual((await loadBoardState(context)).evidence, state.evidence);
+        return reading;
+    } finally { await collector.close(); }
+}
 for (const kind of ["linked", "unlinked sibling", "contradicted charge", "contradicted model request", "contradicted saved response", "contradicted model name",
-    "changed reply delivery", "late charge without a matching request"]) test(`history compatibility: one-chat recovery of a missing Work IQ completion (${kind})`, async t => {
+    "changed reply delivery", "late charge without a matching request"]) test(`history compatibility: read-only inspection of a missing Work IQ completion (${kind})`, async t => {
     const app = await installation(t, { profile: true }), id = app.session(), start = call("unfinished-retrieve");
     const run = "original-run", messageId = "original-message", turnId = "original-turn", model = "example", apiCallId = "original-charge";
     start.data.turnId = turnId;
@@ -2399,36 +2286,22 @@ for (const kind of ["linked", "unlinked sibling", "contradicted charge", "contra
         else checkpoint.events.find(e => e.type === "session.usage_record").data.tokens.output++;
         await writeFile(file, JSON.stringify(checkpoint));
     }
-    let access;
-    const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-        createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-    try {
-        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
-        const post = async (route, input) => {
-            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
-            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
-        };
-        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
-        const [before] = (await loadBoardState(app.context)).evidence;
-        const preview = await post("/api/usage-records/preview", { source: "chat-log", scenarioId: before.scenarioId });
-        if (kind !== "linked") {
-            assert.equal(preview.operationId, undefined);
-            assert.equal(preview.refusals[0].reason, unboundLate ? "checkpoint-not-stable"
-                : kind === "contradicted model name" ? "saved-model-disagreement"
-                : kind === "contradicted model request" || kind === "contradicted saved response" ? "saved-request-disagreement"
-                : kind === "changed reply delivery" ? "repeated-chat-entry"
-                : kind === "contradicted charge" ? "saved-receipt-disagreement" : "interaction-ambiguous");
-            assert.deepEqual((await loadBoardState(app.context)).evidence, [before]);
-            return;
-        }
-        assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 157, refused: 0 });
-        await post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
-        const [row] = (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios;
-        assert.equal(row.usage.total, 157);
-        assert.equal(row.usageUnfinished, true);
-        assert.equal(row.toolCalls[0].reportedOutcome, "unknown");
-        assert.equal(row.toolCalls[0].completionEventId, null);
-    } finally { await runtime.close(); await access?.close(); }
+    const [before] = (await loadBoardState(app.context)).evidence;
+    const reading = await inspectSavedUsage(app.context, before.scenarioId);
+    if (kind !== "linked") {
+        assert.equal(reading.reason, unboundLate ? "checkpoint-not-stable"
+            : kind === "contradicted model name" ? "saved-model-disagreement"
+            : kind === "contradicted model request" || kind === "contradicted saved response" ? "saved-request-disagreement"
+            : kind === "changed reply delivery" ? "repeated-chat-entry"
+            : kind === "contradicted charge" ? "saved-receipt-disagreement" : "interaction-ambiguous");
+        return;
+    }
+    assert.equal(reading.total, 157);
+    assert.equal(reading.calls[0].unfinished, true);
+    const [row] = (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios;
+    assert.equal(row.usage, null);
+    assert.equal(row.toolCalls[0].reportedOutcome, "unknown");
+    assert.equal(row.toolCalls[0].completionEventId, null);
 });
 test("history compatibility: checking one chat log says why it wasn't opened: past the read limit, not fully read or no saved reading", async t => {
     const fixture = await readChatsWithoutTotals(t), { app } = fixture;
@@ -2447,67 +2320,36 @@ test("history compatibility: checking one chat log says why it wasn't opened: pa
     syncBuiltinESMExports(); t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
     const check = async (change, prepare) => {
         await setCursor(change); await prepare?.();
-        let access;
-        const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        try {
-            const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
-            const post = async (route, input) => {
-                const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
-                const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
-            };
-            headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
-            opened.length = 0;
-            const preview = await post("/api/usage-records/preview", { source: "chat-log", scenarioId });
-            assert.deepEqual(opened, [], "The chat log is not opened");
-            assert.equal(preview.operationId, undefined);
-            return preview.refusals;
-        } finally { await runtime.close(); await access?.close(); }
+        opened.length = 0;
+        const { reason } = await inspectSavedUsage(app.context, scenarioId);
+        assert.deepEqual(opened, [], "The chat log is not opened");
+        return reason;
     };
     const before = (await loadBoardState(app.context)).evidence;
-    assert.deepEqual(await check({ offset: past, logBytes: past, backlogBytes: 0, partialBytes: 0 }), [{ reason: "chat-log-too-large", count: 1 }],
+    assert.deepEqual(await check({ offset: past, logBytes: past, backlogBytes: 0, partialBytes: 0 }), "chat-log-too-large",
         "A log WIRE read to its end but that is past the limit says so");
-    assert.deepEqual(await check({ offset: past, logBytes: past + 10, backlogBytes: 10 }), [{ reason: "chat-not-fully-read", count: 1 }],
+    assert.deepEqual(await check({ offset: past, logBytes: past + 10, backlogBytes: 10 }), "chat-not-fully-read",
         "A log WIRE hasn't finished reading says so, even past the limit");
-    assert.deepEqual(await check({ offset: past, logBytes: past + 10, backlogBytes: 10, partialBytes: 10 }), [{ reason: "unfinished-chat-entry", count: 1 }],
+    assert.deepEqual(await check({ offset: past, logBytes: past + 10, backlogBytes: 10, partialBytes: 10 }), "unfinished-chat-entry",
         "A log whose only unread bytes are an unfinished last entry says so");
-    assert.deepEqual(await check({}, () => rm(checkpointFile)), [{ reason: "saved-reading-unavailable", count: 1 }],
+    assert.deepEqual(await check({}, () => rm(checkpointFile)), "saved-reading-unavailable",
         "Without WIRE's saved reading of the chat, the log is not opened");
     assert.deepEqual((await loadBoardState(app.context)).evidence, before, "Checking saves nothing");
 });
 test("history compatibility: checking one app chat log without token records counts it from Copilot's approved records past a large entry it can't identify or a long reformatted reply", async t => {
     const fixture = await readChatsWithoutTotals(t, { unidentified: true, noncanonical: true }), { app, read } = fixture;
     await fixture.collector().close();
-    let access;
-    const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-        createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-    try {
-        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
-        const post = async (route, input) => {
-            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
-            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
-        };
-        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
-        const evidence = (await loadBoardState(app.context)).evidence, scenarioId = evidence.find(r => r.userPrompt?.text === fixture.text).scenarioId;
-        // A repeated key can hide a different value, so that chat's log stays unverified.
-        const ambiguous = await post("/api/usage-records/preview", { source: "chat-log",
-            scenarioId: evidence.find(r => r.userPrompt?.text === "Find the invented budget.").scenarioId });
-        assert.deepEqual([ambiguous.refusals, ambiguous.check], [[{ reason: "chat-not-ready", count: 1 }], "reformatted-entry"]);
-        // Copilot's records missing one model round's call: no partial total is offered.
-        const row = fixture.index.prepare("SELECT * FROM assistant_usage_events WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(fixture.id);
-        fixture.index.prepare("DELETE FROM assistant_usage_events WHERE id = ?").run(row.id);
-        const partial = await post("/api/usage-records/preview", { source: "chat-log", scenarioId });
-        assert.equal(partial.operationId, undefined);
-        assert.deepEqual(partial.refusals, [{ reason: "calls-outside-rounds", count: 1 }]);
-        fixture.index.prepare(`INSERT INTO assistant_usage_events (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));
-        const preview = await post("/api/usage-records/preview", { source: "chat-log", scenarioId });
-        assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 11400, refused: 0 });
-        assert.equal((await read()).usage, null, "Checking saves nothing");
-        await post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
-        const counted = await read();
-        assert.equal(counted.usage?.total, 11400);
-        assert.equal(counted.usageBasis, "copilot-usage-index");
-    } finally { await runtime.close(); await access?.close(); }
+    const evidence = (await loadBoardState(app.context)).evidence, scenarioId = evidence.find(r => r.userPrompt?.text === fixture.text).scenarioId;
+    const ambiguous = await inspectSavedUsage(app.context, evidence.find(r => r.userPrompt?.text === "Find the invented budget.").scenarioId);
+    assert.deepEqual([ambiguous.reason, ambiguous.check], ["chat-not-ready", "reformatted-entry"]);
+    const row = fixture.index.prepare("SELECT * FROM assistant_usage_events WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(fixture.id);
+    fixture.index.prepare("DELETE FROM assistant_usage_events WHERE id = ?").run(row.id);
+    assert.equal((await inspectSavedUsage(app.context, scenarioId)).reason, "calls-outside-rounds");
+    fixture.index.prepare(`INSERT INTO assistant_usage_events (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));
+    const verified = await inspectSavedUsage(app.context, scenarioId);
+    assert.equal(verified.total, 11400);
+    assert.equal(verified.calls[0].source, "copilot-usage-index");
+    assert.equal((await read()).usage, null, "Inspection saves nothing");
 });
 test("context retention uses linear serialization work and keeps late results after eviction", { timeout: 30000 }, async t => {
     const app = await installation(t, { metadata174: true }), id = app.session(), count = 1200;
@@ -2858,7 +2700,7 @@ async function legacyModelInstallation(t, { spacingMs = 2000 } = {}) {
     } };
 }
 
-test("explicit original-model qualification repairs only selected legacy EOF metadata and survives restart", async t => {
+test("explicit original-model qualification cannot fill selected legacy metadata, including after restart", async t => {
     const app = await legacyModelInstallation(t);
     const input = { operationId: randomUUID(), scenarioIds: [app.before.evidence[0].scenarioId],
         expectedSourceRevision: app.before.evidenceRevision };
@@ -2866,11 +2708,9 @@ test("explicit original-model qualification repairs only selected legacy EOF met
     const indexFile = path.join(app.context.dataDir, "collector", "index.json"), indexBefore = await readFile(indexFile);
     const fingerprints = app.before.evidence.map(evaluationRecordFingerprint), key = "a".repeat(64);
     const reports = app.before.evidence.map(record => buildSanitizedRecord(record, key));
-    const result = await app.collector.qualifyInteractionModels(input);
-    assert.equal(result.phase, "complete");
-    assert.equal(result.applied, 1);
+    await assert.rejects(app.collector.qualifyInteractionModels(input), /only as new activity arrives/);
     const after = await loadBoardState(app.context);
-    assert.equal(interactionModelFact(after.evidence[0]).value, "original-model-0");
+    assert.equal(interactionModelFact(after.evidence[0]).value, "Not verified (tool metadata only)");
     assert.deepEqual(after.evidence[1], app.before.evidence[1]);
     assert.deepEqual(after.evidence.map(({ originalModelEvidence, ...record }) => record), app.before.evidence);
     assert.deepEqual(after.evidence.map(evaluationRecordFingerprint), fingerprints);
@@ -2880,18 +2720,17 @@ test("explicit original-model qualification repairs only selected legacy EOF met
     assert.deepEqual(await readFile(app.checkpointFile), checkpointBefore);
     assert.deepEqual(await readFile(indexFile), indexBefore);
     assert.doesNotMatch(JSON.stringify(after), /PRIVATE_MODEL/);
-    assert.deepEqual(await app.collector.qualifyInteractionModels(input), result);
+    assert.deepEqual(after.evidence, app.before.evidence);
     const restarted = await app.restart();
-    assert.deepEqual((await restarted.status()).interactionModelQualification, result);
-    assert.deepEqual(await restarted.qualifyInteractionModels(input), result);
+    assert.equal((await restarted.status()).interactionModelQualification, null);
+    await assert.rejects(restarted.qualifyInteractionModels(input), /only as new activity arrives/);
     assert.equal((await loadBoardState(app.context)).revision, after.revision);
-    assert.equal(interactionModelFact((await loadBoardState(app.context)).evidence[0]).value, "original-model-0");
+    assert.deepEqual((await loadBoardState(app.context)).evidence, after.evidence);
     await appendFile(app.file, JSON.stringify(event("session.info", {})) + "\n");
     await restarted.collectNow();
-    assert.equal(interactionModelFact((await loadBoardState(app.context)).evidence[0]).value, "original-model-0",
+    assert.equal(interactionModelFact((await loadBoardState(app.context)).evidence[0]).value, "Not verified (tool metadata only)",
         "Ordinary collection must not reinterpret pre-model checkpoint omissions as conflicting original metadata.");
-    await assert.rejects(restarted.qualifyInteractionModels({ ...input, scenarioIds: [app.before.evidence[1].scenarioId] }), /identity.*different scope/);
-    await assert.rejects(restarted.qualifyInteractionModels({ ...input, operationId: randomUUID() }), /Source evidence changed/);
+    await assert.rejects(restarted.qualifyInteractionModels({ ...input, operationId: randomUUID() }), /only as new activity arrives/);
     await restarted.setEnabled(false);
     await assert.rejects(restarted.qualifyInteractionModels({ ...input, operationId: randomUUID(),
         expectedSourceRevision: after.evidenceRevision }), /already be enabled/);
@@ -2913,11 +2752,7 @@ test("original-model qualification leaves all selected evidence untouched for mi
         const stateBytes = await readFile(stateFile), checkpointBytes = await readFile(app.checkpointFile);
         const input = { operationId: randomUUID(), scenarioIds: before.evidence.map(record => record.scenarioId),
             expectedSourceRevision: before.evidenceRevision };
-        const result = await app.collector.qualifyInteractionModels(input);
-        assert.equal(result.phase, "unavailable", failure);
-        assert.equal(result.applied, 0);
-        assert.equal(result.results[1].reason, failure === "missing" ? "unverified" : failure === "deleted" ? "deleted-model-dependency" : "conflicting");
-        assert.deepEqual(await app.collector.qualifyInteractionModels(input), result);
+        await assert.rejects(app.collector.qualifyInteractionModels(input), /only as new activity arrives/);
         assert.deepEqual(await readFile(stateFile), stateBytes, failure);
         assert.deepEqual(await readFile(app.checkpointFile), checkpointBytes);
         assert.deepEqual((await loadBoardState(app.context)).evidence, before.evidence);
@@ -2936,7 +2771,7 @@ test("original-model qualification rejects stale, unapproved and noneligible sco
         { ...input, source: "unapproved" },
     ]) await assert.rejects(app.collector.qualifyInteractionModels(invalid));
     app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), app.id);
-    await assert.rejects(app.collector.qualifyInteractionModels(input), /no longer eligible/);
+    await assert.rejects(app.collector.qualifyInteractionModels(input), /only as new activity arrives/);
     assert.deepEqual(await readFile(stateFile), bytes);
     const other = await installation(t), unapproved = await createCollector(other.context, { timers: false });
     other.cleanup.push(() => unapproved.close());
@@ -2948,7 +2783,12 @@ for (const scope of ["range", "all"]) test(`model qualification receipts retain 
     const stateFile = path.join(app.context.dataDir, "workiq-evidence-board-v1.state.json");
     const selected = app.before.evidence[0], input = { operationId: randomUUID(),
         scenarioIds: [selected.scenarioId], expectedSourceRevision: app.before.evidenceRevision };
-    const result = await app.collector.qualifyInteractionModels(input);
+    const result = { operationId: input.operationId, phase: "complete", requested: 1, applied: 1, results: [{ status: "recorded" }], bytesRead: 1024, error: null };
+    await updateBoardState(app.context, state => {
+        state.originalModelQualification = { ...result, version: 1, inputHash: createHash("sha256")
+            .update(JSON.stringify([input.operationId, input.scenarioIds, input.expectedSourceRevision])).digest("hex") };
+    });
+    await assert.rejects(app.collector.qualifyInteractionModels({ ...input, scenarioIds: [app.before.evidence[1].scenarioId] }), /identity.*different scope/);
     const copy = await readFile(stateFile);
     await writeFile(path.join(app.context.dataDir, "prior-state.snapshot.json"), copy);
     await writeFile(path.join(app.context.dataDir, "collector", "before-dynamic-state.json"), copy);
@@ -3013,7 +2853,7 @@ test("collector checkpoints never retain full, empty, malformed, multiline or ov
     assert.deepEqual(await readFile(file), sourceBefore);
 });
 
-test("scoped metadata qualification recovers final timing without rewinding primary cursors or retaining answer text", { timeout: 20000 }, async t => {
+test("response timing is captured once and cannot be restored by a historical request", { timeout: 20000 }, async t => {
     const app = await installation(t), id = app.session(), now = Date.now() - 5000;
     const prompt = { ...event("user.message", { content: "Synthetic timing request", messageId: "message" }), timestamp: new Date(now).toISOString() };
     const start = { ...call("timing-call"), timestamp: new Date(now + 100).toISOString() };
@@ -3035,24 +2875,18 @@ test("scoped metadata qualification recovers final timing without rewinding prim
     const primary = status.cursors.find(row => row.sessionId === id).cursor.offset;
     const sourceHash = createHash("sha256").update(await readFile(file)).digest("hex");
     const operationId = randomUUID();
-    await collector.qualifyResponseTimings({ operationId, scenarioIds: [recordId], expectedSourceRevision: before.evidenceRevision });
-    const deadline = Date.now() + 12000;
-    let afterStatus;
-    do {
-        await new Promise(resolve => setTimeout(resolve, 50));
-        afterStatus = await collector.status();
-    } while (afterStatus.responseTimingQualification.phase === "pending" && Date.now() < deadline);
-    assert.equal(afterStatus.responseTimingQualification.phase, "complete");
-    assert.equal(afterStatus.responseTimingQualification.results[0].status, "measured");
+    assert.equal(first.evidence[0].responseTiming.durationMs, 1200);
+    await assert.rejects(collector.qualifyResponseTimings({ operationId, scenarioIds: [recordId], expectedSourceRevision: before.evidenceRevision }), /only as new activity arrives/);
+    const afterStatus = await collector.status();
+    assert.equal(afterStatus.responseTimingQualification, null);
     assert.equal(afterStatus.cursors.find(row => row.sessionId === id).cursor.offset, primary);
     const final = await loadBoardState(app.context);
-    assert.equal(final.evidence[0].responseTiming.durationMs, 1200);
+    assert.deepEqual(final.evidence, before.evidence);
     assert.equal(final.personalEvaluation, undefined);
     assert.doesNotMatch(JSON.stringify(final.evidence), /PRIVATE_TIMING_ANSWER/);
     assert.equal(createHash("sha256").update(await readFile(file)).digest("hex"), sourceHash);
-    assert.equal((await collector.qualifyResponseTimings({ operationId, scenarioIds: [recordId], expectedSourceRevision: before.evidenceRevision })).phase, "complete");
     await collector.setEnabled(false);
-    await assert.rejects(collector.qualifyResponseTimings({ operationId: randomUUID(), scenarioIds: [recordId], expectedSourceRevision: final.evidenceRevision }), /already be enabled/);
+    await assert.rejects(collector.qualifyResponseTimings({ operationId: randomUUID(), scenarioIds: [recordId], expectedSourceRevision: final.evidenceRevision }), /only as new activity arrives/);
 });
 
 test("compatible metadata174 manual check collects new activity instead of unsupported-version failure", async t => {
@@ -4045,40 +3879,13 @@ test(`history compatibility: checking one chat log counts an exchange in a chat 
     } finally { await collector.close(); }
     // As an earlier build left it: no saved count for the interaction.
     await replaceEvidence(app.context, records => ({ records: records.map(({ usageCalls, usageGap, ...r }) => r) }));
-    const serve = async () => {
-        let access;
-        const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
-        const post = async (route, input) => {
-            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
-            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
-        };
-        // Closed here if the session request fails, since the caller only receives close() on success.
-        try { headers["X-Board-Capability"] = (await post("/api/session", {})).capability; }
-        catch (error) { await runtime.close(); await access?.close(); throw error; }
-        return { post, close: async () => { await runtime.close(); await access?.close(); } };
-    };
-    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");
-    const before = (await loadBoardState(app.context)).evidence, scenarioId = (await read()).scenarioId;
-    let server = await serve();
-    try {
-        const preview = await server.post("/api/usage-records/preview", { source: "chat-log", scenarioId });
-        if (excluded === "earlier prompt" || excluded === "none") {
-            assert.deepEqual([preview.refusals, preview.counts], [[], { interactions: 1, chats: 1, tokens: 157, refused: 0 }]);
-            assert.deepEqual((await loadBoardState(app.context)).evidence, before, "Checking saves nothing");
-            await server.post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
-        } else {
-            assert.equal(preview.operationId, undefined, "No count is offered to save");
-            assert.deepEqual([preview.refusals, preview.check], [[{ reason: "chat-not-ready", count: 1 }],
-                excluded === "tool request in an earlier exchange" ? "fence-or-prompt" : "credential"]);
-            assert.deepEqual((await loadBoardState(app.context)).evidence, before);
-            return;
-        }
-    } finally { await server.close(); }
-    server = await serve();
-    try { assert.equal((await read()).usage?.total, 157, "The saved count reopens"); }
-    finally { await server.close(); }
+    const before = (await loadBoardState(app.context)).evidence;
+    const scenario = before.find(s => s.userPrompt?.text === "Check the invented shipment.");
+    const result = await inspectSavedUsage(app.context, scenario.scenarioId);
+    if (excluded === "earlier prompt" || excluded === "none") assert.equal(result.total, 157);
+    else assert.deepEqual([result.reason, result.check], ["chat-not-ready",
+        excluded === "tool request in an earlier exchange" ? "fence-or-prompt" : "credential"]);
+    assert.deepEqual((await loadBoardState(app.context)).evidence, before);
 });
 
 for (const spelling of ["plainly", "differently", "differently with a repeated key"])
@@ -4105,36 +3912,12 @@ test(`history compatibility: checking one chat log verifies a large structured e
         await collector.collectNow();
     } finally { await collector.close(); }
     await replaceEvidence(app.context, records => ({ records: records.map(({ usageCalls, usageGap, ...r }) => r) }));
-    const serve = async () => {
-        let access;
-        const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
-            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
-        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
-        const post = async (route, input) => {
-            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
-            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
-        };
-        // Closed here if the session request fails, since the caller only receives close() on success.
-        try { headers["X-Board-Capability"] = (await post("/api/session", {})).capability; }
-        catch (error) { await runtime.close(); await access?.close(); throw error; }
-        return { post, close: async () => { await runtime.close(); await access?.close(); } };
-    };
-    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");
-    const before = (await loadBoardState(app.context)).evidence, scenarioId = (await read()).scenarioId;
-    let server = await serve();
-    try {
-        const preview = await server.post("/api/usage-records/preview", { source: "chat-log", scenarioId });
-        if (spelling === "differently with a repeated key") {
-            assert.deepEqual([preview.refusals, preview.check, preview.operationId], [[{ reason: "chat-not-ready", count: 1 }], "reformatted-entry", undefined]);
-            assert.deepEqual((await loadBoardState(app.context)).evidence, before);
-            return;
-        }
-        assert.deepEqual([preview.refusals, preview.counts], [[], { interactions: 1, chats: 1, tokens: 157, refused: 0 }]);
-        await server.post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
-    } finally { await server.close(); }
-    server = await serve();
-    try { assert.equal((await read()).usage?.total, 157, "The saved count reopens"); }
-    finally { await server.close(); }
+    const before = (await loadBoardState(app.context)).evidence;
+    const scenario = before.find(s => s.userPrompt?.text === "Check the invented shipment.");
+    const result = await inspectSavedUsage(app.context, scenario.scenarioId);
+    if (spelling === "differently with a repeated key") assert.deepEqual([result.reason, result.check], ["chat-not-ready", "reformatted-entry"]);
+    else assert.equal(result.total, 157);
+    assert.deepEqual((await loadBoardState(app.context)).evidence, before);
 });
 
 // Real 30-day backfill shape: the newest prompt is a prompt capture, which a checkpoint may hold beside its context, and the

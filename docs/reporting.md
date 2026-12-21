@@ -1,9 +1,9 @@
 # Create and read reports
 
 A report preserves selected interactions and their recorded Work IQ calls.
-Use it to explain repeated errors, operations and working patterns. The recorded
-examples can also serve as a starting point for eval cases. WIRE does not
-generate evals or rate answer quality.
+Use it to show which operation failed, how often it failed and what the
+tool reported. You can also [ask the WIRE agent for suggested test cases](user-guide.md#suggest-work-iq-eval-cases).
+A completed call doesn't tell you whether the answer was correct.
 
 **Contents**
 
@@ -21,8 +21,8 @@ Contributors changing report behavior should also read the
 
 To find out which calls failed, open **Reports**. Under **New report**, check
 the dates, activity source and text choice, then select **Errors & failures**.
-Read the finding and open an example in the preview. No files are written
-until you choose **Save report**.
+Read the finding and open an example in the preview. WIRE writes no report
+files to your device until you choose **Save report**.
 
 ![Report choices with Custom report last, alongside named drafts and recent reports.](images/report-choices.png)
 
@@ -41,7 +41,6 @@ original selection.
   its files. You can also leave out prompts and replies, or keep chat details.
 - [Check the text](#report-text-and-privacy) before saving. If you keep chat
   details, Save asks you to confirm the named formats.
-- Files are saved locally.
 
 <a id="what-show-includes"></a>
 
@@ -70,8 +69,7 @@ zone) and HTML, unless you chose a different period or formats in **Settings >
 Reports**. You can change either in the draft.
 
 - **Last 14 days**, **Last 30 days** and **Custom dates** are also available.
-- Custom dates opens the calendar directly. Cancel leaves the accepted dates
-  unchanged.
+- **Custom dates** opens the calendar. **Cancel** keeps your previous dates.
 - Undated activity isn't assigned to a dated period.
 - Opening a saved report or resuming a draft doesn't apply new defaults to it.
 
@@ -82,11 +80,11 @@ report's period and activity explicitly. To narrow an open report, choose
 
 | Scope | Includes |
 | --- | --- |
-| Selected interactions | Your deliberate picks, including selections hidden by later filters or another page. |
-| Current Analyze view | Every matching interaction across pages, with its complete eligible evidence, not just the individual calls matching a chart. |
-| All collected activity | Retained reportable activity independently of Analyze dates, filters, Search and paging. It does not collect new history or include complete original chat transcripts. |
+| Selected interactions | The interactions you picked, even on other pages or outside your current filters. |
+| Current Analyze view | Every matching interaction across all pages, including its other reportable calls, not just the ones that match a chart. |
+| All collected activity | All activity WIRE can include, regardless of Analyze dates, filters, Search or page. WIRE doesn't collect more history or include whole chats. |
 
-- From the outline, open **Activity source**, select the scope and choose
+- From the outline, open **Activity source**, choose what to include and select
   **Use activity** to return without preparing.
 - From an open report, use **Show report** to update it.
 - The activity picker keeps its actions visible while its contents scroll
@@ -112,8 +110,8 @@ draft's **Remove** row. Other drafts and the recorded interaction are unchanged.
 
 In **Reports**, choose the name in **Drafts**, then **Prepare preview**.
 The narrow layout also has a **Drafts** shortcut beside **New report**.
-Quick additions keep their membership across reloads, not a copy of the chat.
-They never write an export or change an already prepared or saved report.
+A draft remembers your picks after a reload. Adding an interaction doesn't
+copy the chat, write a report file or change an existing preview or saved report.
 
 If a draft holds interactions from chats you archived or deleted in Copilot
 while **Include archived chats** or **Include deleted chats** is off for that
@@ -123,7 +121,7 @@ The draft keeps those interactions. Turn the switch on in
 
 To delete a draft, open its name in **Drafts**, choose **Delete draft**,
 check the name and confirm. An interaction that belonged only to that
-draft shows **Add to report** again in the reader. Other memberships, the activity itself
+draft shows **Add to report** again in the reader. Other drafts, the activity
 and saved files stay intact. If the response is lost, WIRE checks the draft
 list. If it can't read the list either, reload Reports to see whether the
 draft is still there before taking another action.
@@ -136,29 +134,39 @@ unfinished copy. Reports entered from Analyze keep their contextual return.
 **Selected interactions** initially includes your picks across all dates.
 Changing report dates does not remove those picks. If you start from
 **Current Analyze view**, changing the report dates replaces only the date
-restriction. Other applicable filters and authorized Search membership stay
-in place; Analyze itself does not change.
+restriction. WIRE keeps the other applicable filters and any Search selection
+you still have access to. Analyze itself doesn't change.
 
-If WIRE later corrects who sent a prompt, reports already prepared or saved
-stay unchanged. Prepare a new report to use the corrected author.
+Reports keep the sender information available when you prepared them.
+Preparing a new report doesn't make WIRE reread old chats to identify
+missing senders.
+
+Look for the reason after "WIRE couldn't identify who sent this prompt."
+For example, Copilot may have recorded that it
+delivered the message without saying who wrote it. In other cases, WIRE
+couldn't read the sender details. To check the original message, open the
+[interaction in Analyze](user-guide.md#prompt-sender) and choose **Prompt**.
+For a linked message, look for the warning beside that message.
 
 ## Read the findings
 
-New focused reports put a finding, its population and one recorded example
-together in the preview, Brief and the saved document.
+In a focused report, the preview, Brief and saved document show the finding,
+how many interactions it covers and one recorded example.
 
 - Compare the labeled pattern rows by **interactions**, not calls. An
   interaction can match several rows, so the bars don't add up to a total.
-- Choose a pattern for its members, or open the example call directly.
-- Use the named section disclosures in Full report without leaving your place.
+  If WIRE couldn't identify the sender, the pattern shows how many
+  interactions that affects instead of assigning them to Human or Agent.
+- Choose a pattern to see its interactions, or open the example call directly.
+- In **Full report**, expand a section to read it in place.
 
 A tool's completion, a tool-reported status and the status of one returned
 entry answer different questions. For example, a completed batch can have HTTP
-200 on one entry and 403 on another. A quoted diagnostic belongs to its named
-observation and entry.
+200 on one entry and 403 on another. Check which call or entry each quoted
+error describes.
 
 In **Saved library**, open a report by name. Supported focused reports open in
-**Brief** with the leading recorded pattern, its population and a saved error
+**Brief** with the leading pattern, how many interactions it covers and a saved error
 message when available. Other patterns name their operation, such as
 **workiq-fetch / /me/messages · Call failed**, and patterns that are the same
 appear once.
@@ -170,14 +178,14 @@ appear once.
 **Prompt size**, when present, shows the saved size table. **Coverage** holds
 counts, timing and preparation details.
 
-Choose **Viewing > Full report** for the continuous saved reading, or a file
-format to inspect its original. If **Viewing** is already open when
+Choose **Viewing > Full report** to read the whole report, or choose a file
+format to inspect the saved file. If **Viewing** is already open when
 verification finishes, file choices stay in place, and **Full report** appears
-the next time you open the menu. Reports without supported frozen relationships
-keep their existing reader. Brief doesn't change saved files or fill gaps from
-current activity.
+the next time you open the menu. If the report lacks the saved links between
+patterns and interactions that Brief needs, it opens in its original reader.
+Brief doesn't change saved files or fill gaps from current activity.
 
-New reports lead with the included activity, separate call and returned-entry
+The full report starts with the included activity, separate call and returned-entry
 outcomes, and timing coverage. The patterns and individual interactions come
 after.
 
@@ -190,12 +198,11 @@ after.
 **Partial completion** means the retained call explicitly has a partial tool
 outcome. It doesn't say which part completed. It isn't inferred from mixed API
 statuses, HTTP 206 (Partial Content), missing timing or partially retained
-response text. Open the call for its recorded details and provenance gaps.
+response text. Open the call to see what WIRE recorded and what's missing.
 
-Timing keeps its recorded boundary and measured population. Missing model
-names, timing or recorded application results stay unavailable, not zero.
-Examples connect permitted prompt copies with recorded calls. They aren't
-generated explanations of intent or task success.
+Check which calls each timing figure covers and when its clock starts and
+stops. A missing duration or result isn't zero. Examples link prompt copies
+to recorded calls when available. They can't tell you what the writer intended.
 
 **Tool results** lists every call included in the report, including calls with
 no retained diagnostic. **WIRE interpretation** explains supported conditions
@@ -204,10 +211,11 @@ text and report-author notes, and it doesn't recommend next steps.
 
 ## Read and adjust
 
-The report shows its period, scope and recorded patterns. An error report can
-say, for example, that 4 of 12 interactions contained a recorded error. Only
-those 4 cases contribute prompt or diagnostic copies. The other interactions
-supply the frozen reference count, not more disclosed text.
+Check the line below the report name for the dates, included activity,
+text choice and formats. On a narrow screen, these can wrap onto separate
+lines. In this example, 4 of 12 interactions contained a recorded error. Only
+those 4 interactions can contribute prompt or error text. The other 8
+count toward the total of 12 without adding text to the report.
 
 ![An Errors & failures preview: 4 of 12 interactions had recorded errors, with its patterns, one recorded example, text masking and Save report.](images/report-preview.png)
 
@@ -227,32 +235,33 @@ supply the frozen reference count, not more disclosed text.
 with how many prompts were measured. Each interaction also shows its
 **Original prompt size**. Sizes describe the original prompt when the report
 was prepared, not the masked or edited copy. Partial or missing prompts and
-continuations without a new message stay out of the median. A prompt whose
-sender WIRE couldn't read isn't in the table; a line below it gives the count.
+continuations without a new message stay out of the median. The line below
+the table counts prompts excluded because WIRE couldn't identify the sender.
 
 ![A report's Prompt size section: Human prompts have a 61-byte median and a 747-byte 95th percentile, 3 of 3 measured. Agent prompts have a 60-byte median, 1 of 1 measured.](images/report-prompt-size.png)
 
 ![An expanded report interaction with its prompt, original prompt size and recorded calls below the section navigation.](images/report-expanded.png)
 
 Changing choices in **Custom report** does not prepare a report until you select **Prepare preview**.
-Reopening the same unfinished report keeps its frozen activity.
+Reopening an unfinished report keeps the activity you previewed.
 
 ### Usage and tokens
 
 Choose **Token usage** under **New report** to start with the recorded token
 overview, in the preview and the saved output.
 
-- The leading finding uses up to three of the largest recorded counts and
-  names the measured-token denominator. The author breakdown uses the same
-  interactions; prompts whose sender WIRE couldn't read are counted on their
-  own, as **WIRE couldn't read the sender**.
+- The leading finding compares up to three of the largest recorded counts
+  with the total measured tokens. The author breakdown uses the same
+  interactions. **WIRE couldn't read the sender** counts prompts separately
+  when Copilot didn't record a sender or WIRE couldn't read the sender details.
 - **View ranked interactions** opens the exact included records, including
   ones without a verified count. A recorded zero isn't missing usage, and
   nothing estimates unrecorded tokens or billed spend.
 - Report totals add input and output across model requests. Each request's
   input includes the conversation, instructions and tool results it re-read,
-  so the totals show the work behind the response. Analyze shows only the input
-  each prompt added.
+  just as it does in Analyze's period total. To see how much one prompt
+  added to the conversation, open the interaction and look for
+  [Tokens > Input added](user-guide.md#how-to-read-token-numbers).
 - Token tables name each model as Analyze does, such as **GPT-6.1 Sol**. A
   model WIRE has no name for shows its recorded ID or **Other model**.
 - A JSON-only token overview needs a WIRE reader that supports it. To read the
@@ -291,22 +300,28 @@ outcomes or metrics.
 
 ![An interaction's optional note and editable prompt copy, with separate update controls.](images/report-example.png)
 
-In **Settings**, **Change what's included** holds author, service and outcome choices and
-optional linked context. **Authors in report** keeps your choices as a draft
-until **Apply**; **Cancel** leaves the accepted authors unchanged. When two or
-more GitHub Copilot sources have activity, **Sources in report** chooses which
-of App, CLI (Windows) and CLI (WSL) the report includes. **All sources** is
-the default, and saving keeps the choice with the report.
+In **Settings > Change what's included**, you can change services, outcomes
+and linked context. Use **Authors in report** to choose Human or Agent
+prompts. **Apply** uses your choices; **Cancel** keeps
+the previous ones. When more than one Copilot history has activity, use
+**Chat history** to choose the app or a CLI. The default is **All chat histories**.
 
-**Viewing > Report text** opens optional text inspection:
+If a selected interaction is left out, the picker tells you why. For
+example, **Excluded by prompt author** means the prompt doesn't match your
+author filter. WIRE checks the author first, so an interaction excluded by
+both filters counts only once. Your picks stay selected if you broaden the
+filters again.
+
+Choose **Viewing > Report text** to check the wording before saving:
 
 - It shows one **Report copy** at a time, with its interaction and recorded
   author.
-- **Local original** switches to the retained source. It isn't an extra copy
-  included in the report.
+- **Local original** shows the text WIRE kept on this device. Viewing it
+  doesn't add it to the report.
 - **Edit or omit this report copy**, then **Update report copy**, changes only
   that report copy. The original stays unchanged.
-- Return to **Report in WIRE** or a file through **Viewing**.
+- Check your notes and included error messages separately in **Report in WIRE**
+  or a file preview. They can still appear when you leave out prompts and replies.
 
 ![Report text showing one included copy, its author and a separate Local original choice.](images/report-text.png)
 
@@ -345,14 +360,14 @@ Masking, edits and omissions still control the diagnostic copies. A fixed WIRE
 interpretation can remain when you leave out error-message text. It doesn't
 restore the omitted wording or read prompts, replies or arguments.
 
-Extra masking terms, edits and omissions affect report copies only. Missing or
-partial text stays qualified; editing doesn't recover source text.
+Extra masking terms, edits and omissions affect report copies only. WIRE
+still labels missing or incomplete text. Editing can't recover it.
 
 How edits survive text changes:
 
 - Changing Report text keeps edits and omissions for included copies.
 - Leaving out prompts also turns off linked context, and edits to that excluded
-  context are retired.
+  context are lost.
 - Turning linked context on or off keeps edits and omissions for ordinary copies
   that stay included. Only copies removed with the linked context lose their
   edits.
@@ -371,20 +386,21 @@ earlier WIRE version might not open the report
 **Viewing** changes only what you're reading:
 
 - **Report in WIRE** is the readable page.
-- A file choice shows that actual format in its own reading pane. Text
-  inspection stays out of the file view.
+- Choose a file to see it in its own pane. To check individual copies of
+  prompts and replies, switch back to **Viewing > Report text**.
 - PDF has page controls, JSON has a field tree, and HTML and Markdown offer
   Preview and Source. Hover or focus a viewer icon to see **Preview**, **Tree**
   or **Source**.
 - PDF pages keep their fixed layout. Use zoom when **Fit width** makes text too
   small.
-- **Manifest file** shows the report's coverage, disclosure choices and file
-  hashes. It accompanies the selected output files.
+- **Manifest file** lists the activity covered, your text choices and the
+  hashes that identify the exact files. WIRE saves it with those files.
 
 Switching views doesn't prepare new activity or download anything.
 
-Changing the name, text, notes or formats regenerates prepared files and keeps
-the original interaction cohort. Save is unavailable until the update finishes.
+Changing the name, text, notes or formats updates the files in the preview
+without changing which interactions they cover. Save is unavailable until
+the update finishes.
 
 - Your selected file and Preview or Source mode stay selected during these
   updates, and after you change the report period or call filters.
@@ -427,9 +443,8 @@ verified saved facts.
 On a saved row:
 
 - **Files** opens a specific saved format.
-- **Report text** shows the saved text treatment beside its icon. Missing older
-  metadata stays unrecorded.
-- **Inspect details** shows its other metadata.
+- **Report text** shows which text option you chose, if the report recorded it.
+- **Inspect details** shows other information saved with the report.
 
 In the reader, use **Viewing** to return from a file preview, or **Download**
 to retrieve that file's original bytes.
@@ -451,14 +466,18 @@ from current activity or silently open another format.
 
 ### What a saved report keeps
 
-Saved reports keep their frozen facts, text choices and time context. Later
+Saved reports keep the recorded facts, text choices, dates and time zone. Later
 collection, browsing filters or screen-theme changes don't rewrite them.
 
 - **Report** selects a readable WIRE logo for the report's background.
   Original file views and downloads keep their saved artwork, even if an older
   logo has poor contrast.
-- Reopening an older report doesn't add newer interpretations.
-- New reports need a compatible WIRE reader; an older version may refuse to
+- When WIRE displays a report from saved JSON, it uses the saved facts to
+  explain why a sender was unknown. The wording can differ from the original.
+  If you saved HTML, WIRE opens that copy first. Markdown-only and PDF-only
+  reports also keep their original wording. Opening a report never rewrites
+  the saved files.
+- Saved reports need a compatible WIRE reader; an older version may refuse to
   open them. With JSON and no HTML, WIRE says so when you choose formats.
   Add HTML to keep a copy any browser can open.
 
@@ -485,14 +504,20 @@ reading position. Page controls are below the saved rows: use Previous and
 Next, or enter a page and choose **Go to page**. Enter submits the same page
 choice; an out-of-range number doesn't change the page.
 
-If Save is unconfirmed, use **Check save status** rather than Save again. The
-action appears beside the warning and checks the original save receipt. A
-missing receipt isn't proof that nothing was written. If the report was saved
-but WIRE can't open it right away, WIRE tries again for a few seconds, then
-says the report was saved and offers **Check save status**. That check only
-reads your saved reports: it shows the saved report, or says it's still saved
-and asks you to check again in a moment. It never calls a saved report
-unconfirmed.
+If your report doesn't appear, check what WIRE says about the save:
+
+- **No confirmation.** Don't save again. Choose **Check save status** beside
+  the warning to check the original receipt. Look for the copy in **Saved
+  library**. Even if the library is empty and the receipt is missing, the
+  files may already exist. Check the status again later.
+- **Save not sent.** If WIRE explicitly says **No report was saved**, read
+  the current activity and prepare a new preview.
+- **Saved, but not yet visible.** WIRE tries to open the report for a few
+  seconds. If it still can't show it, choose **Check save status** again
+  in a moment. This checks for the saved copy without saving again.
+- **This saved report is no longer available.** WIRE confirmed the save,
+  but the copy is no longer in the library. Its downloads are gone. Choose
+  **Start a new report** if you need another copy.
 
 Review files before sharing them outside WIRE. Local saving isn't permission to
 publish, and pattern masking can't recognize every confidential detail.
@@ -509,19 +534,20 @@ Baseline covers the seven days before that. A fresh comparison uses all
 eligible retained activity. Change its starting period in **Settings >
 Compare**.
 
-![Compare shows 0 of 4 calls failed in Baseline and 4 of 16 in Selected.](images/compare-periods.png)
+![Compare shows 0 of 4 calls failed in Baseline and 4 of 16 in Selected. Under What changed, the measure names open both periods. The affected share rose by 33.3 percentage points, with 4 more affected interactions.](images/compare-periods.png)
 
 In this example, no baseline calls failed and 4 of 16 selected calls did: 0%
 versus 25%, a rise of 25 percentage points. Read each share against its own
 period's calls. **What changed** counts interactions instead: 4 of 12 selected
-interactions had an error or failure.
+interactions had an error or failure, up from 0 of 4. The share rose by
+33.3 percentage points. The count rose by 4 interactions.
 
 ### Choose the periods
 
 - **Last 14 days** and **Last 30 days** use the same complete-day rule.
 - **Custom dates** changes both ranges. Select the date in one column to change
   only that period.
-- Both endpoints count. **Cancel** leaves the accepted comparison unchanged.
+- Both dates count. **Cancel** keeps the previous comparison.
 - The periods can overlap or have different lengths.
 
 For GitHub Copilot calls, Analyze, Compare and Trends use the recorded call
@@ -538,20 +564,21 @@ calls, Human prompts and Agent prompts.
   focus, and the menu names the combined choice. All activity clears those
   menu choices.
 - **Filters** narrows the comparison by tool, service, author, outcome,
-  project, chat or other available evidence. **Source** appears when two or
-  more sources have activity; the chosen sources apply to both periods.
+  project, chat or other available evidence. With more than one Copilot
+  history, **Chat history** applies your choice to both periods.
 - **Use Analyze view** imports Analyze's non-date filters and authorized Search
   selection. It replaces only the dates.
 
 ### Read the changes
 
 Switch **Outcomes**, **Timeline**, **By tool** or **Timing** inside the chart.
-These views keep the same accepted pair.
+Switching views keeps both periods and their filters.
 
 - Hover or focus a mark for its exact values. Select it to inspect supporting
   records.
-- In **What changed**, choose **Each period** under a measure for both exact
-  readings, or a period's value for the calls on that side.
+- In **What changed**, select a measure's name, such as **Failed tool calls**,
+  to see both periods' dates and exact values. In the **Calls** column,
+  choose the period you want to inspect.
 - The call-count action opens Selected first, or Baseline when only it has
   calls.
 - **View numbers** shows the values for the current chart.
@@ -592,15 +619,16 @@ multiplied.
 and Agent prompts, it shows each period's median size of complete original
 prompts in bytes, how many were measured, and the change in bytes. If either
 period has no measured prompt for that sender, the change is **Not
-comparable**. Prompts whose sender WIRE couldn't read aren't in this table; a
-line below it gives how many there are in each period.
+comparable**. The line below the table counts prompts excluded from each
+period because WIRE couldn't identify the sender. See the
+[interaction in Analyze](user-guide.md#prompt-sender) for the saved reason.
 
-![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. The Agent median is 38 bytes in Baseline and 47 bytes in Selected, +9 bytes. Below, WIRE couldn't read who sent 0 baseline and 1 selected prompt.](images/compare-prompt-size.png)
+![Compare's Prompt size, Baseline to Selected. Human: 46 bytes (3 of 3 measured) to 61 bytes (7 of 7), up 15 bytes. Agent: 38 bytes (1 of 1) to 47 bytes (4 of 4), up 9 bytes. WIRE excluded 0 prompts in Baseline and 1 in Selected because it couldn't identify the sender. See the cards in Analyze for details.](images/compare-prompt-size.png)
 
 ### Report on a comparison
 
-**Create report** freezes the accepted pair and opens the usual report
-experience, with the same formats, masking, optional notes and local Save.
+**Create report** opens a preview with both periods and the calls you compared.
+You can choose formats, mask text, add notes and save a local copy.
 Changing which chat text to include updates the preview, not the calls in either
 period. **Back to comparison** restores its dates, choices and reading position
 while access remains valid.
@@ -618,11 +646,12 @@ doesn't compare two saved report files.
 ## Remove a saved copy
 
 Open **Saved library** and choose **Delete report** or **Delete saved
-comparison** on its row. The confirmation removes that managed bundle, not
-original source activity or external downloads.
+comparison** on its row. Confirming removes that copy and its files from
+WIRE. It leaves the original activity and your downloads alone.
 
-**Saved-report options > Delete all saved reports** previews all report bundles
-across pages and search, not just the visible rows. Saved comparisons remain.
+**Saved-report options > Delete all saved reports** previews every saved
+report, including those on other pages or outside your search. Saved
+comparisons remain.
 
 If a file deletion is interrupted, choose **Check deletion result**. The
 original receipt can show that cleanup is still pending. Repeating Delete would

@@ -149,3 +149,35 @@ test("call descriptions are saved by default from the collector's start, stay of
     assert.equal(state.toolIntentions.consent.state, "enabled", "Deleting activity doesn't change the setting");
     assert.deepEqual(await kept("SYNTH_INTENTION_DELETED_WITH_ACTIVITY"), []);
 });
+// Synthetic, invented text only. Copilot can record a call's description in one read and the call itself in a later one, while a busy
+// chat announces hundreds of other tools' descriptions that WIRE never keeps.
+test("a description waits for its call's later read even when other tools' descriptions crowd the waiting list", async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-intention-wait-"));
+    const dbPath = path.join(root, "data.db"), sourceRoot = path.join(root, "session-state"), sourceId = randomUUID();
+    const db = new DatabaseSync(dbPath);
+    db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
+    db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(sourceId, "Synthetic", "chat", null, "local");
+    await mkdir(path.join(sourceRoot, sourceId), { recursive: true });
+    const file = path.join(sourceRoot, sourceId, "events.jsonl"), context = { dataDir: path.join(root, "private") };
+    const event = (type, data) => ({ id: randomUUID(), type, timestamp: new Date().toISOString(), data });
+    const lines = events => events.map(e => JSON.stringify(e) + "\n").join("");
+    await writeFile(file, lines([event("session.start", { sessionId: sourceId, version: 1 }), event("user.message", { content: "Artificial request" })]));
+    const collector = await createCollector(context, { timers: false });
+    t.after(async () => { await collector.close(); db.close(); await rm(root, { recursive: true, force: true }); });
+    await collector.configure({ appDbPath: dbPath, sessionRoot: sourceRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    await collector.collectNow();
+    const others = Array.from({ length: 300 }, (_, n) => ({ toolCallId: `other-${n}`, name: "powershell", arguments: {}, intentionSummary: `SYNTH_OTHER_${n}` }));
+    const announce = (toolCallId, more = []) => event("assistant.message", { messageId: randomUUID(), content: "",
+        toolRequests: [{ toolCallId, name: "workiq-fetch", arguments: {}, intentionSummary: `SYNTH_FOR_${toolCallId}` }, ...more] });
+    const run = toolCallId => [event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", toolCallId, arguments: { entityUrls: ["/me/messages"] } }),
+        event("tool.execution_complete", { toolCallId, success: true })];
+    const saved = async () => (await loadBoardState(context)).toolIntentions.items.map(item => item.text);
+    const step = async events => { await appendFile(file, lines(events)); await collector.collectNow(); };
+    await step([announce("call-quiet")]);
+    await step(run("call-quiet"));
+    assert.deepEqual(await saved(), ["SYNTH_FOR_call-quiet"], "The call read later still gets its description");
+    await step([announce("call-busy", others), ...others.map(other => event("tool.execution_start", { toolName: "powershell", toolCallId: other.toolCallId, arguments: {} }))]);
+    await step(run("call-busy"));
+    assert.deepEqual(await saved(), ["SYNTH_FOR_call-quiet", "SYNTH_FOR_call-busy"], "Other tools' started calls give way to it");
+    assert.deepEqual(await filesContaining(resolveDataDir(context), "SYNTH_OTHER_"), [], "Other tools' descriptions are never written");
+});

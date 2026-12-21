@@ -35,25 +35,25 @@ from each part to the part it asks or accesses.
 
 The GitHub Copilot app's metadata database (SQLite) and history files are
 **read-only inputs**, and so are each Copilot CLI's history files. Each source
-has its own approval, and their chats are never merged. To fill gaps in
-historical token counts, WIRE can also
-read [Copilot's token records](collection.md#the-copilot-apps-usage-index)
-if you approve that file for the current account. At each source check it
-also reads a few named Copilot settings files in that source's home, to note
-its [Work IQ plugin and MCP server](collection.md#work-iq-plugin-and-address);
-never chat history.
-Each WIRE instance's data directory holds its own content-addressed evidence snapshots,
-state, collection cursors, settings, consent and saved report files. Each
-directory has one writer. Concurrent WIRE instances need distinct data directories
-and reachable ports; each WIRE instance's writable state and saved reports remain separate.
+has its own approval, and their chats are never merged. When collecting new
+activity, WIRE can also read [Copilot's token records](collection.md#the-copilot-apps-usage-index)
+if you approve that file for the current account. To identify the
+[Work IQ plugin and MCP server](collection.md#work-iq-plugin-and-address),
+WIRE checks specific Copilot settings files in each source's home folder.
+It doesn't infer those settings from chat history.
+
+Each WIRE instance has its own data folder for evidence snapshots, collection
+progress, settings, permissions and saved reports. Only one instance can
+write to a folder. To run two instances at once, give each its own folder
+and a separate port.
 See [What WIRE saves and where](collection.md#what-wire-saves-and-where) for
 what's kept, where the folder is on each platform and what isn't copied, and
 [store ownership](collection.md#store-ownership) for the storage rules.
 
-When WSL reads Windows-owned live metadata, a bounded, short-lived Windows
-Node process runs the same fixed read-only metadata projection. History files
-still use the bounded file reader. This helper is not a second WIRE instance
-or a persistent bridge; see [source reading](collection.md#source-mapping-and-bounded-reads).
+When WIRE runs in WSL, it uses a short-lived Windows Node process to read
+live Windows metadata. That process reads the same limited set of fields
+without writing to the database. WIRE reads history files separately,
+in bounded chunks. See [source reading](collection.md#source-mapping-and-bounded-reads).
 
 ## Refresh and opening a view
 
@@ -70,34 +70,35 @@ or a persistent bridge; see [source reading](collection.md#source-mapping-and-bo
   </picture>
 </a>
 
-- **Refresh** reads approved Copilot app and CLI history now, commits what's
-  new and then updates the view you're on, or shows a notice while you're
-  reading an interaction, reviewing a report or editing Settings. It reads even while collection is
-  paused; while collection is on, the same read also runs on its schedule.
+- **Refresh** checks approved Copilot histories once, even when automatic
+  checks are paused. WIRE saves the changes and updates the open view.
+  If you're reading an interaction, reviewing a report or editing Settings,
+  a notice lets you finish first. Refresh doesn't change the schedule.
   Without an approved source, Refresh only rereads what WIRE kept.
 - **Opening a view** (Analyze, Trends, Compare, Search, a report or the WIRE
   agent's answers) reads what WIRE kept, including saved reports. It doesn't
   read Copilot history or call Work IQ, so a view shows what the last read
-  found. A check you choose on a page, such as **Check this chat log**, reads
-  only that chat.
+  found. If you choose to [check for missing calls](collection.md#explicit-recollection),
+  WIRE reads the approved chats you select.
 
 ## Evidence boundaries
 
-- **Recorded, not inferred.** Prompts, authors, calls, results and timing retain
-  their qualified source associations. Missing, partial and unknown evidence
-  are not zero or failure. A completed call means Copilot recorded completion,
+- **Recorded, not inferred.** WIRE links prompts, authors, calls, results and
+  timing only when the source records support the link. Missing or incomplete
+  records don't prove a count was zero or a call failed. A completed call means Copilot recorded completion,
   not that the answer was right. WIRE does not judge answer quality. See
   [evidence and membership](report-contract.md#evidence-and-membership).
 - **Separate units.** Interactions, tool calls and returned API entries are
   counted separately; don't add one to another.
-- **Search stays on-device.** Deterministic literal matching reads authorized
-  retained content and verified saved files, without AI or provider queries.
-  Its index is process-private, not a new collection source. See
+- **Search stays on-device.** WIRE looks for the text you type in saved
+  activity and verified files you can access. It keeps the index in memory
+  and doesn't ask an AI model or another service to find matches. See
   [Search](live-search.md) and the [authorized corpus](search-corpus.md).
-- **Preparation does not save.** Choosing a report freezes its facts and file
-  bytes. Text inspection and edits are optional; Save records the local-save
-  choice for those exact files. Keeping chat details requires its warning
-  confirmation. Later collection does not rewrite saved reports. See
+- **Preparation does not save.** The preview fixes the activity included in
+  a report. You can check the text and edit report copies before saving.
+  **Save report** records your choice to save those files locally. If you
+  keep chat details, WIRE asks you to confirm. Later collection doesn't
+  rewrite saved reports. See
   [the report contract](report-contract.md#preparation-disclosure-and-save).
 
 Source approval, withdrawal and uncertain operations follow

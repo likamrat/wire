@@ -44,9 +44,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         else node.append(ux.icon(direction));
         return node;
     };
-    const select = (name, choices, change) => {
+    const select = (name, choices, change, id = "trends" + name.replace(/[^A-Za-z0-9]/g, "")) => {
         const label = el("label", "trends-control"), field = el("select");
-        field.id = "trends" + name.replace(/[^A-Za-z0-9]/g, "");
+        field.id = id;
         label.append(el("span", "", name), field);
         for (const [value, text] of choices) { const option = el("option", "", text); option.value = value; field.append(option); }
         field.addEventListener("change", () => change(field.value)); return { label, field };
@@ -747,7 +747,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         // A narrowed set from Analyze stays choosable as it came; otherwise one source or all.
         const sourceChoices = (data.origins ?? []).map(id => [id, sourceName(id)]);
         if (filters.origins?.length > 1) sourceChoices.unshift([filters.origins.join(","), filters.origins.map(sourceName).join(" and ")]);
-        const source = sourceChoices.length > 1 || filters.origins ? select("Source", [["", "All sources"], ...sourceChoices], () => {}) : null;
+        const source = sourceChoices.length > 1 || filters.origins ? select("Chat history", [["", "All chat histories"], ...sourceChoices], () => {}, "trendsSource") : null;
         author.field.value = filters.author ?? ""; tool.field.value = filters.tool ?? ""; service.field.value = filters.service ?? ""; model.field.value = filters.model ?? "";
         if (source) { source.field.value = filters.origins?.join(",") ?? ""; local.append(source.label); }
         local.append(author.label, tool.label, service.label, model.label);
@@ -780,7 +780,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     }
     // Prompt size leaves out prompts WIRE couldn't read a sender for; say how many.
     function unreadSenders(count) {
-        return `WIRE couldn't read who sent ${quantity(count, "prompt")}, so ${count === 1 ? "it isn't" : "they aren't"} in these totals. This is a problem in WIRE, not your data; each card says why.`;
+        return `These sizes exclude ${quantity(count, "prompt")} because WIRE couldn't identify the sender. See the cards in Analyze for details.`;
     }
     function sizeCoverage(values) {
         const sum = key => values.reduce((n, v) => n + v[key], 0);
@@ -945,9 +945,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         else if (id !== "usage") captions.push(summary + " in this period");
         if (id === "problems" && totals.values.problems[0].unknownCalls) scopeNotes.push(unknownOutcomes(totals));
         if (id === "authors") {
-            // A prompt WIRE couldn't read a sender for is a WIRE defect: it stays in the population but in neither sender series.
+            // The interaction stays in the population but in neither sender series.
             const unread = totals.interactions - totals.values.authors.reduce((sum, value) => sum + value.interactions, 0);
-            if (unread > 0) scopeNotes.push(`WIRE couldn't read who sent ${quantity(unread, "prompt")}. This is a problem in WIRE, not your data; each card says why.`);
+            if (unread > 0) scopeNotes.push(`WIRE couldn't identify who sent ${quantity(unread, "prompt")}. ${unread === 1 ? "It counts" : "They count"} toward the total but not under Human or Agent. See the cards in Analyze for details.`);
         }
         if (id === "timing" && totals.calls && source.window.count === source.window.totalDays && source.days.length > 1) {
             const active = source.days.filter(d=>d.calls);
@@ -1270,7 +1270,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Chats WIRE still collects" : "Chats WIRE no longer collects" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : key === "model" ? "models" : "services"].find(row => row.id === value)?.label
             ?? ({ Discovery: "Discovery / preparation", missing: "Missing service detail" }[value]) ?? value);
         restrictionText.textContent = Object.entries(filters).map(([key, value]) =>
-            `${({author:"Prompt author",tool:"Tool",service:"Service",model:"Model",collection:"Collection",origins:"Source",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
+            `${({author:"Prompt author",tool:"Tool",service:"Service",model:"Model",collection:"Collection",origins:"Chat history",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
         restrictions.hidden = !allCharts || !Object.keys(filters).length;
         if (!Object.keys(filters).length && doc.activeElement === clearFilters) filtersButton.focus({ preventScroll: true });
         clearFilters.disabled = !Object.keys(filters).length;
@@ -1481,6 +1481,7 @@ export const trendsStyles = `
 .trends-head-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;gap:var(--space-xs);max-width:100%;min-width:0;margin-inline-start:auto}
 .trends-head-actions>*{flex:none}
 .trends-landing>.trends-plot{margin-block-end:calc(-1 * var(--space-md))}
+.trends-landing>.trends-plot:has(+.trends-visible-days:not([hidden])){margin-block-end:0}
 .trends-landing .trends-index-scope{margin-block:.5em 1em}.trends-guide{max-width:65ch;padding:1rem 1.25rem;background:var(--paper);border:1px solid var(--surface-edge);border-radius:var(--radius)}
 .trends-guide details{border-bottom:1px solid var(--surface-divider)}.trends-guide details:last-child{border:0}.trends-guide summary{padding-block:.75em;cursor:pointer}.trends-guide p{margin:0 0 1em}
 .trends-toolbar,.trends-detail-bar,.trends-heading,.trends-inspection-heading,.trends-dialog-heading,.trends-dialog-actions,.trends-restrictions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

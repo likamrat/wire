@@ -345,17 +345,37 @@ const JOURNEY = [
 const journeyDesc = "Two paths through a WIRE instance. Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, the server reads the approved Copilot app and CLI history read-only and commits the new calls, results and cursors to WIRE's evidence and state, and the browser UI then updates the view. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server over local HTTP, the server reads only what WIRE kept, and the result comes back to you. Reading leaves evidence and state unchanged.";
 
 function journey(theme, narrow) {
-    const id = `wire-journey${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
+    return twoPaths(theme, narrow, "wire-journey", "Refresh and opening a view", journeyDesc, JOURNEY);
+}
+
+function evaluations(theme, narrow) {
+    const desc = "An independent reviewer checks the follow-up against the first call the agent listed. If the reply explains a different call, we trace the error, fix it and repeat the exchange in a new chat. We keep both ratings.";
+    return twoPaths(theme, narrow, "wire-evaluations", "Checking an answer and a fix", desc, [
+        { glyph: "messages-square", title: "Check the answer", labels: [null, null], rows: [
+            ["message-circle", "New chat", ["Ask about last week's errors"]],
+            ["message-circle-reply", "Follow-up", ["Ask why the first one failed"]],
+            ["scale", "Independent review", ["Match the reply to that call"]],
+        ] },
+        { glyph: "wrench", title: "If the reply names the wrong call", labels: [null, null], rows: [
+            ["file-search", "Find the mismatch", ["Check the record, tool and reply"]],
+            ["wrench", "Fix the cause", ["Correct how the call is chosen"]],
+            ["refresh-cw", "Repeat in a new chat", ["Keep both ratings"]],
+        ] },
+    ]);
+}
+
+function twoPaths(theme, narrow, slug, title, desc, paths) {
+    const id = `${slug}${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
     const RH = 64, AG = 48, W = narrow ? 460 : 982;
-    const h = 60 + JOURNEY[0].rows.length * RH + (JOURNEY[0].rows.length - 1) * AG + 24;
+    const h = 60 + paths[0].rows.length * RH + (paths[0].rows.length - 1) * AG + 24;
     const panels = narrow
         ? [{ x: 28, y: 16, w: W - 44, h }, { x: 28, y: 16 + h + 28, w: W - 44, h }]
         : [{ x: 32, y: 24, w: 443, h }, { x: 507, y: 24, w: 443, h }];
     const H = panels[1].y + h + (narrow ? 16 : 24);
     // One column start for every row in both paths.
-    const span = k.span(...JOURNEY.flatMap(path => path.rows));
+    const span = k.span(...paths.flatMap(path => path.rows));
     const body = [k.background(W, H)];
-    JOURNEY.forEach((path, p) => {
+    paths.forEach((path, p) => {
         const panel = panels[p], rx = panel.x + 24, rw = panel.w - 48, cx = panel.x + panel.w / 2;
         const ry = path.rows.map((_, i) => panel.y + 60 + i * (RH + AG));
         // A neutral outline: you sit outside the WIRE instance, so the wire rim would wrongly enclose you.
@@ -366,7 +386,7 @@ function journey(theme, narrow) {
                 + (label ? k.label(cx + 14, ry[i] + RH + AG / 2 + 4.5, label, "start") : "")));
     });
     aligned(id, panels[0], panels[1], null, narrow);
-    return shell(id, W, H, "Refresh and opening a view", journeyDesc, k, body);
+    return shell(id, W, H, title, desc, k, body);
 }
 // The plugin's parts as the plugin guide names them. Refresh these labels when the plugin changes.
 const PLUGIN = {
@@ -376,13 +396,13 @@ const PLUGIN = {
         ["list-checks", "Skills", ["One for each kind of question"]],
         ["wrench", "WIRE tools", ["Read your WIRE instance"]],
     ],
-    panel: ["wire-mark", "WIRE panel", ["Your WIRE instance beside the chat"]],
+    panel: ["wire-mark", "WIRE panel", ["Beside your chat in the Copilot app"]],
     pages: ["panels-top-left", "WIRE pages", ["Analyze, Trends, Compare, Reports"]],
     activity: ["database", "Work IQ activity", ["Kept on your computer"]],
-    lead: "Copilot asks first",
-    rest: "before the agent reads prompt text, shows Search matches, edits a draft or saves a file.",
+    lead: "Copilot may ask permission",
+    rest: "to read full prompts, show Search matches, edit drafts or save files.",
 };
-const pluginDesc = "In GitHub Copilot, you ask in a chat in the Copilot app or CLI. The WIRE agent answers with WIRE's numbers, using one skill for each kind of question and WIRE tools that read your WIRE instance over local HTTP. The WIRE panel shows your WIRE instance beside the chat. Copilot asks your permission before the agent reads prompt text, shows Search matches, edits a report draft or saves eval cases or a deck to a file.";
+const pluginDesc = "In the Copilot app or CLI, the WIRE agent uses skills and tools to read your WIRE instance over local HTTP. The app also shows WIRE beside the chat. Copilot may ask permission to read full prompts, show Search matches, edit drafts or save files.";
 
 function plugin(theme, narrow) {
     const id = `wire-plugin${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
@@ -410,7 +430,7 @@ function plugin(theme, narrow) {
     const H = band.y + band.h + (narrow ? 16 : 24);
     const bcy = band.y + band.h / 2;
     const plugSpan = k.span(PLUGIN.chat, ...PLUGIN.parts, PLUGIN.panel), instSpan = k.span(PLUGIN.pages, PLUGIN.activity);
-    const leadW = measure(PLUGIN.lead + ",", "name"), restW = measure(PLUGIN.rest, "statement");
+    const leadW = measure(PLUGIN.lead, "name"), restW = measure(PLUGIN.rest, "statement");
     const body = [
         k.background(W, H),
         k.panel(cp.x, cp.y, cp.w, cp.h, "copilot"),
@@ -438,14 +458,14 @@ function plugin(theme, narrow) {
         k.panel(band.x, band.y, band.w, band.h, "band", 12),
         ...(narrow ? [
             k.icon("shield", band.x + 20, band.y + 16),
-            k.text(band.x + 20 + k.I + k.G, band.y + 34, PLUGIN.lead + ".", "name"),
-            k.text(band.x + 20 + k.I + k.G, band.y + 56, "Before prompt text, Search matches, draft edits", "body", { color: c.muted }),
-            k.text(band.x + 20 + k.I + k.G, band.y + 78, "or saved files.", "body", { color: c.muted }),
+            k.text(band.x + 20 + k.I + k.G, band.y + 34, PLUGIN.lead, "name"),
+            k.text(band.x + 20 + k.I + k.G, band.y + 56, "to read full prompts, show Search matches,", "body", { color: c.muted }),
+            k.text(band.x + 20 + k.I + k.G, band.y + 78, "edit drafts or save files.", "body", { color: c.muted }),
         ] : (() => {
             const bx = band.x + (band.w - (k.I + k.G + leadW + 6 + restW)) / 2;
             return [
                 k.icon("shield", bx, bcy - k.I / 2),
-                k.text(bx + k.I + k.G, bcy + 6, PLUGIN.lead + ",", "name"),
+                k.text(bx + k.I + k.G, bcy + 6, PLUGIN.lead, "name"),
                 k.text(bx + k.I + k.G + leadW + 6, bcy + 6, PLUGIN.rest, "statement", { color: c.muted }),
             ];
         })()),
@@ -576,6 +596,8 @@ const render = () => ["light", "dark"].flatMap(theme => {
         [`wire-runtime-narrow${suffix}.svg`, runtime(theme, true)],
         [`wire-journey${suffix}.svg`, journey(theme, false)],
         [`wire-journey-narrow${suffix}.svg`, journey(theme, true)],
+        [`wire-evaluations${suffix}.svg`, evaluations(theme, false)],
+        [`wire-evaluations-narrow${suffix}.svg`, evaluations(theme, true)],
         [`wire-plugin${suffix}.svg`, plugin(theme, false)],
         [`wire-plugin-narrow${suffix}.svg`, plugin(theme, true)],
         [`wire-storage${suffix}.svg`, storage(theme, false)],

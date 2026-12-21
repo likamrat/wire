@@ -901,14 +901,14 @@ test("Reader call disclosure groups identity and result without a blank target r
     const call = page.locator('#requestContent [data-tool-call-id="clarity-call-0-0"]');
     const toggle = call.locator(".reader-call-toggle");
     await expect(toggle.locator(".reader-call-summary")).toContainText("Work IQ required sign-in at the time");
-    await expect(call.locator(".reader-call-secondary .card-identities")).toContainText("Target");
-    await expect(call.locator(".reader-call-secondary .card-identities")).toContainText("Mail");
+    await expect(toggle.locator(".reader-call-target")).toContainText("Target");
+    await expect(toggle.locator(".reader-call-target .service-cue")).toHaveText("Mail");
     await expect(call.locator(".reader-call-identity .reader-call-duration")).toContainText("Call duration:");
     await expect(toggle.locator("button,a,input")).toHaveCount(0);
     const geometry = await toggle.evaluate(toggle => {
         // In the calls table the outcome shares the tool's row; a narrow reader puts it directly under the tool.
         const identity = toggle.querySelector(".reader-tool-name").getBoundingClientRect();
-        const result = toggle.querySelector(".reader-call-summary .recorded-results").getBoundingClientRect();
+        const result = toggle.querySelector(".reader-call-summary .result-status").getBoundingClientRect();
         const sameRow = Math.abs((result.top + result.bottom) / 2 - (identity.top + identity.bottom) / 2) <= 12 && result.left >= identity.right;
         return { height: toggle.getBoundingClientRect().height, sameRow, gap: result.top - identity.bottom };
     });
@@ -978,7 +978,8 @@ test("service identity is stated once for an inherited target and keeps independ
         while (await closed.count()) await closed.first().click();
         const values = await activity.locator("[data-tool-call-id]").evaluateAll(nodes => nodes.map(node => ({
             id: node.dataset.toolCallId,
-            identity: node.querySelector(".reader-call-services")?.innerText.replace(/\s+/g, " ").trim() ?? "",
+            identity: node.querySelector(".reader-call-target,.reader-call-services")?.innerText.replace(/\s+/g, " ").trim() ?? "",
+            follows: node.querySelector(".reader-fetch-earlier")?.textContent,
             attribution: node.querySelector(".reader-attribution-context")?.innerText ?? null,
             returned: [...node.querySelectorAll(".api-result-entry")].map(entry => ({
                 id: entry.dataset.resultId,
@@ -1025,6 +1026,7 @@ test("service identity is stated once for an inherited target and keeps independ
         assert.equal(inherited.returned[0].attribution, "Call target; no separate path returned.");
         const returned = byId.get("service-returned");
         assert.match(returned.identity, /^Target\s*Mail$/);
+        assert.equal(returned.follows, "Call #1");
         assert.deepEqual(returned.returned.map(value => [value.label, value.service]),
             [["Result service", "Mail"], ["Result service", "Calendar"]]);
         assert.deepEqual(returned.returned.map(value => value.path),

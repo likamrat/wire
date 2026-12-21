@@ -54,7 +54,7 @@ Reports, Trends, Compare and Analyze Filters use the same Dates control.
 - Keep the presets visible when Custom dates expands.
 - Inside Analyze Filters, expand in place rather than opening another panel.
 - Reuse the same labeled fields and calendar when choosing dates for **Delete
-  collected activity** or **Missing calls and results**. Embed the editor in the
+  collected activity** or **Missing calls**. Embed the editor in the
   operation itself. Choosing dates doesn't preview, delete or reread anything.
 - Single-day recovery shows **Day** instead of a second, unused field.
 - Settings defaults choose a rolling duration; saved report dates describe a
@@ -158,7 +158,7 @@ from [`web/ux.mjs`](../web/ux.mjs). It shares the reader's problem edge,
 inset and body type. `tone` is an outcome role (`failure`, `returned`,
 `warning`, `unknown` or `neutral`), never a new color. The optional `action` is
 an ordinary WIRE button or link whose words say what it does, for example
-**Look for these 3 results again**. Status lines and disabled-control reasons
+**Check saved count**. Status lines and disabled-control reasons
 follow the same three questions in one or two sentences.
 
 An arrow, chevron or icon may only accompany words that say what activating it
@@ -659,7 +659,7 @@ WIRE path lettering in the self-contained `wire-lockup` SVGs.
 Regenerate current lockups and compact icons with
 `node scripts/build-brand-lockups.mjs`.
 
-The README, Architecture and plugin guide diagrams come from
+The README, Architecture, plugin and evaluation guide diagrams come from
 `scripts/build-doc-diagrams.mjs`. Edit the script, not the SVGs, and run it to
 regenerate them.
 

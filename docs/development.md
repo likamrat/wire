@@ -49,30 +49,46 @@ the host only prepares its files; it does not start WIRE or stop another owner.
 node .\scripts\windows-host\install.mjs --installation "C:\apps\wire" --data-dir "$env:LOCALAPPDATA\WorkIQEvidence\data" --port 4000
 ```
 
-The installer prints an absolute path to `WIRE.exe` under your local app data.
-Create a **Start WIRE** shortcut targeting that executable, and a **Stop WIRE**
-shortcut with the same quoted target followed by `stop`. For example, right-click
+If Windows can build and run `WIRE.exe`, the installer prints its absolute
+path under your local app data. Create a **Start WIRE** shortcut targeting
+that executable and a **Stop WIRE** shortcut with the same quoted target
+followed by `stop`. For example, right-click
 the desktop, choose **New > Shortcut**, and paste the quoted path (add ` stop`
 after it for Stop WIRE). Use the GUI executable
 itself, not `cmd`, PowerShell or `node.exe`, as the shortcut target.
 If replacing a running launcher, first use **its** normal clean-stop path;
 do not close a shared Windows Terminal or kill the writer. Double-click Start
-and open `http://127.0.0.1:4000/`. Stop waits for that host to confirm a clean
-close; use Start again to return to the same installation. Stop also stops a
-WIRE the Copilot plugin started hidden through Node.js. A refused start
-displays its reason in one plain line; after a failed running session, check
-`last-error.txt` beside the executable before restarting. `WIRE.exe start-quiet`
-and `WIRE.exe stop-quiet` work the same without any dialog, writing a refusal
-only to `last-error.txt`; the plugin uses them when `binding.json` has
-`"quietStart": true`.
+and open `http://127.0.0.1:4000/` if you used the default port. The
+**Open WIRE** shortcut that Copilot setup may add only opens the browser.
+
+**Stop WIRE** contacts only its own Windows host. It can stop a copy that
+Copilot started through Node.js on that host. If the updated launcher
+refuses to start, Copilot can try the original launcher only if it finds
+one unambiguous match for the same installation, data folder and port.
+Once WIRE verifies that the original executable is running the app, it
+redirects matching **Stop WIRE** shortcuts to it. **Start WIRE** stays
+with the updated launcher. The next time that launcher starts WIRE
+successfully through Copilot, **Stop WIRE** follows it again.
+
+WIRE doesn't recreate missing shortcuts. If it can't verify that **Stop
+WIRE** reaches the running copy after fallback, the Copilot panel that
+opened that copy shows a warning above WIRE. The shortcut may still point
+to an inactive copy. Neither the message "WIRE isn't running." nor a zero exit
+code from `stop-quiet` proves the active copy stopped. Don't replace or
+remove files until you can confirm that copy closed cleanly.
+
+If the launcher refuses to start, it displays the reason. After a failed
+session, check `last-error.txt` beside the executable before restarting.
+`WIRE.exe start-quiet` and `WIRE.exe stop-quiet` show no dialog. They write
+errors to `last-error.txt`.
 
 If app control, such as AppLocker, App Control for Business (formerly Windows
 Defender Application Control) or Smart App Control, won't build or run
 `WIRE.exe`, the installer says what Windows blocked and prints the host's
 `binding.json` path instead. There is then no executable for shortcuts: open
-WIRE from the WIRE panel in the Copilot app, which starts it hidden through
-Node.js and works the same. A development host needs `WIRE.exe`, so its
-installer stops instead.
+the WIRE panel in the Copilot app to start WIRE in the background through
+Node.js. Without a runnable `WIRE.exe`, the Stop command above isn't
+available. A development host needs `WIRE.exe`, so its installer stops instead.
 
 `--git` accepts an absolute `git.exe` if the intended Git is not first on PATH.
 Use `--start-installed` **only** for an existing installation already qualified
@@ -109,8 +125,97 @@ launcher's environment. Use `npm start -- --development-main --port PORT`
 for enrollment and ordinary starts, or `npm start -- --start-main FULL_COMMIT
 --port PORT` for the selection. Keep the same account, store and address.
 Neither interface converts an existing release journal or upgrades its
-launcher. In particular, installing a new shortcut does not add this action
-to a v0.1.8 launcher or authorize moving an existing release store.
+launcher. Installing a shortcut doesn't add `--start-main` to a launcher
+that lacks it or authorize moving an existing release store.
+
+#### Test a build on an existing Windows installation
+
+Use this only when you intend to run a reviewed test build on the **same
+data folder and port** as your installed WIRE. For an isolated test, use
+[a separate checkout](#run-a-feature-checkout-beside-main). Changing the
+[Copilot plugin channel](#open-wire-in-the-github-copilot-app) alone doesn't
+switch the running WIRE.
+
+**Identify the two commits.** The tip of `plugin-test-vX.Y.Z` is the test
+stamp. It sets `X.Y.Z-test.N` (with `N` starting at 1) in `plugin/plugin.json` and
+`.github/plugin/marketplace.json` and points `source.ref` at that branch.
+Nothing else changes in the stamp. Pass its full lowercase commit ID to
+`--test-commit`. WIRE runs the stamp's single parent, which must build on
+both the active version and official `main` without changing the store,
+launcher or adapter protocols. Keep the stamp out of `main`.
+
+1. Start from a clean, standalone official `main` installation with an
+   active managed release and no unfinished update. Choose a target `X.Y.Z`
+   newer than that release. Both **Start WIRE** and **Stop WIRE** must be
+   readable and point to this installation, data folder and port.
+2. Finish open work. Use that installation's **Stop WIRE** and confirm a
+   clean close. The port must be free and both the main and Microsoft
+   session data folders must be free of writer and recovery locks. If WIRE
+   can't confirm shutdown, stop here. Don't remove locks.
+3. From the **reviewed test source**, run the Windows installer with native
+   Node.js and Git for Windows. Its launcher must match the selected parent.
+   Replace the placeholders with the original absolute paths, explicit port
+   number and reviewed test identifiers. Keep `--copilot` for a host set
+   up by Copilot and `--git "<absolute path to git.exe>"` if you specified
+   it before. Don't use `--development-main` or `--port auto`.
+
+   ```powershell
+   node .\scripts\windows-host\install.mjs `
+     --installation "<original main folder>" --data-dir "<original data folder>" `
+     --port "<port>" --start-installed `
+     --test-version "X.Y.Z-test.N" --test-commit "<full stamp commit ID>"
+   ```
+
+   Setup stops before switching if it can't check both shortcuts or Windows
+   can't build and run `WIRE.exe`. It doesn't create missing shortcuts.
+
+   **If the installer was interrupted and you can't tell whether it switched
+   builds**, keep all WIRE hosts stopped. Don't repeat the installation.
+   Run the same reviewed installer with the exact arguments from step 3,
+   adding `--recover-test`.
+
+   Recovery checks the recorded selection and verifies the launcher files
+   against their saved checksum. It finishes registering only the selected
+   launcher, or prints its path if registration already finished. It doesn't
+   fetch or build anything, switch versions or change saved activity.
+
+   Continue to step 4 only when recovery confirms the `WIRE.exe` path. If
+   setup stopped before WIRE recorded the selection, the arguments don't
+   match or WIRE can't verify the registration, stop and inspect the reported
+   problem. Don't edit the journal or start an older launcher.
+4. Keep the printed `WIRE.exe` path. Start that executable without arguments,
+   or open the matching updated Copilot panel. Old launchers refuse to start
+   the test build. Wait for WIRE to be ready, then check that both shortcuts
+   were verified for **this start**:
+
+   ```powershell
+   (Start-Process -FilePath '<printed WIRE.exe path>' -ArgumentList 'verify-shortcuts' -Wait -PassThru).ExitCode
+   ```
+
+   | Exit code | What to do |
+   | --- | --- |
+   | `0` | Both shortcuts were verified for the running host. Setup is complete. |
+   | `1` | WIRE isn't ready, has stopped or couldn't verify the shortcuts. Check which host is running and its status. Leave setup incomplete until you can verify it. |
+   | `2` | **Start WIRE** is missing. |
+   | `3` | **Stop WIRE** is missing. |
+   | `4` | Both shortcuts are missing. |
+
+   If either shortcut is missing, stop setup and have it restored. Don't
+   repeat the installation. A printed path, a response on the port or a successful Stop command
+   alone doesn't verify setup. A Node.js fallback can't verify executable
+   shortcuts. If you need to stop the test build directly, run the printed
+   `WIRE.exe` with `stop` and confirm that copy closed cleanly.
+
+**Try another build.** After a verified clean stop, repeat the procedure
+with a higher `N` for the same `X.Y.Z` and the new stamp's ID. The new
+parent must descend from the previous unstamped build and official `main`.
+You don't need to switch to a release in between.
+
+**Return to a release.** In **Settings > General**, choose **Check for
+updates**, then **Update and restart** when offered. The official Latest
+release must be compatible, descend from the unstamped build and be
+`X.Y.Z` or higher. If you also changed the plugin channel, run
+`node scripts/install-plugin.mjs` separately to return to the released plugin.
 
 ### Updating WIRE
 
@@ -391,9 +496,9 @@ handoff leaves the old build running, and the message names the work that was
 still running. Each tab keeps its own unsaved edits across the restart; see
 [updates and open views](runtime-access.md).
 
-The installed version's updater runs the next update. An installation still
-on v0.2.3 or earlier uses that version's view checks once more when it updates
-to this one.
+The installed updater controls the transition. If it checks open views
+before restarting, those checks still apply during the update, even when
+the target version doesn't require them.
 
 On managed startup, serving a page is not permission to write a new report
 or publish new evidence. Before those writes the child checks its own launcher.
@@ -666,7 +771,7 @@ Step 6. Start WIRE so it keeps running after this chat ends.
     If none does, show the last 30 lines of LOG and try once more in detached mode. If that fails too, stop.
 - Windows: from INSTALL run
   node scripts\windows-host\install.mjs --installation "INSTALL" --data-dir "DATA" --port PORT
-  - Its last line is the path to WIRE.exe. Start that WIRE.exe with no arguments.
+  - If the last line is the path to WIRE.exe, start that WIRE.exe with no arguments.
   - If the last line ends in binding.json instead, Windows blocked WIRE.exe. Then start
     node scripts\launch.mjs --port PORT as a detached process with WORKIQ_EVIDENCE_DATA_DIR=DATA.
 - Check http://127.0.0.1:PORT/health every 5 seconds for up to 3 minutes.
@@ -697,7 +802,9 @@ Step 9. Final report.
   3. On macOS, Linux and WSL: the WIRE panel can't start a WIRE installed this way. Start WIRE with the Step 6 command before opening the canvas.
   4. How to start WIRE again after a restart (the exact Step 6 command, with DATA filled in), and how to stop it.
      macOS, Linux and WSL: lsof -ti tcp:PORT gives the process ID; kill <that ID> stops WIRE cleanly.
-     Windows: run the same WIRE.exe followed by stop.
+     Windows: if Step 6 started WIRE.exe, run that same executable followed by stop.
+     If Step 6 started scripts\launch.mjs directly, report that this installation has no
+     WIRE.exe Stop command. Don't remove files without confirming a clean shutdown.
   5. Anything that didn't work on this computer.
 ```
 
@@ -895,7 +1002,11 @@ separate approval and a fresh verification.
   interaction itself. WIRE
   also reports which page is open and its cards (those in view, and the page's
   first cards for a page opened above them), so `wire_current_view` can resolve "this" or
-  "what I'm looking at", and which cards are hidden (as opaque references). The
+  "what I'm looking at", and which cards are hidden (as opaque references). Each
+  chat's latest report, with when that page and card first showed, is also kept
+  as `current-view\<session ID>.json` in the plugin's data folder
+  (`wire-current-view.mjs`), so a card can be confirmed open in a chat before
+  anything is asked there. Receipts of chats unreported for a week are removed. The
   plugin keeps the latest hidden list in its data folder for every conversation;
   its tools never list, read or quote a hidden interaction. While any card is
   hidden, every count they return covers visible activity only, with the same
@@ -905,14 +1016,17 @@ separate approval and a fresh verification.
   Each result also names the one chart the answer must draw (`chart`), chosen
   from the result's shape in `wire-guidance.mjs`, and trend buckets carry their
   own labels with partial weeks marked.
-  Prompt text and Search excerpts have tools that ask for permission. The only
-  change the agent can make in WIRE is to a named report draft
-  (`wire_edit_report_draft`, also permission-gated). Preparing and saving stay in
-  WIRE's Reports page. Outside WIRE, `wire_save_eval_cases` writes suggested eval
-  cases to a Markdown file in `Documents\WIRE eval cases`, only after the user
-  agrees.
+  Copilot's tool permissions apply to full prompts, Search excerpts, changes
+  to named report drafts (`wire_edit_report_draft`) and file writes. Only the
+  user can save a report in WIRE. Outside WIRE, `wire_save_eval_cases` writes
+  Markdown in `Documents\WIRE eval cases` and `wire_save_findings_deck` writes
+  HTML in `Documents\WIRE decks`. Both also check the user's
+  [request to save](copilot-plugin.md#what-it-asks-first).
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
-  for the rules every answer follows.
+  for the rules every answer follows. The few it shares with a chat answering with
+  WIRE's tools without it live once in the `answer-rules` reference
+  (`skills/wire-visualize/references/answer-rules.md`). The agent points to that
+  page, and the extension's answer guidance carries it to both.
 - One skill per area under `skills/`, each with its own `references/`. A new skill
   needs a line in `scripts/build-plugin-skills-table.mjs`; run that script to
   update the [plugin guide's skills table](copilot-plugin.md#skills). Keep each
@@ -928,20 +1042,38 @@ separate approval and a fresh verification.
 
 To try the checkout's plugin, load it for one CLI run without installing it:
 `$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
+
+To check whether a WIRE answer reached a chat as one ordinary reply, run
+`node scripts/check-reply-display.mjs <events.jsonl>` on a saved chat record
+(add `--json` for every field). The reply is the chat's own assistant message
+with text. The WIRE agent's answer inside its task call, the completion note and
+a message sent to another session aren't. Each question is reported as shown
+once, shown without a WIRE result's ready text (such as the prompts to try),
+shown more than once, sent only to another session, only inside the task result,
+only in the completion note, or no reply. It also says who answered: the WIRE
+agent handed the question (`handoff`), the WIRE agent picked for the chat
+(`selected`), or the chat's own model with WIRE's tools (`direct`, with whether
+WIRE's answer rules reached it before the reply). The script exits 1 when a question in a
+chat WIRE took part in isn't shown once. In the Copilot app, the plugin's stop
+hook (`com.github.copilot/hooks/post-answer.*`) continues a turn with no reply
+once, so the answer gets posted.
 Never install the plugin from a folder (this checkout's `plugin` folder or a
 test build): that local copy has no marketplace, so the Copilot app's
 **Update** can't replace it and the user stays on its version. If one was
 installed, `node scripts/install-plugin.mjs` backs it up, removes it and
 installs `wire@wire` from the marketplace; `--check` only reports.
 
-To test a plugin candidate in the Copilot app, push a branch (never `main`)
-whose `plugin/plugin.json` and `.github/plugin/marketplace.json` give a test
-version such as `0.2.16-test.1` and pin `source.ref` to that branch, then run
-`node scripts/install-plugin.mjs --channel <branch>`. The plugin stays
-`wire@wire` with its data; after each push, run the same command again.
-Never merge that commit (the release-pin test fails on it). Run
-`node scripts/install-plugin.mjs` afterwards: until then, **Update** installs
-the branch instead of the release.
+To test the plugin in the Copilot app, use a marketplace branch, never
+`main`. Set the same `X.Y.Z-test.N` version in `plugin/plugin.json` and
+`.github/plugin/marketplace.json` and pin `source.ref` to the branch.
+For a matching Windows host, follow the
+[test build procedure](#test-a-build-on-an-existing-windows-installation)
+for the branch name, stamp and host selection. Keep the stamp out of `main`.
+
+Run `node scripts/install-plugin.mjs --channel <branch>` after each push.
+The plugin stays `wire@wire` with its data. Until you run
+`node scripts/install-plugin.mjs` without `--channel`, Copilot's **Update**
+installs the branch instead of the release.
 
 In the CLI, use
 `copilot --agent wire:wire`. With Copilot CLI 1.0.124, the plugin's tools load
@@ -1035,9 +1167,6 @@ npm run test:files -- tests/search/search-text.test.mjs
   and copies of 24 consecutive words across files, even after rewrapping.
   It counts whitespace-separated words including frontmatter, with separate
   limits for each entry and each skill's references. Assets don't count.
-  An inherited overage is allowed only while the files in that scope are
-  unchanged. Editing them requires meeting the limit. Wording and copy
-  exceptions apply only to the listed lines or passages in their original files.
 - `test:files` runs only the test files you name, from the repository root.
   It refuses an empty list, a glob, a directory, a missing path or a path
   outside the repository, so a focused run can't discover other tests. Pass
@@ -1147,14 +1276,15 @@ signed in, and stops after any deletion or in another store.
 - Resolve it only in the currently admitted snapshot, with no lookup API,
   separate registry or write.
 - A missing or ambiguous match is unavailable.
-- Before v0.2.15 the locator also named the WIRE sign-in it was made under (the
-  last completed sign-in's operation ID) and the source binding. Each snapshot
-  record lists those earlier forms, one per sign-in the store has completed, in
-  `earlierBookmarks`; the page and plugin open them as the same card and
-  continue with the current link. They still stop after a deletion.
-- An `interaction-bookmark-v1-…` link came from WIRE before v0.2.13 and was bound
-  to the access generation, which every start advanced. It never resolves; the
-  page says it was made before an update and to open the card from Analyze.
+- Earlier `interaction-bookmark-v2-…` links also depended on the source
+  binding and the local WIRE sign-in state. Each record's `earlierBookmarks`
+  lists one link for `initial` (before the first sign-in) and one for each
+  completed sign-in's operation ID. While the collection settings match,
+  the page and plugin open the same card and continue with the current link.
+  Deletion invalidates these links too.
+- An `interaction-bookmark-v1-…` link was bound to the access generation,
+  which changed at every start. It never resolves. The page directs you
+  to open the card from Analyze.
 - Search-owned reads, exact calls and other private scopes don't become ordinary
   bookmarks.
 

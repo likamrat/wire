@@ -132,6 +132,9 @@ workspace width, never sideways.
   denominator of every share in the figure. A row's disclosure opens a quick
   view in place (a short ease-out, instant with reduced motion) and nothing else
   shows until then.
+  - Tools the same calls used without a failure follow the failed tools as
+    empty rows (**0% (0)**, no bar paint, nothing to open), most used first, so
+    a tool that never failed stays visible instead of disappearing.
   - The quick view lists the tool's reasons, the card's own failure kinds
     (**Throttled**, **Access refused**, **Service error**), each on its own line
     with every code or status its calls recorded beneath it in secondary text
@@ -788,7 +791,9 @@ without claiming the answer was correct or the overall task succeeded.
 When Copilot sent a call's full result to a file, **Returned text** and the
 token timeline keep two sizes apart: the text the call put in the chat (or
 "Not measured in the chat") and Copilot's recorded original size of the file's
-result, matching the call's **Large** line. The file's size never takes the
+result. The call's **Result** line says **Large** only when the recorded size
+exceeds the recorded limit. Otherwise it says **Saved to a file** with the
+size if known, including zero. The file's size never takes the
 chat text's place or its token estimate, and the row never reads "Size
 unavailable" for such a call.
 
@@ -797,15 +802,10 @@ report picker card's Problem block) say what happened, why as far as the evidenc
 what the person can do, using Copilot's recorded stop or the chat's read
 counters from the last collection. When Copilot recorded that the request was
 stopped before the tool finished, the message says so, with the recorded reason
-and time. When the chat has history entries over 1 MiB, **Look for this
-result again** opens **Check chats for missing calls** for that chat and day,
-with saved-call results selected; Preview lists the results WIRE can restore
-before anything changes. It reads with Analyze's **Look for these N results
-again**. When WIRE read the whole chat and Copilot recorded nothing, the
-message says there's nothing more to recover. The counters don't identify which
-entry held the result. After a confirmed check that couldn't fill the call, the
-message says what that check found and on which day, and offers no button; a
-WIRE that can read more offers it again. Preview alone never changes the reader.
+and time. The chat's read counters don't identify which entry held a result.
+Don't offer **Check chats for missing calls** as a way to fill in a result.
+It can add a missing call, not change one already listed. If a new completion
+arrives for an open call, collection can still record it.
 
 #### WIRE interpretation
 
@@ -1594,7 +1594,7 @@ The expanded desktop rail resizes from its right edge.
 | Changed source paths | Approve and switch source |
 | Token records, same paths | Approve token records (on) or Stop reading token records (off) |
 | Token records with no saved choice | Approve token records or Keep off, below the named file; no switch and no What changes step |
-| Count tokens in chats already read | Check chats, then a separate Count confirmation |
+| Unconfirmed token save in Sources | Check result reads the original outcome without counting again |
 | Cancel in Sources | Discard the draft |
 | Display preference | Apply immediately, separately from permission |
 | Recorded replies | Its own draft and confirmation |
@@ -1607,7 +1607,7 @@ Sources keeps paths, token records and the schedule in one draft.
 - A change that lets WIRE read more uses `--disclosure-risk` ink, a shield icon
   and the words **Reads more** on the panel, item and button. Reading less or
   changing the schedule stays neutral.
-- Pause, Refresh and Count wait until the draft is saved or cancelled. Cancel
+- Pause and Refresh wait until the draft is saved or cancelled. Cancel
   returns focus to the first changed control.
 
 ### Refresh and consequential actions
@@ -1622,8 +1622,8 @@ and its real pending state.
   one-line result centres on it, and a longer one starts there and grows down.
 - Don't promise that retry recreates a missing file or removes a read limit.
 
-Deletion, recollection and token-count dialogs keep the question, a body-only
-scroller and fixed actions.
+In dialogs for deletion, missing calls and earlier token saves, keep the
+question and actions visible. Only the body scrolls.
 
 - Preview and actual confirmation are different stages. Cancel receives safe
   initial focus.

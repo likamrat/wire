@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setupScreen } from "./wire-setup-screen.mjs";
+import { STOP_WARNING } from "./wire-launcher.mjs";
 import { WHERE } from "./wire-where.mjs";
 
 const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
@@ -142,8 +143,8 @@ function noticeBar(notice) {
 
 // Frames WIRE and relays its Copilot-only requests. Only messages from the framed WIRE are accepted,
 // and only this page can reach the relay endpoints (a per-server token in the page, same origin).
-function framePage(wireUrl, token, nonce, notice = null) {
-    const config = JSON.stringify({ wireUrl, token }).replaceAll("<", "\\u003c");
+function framePage(wireUrl, token, nonce, notice = null, stopRuntime = null) {
+    const config = JSON.stringify({ wireUrl, token, stopRuntime }).replaceAll("<", "\\u003c");
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -153,18 +154,31 @@ function framePage(wireUrl, token, nonce, notice = null) {
 iframe { display:block; width:100%; flex:1; min-height:0; border:0; }
 .notice { padding:10px 16px; background:#fcfefd; color:#202d32; border-bottom:1px solid #596f73; font:14px/1.5 var(--font-sans, "Segoe UI", system-ui, sans-serif); }
 .notice p { margin:0 0 6px; } .notice code { display:block; user-select:all; overflow-wrap:anywhere; font:13px/1.5 ui-monospace, Consolas, monospace; }
+#stopNotice { max-height:25vh; overflow:auto; }
 @media (prefers-color-scheme: dark) { html, body { background:#111e20; } .notice { background:#213537; color:#edf4f4; border-color:#a5bbbc; } }</style>
 </head>
 <body>
+${stopRuntime ? '<div id="stopNotice" class="notice" role="status" hidden></div>' : ""}
 ${noticeBar(notice)}<iframe id="wire" title="WIRE"></iframe>
 <script nonce="${nonce}">
-const { wireUrl, token } = ${config};
+const { wireUrl, token, stopRuntime } = ${config};
 const frame = document.getElementById("wire");
 const wireOrigin = new URL(wireUrl).origin;
 const hello = { type: "wire-copilot-host", version: 1, features: ["ask-agent", "current-view"] };
 const relay = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Wire-Panel": token },
   body: JSON.stringify(body) }).then(response => response.json()).catch(() => ({ ok: false, message: "Copilot didn't respond." }));
-frame.addEventListener("load", () => frame.contentWindow.postMessage(hello, wireOrigin));
+let load = 0;
+frame.addEventListener("load", async () => {
+  frame.contentWindow.postMessage(hello, wireOrigin);
+  if (!stopRuntime) return;
+  const generation = ++load;
+  const bar = document.getElementById("stopNotice");
+  bar.hidden = true;
+  const result = await relay("/stop-notice", { runtimeId: stopRuntime });
+  if (generation !== load) return;
+  bar.textContent = result.ok ? result.message || "" : ${JSON.stringify(STOP_WARNING)};
+  bar.hidden = !bar.textContent;
+});
 addEventListener("message", async event => {
   if (event.source !== frame.contentWindow || event.origin !== wireOrigin || event.data?.version !== 1) return;
   const data = event.data;
@@ -195,11 +209,12 @@ async function readJson(req, limit = 65536) {
 /**
  * One loopback server for every WIRE panel in this session.
  * - status(view): { stage, url?, message? } while WIRE starts; install(target) begins a user-approved setup.
- * - wireUrl(view): the WIRE address for a panel, or null while WIRE isn't answering.
+ * - wireUrl(view): the WIRE address or { url, stopRuntime } for a fallback, or null while WIRE isn't answering.
+ * - stopNotice(runtimeId): an unverified Stop warning for that runtime, without delaying the frame.
  * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, listed, focused }): the page WIRE shows now.
  * - notice: { notice, fix } shown above WIRE, or null.
  */
-export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, retry = null, cancel = null, notice = null, readDeck = null }) {
+export function createPanelServer({ status, wireUrl, stopNotice = null, ask = null, onView = () => {}, install = null, retry = null, cancel = null, notice = null, readDeck = null }) {
     let started;
     const token = randomBytes(24).toString("hex");
     function start() {
@@ -215,17 +230,22 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                         return json(200, { ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install), canRetry: Boolean(retry), canCancel: Boolean(cancel) });
                     }
                     if (req.method === "GET" && url.pathname === "/panel") {
-                        const target = await wireUrl(url.searchParams.get("view"));
+                        const wire = await wireUrl(url.searchParams.get("view"));
+                        const target = typeof wire === "string" ? wire : wire?.url;
                         if (!target) { res.statusCode = 303; res.setHeader("Location", `/${url.search}`); return res.end(); }
                         const nonce = randomBytes(16).toString("base64");
                         res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src ${new URL(target).origin}; connect-src 'self'; base-uri 'none'; form-action 'none'`);
                         res.setHeader("Content-Type", "text/html; charset=utf-8");
-                        return res.end(framePage(target, token, nonce, notice));
+                        return res.end(framePage(target, token, nonce, notice, wire.stopRuntime));
                     }
-                    if (req.method === "POST" && ["/ask", "/view"].includes(url.pathname)) {
+                    if (req.method === "POST" && ["/ask", "/view", "/stop-notice"].includes(url.pathname)) {
                         if (req.headers["x-wire-panel"] !== token || req.headers.origin !== self) return json(403, { ok: false });
                         // A view report can list up to 2,000 hidden-card references.
                         const body = await readJson(req, url.pathname === "/view" ? 262144 : 65536);
+                        if (url.pathname === "/stop-notice") {
+                            if (!stopNotice || typeof body.runtimeId !== "string") return json(400, { ok: false });
+                            return json(200, { ok: true, message: await stopNotice(body.runtimeId) });
+                        }
                         if (url.pathname === "/view") {
                             onView(body.path, body.record, { cards: body.cards, listed: body.listed, focused: body.focused,
                                 ...(Array.isArray(body.hidden) && { hidden: body.hidden, hiddenUnknown: body.hiddenUnknown === true }) });

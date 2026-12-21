@@ -16,6 +16,7 @@ Start with [installation](../README.md), then choose the task you need.
 | Find out why a call failed or has no result | [Failed calls](user-guide.md#failed-calls-and-returned-entries) and [calls without a result](user-guide.md#calls-without-a-result) |
 | Show or hide chats archived or deleted in Copilot | [Archived and deleted chats](user-guide.md#archived-and-deleted-chats) |
 | Install the WIRE plugin and ask the WIRE agent in GitHub Copilot | [WIRE in GitHub Copilot](copilot-plugin.md) |
+| See how we check an answer against the recorded calls and retest a fix | [How we evaluate the WIRE agent](evaluations.md) |
 | Turn recurring failures into suggested Work IQ eval cases | [Suggest eval cases](user-guide.md#suggest-work-iq-eval-cases) |
 | Follow daily tool use, services, errors or timing back to recorded calls | [Trends](user-guide.md#trends) |
 | Save a chart as an image for a slide or message | [Download a chart](user-guide.md#download-a-chart) |
@@ -25,7 +26,7 @@ Start with [installation](../README.md), then choose the task you need.
 | Prepare a report, check what it discloses, save or reopen it | [Create and read reports](reporting.md) |
 | Compare two periods and inspect the calls behind a change | [Compare](reporting.md#compare) |
 | Understand how recorded Work IQ activity reaches WIRE, where it lives and what Refresh reads | [Architecture](architecture.md) |
-| See how the plugin reaches your WIRE instance and what it asks first | [Plugin architecture](copilot-plugin.md#architecture) |
+| See how the plugin reads your activity and when it needs permission | [Plugin architecture](copilot-plugin.md#architecture) |
 | Work on the source or troubleshoot a local installation | [Development](development.md) |
 | Understand source approval, retention, deletion or recovery | [Collection and private data](collection.md) |
 | See what WIRE saves, where its data folder is and what it never copies | [What WIRE saves and where](collection.md#what-wire-saves-and-where) |

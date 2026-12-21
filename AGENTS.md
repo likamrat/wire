@@ -7,5 +7,5 @@
 - [Find the owning code](docs/development.md#find-the-owning-code) and read its [contract](docs/README.md#contributor-references) before changing behavior.
 - [Keep examples safe](CONTRIBUTING.md#keep-examples-safe) with [isolated stores and invented fixtures](docs/development.md#disposable-fixtures-and-tests). Leave personal history and local configuration out of examples.
 - [Check a screen change](docs/design.md#check-a-screen-change) in both themes. Reuse [design tokens](docs/design.md#palettes-and-tokens) and keep screen styles separate from report styles.
-- [Check the change](docs/development.md#check-a-change) with `npm run test:files -- <file>` for focused coverage. `npm run check` covers syntax, install sources and instructions, not behavior.
+- [Check the change](docs/development.md#check-a-change) with `npm run test:files -- <file>` for focused coverage. `npm run check` covers syntax and install sources, not behavior.
 - [Prepare for review](CONTRIBUTING.md#make-a-change) with regression coverage, affected instructions and screenshots, and any failed or skipped checks.

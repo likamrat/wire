@@ -3,7 +3,9 @@ import { chromium, expect } from "@playwright/test";
 import { extractScenarios } from "../../lib/history.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { fixture, privateFixture } from "../support/helpers.mjs";
+import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { chooseTheme, fixture, privateFixture } from "../support/helpers.mjs";
 
 const timeout = { code: "failure", message: "MCP server 'workiq': McpError: MCP error 1004: Work IQ took too long to respond" };
 function chat(id, day, calls) {
@@ -71,7 +73,7 @@ test("a failure group's counted facts appear once in the reader, on its first ca
         + "Of the workiq-ask calls WIRE kept since Nov 9, 75% (3 of 4) timed out, in 2 requests from Nov 9 to Nov 20.");
     // Further counted facts follow, each under its own lead, only where WIRE has them: no operation, so no Arguments line.
     await expect(page.locator('[data-tool-call-id="pair-call-0"] .reader-failure-insight')).toHaveText([
-        "Later in this chat: Called again once after the first of these, failing the same way; a workiq-ask call completed 20 seconds after the first of these.",
+        "Later in this chat: Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 20 seconds after the first failed call in this group started.",
         "Timing: None of the 2 other workiq-ask calls WIRE kept since Nov 9 ran longer than these and completed."]);
 });
 
@@ -102,6 +104,55 @@ test("a failure its returned entries explain keeps WIRE's counted facts in the r
     await expect(call.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText(/^The other workiq-fetch call in this request completed\. Of the workiq-fetch calls WIRE kept since Nov 9, .+ \(2 of 3\) .+, in 2 requests from Nov 9 to Nov 20\.$/);
     // The further counted lines follow the same facts when returned entries explain the failure.
     await expect(call.locator(".reader-failure-insight")).toHaveText([
-        "Later in this chat: A workiq-fetch call to /me/calendarView completed 10 seconds after this one, on the same path.",
+        "Later in this chat: A later workiq-fetch call to /me/calendarView completed. It started 10 seconds after the failed call started, on the same path.",
         "Arguments: The one completed workiq-fetch call to /me/calendarView WIRE kept since Nov 9 asked for the same fields and arguments as this one, with its own values."]);
+});
+
+test("the failure list and card reader use the same start-to-start gap and withhold unsupported times", async t => {
+    const [mixed] = chat("mixed", 20, [["workiq-ask", timeout], ["workiq-ask", { code: "failure", message: "Service unavailable" }],
+        ["workiq-ask"], ["workiq-ask"]]);
+    // The call starting at :21 finishes at :46, after the :31 call finishes at :39.
+    Object.assign(mixed.toolCalls[2], { completedAt: "2026-11-20T17:00:46.000Z", durationMs: 25000 });
+    const cases = [
+        [mixed, "66.7% (2 of 3) of the later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the failed call started."],
+        [chat("pair", 21, [["workiq-ask", timeout], ["workiq-ask", timeout], ["workiq-ask"]])[0],
+            "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 20 seconds after the first failed call in this group started."],
+        [chat("single", 22, [["workiq-ask", timeout], ["workiq-ask"]])[0],
+            "A later workiq-ask call completed. It started 10 seconds after the failed call started."],
+        [chat("empty", 23, [["workiq-ask", timeout]])[0], "WIRE kept no later workiq-ask call."],
+        [chat("unknown", 24, [["workiq-fetch", timeout], ["workiq-fetch"]])[0],
+            "A missing path prevents WIRE from checking every later call to the same tool against this operation."],
+    ];
+    const { context } = await privateFixture(t, cases.map(([record]) => record));
+    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    t.after(() => runtime.close());
+    const origin = new URL(runtime.url).origin;
+    const evidence = createWireEvidence({ findWire: async () => ({ origin }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    for (const [record, expected] of cases) {
+        const day = record.toolCalls[0].startedAt.slice(0, 10);
+        const input = { from: day, to: day, failureScope: "period" };
+        const list = await toolResult("wire_find_failures", input, () => evidence.findFailures(input));
+        expect(list.resultType).toBe("success");
+        const lines = resultData(list.textResultForLlm).parts.map(part => part.line);
+        expect(lines.join("\n")).toContain(`Later in this chat (same tool and operation): ${expected}`);
+    }
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        for (const [record, expected] of cases) {
+            const card = page.locator("#activityList article", { hasText: record.userPrompt.text });
+            await card.getByRole("link", { name: /Opens on its failed calls?$/ }).click();
+            const call = page.locator(`[data-tool-call-id="${record.toolCalls[0].toolCallId}"]`);
+            const insight = call.locator('[data-insight="later"], .reader-failure-comparison dd').filter({ hasText: expected });
+            await expect(insight).toHaveText(new RegExp(`^(Later in this chat: )?${RegExp.escape(expected)}$`));
+            await expect(insight).toBeVisible();
+            expect(await insight.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+            await page.goBack();
+            await expect(card).toBeVisible();
+        }
+    }
 });

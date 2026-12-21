@@ -23,7 +23,7 @@ export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
 // Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
-export const DECK_LAYOUT = 9;
+export const DECK_LAYOUT = 10;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -141,8 +141,11 @@ const patternError = (f, item) => {
     const matches = f.failureGroups.filter(g => g.tool === item.tool && (g.operation ?? null) === (item.operation ?? null) && g.kind === item.kind && g.when === item.when && g.count === item.calls);
     const group = matches.length === 1 ? matches[0] : null;
     const reason = reasonOf(item) ?? (group ? reasonOf(group) : null);
-    if (reason?.endsWith("(in full on The bad)") && !matches.some(g => messageOf(g) === messageOf(item)))
-        return { reason: reason.replace(" (in full on The bad)", " (excerpt)") };
+    if (reason?.endsWith("(in full on The bad)")) {
+        const exact = matches.find(g => messageOf(g) === messageOf(item));
+        if (!exact) return { reason: reason.replace(" (in full on The bad)", " (excerpt)") };
+        if (exact.errorRef) return { reason: reasonOf(exact) };
+    }
     return { reason, note: noteOf(item), aside: reason ? missingOf(item) ?? (group ? missingOf(group) : null) : null };
 };
 // Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it, and how
@@ -293,9 +296,9 @@ function cover(f, k) {
 function glance(f, k) {
     const b = [k.header("At a glance")];
     const change = f.change;
+    const frequency = change <= -1 ? "less often than" : change >= 1 ? "more often than" : "about as often as";
     const hero = change == null ? `${f.totals.successPercent}% (${f.totals.succeeded} of ${f.totals.calls}) of Work IQ calls succeeded`
-        : change <= -1 ? "Work IQ calls succeeded less often than before"
-        : change >= 1 ? "Work IQ calls succeeded more often than before" : "Work IQ calls succeeded about as often as before";
+        : `Work IQ calls succeeded ${frequency} before (${f.totals.successPercent}% vs ${f.baseline.successPercent}%)`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.${f.totals.failed ? "" : " None failed."}${f.baselineEmpty ? " No recorded calls in the preceding period to compare with." : ""}`), "lede", { color: c.muted, max: R }));
     const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
@@ -317,6 +320,12 @@ function glance(f, k) {
         for (const text of card.lines) for (const part of wrap(text, w - 2 * p, 22)) { b.push(k.t(x + p, line, esc(part), "name", { max: x + w - 20 })); line += 30; }
         if (card.note) { line += 14; for (const part of wrap(card.note, w - 2 * p, 18)) { b.push(k.t(x + p, line, esc(part), "small", { color: c.muted, max: x + w - 20 })); line += 26; } }
     });
+    if (f.unreadChats) {
+        // The collection link belongs to this computer, not to the portable deck.
+        const note = f.unreadChats.replace(/; \[Collection status\]\(.*$/, ".").replace(/ \[[^\]]+\]\(.*$/, "");
+        const lines = note.split(/(?<=\.)\s+/).flatMap(sentence => wrap(sentence, R - L, 22));
+        lines.forEach((line, i) => b.push(k.t(L, y + h + 52 + i * 32, esc(line), "name", { max: R })));
+    }
     return k.svg(`At a glance: ${hero}`, b);
 }
 

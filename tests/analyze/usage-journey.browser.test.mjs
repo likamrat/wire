@@ -24,16 +24,15 @@ async function readerTokens(page, card) {
 }
 async function expectTokenReading(usage, input, output) {
     const lead=usage.locator(".usage-explained");
-    await expect(lead.locator(".usage-lead")).toContainText(`Input: ${input} tokens this prompt brought into the conversation`);
-    await expect(lead).toContainText(`Output: ${output} tokens.`);
+    await expect(lead.locator(".usage-lead")).toHaveText(`Input added ${input}`);
+    await expect(lead.locator(".usage-output")).toHaveText(`Output ${output}`);
     await expect(usage.locator(".problem-message[data-usage-gap]")).toHaveCount(0);
 }
-// The card's "No verified token count… See why" (no check offered) reads as the reader's problem message without a chat log check:
-// this fixture's collection is paused, so its next step says so instead of offering "Check this chat log".
+// Pausing or resuming collection cannot add a missing total to a saved prompt.
 async function expectNoVerifiedCount(usage) {
     const missing=usage.locator(".problem-message[data-usage-gap]");
     await expect(missing).toContainText("WIRE has no verified token count for this prompt.");
-    await expect(missing.locator(".problem-message-next")).toHaveText("Chat log checks are paused. Resume collection to check this interaction.");
+    await expect(missing.locator(".problem-message-next")).toHaveText("Nothing in WIRE can add a count for this prompt now.");
     await expect(missing.getByRole("button",{name:/^Check /})).toHaveCount(0);
     await expect(usage.locator(".usage-explained")).toHaveCount(0);
 }
@@ -351,6 +350,14 @@ test("a metered zero is a baseline marker, not an invented column, unknown or em
     await expect(chart.locator(".token-zero")).toHaveCount(1);await expect(chart.locator(".token-line")).toHaveCount(0);
     await chart.getByRole("slider").press("ArrowRight");
     await expect(chart.locator(".token-day-value")).toHaveText("Token count unavailable");
+    const figure = page.locator(".analyze-figure-tokens");
+    const day = ago => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+    await page.goto(`${runtime.url}analyze?range=custom&from=${day(2)}&to=${day(2)}`);
+    await expect(figure.locator(".analyze-figure-value")).toHaveText("0");
+    await page.goto(`${runtime.url}analyze?range=custom&from=${day(1)}&to=${day(1)}`);
+    await expect(figure).toContainText("No verified token totals");
+    await expect(figure).not.toContainText("None");
+    await expect(figure.locator(".analyze-figure-value")).toHaveCount(0);
 });
 
 for(const frontend of ["react","bundled"])test(`${frontend}: daily chart readings cannot obscure a hovered point or clip date labels`,async t=>{
@@ -801,7 +808,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const usageLink=outline.locator(".card-glance-open");
     const reader=await readerTokens(page,outline);
     await expectTokenReading(reader,"29,000","1,500");
-    await expect(reader.locator(".usage-lead")).toContainText("including Copilot's setup, because this prompt started the chat.");
+    await expect(reader.locator(".usage-counting")).toContainText("This prompt started the chat, so its input includes Copilot’s setup.");
     await expect(reader.locator(".usage-headline")).toHaveText("Input tokens 29,000 Output tokens 1,500"); await expect(reader).toContainText("preview-model");
     await capture("reader-tokens",reader);
     await page.keyboard.press("Escape");
@@ -810,7 +817,11 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await direct.press("Enter"); await expect(reader.locator(".usage-timeline li").filter({hasText:"workiq-retrieve"})).toContainText("34,000 bytes (~8,500 tokens) of returned text");
     // Each limitation says what happened, why and what can be done, in that order.
     await expect(reader.locator(".problem-message")).toHaveCount(0);
-    await expect(reader.locator(".usage-explained")).toContainText("Input: 30,000 tokens this prompt brought into the conversation, including Copilot's setup, because this prompt started the chat.Copilot's setup, your message and what Copilot attached to it: 30,000Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.Output: 3,000 tokens.How to read token numbers");
+    await expect(reader.locator(".usage-lead")).toHaveText("Input added 30,000");
+    await expect(reader.locator(".usage-lead + .usage-sources")).toHaveText("Copilot setup, prompt and attached context 30,000");
+    await expect(reader.locator(".usage-counting")).toContainText("This prompt started the chat, so its input includes Copilot’s setup.Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.");
+    await expect(reader.locator(".usage-output")).toHaveText("Output 3,000");
+    await expect(reader.getByRole("link", { name: "How to read token numbers" })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
     const launchOpen=cards.filter({hasText:"Launch notes"}).locator(".card-glance-open");
     await launchOpen.press("Enter");
@@ -1106,8 +1117,8 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
         await expectTokenReading(await readerTokens(page,card),e.cardInput,e.cardOutput);
         await expect(reader.locator(".usage-headline")).toHaveText(`Input tokens ${n(e.input)} Output tokens ${n(e.output)}`);
         await expect(reader.locator(".usage-scope")).toHaveText(`Across ${e.requests} model requests recorded in this chat's log.`);
-        await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Added, not cached${e.parts[0]}`,
-            `Added, written to cache${e.parts[2]}`,`Re-read${e.parts[1]}`,`Output${n(e.output)}`,`Of which the final answer${n(e.answer)}`]);
+        await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Not cached${e.parts[0]}`,
+            `Written to cache${e.parts[2]}`,`Re-read from cache${e.parts[1]}`,`Output${n(e.output)}`,`Of which the final answer${n(e.answer)}`]);
         await expect(reader.locator(".usage-timeline .token-pair")).toHaveText(e.steps);
         await expect(reader.locator(".usage-timeline [data-answer-request] .token-pair")).toHaveText(e.steps.at(-1));
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();

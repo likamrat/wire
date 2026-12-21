@@ -478,7 +478,7 @@ test("failed-call and returned-entry cards keep all counted evidence, exact dest
 test("reader outcomes keep the card’s status icon without borrowing its total or a returned HTTP error", async t => {
     const records = compactCardRecords(), mixed = records[0];
     mixed.toolCalls.push({ ...mixed.toolCalls[1], toolCallId: "another-failure", startEventId: "another-start" });
-    const { page } = await setup(t, "react", records);
+    const { page, runtime, requests } = await setup(t, "react", records);
     const row = page.locator('#activityList [data-view-key="request:review-plural-activity"]');
     const leftFailure = row.locator(".card-outcome-face");
     await expect(leftFailure).toHaveText("2 of 5 tool calls failed");
@@ -503,7 +503,16 @@ test("reader outcomes keep the card’s status icon without borrowing its total 
     const reason = call(1).getByText(/ToolUnavailable/).filter({ visible: true }).first();
     await expect(reason).toBeVisible();
     assert.equal(await reason.evaluate(n => !n.closest("button")), true, "The recorded reason is readable, not part of the disclosure button");
+    const ids = new URL("/api/interaction/client-ids", runtime.url);
+    assert.ok(!requests.includes(ids.pathname), "Opening and resizing the reader must not read request IDs");
+    await page.route(ids.href, route => {
+        const request = route.request();
+        if (request.method() !== "POST" || request.postData() !== JSON.stringify({ scenarioId: mixed.scenarioId })) return route.fallback();
+        requests.push(ids.pathname);
+        return route.continue();
+    }, { times: 1 });
     await inspect.press("Enter"); await expect(inspect).toBeFocused();
+    await expect.poll(() => requests.filter(path => path === ids.pathname).length).toBe(1);
     await page.locator("#expandInteraction").press("Enter");
     assert.ok(await dockedToggle.evaluate(n => n.isConnected && n.checkVisibility()), "Restore keeps the original disclosure");
     await page.goBack(); await expect(row.locator(".card-glance-open")).toBeFocused();

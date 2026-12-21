@@ -49,7 +49,7 @@ No agent prompts during release, even to fill a gap.
   proof visible.
 
 Build checks remote `main` and ancestry. Start from the evaluated
-[unstamped host parent](build-delivery.md#install-a-test-build),
+[unstamped host parent](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation),
 never the temporary branch. Compare the **entire release tree** to the
 evaluated stamp. Allow only these stable differences:
 
@@ -94,7 +94,7 @@ host cannot offer the release, hold until Build has an authorized
 Preserve the original store, one writer, fallback and test channel through
 both transitions. Never start an older incompatible host or roll back data.
 If test setup was interrupted, keep hosts stopped while reconciling the
-[recorded selection](build-delivery.md#install-a-test-build).
+[recorded selection](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation).
 Registration recovery is not an update.
 
 For an unpublished release, share the verified draft link and update steps

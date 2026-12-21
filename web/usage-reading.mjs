@@ -1,6 +1,6 @@
 export function createUsageReading({ firstUsageDays, tokenKinds, usageSummary, usageQuestions, usageThresholds, usageTools, modelName, addedSources }) {
 const number = new Intl.NumberFormat().format;
-const names = { freshInput: "Added, not cached", cacheRead: "Re-read", cacheWrite: "Added, written to cache" };
+const names = { freshInput: "Not cached", cacheRead: "Re-read from cache", cacheWrite: "Written to cache" };
 // Label-then-value pairs share the card's fact rhythm; no glyph separates them.
 function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "", inputNote = "", separator = "" } = {}) {
     const line = el("span", ("token-pair " + className + (separator ? " token-pair-joined" : "")).trim());
@@ -102,14 +102,13 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             "index-calls-changed":"Copilot's token records no longer match the model calls previously counted for this interaction.",
             "index-missing-requests":"Copilot's token file has fewer recorded model calls than the chat log for one round.",
             "index-call-before-prompt":"Copilot's token file dates a model call before this prompt.",
-            "not-counted-since-read":"WIRE hasn't counted tokens for this interaction since it read this chat. The chat hasn't changed since, so collection reads it again on its own only after WIRE's counting improves, and only if the chat log is 64 MiB or smaller.",
+            "not-counted-since-read":"WIRE saved this interaction without a token count.",
         };
         const progress = scenario?.usageProgress, clock = progress && formatTime(progress.at);
         if (progress?.state === "writing" || progress?.state === "seen") host.append(el("p", "", progress.state === "writing"
             ? `WIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
             : `WIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`));
         else {
-            // The reader replaces "next" with a scoped check when one is offered for this prompt.
             // Calls a sub-agent made can only be counted from the app's per-call records; the log's own rules refuse nested work.
             const delegated = scenario?.promptAssociationEvidence?.method === "delegated-task"
                 && ["conflicting-link", "incomplete-or-nested", "history-gap", "interaction-link-or-boundary"].includes(scenario.usageGap);
@@ -121,23 +120,28 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
         }
     } else {
         const n = u.steps.length, requests = `${number(n)} model ${n === 1 ? "request" : "requests"}`, k = scenario.usageSubagentCalls;
-        const p = u.prompt, src = addedSources?.(u, tools), out = u.tokens.output, tokens = v => `${number(v)} ${v === 1 ? "token" : "tokens"}`;
-        // Answer first: what this prompt brought into the conversation and from where, then what isn't counted and why, then the output.
+        const p = u.prompt, src = scenario.usageSources ?? addedSources?.(u, tools), out = u.tokens.output, tokens = v => `${number(v)} ${v === 1 ? "token" : "tokens"}`;
         const lead = el("div", "usage-explained");
+        const explanation = el("div", "usage-counting");
+        const amount = (tag, cls, label, value) => {
+            const row = el(tag, cls);
+            row.append(el("span", "", label), " ", el("span", "token-pair-value", number(value)));
+            return row;
+        };
         if (p?.input != null && src) {
-            // One sentence on how the input was counted, then where it came from.
-            lead.append(el("p", "usage-lead", `Input: ${tokens(p.input)} this prompt brought into the conversation, ${({
-                "chat-start": "including Copilot's setup, because this prompt started the chat.",
-                condensed: "counted from its first request, which was smaller than the request before this prompt.",
-                cache: "counted from what Copilot didn't already have cached.",
-            })[p.basis] ?? "counted as how much the conversation grew from the call before this prompt."}`));
+            lead.append(amount("p", "usage-lead usage-total", "Input added", p.input));
             const parts = el("ul", "usage-sources");
-            for (const [label, value] of [...(p.basis === "condensed" ? [] : [[p.basis === "chat-start" ? "Copilot's setup, your message and what Copilot attached to it"
-                : "Your message and what Copilot attached to it", src.message]]), ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
+            for (const [label, value] of [...(p.basis === "condensed" ? [] : [[p.basis === "chat-start" ? "Copilot setup, prompt and attached context"
+                : "Prompt and attached context", src.message]]), ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
                 ...(src.other ? [["Other tools and context", src.other]] : [])]) {
-                const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
+                parts.append(amount("li", "", label, value));
             }
             lead.append(parts);
+            explanation.append(el("h3", "reader-group-title", "How WIRE counted input"), el("p", "", ({
+                "chat-start": "This prompt started the chat, so its input includes Copilot’s setup.",
+                condensed: "The first request was smaller than the one before this prompt. WIRE counted growth after that first request.",
+                cache: "WIRE counted what Copilot didn’t already have cached.",
+            })[p.basis] ?? "WIRE measured growth since the last model request before this prompt."));
         } else {
             // The label stays short; why it's unavailable is one hover or focus away, and the amounts stay visible.
             const why = !p ? "Only sub-agents' model calls were recorded for this prompt, so WIRE can't tell what the prompt itself brought in."
@@ -146,27 +150,47 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
                 : "WIRE measures a prompt's input from the model call just before it, and it has no record of that call. So it can't tell this prompt's part from Copilot's setup and the earlier conversation.";
             const line = el("p", "usage-lead usage-input-unavailable", "Input unavailable");
             if (explain) line.append(explain("input unavailable", why)); else line.append(". " + why);
-            lead.append(line, el("p", "", !p ? `Sub-agents' model calls took in ${tokens(u.total - out)}.`
+            lead.append(line);
+            explanation.append(el("p", "", !p ? `Sub-agents' model calls took in ${tokens(u.total - out)}.`
                 : `Copilot couldn't reuse its cache, so its first call sent its setup and the conversation in full: ${tokens(p.resent)}.${p.work ? ` While Copilot worked, ${tokens(p.work)} more came in.` : ""}`));
         }
         if (p) {
             const notCounted = [];
             if (p.input != null && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);
             if (p.condensed.length) {
-                // Each shrink on its own: joining the first one's start to the last one's end can read as growth.
-                const one = p.condensed.length === 1, steps = p.condensed.slice(0, 3).map(c => `${number(c.from)} to ${number(c.to)}`);
-                if (p.condensed.length > 3) steps.push(`${number(p.condensed.length - 3)} more`);
-                notCounted.push(`${one ? "One request was" : `${number(p.condensed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${
-                    new Intl.ListFormat("en", { type: "conjunction" }).format(steps)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
-                    one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+                // Each shrink on its own: joining the first one's start to the last one's end can read as growth. A shrink Copilot's
+                // own recorded history trim explains is named as that trim; only the others leave open a separate request.
+                const list = items => { const steps = items.slice(0, 3).map(c => `${number(c.from)} to ${number(c.to)}`);
+                    if (items.length > 3) steps.push(`${number(items.length - 3)} more`);
+                    return new Intl.ListFormat("en", { type: "conjunction" }).format(steps); };
+                const trimmed = p.condensed.filter(c => c.trim), open = p.condensed.filter(c => !c.trim);
+                if (trimmed.length) {
+                    const one = trimmed.length === 1, how = c => c.trim.kind === "truncation" ? "truncated" : "summarized";
+                    notCounted.push(`${one ? "One request was" : `${number(trimmed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${list(trimmed)} tokens) because Copilot ${
+                        one ? `${how(trimmed[0])} the chat history between them` : "trimmed the chat history before each"}. ${one ? "It adds" : "They add"} nothing.`);
+                }
+                if (open.length) {
+                    const one = open.length === 1;
+                    notCounted.push(`${one ? `${trimmed.length ? "Another" : "One"} request was` : `${number(open.length)} ${trimmed.length ? "other " : ""}requests were`} smaller than the one before ${one ? "it" : "each"} (${
+                        list(open)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
+                        one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+                }
             }
             if (p.own) notCounted.push(`Copilot's own replies, read again by its later calls: ${tokens(p.own)}. They're counted once, in Output.`);
             if (p.reread !== null) notCounted.push(n === 1 ? `Copilot also re-read ${tokens(p.reread)} it had already processed. Those aren't counted.`
                 : `Each of its ${number(n)} model calls also re-read the conversation: ${tokens(p.reread)} in all. Those aren't counted.`);
-            for (const text of notCounted) lead.append(el("p", "", text));
+            for (const text of notCounted) explanation.append(el("p", "", text));
+            // Work IQ results whose growth WIRE couldn't link to their call stay inside the other amounts; absent isn't zero.
+            if (p.input != null && src && tools.length && !src.tools.length) explanation.append(el("p", "", "WIRE couldn't link any of this growth to a Work IQ result, so results aren't shown separately. That doesn't mean the tools returned nothing."));
         }
-        lead.append(el("p", "", u.answer ? `Output: ${tokens(out)}. Final answer ${number(u.answer.output)}, working steps ${number(out - u.answer.output)}.`
-            : scenario.usageUnfinished ? `Output: ${tokens(out)}. This exchange stopped before a final answer.` : `Output: ${tokens(out)}.`));
+        lead.append(amount("p", "usage-output usage-total", "Output", out));
+        if (u.answer) {
+            const parts = el("ul", "usage-sources usage-output-parts");
+            parts.append(amount("li", "", "Final answer", u.answer.output), amount("li", "", "Working steps", out - u.answer.output));
+            lead.append(parts);
+        } else if (scenario.usageUnfinished) lead.append(el("p", "", "This exchange stopped before a final answer."));
+        else lead.append(el("p", "usage-context", "WIRE can't separate final-answer tokens from working steps."));
+        lead.append(explanation);
         const guide = helpLink?.("How to read token numbers");
         if (guide) lead.append(guide);
         host.append(lead);
@@ -192,7 +216,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
     const timeline = el("ol", "usage-timeline");
     for (const step of steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const row = el("li"), label = step.model ? modelLabel(el, "strong", step.label, resolveName) : el("strong", "", step.label), detail = step.detail;
-        const mark = step.answer ? el("span", "usage-answer-mark", " · Final answer") : null;
+        const mark = step.answer ? el("span", "usage-answer-mark", " (final answer)") : null;
         if (mark) row.dataset.answerRequest = "";
         const clock = el("time", "muted", formatTime(step.at)); clock.dateTime = step.at;
         row.append(label, ...(mark ? [mark] : []), detail, clock); timeline.append(row);

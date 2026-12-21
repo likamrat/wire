@@ -162,8 +162,14 @@ test("tool and target labels stay with their values without overlapping or clipp
         await expect(content.locator('[data-reader-section="usage"]')).toHaveCount(1);
         await expect(content.locator("[data-tool-call-id] .reader-tool-name")).toHaveText(["workiq-fetch", "workiq-fetch", "workiq-ask"]);
         const facts = content.locator(".reader-call-services");
-        await expect(facts.getByRole("term")).toHaveText(["Targets", "Target", "Target"]);
-        await expect(facts.getByRole("definition")).toHaveCount(3);
+        await expect(facts.getByRole("term")).toHaveText(["Targets"]);
+        await expect(facts.getByRole("definition")).toHaveCount(1);
+        const singleTargets = content.locator(".reader-call-toggle .reader-call-target");
+        await expect(singleTargets.locator(".service-cue")).toHaveText(["Calendar", "Mail"]);
+        for (const target of await singleTargets.all()) {
+            await expect(target.locator(".service-cue")).toBeVisible();
+            assert.ok(await target.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        }
         const targets = await facts.first().locator("[data-service]").evaluateAll(nodes => nodes.map(node => {
             const { left, top, bottom } = node.getBoundingClientRect();
             return { left, top, bottom };
@@ -234,9 +240,8 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
         const source = page.locator('[data-reader-section="source"]');
         await source.getByRole("button", { name: "Interaction details", exact: true }).click();
         const fact = name => source.getByText(name, { exact: true }).and(source.locator("dt")).locator("..").locator("dd");
-        // These invented interactions have no counted model request, so the prompt's effort reads as not recorded
-        // and the chat's starting setting, never saved, is its own row.
-        await expect(fact(label)).toHaveText(value + ", effort not recorded");
+        await expect(fact(label)).toHaveText(value);
+        await expect(fact("First request effort")).toHaveText("WIRE has no matching model request for this prompt.");
         await expect(fact("Starting effort")).toHaveText("Not kept");
         if (id === "multiple") {
             await expect(fact("Prompt to final response").locator("data")).toHaveAttribute("value", "3000");

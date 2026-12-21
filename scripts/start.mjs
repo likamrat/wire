@@ -122,8 +122,17 @@ try {
             // from now on, also right after Update and restart. In the background: nothing to move, or another chat moving them,
             // says nothing; a release without the module has nothing to move. A move that failed gets one plain line.
             if (process.platform === "win32") void import("../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs")
-                .then(({ followRunningHost }) => followRunningHost({ port: runningBinding.port }),
+                .then(({ followRunningHost }) => followRunningHost({ port: runningBinding.port, installation: path.dirname(path.dirname(runningBinding.installation)) }),
                     error => error?.code === "ERR_MODULE_NOT_FOUND" ? null : Promise.reject(error))
+                .then(result => {
+                    if (result?.verified === true && result.start && result.stop) {
+                        console.log(`WIRE-HOST-SHORTCUTS: verified ${path.basename(path.dirname(result.host))}`);
+                    } else if (result?.verified === false) {
+                        const missing = ["start", "stop"].filter(name => result.missing?.includes(name));
+                        console.log(`WIRE-HOST-SHORTCUTS: ${missing.length ? missing.join("+") : "unverified"}`);
+                        console.error(result.message);
+                    }
+                })
                 .catch(() => console.error(`${PRODUCT_NAME} couldn't move some Start menu or desktop entries to the launcher that reopens it after a restart; `
                     + "those entries still start the earlier one. WIRE tries again the next time it starts."));
         }

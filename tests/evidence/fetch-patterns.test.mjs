@@ -6,8 +6,11 @@ import path from "node:path";
 import { privateFixture } from "../support/helpers.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { currentStatePayload } from "../../lib/server.mjs";
 import { buildActivityAnalytics, buildActivitySelection } from "../../lib/activity-analytics.mjs";
-import { recordedNextPage, fetchPatternReadings } from "../../web/fetch-patterns.mjs";
+import { recordedNextPage, fetchPatternReadings, summarizeFetchPatterns } from "../../web/fetch-patterns.mjs";
+import { callFactsReading } from "../../web/copilot-facts.mjs";
+import { fetchLinesOf } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 
 const sourceId = "55555555-5555-4555-8555-555555555555";
 const LINK = "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=INVENTED-PAGE-TOKEN";
@@ -30,6 +33,17 @@ test("a next-page marker is kept as present, absent or unavailable, never the li
         { version: 1, status: "unavailable", reason: "partly-structured" });
     assert.deepEqual(recordedNextPage({ success: false, error: { message: "Invented." } }), { version: 1, status: "unavailable", reason: "no-result" });
     assert.doesNotMatch(JSON.stringify(recordedNextPage(ok({ content: page(true) }))), /INVENTED|skiptoken|graph\.microsoft/);
+});
+
+test("page coverage counts a missing result separately from unreadable pages, absent links and old records", () => {
+    const next = [recordedNextPage({ success: false }), recordedNextPage({ success: true, result: { content: "text" } }),
+        recordedNextPage({ success: true, result: { content: page(false) } }), { status: "not-kept" }];
+    const summary = summarizeFetchPatterns(next.map((nextPage, i) => ({ toolCallId: `c${i}`, fetchPattern: { version: 1, nextPage } })));
+    assert.deepEqual(summary.nextPage.noResult, { count: 1, of: 3, text: "33.3% (1)" });
+    assert.equal(summary.nextPage.unavailable.count, 1);
+    assert.equal(summary.nextPage.absent.count, 1);
+    assert.equal(summary.nextPage.notKept.count, 1);
+    assert.equal(summary.repeats.calls.count, 0);
 });
 
 function chat() {
@@ -124,6 +138,46 @@ test("collection tells a genuine next page apart from fetching again, and says w
     assert.equal(olderReading("call-5").repeat.earlierPage.status, "not-kept");
 });
 
+test("a repeat links back to the matching fetch across intervening pages in both Analyze and the reader", async t => {
+    const events = chat();
+    events.find(event => event.id === "end-4").data.rte = true;
+    events.find(event => event.id === "end-5").data.rte = false;
+    const last = events.findIndex(event => event.id === "start-6");
+    const at = new Date(Date.parse(events[last].timestamp) - 1000).toISOString();
+    events.splice(last, 0, { id: "trim", type: "session.compaction_complete", timestamp: at,
+        data: { compactionAttemptId: "a1", success: true, trigger: "threshold" } });
+    const { context, state } = await installation(t, events);
+    const { scenarios: [request], analytics } = await currentStatePayload(context, state);
+    assert.deepEqual(request.toolCalls.map(call => call.toolCallId), ["call-1", "call-2", "call-3", "call-4", "call-5", "call-6"]);
+    const reader = fetchPatternReadings(request, { historyTrims: () => request.runFactsReading.historyTrims });
+    for (const call of request.toolCalls) {
+        const row = analytics.calls.find(row => row.toolCallId === call.toolCallId);
+        assert.deepEqual(row.fetchPattern, reader.get(call.toolCallId));
+        assert.deepEqual(row.copilotFacts, callFactsReading(call));
+    }
+    const { savedToFile, experimentSignal } = analytics.copilotFacts;
+    assert.deepEqual([savedToFile.count, savedToFile.of, savedToFile.sizes.largest], [2, 6, "200 KB"]);
+    const file = analytics.calls.find(row => row.toolCallId === "call-4").copilotFacts;
+    assert.equal(file.originalBytes, 204800);
+    assert.equal(file.plain.whyFile, "Copilot puts results over 20 KB in a file instead of in the chat.");
+    assert.deepEqual([experimentSignal.on.text, experimentSignal.offOrNotReported.text, experimentSignal.notAvailable.text],
+        ["16.7% (1)", "16.7% (1)", "66.7% (4)"]);
+    assert.deepEqual(reader.get("call-6").repeat.afterHistoryTrim, { at, kind: "compaction" });
+    assert.equal(reader.get("call-5").repeat.afterHistoryTrim, null);
+    assert.equal(analytics.fetchPatterns.afterHistoryTrim.calls.text, "33.3% (1)");
+    assert.deepEqual([...reader.values()].map(({ repeat }) => repeat && [repeat.basis, repeat.of]), [
+        null, ["next-page", "call-1"], ["same-request", "call-1"],
+        null, ["marker-unavailable", "call-4"], ["same-request", "call-4"],
+    ]);
+    assert.match(reader.get("call-2").plain.repeat, /earlier result pointed to another page and this call asked for one/);
+
+    const [first, next] = request.toolCalls;
+    const withEnd = completedAt => fetchPatternReadings({ toolCalls: [{ ...first, completedAt }, next] }).get(next.toolCallId);
+    assert.equal(withEnd(next.completedAt).repeat.basis, "overlapping");
+    assert.equal(withEnd(null).repeat.kind, "unclear");
+    assert.match(withEnd(null).plain.repeat, /completion time.*not recorded/);
+});
+
 test("a main-chat trim between two fetches of the same operation is a sequence; a sub-agent trim or missing trims are not", () => {
     const at = seconds => new Date(Date.UTC(2026, 11, 1, 12, 0, seconds)).toISOString();
     const call = (id, start, end) => ({ toolCallId: id, tool: "workiq-fetch", requestArgs: { entityUrls: ["/me/messages"] }, startedAt: at(start), completedAt: at(end) });
@@ -135,10 +189,33 @@ test("a main-chat trim between two fetches of the same operation is a sequence; 
     assert.match(fetchPatternReadings(record, { historyTrims: trims([main]) }).get("again").plain.sequence, /trimmed the chat history \(compaction\)/);
     assert.equal(repeat({ historyTrims: trims([{ ...main, scope: "sub-agent" }]) }).afterHistoryTrim, null);
     assert.equal(repeat({ historyTrims: trims([{ ...main, at: at(1) }]) }).afterHistoryTrim, null, "a trim before the earlier call finished isn't between them");
+    assert.deepEqual(repeat({ historyTrims: trims([{ ...main, at: at(1) }]) }).historyTrimTiming, { at: at(1), kind: "compaction", reason: "during-earlier-call" });
+    assert.match(fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(1) }]) }).get("again").plain.sequence,
+        /while the earlier call was still running, so the trim isn't counted as between the two calls\. WIRE shows the order/);
+    assert.equal(repeat({ historyTrims: trims([main]) }).historyTrimTiming, null, "a genuine trim between them is not also unplaced");
     assert.equal(repeat({ historyTrims: trims([], false) }).historyTrims, "partial");
     assert.equal(repeat({ historyTrims: trims([]) }).historyTrims, "complete");
     assert.equal(repeat({ historyTrims: () => null }).historyTrims, "not-kept");
     assert.equal(repeat({}).historyTrims, "not-kept");
+    record.toolCalls.push(call("third", 30, 32));
+    const third = fetchPatternReadings(record, { historyTrims: trims([main]) }).get("third");
+    assert.equal(third.repeat.of, "again");
+    assert.equal(third.repeat.afterHistoryTrim, null, "the trim predates both linked calls");
+    assert.equal(third.repeat.historyTrimTiming, null, "a trim before the earlier call started belongs to neither");
+    const lastTrim = at => fetchPatternReadings(record, { historyTrims: trims([{ ...main, at }]) }).get("third").repeat.afterHistoryTrim;
+    const lastTiming = at => fetchPatternReadings(record, { historyTrims: trims([{ ...main, at }]) }).get("third").repeat.historyTrimTiming;
+    assert.equal(lastTrim(at(21)), null, "the trim was during the linked call");
+    assert.equal(lastTiming(at(21)).reason, "during-earlier-call");
+    assert.equal(lastTrim(at(25)).at, at(25));
+    record.toolCalls[1].completedAt = null;
+    assert.equal(lastTrim(at(25)), null, "the linked call's completion time is missing");
+    assert.equal(lastTiming(at(25)).reason, "completion-unknown", "an unknown completion is said as unknown, never as no trim");
+    assert.match(fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(25) }]) }).get("third").plain.sequence,
+        /completion time wasn't recorded, so WIRE can't tell whether the trim came between the two calls/);
+    const rows = [...fetchPatternReadings(record, { historyTrims: trims([{ ...main, at: at(25) }]) })].map(([toolCallId, fetchPattern]) => ({ scenarioId: "s", toolCallId, fetchPattern }));
+    const trimSummary = summarizeFetchPatterns(rows).afterHistoryTrim;
+    assert.deepEqual([trimSummary.calls.text, trimSummary.timingUnknown.text, trimSummary.duringEarlierCall.text], ["0% (0)", "50% (1)", "0% (0)"]);
+    assert.match(fetchLinesOf({ ...summarizeFetchPatterns(rows) }), /for 50% \(1 of 2 such repeats\) Copilot trimmed after the earlier call started, but that call's completion time wasn't recorded/);
 });
 
 test("a main-chat compaction recorded between two fetches of the same data is shown in order, through collection", async t => {
@@ -166,16 +243,13 @@ test("a main-chat compaction recorded between two fetches of the same data is sh
     assert.equal(summary.afterHistoryTrim.trimsKept.text, "100% (1)");
 });
 
-test("calls saved before WIRE kept page information get it from history still on disk, once, and keep their other facts", async t => {
+test("page information is collected only from new completions", async t => {
     const { context, collector, state } = await installation(t, chat());
     const before = new Map(state.evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
+    assert.equal(before.get("call-1").nextPage.status, "present");
     await replaceEvidence(context, records => ({ records: records.map(record => ({ ...record,
         toolCalls: record.toolCalls.map(({ nextPage: _page, ...call }) => call) })), importCoverage: state.importCoverage }));
-    for (let n = 0; n < 6; n++) {
-        const result = await collector.collectNow();
-        if (!result.metrics.backlogBytes && !result.metrics.lastBytesRead) break;
-    }
+    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "no history read for missing page information");
     const after = new Map((await loadBoardState(context)).evidence.flatMap(record => record.toolCalls).map(call => [call.toolCallId, call]));
-    for (const [id, call] of before) assert.deepEqual(after.get(id), call, id);
-    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    for (const [id, { nextPage: _page, ...saved }] of before) assert.deepEqual(after.get(id), saved, id);
 });

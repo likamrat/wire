@@ -508,10 +508,6 @@ export function createRecordedResults({ screen = false } = {}) {
         const list = Array.isArray(reasons) ? reasons.filter(reason => words[reason]) : [];
         return list.length ? ` (${list.map(reason => `${words[reason]}: ${reason}`).join("; ")})` : "";
     }
-    // Only entries WIRE hasn't read yet have a next step: rereading the chat can restore completed results up to 64 MiB.
-    function missingResultAction(call) {
-        return ["oversized", "uncounted"].includes(missingResultKind(call)) ? { kind: "recheck-chat" } : null;
-    }
     // What happened, why as far as the evidence goes, and what the person can do: separate parts for ux.problemMessage.
     function missingResultMessage(call, name = "this call", calls = 1) {
         const read = historyRead(call), one = calls === 1, entries = n => `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
@@ -527,10 +523,10 @@ export function createRecordedResults({ screen = false } = {}) {
         }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
-            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 64 MiB each. Nothing changes until you confirm.` };
+            next: "Copilot’s reply in that chat may show what the tool returned." };
         case "uncounted": return { what: `WIRE doesn’t have the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.large.uncounted)} over 1 MiB, and WIRE kept no note of whether it read ${read.large.uncounted === 1 ? "it" : "them"} when it collected that part of the chat. The ${result} may be in ${read.large.uncounted === 1 ? "it" : one ? "one of them" : "them"}.`,
-            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 64 MiB each. Nothing changes until you confirm.` };
+            next: "Copilot’s reply in that chat may show what the tool returned." };
         case "over-limit": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.large.overLimit)} over 64 MiB, more than WIRE reads, and the ${result} may be in ${read.large.overLimit === 1 ? "it" : "one of them"}.${alsoLarge(read.large, "overLimit")}`,
             next: `Nothing in WIRE can recover ${it}. Copilot’s reply in that chat may show what the tool returned.` };
@@ -551,14 +547,14 @@ export function createRecordedResults({ screen = false } = {}) {
                     why: `${read}. ${entries(check.tooLarge)} ${check.tooLarge === 1 ? "is" : "are"} over 64 MiB, more than WIRE reads, and the ${result} may be in ${inThem(check.tooLarge)}.`, next: none },
                 "unknown-fields": { what: `WIRE couldn’t read the ${result} of ${name}.`,
                     why: `${read}. Its large entries use ${check.fields?.length === 1 ? "a field" : "fields"} WIRE doesn’t recognize (${check.fields?.join(", ")}), so WIRE didn’t read them, and the ${result} may be there.`,
-                    next: `Nothing in this version of WIRE can recover ${it}. If a later version can, this card offers the check again.` },
+                    next: none },
                 "unmatched": (() => {
                     const cause = checkRejection(check.rejection);
                     return { what: `WIRE couldn’t use the ${result} of ${name}.`,
                         why: cause ? `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${cause}, so WIRE didn’t use ${it}.`
                             : `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${one ? "it doesn’t" : "they don’t"} match the recorded start and steps of the call, so WIRE didn’t use ${it}.`,
                         next: check.rejection?.reason === "after-collected" ? "WIRE reads it at its next collection. You don’t need to do anything."
-                            : `${none} If a later version of WIRE can, this card offers the check again.` };
+                            : none };
                 })(),
                 "unreadable": { what: `WIRE couldn’t read the ${result} of ${name}.`,
                     why: `${read}. ${entries(check.unreadable)} couldn’t be read${unreadableReasons(check.reasons)}, and the ${result} may be in ${inThem(check.unreadable)}.`, next: none },
@@ -696,8 +692,8 @@ export function createRecordedResults({ screen = false } = {}) {
             if (screen && row.outcome === "unknown" && !call?.completionEventId && !call?.completedAt && !entries.length) {
                 // Calls from one chat share its read counters, so their explanation is shared too.
                 const check = historyCheck(call);
-                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), check?.outcome ?? null, JSON.stringify(check?.rejection ?? check?.reasons ?? null), missingResultAction(call)?.kind ?? null]);
-                const group = groups.get(key) ?? { rows: [], missing: call, entries: [], action: missingResultAction(call) };
+                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), check?.outcome ?? null, JSON.stringify(check?.rejection ?? check?.reasons ?? null)]);
+                const group = groups.get(key) ?? { rows: [], missing: call, entries: [] };
                 group.rows.push(row); groups.set(key, group);
                 continue;
             }
@@ -795,9 +791,8 @@ export function createRecordedResults({ screen = false } = {}) {
         const entries = returnedErrors(call);
         if (!cause && typedStatus == null && !codes.size && !entries.length) return null;
         const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
-        // Copilot's MCP client reported this, before Work IQ received the call: the connector's address answered an HTTP client error.
+        // Copilot reported a delivery failure. A transport status doesn't identify the responder.
         const delivery = diagnostic?.source === "completion-error" && /^MCP request failed: Transport send error: Client error: HTTP 4\d\d\b/.test(messages[0] ?? "");
-        // Copilot's MCP client wrote a transport error; the status inside it is what the connector's address answered.
         const transport = diagnostic?.source === "completion-error"
             && /^(?:MCP server ['"][^'"]*['"]:\s*)?MCP request failed: Transport send error\b/.test(messages[0] ?? "");
         const classify = (text, status, codes) => {
@@ -856,7 +851,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const reference = [diagnostic?.requestId, result?.diagnostic?.requestId, ...entries.map(entry => entry.requestId)].find(value => typeof value === "string");
         const support = reference ? `request ID ${reference}` : `the time ${it} started, shown in Call details`;
         const copy = {
-            delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The address Copilot uses for the Work IQ connector answered with this error.`,
+            delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The transport error doesn’t identify which component responded or why.`,
                 `Nothing in WIRE can resend ${it}. Check that the Work IQ connector is still set up in the Copilot app, then ${again}.`],
             "sign-in": [`${subject} needed you to sign in again when ${it} ran.`,
                 `Sign in to Work IQ again when Copilot asks, then ${again}. WIRE can’t sign in for you.`],
@@ -1201,16 +1196,22 @@ export function createRecordedResults({ screen = false } = {}) {
         const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
         const these = n > 1 ? "these" : "this one", calls = value => `${tool} ${value === 1 ? "call" : "calls"}${entry.operation ? ` to ${entry.operation}` : ""}`;
         const later = entry.laterInChat;
-        if (later) {
+        if (entry.laterOperationUnknown) {
+            const known = later?.confirmed ? `At least one later ${calls(1)} ${later.completionConfirmed ? "completed" : "was recorded"}. ` : "";
+            out.push({ key: "later", lead: "Later in this chat", text: known + "A missing path prevents WIRE from checking every later call to the same tool against this operation." });
+        } else if (later) {
             const repeats = later.repeats ?? 0, m = later.calls - repeats, k = later.completed;
-            const after = repeats ? "the first of these" : these;
-            const when = k ? `${elapsed(later.firstCompletedAfterMs)} after ${after}${later.sameTarget ? ", on the same path" : ""}` : "";
+            const anchor = entry.toolCallIds.length > 1 ? "the first failed call in this group" : "the failed call";
+            const start = m === 1 ? "It started" : "Among those that completed, the earliest start was";
+            const when = k && Number.isFinite(later.firstCompletedAfterMs)
+                ? `. ${start} ${elapsed(later.firstCompletedAfterMs)} after ${anchor} started` : "";
+            const path = later.sameTarget ? ", on the same path" : "";
             // A group's own repeats are calls made again, said first, so "no later call" never hides them.
             const again = repeats ? `Called again ${repeats === 1 ? "once" : `${count(repeats)} times`} after the first of these, failing the same way` : "";
             const rest = !m ? (repeats ? `no other ${calls(1)} followed` : `WIRE kept no later ${calls(1)}`)
                 : !k ? (m === 1 ? `the one ${repeats ? "other " : ""}later ${calls(1)} didn’t complete either` : `none of the ${count(m)} ${repeats ? "other " : ""}later ${calls(m)} completed`)
-                : m === 1 ? `a ${calls(1)} completed ${when}`
-                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed; the first came ${when}`;
+                : m === 1 ? `${repeats ? "one other" : "a later"} ${calls(1)} completed${when}${path}`
+                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed${when}${path}`;
             const text = again ? `${again}; ${rest}.` : `${rest[0].toUpperCase()}${rest.slice(1)}.`;
             out.push({ key: "later", lead: "Later in this chat", text });
         }
@@ -1224,11 +1225,25 @@ export function createRecordedResults({ screen = false } = {}) {
                 : `None of the ${count(c)} completed ${calls(c)} WIRE kept${since} asked for exactly the same fields and arguments as ${these}.` });
         }
         const timing = entry.durations;
-        if (timing && timing.calls > n) {
+        if (timing && timing.calls > entry.durationsMs.length) {
+            const timedOthers = timing.calls - entry.durationsMs.length;
+            const others = entry.recurrence.toolCalls - entry.toolCallIds.length;
+            const comparison = entry.durationsMs.length < entry.toolCallIds.length ? "the longest timed call in this group" : these;
             const longest = timing.longestCompletedMs == null ? "" : `, the longest for ${secondsText(timing.longestCompletedMs)}`;
-            out.push({ key: "durations", lead: "Timing", text: timing.longerCompleted
-                ? `${share(timing.longerCompleted, timing.calls)} (${count(timing.longerCompleted)} of ${count(timing.calls)}) of the ${tool} calls WIRE kept${since} ran longer than ${these} and still completed${longest}.`
-                : `None of the ${count(timing.calls - n)} other ${tool} calls WIRE kept${since} ran longer than ${these} and completed.` });
+            let text;
+            if (timing.longerCompleted) {
+                const fraction = `${share(timing.longerCompleted, timing.calls)} (${count(timing.longerCompleted)} of ${count(timing.calls)})`;
+                const subject = timing.calls < entry.recurrence.toolCalls
+                    ? `WIRE has durations for ${count(timing.calls)} of the ${count(entry.recurrence.toolCalls)} ${tool} calls${since}. Of those, ${fraction}`
+                    : `${fraction} of the ${tool} calls WIRE kept${since}`;
+                text = `${subject} ran longer than ${comparison} and still completed${longest}.`;
+            } else {
+                const subject = timedOthers < others
+                    ? `WIRE has durations for ${count(timedOthers)} of the ${count(others)} other ${tool} calls${since}. None of those`
+                    : others === 1 ? `No other ${tool} call WIRE kept${since}` : `None of the ${count(others)} other ${tool} calls WIRE kept${since}`;
+                text = `${subject} ran longer than ${comparison} and completed.`;
+            }
+            out.push({ key: "durations", lead: "Timing", text });
         }
         return out;
     }
@@ -1286,5 +1301,5 @@ export function createRecordedResults({ screen = false } = {}) {
         return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
             messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

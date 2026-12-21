@@ -50,13 +50,13 @@ and retries.
 ## Install a test build
 
 1. Verify [installation scope and custody](../../wire-coordination/references/nomination.md#check-custody-before-switching).
-   Use the next unused [test stamp](../../../../docs/development.md#open-wire-in-the-github-copilot-app).
+   Use the next unused [test stamp](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation).
    Record the unstamped host parent, stamped revision and exact differences.
    [Preflight](#plugin-skills-and-agents-load) that stamp before pushing.
 2. Confirm [safe replacement](#replace-only-under-actual-authority) and the
    custody recheck. Push only the authorized test channel.
    Verify the remote commit and retain repository, full branch, tip and owner
-   through cleanup. Require a supported host installer. Use the
+   through cleanup. Use the test stamp procedure for the host and the
    [channel installer](../../../../docs/development.md#open-wire-in-the-github-copilot-app)
    for the plugin.
    Reconcile uncertain pushes or installs before retrying.

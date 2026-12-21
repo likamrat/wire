@@ -1,12 +1,38 @@
 // What the WIRE panel beside this chat shows, so the agent can resolve "this card".
 // The panel reports opaque references only; every fact about a card is read from WIRE.
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { reportedView, views } from "./wire-views.mjs";
+
+const CHAT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+// A receipt of the page the panel in one chat shows, in the plugin's data folder (current-view\<chat ID>.json), so someone
+// can confirm which card is open in that chat before asking anything there. Opaque references only, never card text.
+// Receipts of chats not reported for a week are removed.
+export function createViewReceipts({ directory = process.env.COPILOT_PLUGIN_DATA, chat = () => null, now = () => new Date() } = {}) {
+    return current => {
+        const id = chat();
+        if (!directory || !CHAT.test(id ?? "")) return;
+        const folder = path.join(directory, "current-view"), file = path.join(folder, `${id}.json`);
+        try {
+            mkdirSync(folder, { recursive: true });
+            const { view, record = null, focused, cards, listed, since, at } = current;
+            writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, chat: id, view, record, focused, cards, listed, since, at }));
+            renameSync(`${file}.tmp`, file);
+            for (const name of readdirSync(folder)) {
+                const other = path.join(folder, name);
+                if (other !== file && now() - statSync(other).mtimeMs > KEEP_MS) rmSync(other, { force: true });
+            }
+        } catch {}
+    };
+}
 
 // Which skill fits, in every answer, since this tool is often called before any skill loads.
 const ROUTE = "For a card with problems, or an issue or error, load the wire-diagnostic skill; for one card without problems, wire-interaction; for activity across many cards, wire-analyze.";
 const PAGE_NAMES = { analyze: "Analyze", trends: "Trends", compare: "Compare", reports: "Reports", request: "an interaction's calls", "collection-status": "Collection status" };
 
-export function createCurrentView({ evidence, findWire, hiddenCards = null, now = () => new Date() }) {
+export function createCurrentView({ evidence, findWire, hiddenCards = null, now = () => new Date(), receipt = () => {} }) {
     let current = null;
     return {
         // A page report from the panel: its address, the reader's record, the cards on screen, the page's first cards
@@ -18,8 +44,11 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
             const view = reading ?? reportedView(path);
             if (!view) return;
             const refs = values => [...new Set((Array.isArray(values) ? values : []).filter(value => views.request(value)))].slice(0, 20);
-            current = { view, ...(reading && { record }), cards: refs(cards), listed: refs(listed),
-                focused: reading ? record : views.request(focused) ? focused : null, at: now().toISOString() };
+            const at = now().toISOString(), pointed = reading ? record : views.request(focused) ? focused : null;
+            // Since when this page and card have shown, unchanged by scrolling or a card's visibility.
+            const since = current?.view === view && current.record === (reading ? record : undefined) && current.focused === pointed ? current.since : at;
+            current = { view, ...(reading && { record }), cards: refs(cards), listed: refs(listed), focused: pointed, since, at };
+            receipt(current);
         },
         // "This card": the interaction open in the reader, else the card the user last clicked or
         // focused, else the one card on screen with problems; several become a choice list.
@@ -27,7 +56,7 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
             if (!current) return { open: false, note: `The WIRE panel hasn't reported a page in this conversation, so WIRE can't tell which card the user means. ${ROUTE} Say plainly that WIRE can't see the card, then find it in WIRE: if the user gave a date or time, use wire_find_failures for that day and match the card's time (recorded); otherwise ask for the card's date and time. Don't ask for a link, and don't look for it outside WIRE.` };
             const wire = await findWire().catch(() => null);
             const page = current.view.slice(1).split("?")[0];
-            const result = { open: true, page: PAGE_NAMES[page] ?? page, view: current.view, ...(wire && { url: `${wire.origin}${current.view}` }), reportedAt: current.at };
+            const result = { open: true, page: PAGE_NAMES[page] ?? page, view: current.view, ...(wire && { url: `${wire.origin}${current.view}` }), shownSince: current.since, reportedAt: current.at };
             const shown = current.cards.length ? current.cards : current.listed;
             const where = current.cards.length || !shown.length ? "on screen" : "on this page but not in view right now";
             const records = [...new Set([current.focused, ...shown].filter(Boolean))];

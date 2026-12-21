@@ -53,6 +53,36 @@ async function prepare(page, preset = "errors") {
     return prepareSelectedFocus(page);
 }
 
+test("the prepared report name stays editable above narrow actions and the scope keeps each fact together", async t => {
+    const { page, requests } = await setup(t, { frontend: "react" });
+    await page.setViewportSize({ width: 390, height: 960 });
+    await prepareLandingReport(page, "all");
+    const name = page.getByLabel("Report name", { exact: true });
+    await expect(name).toBeVisible();
+    await reportDrawerSettled(page);
+    const header = page.locator(".report-drawer-header");
+    const save = header.getByRole("button", { name: "Save report", exact: true });
+    const field = await name.boundingBox(), bounds = await header.boundingBox();
+    assert.ok(field.width >= bounds.width - 32, `Only ${field.width}px of the ${bounds.width}px header is available to edit the name`);
+    assert.ok((await save.boundingBox()).y >= field.y + field.height);
+    await expect(page.locator("#reportExperienceScope")).not.toContainText("·", { useInnerText: true });
+    const long = "Cedar planning review: requests for the next release and outstanding decisions";
+    const response = page.waitForResponse(r => r.url().endsWith("/api/preview"));
+    await name.focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(long);
+    assert.equal((await response).status(), 200);
+    await expect(name).toHaveValue(long);
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
+    await expect(name).toBeFocused();
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await reportDrawerSettled(page);
+    await expect(name).toHaveValue(long);
+    assert.ok((await save.boundingBox()).x >= (await name.boundingBox()).x + (await name.boundingBox()).width);
+    assert.equal(requests.some(r => r.path === "/api/export"), false);
+});
+
 test("Reports opens visible preset actions, keeps Custom last and resumes the same preview", { timeout: 60000 }, async t => {
     const { page, context, requests, errors } = await setup(t, { frontend: "react" });
     const list = page.locator(".report-preset-list"), errorPreset = page.locator("#reportPreset-errors");

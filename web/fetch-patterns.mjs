@@ -131,16 +131,22 @@ export function createFetchPatterns() {
             "not-kept": "Not kept: WIRE saved this call before it kept page information",
         },
         repeat: {
-            "next-page": "Next page: follows the next-page link from an earlier call to the same operation",
+            "next-page": "Next page: the earlier result pointed to another page and this call asked for one",
             "same-request": "Fetched again: the same request as an earlier call in this request, not a next page",
             "changed-request": "Fetched again: the same operation as an earlier call, with different details, not a next page",
             "same-page": "Fetched again: the same page an earlier call already fetched",
             "marker-unavailable": "Can't tell whether this is the next page: the earlier call's page information wasn't available",
             "no-next-page-marker": "Asked for another page, but the earlier call's result had no next page",
+            "completion-unknown": "Can't tell whether this is the next page: the earlier call's completion time was not recorded",
             overlapping: "Asked for another page before the earlier call had finished",
         },
         afterLargeResult: "Came after an earlier call to the same operation whose result was too large and went to a file",
         afterHistoryTrim: kind => `Copilot trimmed the chat history (${kind}) between the earlier call and this one`,
+        // A trim near the linked pair that can't be placed between them: said as such, never counted as between or as none.
+        trimTiming: {
+            "completion-unknown": kind => `Copilot trimmed the chat history (${kind}) after the earlier call started. That call's completion time wasn't recorded, so WIRE can't tell whether the trim came between the two calls`,
+            "during-earlier-call": kind => `Copilot trimmed the chat history (${kind}) while the earlier call was still running, so the trim isn't counted as between the two calls`,
+        },
         sequenceOnly: "WIRE shows the order these happened in, not the reason.",
     });
 
@@ -159,34 +165,41 @@ export function createFetchPatterns() {
             const earlier = item.start === null ? [] : calls.slice(0, position).filter(other => other.start !== null && sameOperation(other, item));
             let repeat = null;
             if (earlier.length) {
-                const previous = earlier.at(-1);
-                const exact = earlier.some(other => other.shape.exact === item.shape.exact);
+                const exact = earlier.findLast(other => other.shape.exact === item.shape.exact);
+                const previous = exact ?? earlier.at(-1);
                 let kind, basis;
                 if (!item.shape.page) [kind, basis] = ["fetched-again", exact ? "same-request" : "changed-request"];
                 else if (exact) [kind, basis] = ["fetched-again", "same-page"];
                 else {
                     const marker = nextPageOf(previous.call).status;
-                    if (marker === "present" && previous.end !== null && previous.end <= item.start) [kind, basis] = ["next-page", "next-page"];
+                    if (marker === "present" && previous.end === null) [kind, basis] = ["unclear", "completion-unknown"];
+                    else if (marker === "present" && previous.end <= item.start) [kind, basis] = ["next-page", "next-page"];
                     else if (marker === "present") [kind, basis] = ["unclear", "overlapping"];
                     else if (marker === "absent") [kind, basis] = ["unclear", "no-next-page-marker"];
                     else [kind, basis] = ["unclear", "marker-unavailable"];
                 }
-                const before = earlier.filter(other => other.end !== null && other.end <= item.start);
-                const large = kind === "next-page" ? null : before.filter(other => savedToFile(other.call)).at(-1) ?? null;
-                const firstDone = Math.min(...before.map(other => other.end));
-                const trim = kind === "next-page" || !before.length ? null
-                    : mainTrims.filter(event => time(event.at) >= firstDone && time(event.at) <= item.start).at(-1) ?? null;
+                // A file has its own call ID. A trim described as "between" refers to the linked pair.
+                const large = kind === "next-page" ? null : earlier.findLast(other => other.end !== null && other.end <= item.start && savedToFile(other.call));
+                const trim = kind === "next-page" || previous.end === null ? null
+                    : mainTrims.findLast(event => time(event.at) >= previous.end && time(event.at) <= item.start);
+                // A trim after the earlier call started that can't be placed between the pair: its completion is unknown, or the
+                // trim came before that call finished. A trim before the earlier call started belongs to neither.
+                const near = kind === "next-page" || trim ? null : mainTrims.findLast(event => time(event.at) >= previous.start && time(event.at) <= item.start
+                    && (previous.end === null || time(event.at) < previous.end));
                 repeat = { of: previous.call.toolCallId, kind, basis,
                     ...(basis === "marker-unavailable" ? { earlierPage: nextPageOf(previous.call) } : {}),
                     afterLargeResult: large ? large.call.toolCallId : null,
                     afterHistoryTrim: trim ? { at: trim.at, kind: trim.kind } : null,
+                    historyTrimTiming: near ? { at: near.at, kind: near.kind, reason: previous.end === null ? "completion-unknown" : "during-earlier-call" } : null,
                     historyTrims: kind === "next-page" ? null : !kept ? "not-kept" : trims.complete === true ? "complete" : "partial" };
             }
+            const timing = repeat?.historyTrimTiming;
             const plainWords = {
                 nextPage: nextPage.status === "unavailable" ? (nextPage.reason === "no-result" ? null : words.nextPage[nextPage.reason]) : words.nextPage[nextPage.status],
                 repeat: repeat ? words.repeat[repeat.basis] : null,
-                sequence: repeat && (repeat.afterLargeResult || repeat.afterHistoryTrim) ? [repeat.afterLargeResult && `${words.afterLargeResult}.`,
-                    repeat.afterHistoryTrim && `${words.afterHistoryTrim(repeat.afterHistoryTrim.kind)}.`, words.sequenceOnly].filter(Boolean).join(" ") : null,
+                sequence: repeat && (repeat.afterLargeResult || repeat.afterHistoryTrim || timing) ? [repeat.afterLargeResult && `${words.afterLargeResult}.`,
+                    repeat.afterHistoryTrim && `${words.afterHistoryTrim(repeat.afterHistoryTrim.kind)}.`,
+                    timing && `${words.trimTiming[timing.reason](timing.kind)}.`, words.sequenceOnly].filter(Boolean).join(" ") : null,
             };
             readings.set(item.call.toolCallId, { version: READING_VERSION, nextPage, repeat, plain: plainWords });
         });
@@ -207,12 +220,14 @@ export function createFetchPatterns() {
         const interactions = list => new Set(list.map(row => row.scenarioId)).size;
         const afterLarge = notPaging.filter(row => row.fetchPattern.repeat.afterLargeResult);
         const afterTrim = notPaging.filter(row => row.fetchPattern.repeat.afterHistoryTrim);
+        const trimUnplaced = notPaging.filter(row => row.fetchPattern.repeat.historyTrimTiming);
         const trimsRead = notPaging.filter(row => row.fetchPattern.repeat.historyTrims !== "not-kept");
         return {
             version: 1, calls: calls.length,
             nextPage: { kept: share(known.length, calls.length), notKept: share(calls.length - known.length, calls.length),
                 present: share(status("present").length, known.length), absent: share(status("absent").length, known.length),
                 unavailable: share(unavailable.length, known.length),
+                noResult: share(status("unavailable").filter(row => row.fetchPattern.nextPage.reason === "no-result").length, known.length),
                 savedToFile: share(unavailable.filter(row => row.fetchPattern.nextPage.reason === "saved-to-file").length, known.length) },
             repeats: { calls: share(repeats.length, calls.length), interactions: interactions(repeats),
                 nextPage: share(kind("next-page").length, repeats.length), fetchedAgain: share(fetchedAgain.length, repeats.length),
@@ -223,7 +238,9 @@ export function createFetchPatterns() {
                 unclear: afterLarge.filter(row => row.fetchPattern.repeat.kind === "unclear").length },
             afterHistoryTrim: { calls: share(afterTrim.length, notPaging.length), interactions: interactions(afterTrim),
                 trimsKept: share(trimsRead.length, notPaging.length),
-                trimsPartial: share(trimsRead.filter(row => row.fetchPattern.repeat.historyTrims === "partial").length, notPaging.length) },
+                trimsPartial: share(trimsRead.filter(row => row.fetchPattern.repeat.historyTrims === "partial").length, notPaging.length),
+                timingUnknown: share(trimUnplaced.filter(row => row.fetchPattern.repeat.historyTrimTiming.reason === "completion-unknown").length, notPaging.length),
+                duringEarlierCall: share(trimUnplaced.filter(row => row.fetchPattern.repeat.historyTrimTiming.reason === "during-earlier-call").length, notPaging.length) },
             meaning: "A repeat is a later call in the same request to an operation an earlier call already fetched. It's the next page only when the earlier result pointed to another page and the later call asked for it. When the earlier page information isn't available, WIRE says it can't tell. " + words.sequenceOnly,
         };
     }

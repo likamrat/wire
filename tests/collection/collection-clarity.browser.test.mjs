@@ -229,6 +229,25 @@ test("collection page has measured compact controls, responsive states and local
     if (proofs) await page.screenshot({ path: path.join(proofs, "expanded-details.png"), fullPage: true });
 });
 
+test("a paused source before its first check keeps existing activity distinct from missing coverage", async t => {
+    const { page, initial, setStatus, ready } = await setup(t);
+    setStatus({ state: "paused", config: { ...initial.config, enabled: false }, discovery: null,
+        historyCoverage: null, historyIssues: [], lastCheckedAt: null, lastNewDataAt: null });
+    await page.reload(); await ready();
+    await expect(page.locator("#collectionStatus")).toHaveText("Collection paused");
+    await expect(page.locator("#collectionStatusAction")).toHaveText("Resume in Settings");
+    await expect(page.locator("#collectionStatusGuidance")).toContainText(/previously collected/i);
+    await expect(page.locator("#collectionIssueLabel")).toHaveText("History not checked");
+    await expect(page.locator("#collectionTimes")).toBeHidden();
+    await expect(page.locator("#collectionCoverageCounts")).toBeHidden();
+    await expect(page.locator("#checkActivity")).toHaveText("Refresh", { useInnerText: true });
+    await page.locator("#freshHelp summary").press("Enter");
+    await expect(page.locator("#freshHelpBody")).toContainText("Refresh checks approved local history");
+    await expect(page.locator("#freshHelpBody")).toContainText("Paused collection stays paused");
+    await page.locator("#freshHelp summary").press("Enter");
+    await expect(page.locator("#freshHelp summary")).toBeFocused();
+});
+
 test("collection guidance distinguishes active, paused, unavailable, unchecked and failed states", { timeout: 90000 }, async t => {
     const { page, initial, sessions, setStatus, ready } = await setup(t);
     const healthy = { ...initial.historyCoverage, readable: 971, unavailable: 0, limited: 0, affected: 0, groups: {} };

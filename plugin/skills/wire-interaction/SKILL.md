@@ -21,10 +21,19 @@ Switch to `wire-diagnostic` for a diagnosis or a general review of a request wit
 
 ## 2. Answer from that one read
 
-`wire_get_interaction` already returns everything the reader shows: `recorded`, every call with its tool, service, operation, outcome, `started` time and duration, and whether prompt text exists. See the `reading-an-interaction` reference (`wire_reference`).
+`wire_get_interaction` reads one card. See the `reading-an-interaction` reference (`wire_reference`).
 
+- To check activity in the same chat on the request's day, use `about: ["ids", "requestContext"]`. This is a lookup, not a request to post identifiers. Use the returned `requestContext.chatDay` in `wire_query` or say that scope is unavailable. The Copilot session ID is for support, not an Analyze filter.
+- For a support note requesting sender, time and identifiers, use `ids` and `requestContext`. Give the recorded sender and prompt time first, then the labeled IDs once. The session identifies the chat containing the recorded request, not necessarily the current conversation. Keep missing IDs specific to their type and call. An unlinked model request is different from a missing Work IQ request ID. Neither means WIRE has no other identifiers.
 - For an overview, say which tools and services ran, in what order, how many calls completed and how long they took.
+- For a prompt's token breakdown, include `tokens` in `about`, even on a card with failures. Give `tokenLines` and the card link. Keep tool results grouped as shown. When asked about the preceding request, pass `previousOf` and the same `about`, using only the new card's figures. Don't read prompt text or use Trends to fill a gap.
 - Use WIRE's labels for times (`recorded`, `started`) in WIRE's time zone.
+- For elapsed time from prompt to final response, use only `responseTiming`. A call's duration measures that call alone.
+- For a failed call's position in a request, use `timing` and `failure` on the matching card. Keep the prompt-relative start and end in `opening` with the evidence in `failureContext`. The card's short time label doesn't show the precision of the source timestamp. Never infer a failure instant or a missing boundary.
+- Keep each `returnedEntries` result under its parent call, including in an overview or explanation. A single entry's status is still not the call's status. Use `callLines` when provided. A completed call can contain errors and a failed call can contain successful entries.
+- For an ending, distinguish the overall run from failed calls, chat errors, warnings and unfinished agents. Keep all four checks, including missing or partial records. For a chat-error follow-up, answer that question first using only the errors linked to this request and their own codes and IDs.
+- Identify a model or effort reading by the card time and link. An experiment signal alone confirms neither participation nor assignment, for the request or the person. No positive signal doesn't rule an experiment out. WIRE has no experiment name or variant to look up.
+- `returnedTextBytes` is the text in chat. When Copilot sent the full result to a file, give `copilotFacts.originalBytes` separately if known. Neither figure is a token count.
 - Name the request with its `request` line, as given (a short prompt excerpt, who wrote it, the model, the chat and when). Don't read the full prompt text to describe a request; the calls show what it did. Read it with `wire_get_prompt_text` only when the user asks what they wrote, and say why first.
 
 ## 3. Context, only when asked

@@ -50,20 +50,6 @@ test("the real check works on an export; shrinking a reference cannot fund entry
     rejects(run(root, "scripts/check.mjs"), /wire-coordination\/SKILL.md.*limit/);
 });
 
-test("an inherited overage cannot be changed, transferred or reintroduced after a trim", t => {
-    const prior = candidate(t), next = candidate(t);
-    const file = "plugin/skills/wire-search/references/search-rules.md";
-    const original = next.read(file);
-    const changed = original.replace(/\S+/, "Different");
-    next.write(file, changed);
-    rejects(next.check(), /wire-search\/references: .*limit 295/);
-    next.write(file, original);
-    prior.write(file, "Short rule.");
-    next.write("review.json", "[]");
-    const result = run(next.root, join(prior.root, scripts, "check-instructions.mjs"), "--review", "review.json");
-    rejects(result, /wire-search\/references: .*limit 2\./);
-});
-
 test("reference growth and unbudgeted instruction files fail; templates are not instructions", t => {
     const { read, write, check } = candidate(t);
     write(".github/skills/wire-coordination/assets/template.md", read(analyze));

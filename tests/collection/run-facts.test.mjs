@@ -6,6 +6,7 @@ import path from "node:path";
 import { privateFixture } from "../support/helpers.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { createDeletionController } from "../../lib/deletion.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { createRunFold, retainRunEvent } from "../../lib/run-facts.mjs";
 import { runReading, skillsReading, callAgentReading, callEndedBy, historyTrims, mergeRunFacts, rowRunFacts, summarizeRunFacts, requestEffortReadings, interactionRunFacts } from "../../web/run-facts.mjs";
@@ -98,6 +99,8 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     assert.equal(one.errors[0].serviceRequestId, "svc-1");
     assert.deepEqual(one.modelSwitches.map(change => [change.from, change.to, change.by]), [["model-a", "model-b", "you"]]);
     assert.deepEqual(one.trims.map(trim => [trim.kind, trim.scope, trim.success]), [["compaction", "main", true]], "a start and its completion are one trim");
+    assert.deepEqual(one.trims.map(trim => [trim.at, trim.preTokens, trim.postTokens, trim.tokensRemoved]),
+        [[byPrompt.get("p1").runFacts.events.find(e => e.eventId === "trim-end").at, 150000, 30000, 120000]]);
     assert.deepEqual(historyTrims(byPrompt.get("p1")), { version: 1, complete: true,
         events: [{ eventId: "trim-end", at: byPrompt.get("p1").runFacts.events.find(e => e.eventId === "trim-end").at, kind: "compaction", scope: "main" }] });
     const trimAt = Date.parse(historyTrims(byPrompt.get("p1")).events[0].at);
@@ -105,6 +108,7 @@ test("collection keeps how each request ended, who ended it, trims, model switch
 
     assert.deepEqual([two.ending.kind, two.endedBy.actor], ["stopped", "you"]);
     assert.deepEqual(two.trims.map(trim => [trim.kind, trim.scope]), [["truncation", "sub-agent"]]);
+    assert.deepEqual([two.trims[0].tokensRemoved, two.trims[0].preTokens, two.trims[0].postTokens], [500, null, null]);
     assert.deepEqual(historyTrims(byPrompt.get("p2")).events.map(trim => trim.scope), ["sub-agent"], "a sub-agent's trim isn't the main chat's");
     assert.equal(callAgentReading(calls.get("call-3")).text, "Sub-agent Explore");
     assert.equal(callAgentReading(calls.get("call-1")).text, "Main agent (Copilot recorded no agent selection in this chat)");
@@ -129,7 +133,34 @@ test("collection keeps how each request ended, who ended it, trims, model switch
     }
 });
 
-test("a request first read partway is made whole from history still on disk, and with the history gone stays not kept", async t => {
+for (const completed of [false, true]) test(`an unresolved summary does not hide a main-chat switch or a prior trim (prior trim: ${completed})`, async t => {
+    const events = chat().filter(event => completed || event.id !== "trim-end");
+    if (completed) {
+        const at = events.findIndex(event => event.id === "t2");
+        events.splice(at, 0, { id: "another-attempt", type: "session.compaction_start", timestamp: events[at].timestamp,
+            data: { compactionAttemptId: "another", trigger: "manual" } });
+    }
+    const turn = events.find(event => event.id === "sub-turn");
+    events.splice(events.indexOf(turn) + 1, 0, { ...turn, id: "sub-switch", type: "session.model_change",
+        data: { previousModel: "old", newModel: "new", previousReasoningEffort: "high", reasoningEffort: "low", source: "agent" } });
+    const app = await installation(t, events);
+    const { state } = await settle(app);
+    const snapshot = await currentStatePayload(app.context, state);
+    const request = id => snapshot.scenarios.find(record => record.userPrompt.sourceEventId === id).runFactsReading;
+    assert.equal(request("p1").historyTrims.complete, false);
+    const main = snapshot.analytics.rows.filter(row => ["call-1", "call-2"].includes(row.toolCallId));
+    const summary = summarizeRunFacts(main);
+    assert.deepEqual([summary.readWhole.count, summary.modelSwitched.count, summary.modelSwitched.of], [1, 1, 1]);
+    assert.deepEqual([summary.trimmed.count, summary.trimmed.of], completed ? [1, 1] : [0, 0]);
+    assert.equal(main[0].runFacts.trimmedMain, completed ? true : null);
+    assert.doesNotMatch(request("p1").run.trims.at(-1).text, /summarized the chat history/);
+    const [change] = request("p2").run.modelSwitches;
+    assert.deepEqual([change.scope, change.from, change.to, change.effortFrom, change.effortTo], ["sub-agent", "old", "new", "high", "low"]);
+    assert.match(change.text, /sub-agent/i);
+    assert.equal(snapshot.analytics.rows.find(row => row.toolCallId === "call-6").runFacts.modelSwitched, false);
+});
+
+test("new calls keep their agents without filling an earlier request's missing run facts", async t => {
     const events = chat();
     const app = await installation(t, events.slice(0, events.findIndex(e => e.id === "end-1") + 1));
     const first = await settle(app);
@@ -142,9 +173,11 @@ test("a request first read partway is made whole from history still on disk, and
     await fs.appendFile(app.file, encoded(events.slice(events.findIndex(e => e.id === "end-1") + 1)));
     const second = await settle(app);
     const one = runReading(second.byPrompt.get("p1"));
-    assert.deepEqual([one.kept, one.complete, one.ending.kind], [true, true, "limit"]);
-    assert.deepEqual(one.modelSwitches.map(change => change.to), ["model-b"], "the switch before the upgrade is read back from the chat");
-    assert.equal(historyTrims(second.byPrompt.get("p1")).complete, true);
+    assert.equal(one.kept, false);
+    assert.equal(historyTrims(second.byPrompt.get("p1")), null);
+    assert.equal(callAgentReading(second.calls.get("call-1")).kept, false);
+    assert.equal(callAgentReading(second.calls.get("call-2")).scope, "main");
+    assert.equal(runReading(second.byPrompt.get("p2")).ending.kind, "stopped");
     // The chat's history file is gone: what wasn't kept stays not kept, never none.
     await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => record), importCoverage: second.state.importCoverage }));
     await fs.rm(app.file);
@@ -153,10 +186,9 @@ test("a request first read partway is made whole from history still on disk, and
     assert.equal(historyTrims(byPrompt.get("p1")), null);
 });
 
-test("an interaction saved before WIRE kept run facts gets them from history still on disk, once, the same as a new read", async t => {
+test("available history does not fill missing agents or run facts in older interactions", async t => {
     const app = await installation(t, chat());
     const fresh = await settle(app);
-    const kept = record => ({ runFacts: record.runFacts, agents: record.toolCalls.map(call => [call.toolCallId, call.agentAttribution]) });
     // An older WIRE saved these interactions with no run facts, no agents and no run state for the chat.
     await replaceEvidence(app.context, records => ({ records: records.map(({ runFacts: _f, ...record }) => ({ ...record,
         toolCalls: record.toolCalls.map(({ agentAttribution: _a, ...call }) => call) })), importCoverage: fresh.state.importCoverage }));
@@ -164,10 +196,11 @@ test("an interaction saved before WIRE kept run facts gets them from history sti
     const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
     delete index.sources[sourceId].runFactsState;
     await fs.writeFile(indexFile, JSON.stringify(index));
+    const older = await loadBoardState(app.context);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     const { state } = await settle(app);
-    assert.deepEqual(state.evidence.map(kept), fresh.state.evidence.map(kept));
-    assert.equal(runReading(state.evidence.find(record => record.userPrompt.sourceEventId === "p1")).complete, true);
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    assert.deepEqual(state.evidence, older.evidence);
+    assert.ok(state.evidence.every(record => !runReading(record).kept && record.toolCalls.every(call => !callAgentReading(call).kept)));
 });
 
 // Three requests: the main agent loads a plugin skill, then a sub-agent loads its own, then nothing is loaded. One skill is only installed.
@@ -253,7 +286,7 @@ test("a chat WIRE was already reading keeps skill loads only from requests it re
         "with the chat's earlier loads not all kept, a load WIRE still holds is listed and the list isn't claimed complete");
 });
 
-test("updating from the previous release fills skill loads through the once-per-chat read, and corrects what ordinary collection saved meanwhile", async t => {
+test("new skill loads do not fill older requests or turn partial earlier context into a complete list", async t => {
     const events = skillChat(), split = events.findIndex(e => e.id === "p3");
     const app = await installation(t, events.slice(0, split));
     const fresh = await settle(app);
@@ -265,19 +298,20 @@ test("updating from the previous release fills skill loads through the once-per-
     const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
     delete index.sources[sourceId].runFactsState;
     await fs.writeFile(indexFile, JSON.stringify(index));
-    // After the update, the chat goes on before its earlier requests are read again.
+    // A new load belongs to the new request, not to the earlier chat.
+    events.splice(split + 1, 0, { ...events.find(event => event.id === "load-1"), id: "load-3",
+        timestamp: events[split + 1].timestamp, data: { name: "current-skill", source: "sdk", trigger: "context-load" } });
     await fs.appendFile(app.file, encoded(events.slice(split)));
     const collector = await createCollector(app.context, { timers: false });
     t.after(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
     const { byPrompt } = await settle({ ...app, collector });
     const [one, two, three] = ["p1", "p2", "p3"].map(prompt => skillsReading(byPrompt.get(prompt)));
-    assert.deepEqual([one.complete, one.plain.loaded, one.plain.earlier], [true, "wire-analyze (plugin wire, Copilot chose it)", "None earlier in this chat"]);
-    assert.deepEqual([two.complete, two.plain.loaded, two.plain.earlier],
-        [true, "research-notes (your personal skills, loaded with its agent, by sub-agent explore)", "wire-analyze (plugin wire, Copilot chose it)"]);
-    assert.deepEqual([three.complete, three.plain.loaded, three.plain.earlier], [true, "None recorded for this request", "wire-analyze (plugin wire, Copilot chose it)"],
-        "the request saved before the chat was read again gets its earlier loads from that read, complete");
-    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    assert.deepEqual([one.kept, two.kept], [false, false]);
+    assert.deepEqual([three.complete, three.loaded.map(load => [load.skillName, load.source, load.scope])],
+        [true, [["current-skill", "sdk", "main"]]]);
+    assert.deepEqual([three.earlier.complete, three.earlier.loaded.map(load => load.skillName)], [false, ["wire-analyze"]]);
+    assert.equal((await collector.collectNow()).metrics.lastBytesRead, 0);
 });
 
 test("an ending that later work superseded isn't the ending, and a final reply is", () => {
@@ -286,13 +320,20 @@ test("an ending that later work superseded isn't the ending, and a final reply i
     const fold = createRunFold();
     fold.anchor(event("p", "user.message", { messageId: "m" }, 0));
     for (const e of [event("t1", "assistant.turn_start", { turnId: "1" }, 1),
-        retainRunEvent(event("err", "session.error", { errorType: "query", message: "Invented.", originatingMessageId: "m" }, 2)),
+        retainRunEvent(event("err", "session.error", { errorType: "query", message: "Invented.", originatingMessageId: "m",
+            serviceRequestId: "own-service", providerCallId: "own-provider" }, 2)),
         event("t2", "assistant.turn_start", { turnId: "2" }, 3),
-        retainRunEvent(event("other", "session.error", { errorType: "quota", originatingMessageId: "someone-else" }, 4))]) fold.observe(e);
+        retainRunEvent(event("other", "session.error", { errorType: "quota", originatingMessageId: "someone-else",
+            serviceRequestId: "other-service", providerCallId: "other-provider" }, 4))]) fold.observe(e);
     const record = { runFacts: fold.result().runs.get("p") };
     assert.equal(runReading(record).ending.kind, "no-end-yet", "work continued after the error, and an error for another request doesn't end this one");
     const finished = runReading({ ...record, responseTiming: { status: "measured", completedAt: at(5), completionEventId: "end" } });
-    assert.deepEqual([finished.ending.kind, finished.endedBy.actor, finished.errors.length], ["finished", "copilot", 2]);
+    assert.deepEqual([finished.ending.kind, finished.endedBy.actor], ["finished", "copilot"]);
+    assert.equal(record.runFacts.events.length, 2, "both original errors are retained");
+    assert.deepEqual(finished.errors.map(error => [error.eventId, error.serviceRequestId, error.providerCallId]),
+        [["err", "own-service", "own-provider"]], "an error naming another prompt is not this request's error");
+    assert.notEqual(runReading({ ...record, userPrompt: { sourceEventId: "p" },
+        responseTiming: { status: "measured", promptEventId: "other", completedAt: at(5) } }).ending.kind, "finished");
     fold.observe({ id: "bye", type: "session.shutdown", timestamp: at(6), data: { wireRunFact: { shutdownType: "routine" } } });
     assert.equal(runReading({ runFacts: fold.result().runs.get("p"), responseTiming: { status: "measured", completedAt: at(5), completionEventId: "end" } }).ending.kind,
         "finished", "closing Copilot after the reply isn't how the request ended");
@@ -341,6 +382,27 @@ function effortChat({ firstEffort = "medium", secondEffort = "medium" } = {}) {
     return events;
 }
 
+test("a Work IQ timeout does not name who ended the call, even when Copilot sent a final reply", async t => {
+    const events = effortChat();
+    const timeout = "MCP server 'workiq': MCP error -32001: Request timed out";
+    for (const event of events.filter(e => e.type === "tool.execution_complete")) {
+        event.data = { toolCallId: event.data.toolCallId, turnId: "t1", success: false,
+            error: { code: "failure", message: event.id === "end-a" ? timeout : "Invented server failure." } };
+        if (event.id === "end-b") event.data.toolTelemetry = { properties: { failure_category: "server_error", failure_stage: "invoke" } };
+    }
+    Object.assign(events.at(-1).data, { successfulToolCount: 0, failedToolCount: 2 });
+    const app = await installation(t, events);
+    const { state, calls } = await settle(app);
+    const { scenarios: [shown], analytics } = await currentStatePayload(app.context, state);
+    assert.equal(calls.get("call-a").failureEvidence.messageSignal, "request-timeout");
+    assert.equal(analytics.rows.find(row => row.toolCallId === "call-a").failureReading.message, timeout);
+    assert.deepEqual(shown.runFactsReading.calls["call-a"].endedBy,
+        { actor: null, basis: "recorded", text: "Copilot didn't record who ended this call" });
+    assert.equal(shown.runFactsReading.calls["call-b"].endedBy.actor, "work-iq-server");
+    assert.deepEqual([shown.runFactsReading.run.ending.kind, shown.runFactsReading.run.endedBy.actor], ["finished", "copilot"]);
+    assert.deepEqual((await loadBoardState(app.context)).evidence, state.evidence);
+});
+
 test("each Work IQ call keeps the effort recorded on the model request behind it, apart from the chat's starting effort", async t => {
     const app = await installation(t, effortChat());
     const { state, byPrompt } = await settle(app);
@@ -361,6 +423,99 @@ test("each Work IQ call keeps the effort recorded on the model request behind it
     const [shown] = (await currentStatePayload(app.context, state)).scenarios;
     assert.deepEqual(shown.runFactsReading.calls["call-a"].requestEffort, snapshot.calls["call-a"].requestEffort);
     assert.deepEqual(shown.runFactsReading.requestEffort.distinct, ["medium"]);
+});
+
+test("an open request keeps its directly linked effort without claiming a total, then finishes from new receipts", async t => {
+    const events = effortChat({ firstEffort: "medium", secondEffort: "high" });
+    events[0].data.reasoningEffort = "low";
+    const split = events.findIndex(e => e.id === "t2-start");
+    const app = await installation(t, events.slice(0, split));
+    const current = async () => (await settle(app)).byPrompt.get("p1");
+    const open = await current();
+    assert.equal(open.usageGap, "no-end-after-tool-request");
+    assert.ok(!open.usageCalls?.length);
+    assert.deepEqual(open.requestEfforts, [{ first: true, receiptId: "u1", apiCallId: "api-1", at: events.find(e => e.id === "u1").timestamp,
+        model: "gpt-6.1-sol", effort: { status: "recorded", value: "medium" }, linkedToolStarts: ["start-a", "start-b"] }]);
+    const [shown] = (await currentStatePayload(app.context)).scenarios;
+    assert.equal(shown.requestEfforts, undefined);
+    assert.doesNotMatch(JSON.stringify(shown), /api-1/);
+    assert.equal(shown.usage, null);
+    assert.equal(shown.runFactsReading.requestEffort.first.effort, "medium");
+    assert.equal(shown.runFactsReading.requestEffort.partial, true);
+    assert.match(shown.runFactsReading.requestEffort.plain, /partial/i);
+    assert.equal(shown.runFactsReading.calls["call-a"].requestEffort.effort, "medium");
+    const other = { ...open, scenarioId: "different", userPrompt: { sourceEventId: "other-prompt" } };
+    const conflicted = requestEffortReadings([other, open]).get(open.scenarioId);
+    assert.equal(conflicted.calls.get("call-a").status, "conflicting");
+    assert.equal(conflicted.requests[0].effort, null);
+    await fs.appendFile(app.file, encoded(events.slice(split).filter(e => e.id !== "u2")));
+    const partial = await current();
+    assert.equal(partial.usageGap, "partial-receipts");
+    assert.deepEqual(partial.requestEfforts, open.requestEfforts);
+    await fs.appendFile(app.file, encoded(events.filter(e => e.id === "u2")));
+    const closed = await current();
+    assert.equal(closed.requestEfforts, undefined);
+    assert.deepEqual(closed.usageCalls.map(c => c.effort.value), ["medium", "high"]);
+    assert.equal(closed.chatSetup.reasoningEffort, "low");
+});
+
+test("a later receipt cannot supply first-request or unlinked call effort", async t => {
+    const events = effortChat({ secondEffort: "high" }).filter(e => e.id !== "u1");
+    const app = await installation(t, events);
+    const { state } = await settle(app);
+    const [record] = state.evidence;
+    assert.equal(record.usageGap, "partial-receipts");
+    assert.deepEqual(record.requestEfforts?.map(r => [r.first, r.effort.value, r.linkedToolStarts]), [[false, "high", undefined]]);
+    const [shown] = (await currentStatePayload(app.context, state)).scenarios;
+    assert.equal(shown.runFactsReading.calls["call-a"].requestEffort.status, "unlinked");
+    assert.equal(shown.runFactsReading.requestEffort.first, null);
+    assert.deepEqual(shown.runFactsReading.requestEffort.distinct, ["high"]);
+});
+
+test("the first model request follows recorded replies, not the arrival of their receipts", async t => {
+    const events = effortChat({ firstEffort: null, secondEffort: "high" });
+    const first = events.find(e => e.id === "u1"), second = events.find(e => e.id === "u2");
+    [first.timestamp, second.timestamp] = [second.timestamp, first.timestamp];
+    const app = await installation(t, events);
+    const { state } = await settle(app);
+    assert.equal(state.evidence[0].usageCalls[0].receiptId, "u2");
+    const [shown] = (await currentStatePayload(app.context, state)).scenarios;
+    const { requestEffort } = shown.runFactsReading;
+    assert.equal(requestEffort.partial, false);
+    assert.equal(requestEffort.first.status, "not-recorded");
+    assert.deepEqual(requestEffort.requests.map(request => request.effort), [null, "high"]);
+});
+
+test("individual effort needs its own link and disappears with a disputed receipt", async t => {
+    const events = effortChat().filter(e => e.id !== "u2");
+    events.find(e => e.id === "ask").data.toolRequests.pop();
+    const app = await installation(t, events);
+    const first = await settle(app);
+    assert.deepEqual(first.byPrompt.get("p1").requestEfforts[0].linkedToolStarts, ["start-a"]);
+    const other = structuredClone(events.find(e => e.id === "u1"));
+    other.id = "disputed";
+    other.data.usage.reasoningEffort = "high";
+    await fs.appendFile(app.file, encoded([other]));
+    const after = (await settle(app)).byPrompt.get("p1");
+    assert.equal(after.requestEfforts, undefined);
+    assert.ok(!after.usageCalls?.length);
+    assert.equal(after.usageGap, "conflicting-receipt");
+});
+
+test("deleting an interaction with effort but no total removes its receipt from the checkpoint", async t => {
+    const app = await installation(t, effortChat().filter(e => e.id !== "u2"));
+    const { state } = await settle(app);
+    assert.equal(state.evidence[0].requestEfforts[0].receiptId, "u1");
+    await app.collector.close();
+    const dir = path.join(app.context.dataDir, "collector");
+    const { fingerprint } = JSON.parse(await fs.readFile(path.join(dir, "index.json")));
+    const checkpoint = async () => JSON.parse(await fs.readFile(path.join(dir, fingerprint, `${sourceId}.json`))).events;
+    assert.ok((await checkpoint()).some(e => e.id === "u1"));
+    const deletion = createDeletionController(app.context);
+    const preview = await deletion.preview("panel", { scope: "all", origins: ["app"], timeContext: { timeZone: "UTC", locale: "en-US" } });
+    await deletion.confirm("panel", { operationId: preview.operationId, confirmed: true });
+    assert.equal((await loadBoardState(app.context)).evidence.length, 0);
+    assert.ok(!(await checkpoint()).some(e => e.id === "u1"));
 });
 
 // Two prompts in one chat: the first on one model and effort, then you switch, then the second on the other.
@@ -408,8 +563,10 @@ test("each prompt keeps the model and effort of its own first model request, and
     assert.deepEqual(reading("p1").run.modelSwitches, [], "the first prompt ran wholly before the switch");
     assert.deepEqual(reading("p2").run.modelSwitches.map(change => change.text),
         ["Before this request, model switched from gpt-6.1-sol to claude-opus-5.5, effort high → medium, by you"]);
+    assert.deepEqual(["p1", "p2"].map(id => rowRunFacts(byPrompt.get(id)).modelSwitched), [false, true],
+        "the mid-chat change is counted once, with the next request");
 });
-test("a model request without a recorded effort reads not recorded, a later switch stays on its own request, and an older save is filled once", async t => {
+test("a missing effort and a receipt saved without effort stay distinct across checks", async t => {
     const app = await installation(t, effortChat({ firstEffort: null, secondEffort: "high" }));
     const fresh = await settle(app);
     const record = () => fresh.byPrompt.get("p1");
@@ -423,8 +580,36 @@ test("a model request without a recorded effort reads not recorded, a later swit
     const older = await loadBoardState(app.context);
     const before = requestEffortReadings(older.evidence).get(record().scenarioId);
     assert.equal(before.calls.get("call-a").status, "not-kept");
-    assert.equal(before.calls.get("call-a").plain, "Not kept: WIRE saved this model request before it kept effort. It's added from the chat's history while it's still on this computer");
+    assert.match(before.calls.get("call-a").plain, /^Not kept:/);
+    assert.doesNotMatch(before.calls.get("call-a").plain, /added from|will add/i);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     const { state } = await settle(app);
-    assert.deepEqual(state.evidence[0].usageCalls, fresh.state.evidence[0].usageCalls, "filled from history exactly as a fresh read keeps it");
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    assert.deepEqual(state.evidence, older.evidence);
+});
+
+test("a new prompt and its later completion never fill absent fields on an earlier exchange from the checkpoint", async t => {
+    const events = twoPrompts(), split = events.findIndex(e => e.id === "switch"), end = events.findIndex(e => e.id === "end-b");
+    const app = await installation(t, events.slice(0, split));
+    const fresh = await settle(app);
+    await replaceEvidence(app.context, records => ({ records: records.map(({ chatSetup, runFacts, usageBaseline, originalModelEvidence, responseTiming, ...r }) => ({
+        ...r, userPrompt: { ...r.userPrompt, authorship: undefined, authorshipVersion: undefined },
+        toolCalls: r.toolCalls.map(({ agentAttribution, copilotFacts, nextPage, ...call }) => call),
+        usageCalls: r.usageCalls.map(({ effort, answer, ...c }) => c),
+    })), importCoverage: fresh.state.importCoverage }));
+    const [saved] = (await loadBoardState(app.context)).evidence;
+    await fs.appendFile(app.file, encoded(events.slice(split, end)));
+    const pending = await settle(app);
+    const following = pending.byPrompt.get("p1").followUpPrompts;
+    assert.deepEqual(following.map(p => p.sourceEventId), ["p2"]);
+    assert.deepEqual(pending.byPrompt.get("p1"), { ...saved, followUpPrompts: following });
+    assert.equal(pending.calls.get("call-b").reportedOutcome, "unknown");
+    await app.collector.close();
+    await fs.appendFile(app.file, encoded(events.slice(end)));
+    const collector = await createCollector(app.context, { timers: false });
+    t.after(() => collector.close());
+    const closed = await settle({ ...app, collector });
+    assert.deepEqual(closed.byPrompt.get("p1"), pending.byPrompt.get("p1"));
+    assert.equal(closed.calls.get("call-b").reportedOutcome, "succeeded");
+    assert.equal(closed.byPrompt.get("p2").usageCalls[0].effort.value, "medium");
+    assert.equal(closed.byPrompt.get("p2").chatSetup.reasoningEffort, "low");
 });

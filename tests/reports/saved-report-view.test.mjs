@@ -150,8 +150,30 @@ test("a screen-only sender layout code is saved as the established unsupported r
     assert.deepEqual(origin.authorship, { actor: "unknown", basis: "unsupported-source" });
     assert.doesNotMatch(bytes.toString("utf8"), /canvas-layout-v1/);
     const view = await readSavedReportView(context, await loadBoardState(context), bundle.bundleId);
-    assert.match(view.text, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\. The recorded source does not identify a supported User or Agent author\./);
+    assert.match(view.text, /WIRE couldn(?:'|&#39;)t identify who sent this prompt\. The recorded source does not identify a supported Human or Agent author\./);
+    assert.doesNotMatch(view.text, /This is a problem in WIRE/);
     assert.deepEqual(await readFile(bundle.files["product-report.json"]), bytes);
+});
+
+test("a focused JSON-only report keeps the sender limitation and its recorded reason on verified Open", async t => {
+    const record = fixture("focused-sender");
+    record.userPrompt.authorship = { actor: "unknown", basis: "unsupported-source", issue: "source-value-v1" };
+    record.followUpPrompts = [];
+    const { context } = await privateFixture(t, [record]), controller = createExportController(context);
+    const bundle = await save(controller, context, { formats: ["json"], promptMode: "original",
+        reportFocus: { version: 1, preset: "all", outcome: "all", services: [] } });
+    const file = bundle.files["product-report.json"], bytes = await readFile(file);
+    const snapshot = JSON.parse(bytes);
+    assert.equal(snapshot.presentation.senderVersion, 1);
+    assert.deepEqual(snapshot.reportPatterns.groups[0].authors, { user: 0, agent: 0, unknown: 1 });
+    const state = await loadBoardState(context), view = await readSavedReportView(context, state, bundle.bundleId);
+    assert.equal(view.sourceFormat, "json");
+    assert.match(view.text, /WIRE couldn(?:'|&#39;)t identify who sent this prompt\. Copilot recorded a sender value that WIRE does not recognize\./);
+    assert.match(view.text, /WIRE couldn(?:'|&#39;)t identify the sender for 1 interaction/);
+    assert.doesNotMatch(view.text, /This is a problem in WIRE|Sender unclear|Author not verified/);
+    assert.deepEqual(await readFile(file), bytes);
+    await writeFile(file, Buffer.concat([bytes, Buffer.from(" ")]));
+    await assert.rejects(readSavedReportView(context, state, bundle.bundleId), /changed/);
 });
 
 test("JSON-only activity, period and comparison reports render their frozen saved facts without writes", async t => {

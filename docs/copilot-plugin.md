@@ -1,10 +1,10 @@
 # Use WIRE in GitHub Copilot
 
-The WIRE plugin brings your WIRE instance into GitHub Copilot. In the GitHub
-Copilot app, WIRE opens in a panel beside your chat. In the app or the GitHub
-Copilot CLI, the **WIRE** agent answers questions about your Work IQ activity
-with WIRE's own numbers. It reads the same WIRE instance you use in the
-browser, so nothing is copied.
+In the GitHub Copilot app, open **WIRE** beside your chat to inspect a
+recorded request. In the app or the Copilot command-line interface (CLI),
+ask the **WIRE** agent about your Work IQ activity. It reads the same local
+WIRE instance you use in the browser. The answer becomes part of your
+Copilot chat.
 
 **Contents**
 
@@ -21,18 +21,21 @@ browser, so nothing is copied.
 ## Architecture
 
 The WIRE agent picks a skill for your question, and WIRE tools read your WIRE
-instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
+instance on this computer over local HTTP. In the Copilot app, the panel
+shows WIRE's pages beside your chat. Allowing a tool to write files doesn't
+tell the agent to save anything. For example, you decide whether to
+[save suggested eval cases](user-guide.md#suggest-work-iq-eval-cases).
 
 <a href="images/wire-plugin-dark.svg#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow-dark.svg">
-    <img src="images/wire-plugin-dark.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches, edits a draft or saves eval cases or a deck to a file." width="982">
+    <img src="images/wire-plugin-dark.svg" alt="In the Copilot app or CLI, the WIRE agent uses skills and tools to read your WIRE instance over local HTTP. The app also shows WIRE beside the chat. Copilot may ask permission to read full prompts, show Search matches, edit drafts or save files." width="982">
   </picture>
 </a>
 <a href="images/wire-plugin.svg#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow.svg">
-    <img src="images/wire-plugin.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches, edits a draft or saves eval cases or a deck to a file." width="982">
+    <img src="images/wire-plugin.svg" alt="In the Copilot app or CLI, the WIRE agent uses skills and tools to read your WIRE instance over local HTTP. The app also shows WIRE beside the chat. Copilot may ask permission to read full prompts, show Search matches, edit drafts or save files." width="982">
   </picture>
 </a>
 
@@ -47,8 +50,7 @@ git --version
 ```
 
 If that fails, install Git from <https://git-scm.com/downloads>, then open a
-new terminal or restart the Copilot app. A Copilot that was already open
-doesn't see Git until it starts again.
+new terminal or restart the Copilot app so it can find Git.
 
 1. In a terminal, add the WIRE marketplace:
 
@@ -62,14 +64,14 @@ doesn't see Git until it starts again.
    copilot plugin install wire@wire
    ```
 
-3. If you use only the Copilot CLI, turn on its experimental features, which
+3. If you use WIRE in the Copilot CLI, turn on its experimental features, which
    WIRE's tools need:
 
    ```sh
    copilot config experimental on
    ```
 
-It's on straight away in the Copilot app. If **WIRE** isn't in the app's Canvas
+The Copilot app doesn't need that setting. If **WIRE** isn't in the app's Canvas
 picker, reload extensions. In the CLI, start a new session and allow
 **Launch extension "plugin:wire:wire"** when Copilot asks.
 
@@ -82,8 +84,10 @@ WIRE offers to add its agent to GitHub Copilot until it's added:
 - **Add** adds it on Windows and in any running Windows Subsystem for Linux
   (WSL) distribution that has its own Copilot CLI. WIRE doesn't start WSL to
   check.
-- The button reads **Adding**, then **Added**. **Settings > General** shows
-  where the agent was added.
+- The button reads **Adding**, then **Added**. Once setup succeeds everywhere,
+  the notice and the line in Analyze disappear. Hover over the notice or move
+  keyboard focus to it for more reading time. **Settings > General** keeps
+  the list of installations and the next step.
 - If Add fails, WIRE shows the command that failed, Copilot's reason and the
   commands to run yourself.
 - If Add works on Windows but not in a WSL distribution, the notice says so in
@@ -140,8 +144,7 @@ In WSL, run the prompt in the WSL CLI too.
 
 1. In the Copilot app, choose **WIRE** in the Canvas picker to open WIRE beside
    your chat, or **WIRE** in the agent picker to ask about your Work IQ activity.
-2. If WIRE isn't on this computer yet, opening it sets it up. That takes a few
-   minutes.
+2. On Windows or WSL, opening WIRE starts setup if needed.
 3. If **WIRE** isn't in the Canvas picker, reload extensions in the Copilot app.
 4. In the CLI, start a new session and allow **Launch extension
    "plugin:wire:wire"** when Copilot asks.
@@ -154,27 +157,29 @@ To update, ask the WIRE agent (below) or run:
 copilot plugin update wire@wire
 ```
 
-In the Copilot app, **wire** is listed under **Customize > Installed**. Plugin
-updates can also come between WIRE releases; they change only the plugin.
+In the Copilot app, **wire** is listed under **Customize > Installed**.
+Updating the plugin changes the WIRE agent and skills, not WIRE itself.
 
-- **The agent tells you.** When a newer WIRE agent & skills is published, or
-  your WIRE and its agent & skills are out of step, the first WIRE answer in a
-  chat answers your question, then ends with a short note. The note offers
-  to update for you and gives the command to run yourself. Reply "update it" (or
-  yes) as your next message and the agent updates them; say no, or ask
-  anything else, and nothing changes. The plugin
-  checks at most once a day and says nothing when it can't check. A WIRE from
-  before v0.2.16 doesn't report its plugin version and counts as in step.
-- **Or ask it to update.** Say "update the WIRE agent". It first checks the
-  published version. If you already have the newest, it says so. Otherwise it
-  asks "Update the WIRE agent & skills from vX to vY now?" and changes nothing
-  until you choose **Yes, update**. It then runs Copilot's own plugin update and
-  tells you the new version, or Copilot's error and the command to run if it
-  couldn't update.
-- **After an update works, start a new session with the WIRE agent.** A chat
-  that's already open keeps the agent & skills it started with.
-- **WIRE itself** updates from its own **Update and restart**, so the agent
-  points you there instead of updating WIRE.
+- **If the agent offers a plugin update**, reply "update it" or "yes" as your
+  next message to accept. Saying no, asking for instructions or asking
+  another question doesn't start the update.
+- **To update it yourself**, ask the agent how. It gives the terminal steps
+  for the installation it found and doesn't start an update.
+- **To request an update**, say "Update the WIRE agent." The agent compares
+  your installed plugin with the published version. If a newer version
+  is available, choose **Yes, update** or **No**. If the version check fails,
+  you can still choose to run Copilot's update. An explicit request to
+  update without asking again skips the question.
+- An automatic check can reuse a result for up to a day. Older WIRE
+  installations may not report which plugin they need. If you see no
+  notice, you can still ask the agent to check for an update.
+- **After a confirmed update**, start a new session with the WIRE agent.
+  An open chat keeps the agent and skills it started with. If the update
+  fails or the version doesn't change, check the agent's message before
+  trying the command it gives you.
+- **To update WIRE itself**, go to [Settings > General](user-guide.md#update-wire)
+  and choose **Check for updates**. Opening the panel doesn't check for a
+  release. Choose **Update and restart** if WIRE offers one.
 
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
 running on Windows.
@@ -207,25 +212,33 @@ and keeps `wire@wire`.
 
 ## Open WIRE in Copilot
 
-Choose **WIRE** in the app's Canvas picker. Analyze opens in the panel; if WIRE
-is stopped, the panel starts it first. The WIRE agent does the same when you
-ask it something.
+Choose **WIRE** in the app's Canvas picker. The panel opens Analyze and can
+start a stopped copy that Copilot set up. The agent can also start it when
+you ask a question that needs WIRE.
 
-- After the computer restarts or WIRE stops unexpectedly, the next start brings
-  WIRE back once its checks show your data is safe to reopen.
+- WIRE doesn't start at Windows sign-in. After a restart, open the panel
+  when you need it. If WIRE stopped unexpectedly, it checks that your data
+  is safe to reopen before it starts.
+- If setup can run `WIRE.exe`, it tries to add shortcuts under **WIRE** in
+  the Windows Start menu. **Start WIRE** starts it in the background.
+  **Open WIRE** only opens its address in your browser. If the shortcuts
+  are missing or Windows blocked `WIRE.exe`, use the Copilot panel.
+- If Copilot starts WIRE with the original launcher after an update, the
+  panel can open before the shortcut check finishes. You can keep using
+  WIRE if this warning appears above it: "The Stop WIRE shortcut in Windows
+  might not stop the WIRE instance you’re using. Before uninstalling WIRE,
+  check that it has stopped." See [Remove WIRE](#remove-wire).
 - If WIRE won't start, the panel or the answer says why in one line, with the
   next step: **Try again** in the panel, or ask again in the chat. If another
   program is using WIRE's port, it says so in about 15 seconds.
 
-<img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze: 16 interactions and 20 Work IQ tool calls, with why calls failed and tokens below." width="480">
+<img src="images/copilot-panel.png" alt="Analyze in the WIRE panel: 16 interactions and 20 Work IQ tool calls. Why calls failed shows four failures for workiq-fetch and none for workiq-get_schema." width="480">
 
 ### The first time
 
-On a computer without WIRE, opening WIRE or asking the WIRE agent sets it up.
-Setup looks and moves like a WIRE update: **Prepare**, **Download**, **Install**,
-**Start** and **Open**. It takes a few minutes and gets anything that's missing,
-such as Node.js or Git. The panel names the current step, such as
-**Downloading WIRE**.
+On Windows or WSL, opening WIRE or asking the WIRE agent starts setup if
+needed. The panel shows **Prepare**, **Download**, **Install**, **Start**
+and **Open**, including any downloads such as Node.js or Git.
 
 - WIRE runs on Windows. To run it in WSL instead, choose **Use Windows Subsystem
   for Linux (WSL) instead**. That's for people who work mainly in the Copilot
@@ -246,60 +259,200 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 
 - **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
   In the CLI, run `/agent` and choose **WIRE**.
-- **Or just ask.** With no agent picked, the first question you type in a chat
-  goes to WIRE first when it's about your Work IQ calls, requests or failures
-  ("my Work IQ calls"), or asks where you've seen a phrase you put in quotes.
-  The plugin adds a short routing note to Copilot's copy of that question only;
-  you see your question as you typed it. Later and unrelated questions are left
-  alone.
+- **Without selecting an agent.** Start a chat with a question about your
+  recorded Work IQ activity or ask where you've seen a phrase in quotes.
+  Copilot can use WIRE to answer. If you want to ask WIRE directly, select
+  **WIRE** in the agent picker.
 - **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
   row's outcome. On a row with failed calls, it asks about all of them.
 
   <img src="images/copilot-ask-agent.png" alt="Two Analyze rows in the WIRE panel, each with Ask the WIRE agent under its outcome: one where 1 of 2 tool calls failed and one where 1 tool call completed." width="560">
-- **Say "this".** The agent reads what the WIRE panel shows: the row you have open,
+- **Say "this".** The agent reads what the WIRE panel in this chat shows: the row you have open,
   or the cards on the page as soon as the panel opens, even before you scroll.
+  WIRE open in another chat or in a browser doesn't count.
 
-Answers open with the finding and its date range together, give WIRE's numbers
-percentage first, and include a chart when they count across many
-interactions. The chart measures what you asked about, such as failures,
-paging or how requests ended over a period, and is left out when WIRE didn't
-keep that fact. For the same dates, its counts match WIRE's pages, including
-activity from chats WIRE no longer collects; ask for chats WIRE still collects
-to narrow them.
+To check one prompt, open its interaction in the WIRE panel and ask the
+WIRE agent: "How many tokens did this prompt add, how much came from tool
+results, and how much did Copilot write?" Check the time and the link back
+to the interaction to make sure you're reading about the right prompt.
 
-- **Dates.** Dates you name are answered as asked, even with no activity. For
-  "last week" or "last month", the answer names the reading it used and the
-  other one, such as the calendar month or the last 30 days. When "this week"
-  or "this month" has almost no calls, the answer gives that period first, then
-  the last 7 days for context. A period that crosses January 1 or lasts a year or more names its
-  years, such as Dec 15, 2025 to Jan 15, 2026.
-- **Failures.** For each kind of failure you get what was asked (who wrote it,
-  the model, its recorded effort or a gap, and the chat), when its calls failed, the recorded error word for
-  word with its code and status (or why WIRE has no text for it), the Work IQ
-  request IDs WIRE kept, how the other calls in that request went, a next step
-  and a link to it in WIRE. Calls with the same status but a different
-  recorded error are separate kinds. When several failures come from one
-  request, the list names its author, model and chat once; each later line
-  says it's the same request and keeps its own error and status. A kind seen in
-  several requests names each one, earliest first, with its own failure times,
-  request IDs and link. Ask for a request ID, code, status or failure time and
-  the answer opens with it. Over weeks or months, failures read as each
-  period's failure rate, or as counts when you ask how many.
-- **Search.** Answers open with WIRE's total number of matches, and quotes end
-  on whole words, with "…" where WIRE shortened the text. The closing line
-  gives the number of matches, never just a link.
-- **Comparisons.** A side with fewer than 5 calls is too little data to judge,
-  so the answer gives no verdict.
+- **Input added** measures how much the main conversation grew. **Prompt
+  and attached context** includes Copilot's setup at the start of a chat.
+  **Other tools and context** covers growth WIRE couldn't link to a Work IQ
+  tool. **Re-read from cache** and **Re-sent context** don't count as new input.
+- Ask for **gross input** to include cache reads. If one model request
+  started several tool calls, count its tokens once. They're already in
+  the model total. The agent gives a tool's own token count only when WIRE
+  can verify it, without dividing the model count among the tools.
+- Work IQ tools can share one result count. If you see **Linked tool results
+  together**, the lines below break down that subtotal. Don't add it again.
+  These are counts, not the returned text, file sizes or charges per call.
+  A tool can return results even when WIRE can't measure its share separately.
+- **Copilot output** includes working steps and sub-agent writing. WIRE can
+  show it even when it can't measure added input or separate the **Final
+  answer** from working steps. If the records are incomplete or conflict,
+  WIRE may have no verified count. Older versions may lack the input breakdown.
+
+Ask "And the preceding one?" for the previous visible request with Work IQ
+calls across chats. Say "in this chat" to stay in the same chat. The agent
+uses only that request's counts. See [How to read token numbers](user-guide.md#how-to-read-token-numbers).
+
+With the interaction open, you can also ask:
+
+- "Who sent this prompt and when? Give me the session and request IDs."
+  Look for the recorded sender and prompt time for that interaction.
+  For support, give the Copilot session ID and say where the chat started:
+  the app, the Windows CLI or the CLI in WSL. Different sources can share
+  the same ID. The model request ID identifies the model request that
+  started a call. Work IQ may also record its own request ID for the call.
+- "What was the prompt size and when was it recorded?" WIRE measures
+  characters and bytes. For a partial prompt, the figures are minimums.
+  The card may show the first timed call or when WIRE saved the
+  interaction instead of the prompt time. You can also ask about the chat's
+  state, whether it had a project (without its path) and which calls WIRE
+  could link to the prompt.
+- "How long did I wait for a reply?" **Prompt to final response** measures
+  that interval in milliseconds. Ask for each tool call's response time to
+  see its own duration. Don't add those durations to estimate your wait.
+  The interval alone can't tell you whether WIRE saved the reply or when
+  Copilot sent it.
+- "How long before the failed call started, and how long did it run?"
+  The wait starts at the linked prompt. The duration starts at the call.
+  Without a direct link and precise timestamps, WIRE can't verify the wait.
+- "When did each call end?" An end time and a reference to a completion
+  record are separate facts. Neither tells you whether execution succeeded
+  or what outcome the tool reported.
+- "How many bytes did each call put in the chat?" **Returned text** counts
+  bytes, not tokens. If Copilot saved the full result to a file, check its
+  size separately. **0 bytes** in the chat is a measurement, not a missing
+  value. The largest file and the most text in chat can come from different
+  calls. Even for one call, subtracting the sizes can't tell you how much
+  text was omitted.
+- "What did each returned entry report?" Each entry stays with its call
+  and has its own service, operation, HTTP status and duration when recorded.
+  A completed call can include an error. Check the affected entry for its
+  error code and message or the reason WIRE left the message out. If the
+  diagnostic and the entry report different codes or statuses, check
+  the label beside each one. If identifying details are hidden in a returned
+  error, the record doesn't say who hid them.
+
+Ask how many entries the tool supplied and how many WIRE kept. If an entry
+has no path, WIRE can use the call's only target, but it can't match batch
+items by position. Requested targets and search sources don't prove which
+apps ran. If WIRE saved no entries, that alone doesn't prove the result
+was empty. A missing measurement isn't zero.
+
+When recorded, the agent can explain limits on result content and the
+source description. A source description is separate from Copilot's note
+about why it made the call.
+
+For a period, check the dates beside the finding. The figures include
+recorded activity from chats WIRE no longer collects. Ask for chats WIRE
+still collects to narrow the results.
+
+- **Weekly trends.** Ask for call counts, failed calls, success rate or
+  failure rate by tool, service, operation or chat history. Each rate uses
+  that group's calls that week. A week without calls has no rate.
+  For the overall success or failure rate, ask for a weekly breakdown
+  of up to 366 days per period, counting both dates. Counts and breakdowns
+  by group use calendar months after 182 days. Check the interval on each
+  chart. A Trends link with just the dates doesn't specify the breakdown.
+- **Daily counts and rates.** Ask "Was the busiest day also the least
+  successful?" Check which dates tie. A day's share of calls uses all calls
+  in the period. Its success rate uses just that day's calls. Ask for a
+  count chart to include days without calls. A rate chart skips those days.
+- **Paging.** Ask how often results pointed to another page. WIRE separates
+  results with and without a next-page link from calls where it couldn't
+  read the page information or had no result to check. The unreadable count
+  already includes results WIRE couldn't check because Copilot saved them
+  to files. Older calls with no saved page information fall outside this
+  breakdown. An unclassified call doesn't mean there was no next page.
+  See [Next page or fetched again](user-guide.md#next-page-or-fetched-again).
+- **Dates.** Check both dates, especially across January 1. "This year"
+  runs from January 1 through today. "Last year" means the full previous
+  calendar year. For a shorter comparison, ask for "the same dates last
+  year." Compare rates when the periods differ in length.
+  For "last week" or "last month", check whether the dates cover the
+  previous calendar week or month, or the last 7 or 30 days. If this week
+  or month has little activity, the last 7 days may appear separately for context.
+- **Failures.** In **Where they failed**, a tool's share is its portion of
+  all failed calls. Its failure rate is the portion of its own calls that
+  failed. A busy tool can account for most failures even with a low failure rate.
+  A tool that was used but never failed stays listed as an empty row, such as
+  **workiq-ask 0% (0 of 4): none of its 6 calls failed**.
+  **0 of 3 calls failed** doesn't mean all three succeeded. Some may have
+  returned partial results. With no calls, there's no failure rate.
+  Each failure leads with its operation, status, recorded reason (or why the
+  text is missing) and link, then how the other calls went and what to do
+  next. Different errors stay separate even if they share a status.
+- **When a call failed.** Failure charts use the date each call started.
+  In the list, **asked** is the prompt time. **Started** and **ended**
+  refer to the tool call, when recorded. None of these times tells you
+  exactly when the error occurred.
+  The list gives the prompt excerpt, author, model, effort, chat and link
+  once per request when available. Two calls can start in the same second.
+  Use the operation and Work IQ request ID to tell them apart.
+- **Copilot version.** Ask which version Copilot recorded when the chat
+  started. Version totals count chats whose setup WIRE kept. To check
+  a particular failure, look for the version beside its request. The
+  version installed today can't fill a gap in an older chat.
+- **Prompt size.** The agent compares complete character counts. An automatic
+  continuation has no new message. A prompt WIRE couldn't measure in full
+  also stays out of the median. Neither counts as a zero-character message.
+  If no prompt was fully measured, there's no median or size ranking.
+- **Effort.** Ask about a prompt's first model request and any changes
+  that followed, or which model and effort were linked to each tool call.
+  The model that wrote the reply may differ from the one that requested
+  the tool. Neither the reply model nor the chat's starting effort fills a
+  missing link. Counts by effort cover model requests and can be partial.
+- **Collection.** Ask how many eligible chats WIRE checked and over which
+  dates. The count combines sources. It doesn't tell you which sources WIRE
+  read, even if the app and CLI both show as available. WIRE can check every
+  eligible chat and still read some only in part. Compare the date of the
+  saved check with the current gaps in [Collection status](user-guide.md#collection-status).
+- **Work IQ settings.** The plugin and each server have separate switches
+  in Copilot. Ask which were on for the app or CLI, or which plugin version
+  and address WIRE recorded for a request. The agent matches each call's
+  start time to settings checks for the app or CLI that recorded the chat.
+  If settings changed, look for calls grouped by the settings they shared.
+  A missing start time or a gap between checks leaves that call unmatched.
+  The prompt time can't fill the gap. Checking settings doesn't contact
+  the server. A configured address doesn't show whether Copilot reached it
+  or which server handled a call. Check the call's outcome in its interaction.
+  See [Calls and results](user-guide.md#calls-and-results).
+- **Search.** The agent gives the number of matches, even if it lists
+  only the first few. A match can be in your prompt, an agent's message,
+  Copilot's reply or a label. An unverified sender stays unverified. The
+  time is the interaction's, not necessarily the quoted message's. "…"
+  marks shortened quotes. If some items couldn't be searched, the count
+  covers only the items WIRE could read.
+  For an interaction match, ask "How many Work IQ calls failed in that
+  chat on the day of that prompt?" WIRE uses the match's **Open in WIRE**
+  link to check the original chat and the prompt's date in WIRE's time zone.
+  Only calls that started in that chat that day count. A session ID alone
+  can't verify the chat, and the card time can't replace a missing prompt time.
+- **Comparisons.** Ask for the success or failure rate in each period.
+  Both use all calls in that period, including partial and unknown outcomes.
+  Don't subtract one rate from 100% to get the other. With no calls on one
+  side, compare counts only. There's no rate or percentage-point change.
+  If both sides have measured rates but either has fewer than 5 calls,
+  the difference describes those calls, not which side is more reliable.
+- **Timing.** Check how many calls had a recorded duration. **Slowest 5%**
+  is a threshold, the 95th percentile of those durations. It doesn't mean
+  exactly 5% of calls took longer.
+  With one timed call, both the median and the threshold equal its duration.
+  With none, neither is available.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
   tokens.
-- **Next questions** keep your question's filter, period and breakdown.
+- **Next questions.** Check the dates and filters before comparing a
+  follow-up with the first answer.
 
 If WIRE's tools aren't loaded in a chat, the agent says how to turn them on
 instead of answering from chat history.
 
 Ask "What can you do?" for a short list. Try:
 
-> What failed in Work IQ from Dec 1 to Dec 3?
+> What failed in Work IQ over the last three days?
 
 > Compare workiq-ask with workiq-retrieve over the last 30 days.
 
@@ -307,25 +460,32 @@ Ask "What can you do?" for a short list. Try:
 
 > Which of last month's failures would make good eval cases?
 
-> Make me a dark deck of my Work IQ findings since September.
+> Make me a dark deck of my Work IQ findings for the last month.
 
-The deck is one HTML file in `Documents\WIRE decks`, for any period, light or
-dark:
+Ask for a findings deck directly in the chat. The agent saves an HTML file
+in `Documents\WIRE decks`. The default is a light deck for the last 30
+days. To get two files, ask for **light and dark** in the same request.
+Or ask "Can I get a light copy too?" in your next message after a dark
+deck is saved. The copy keeps the same dates and options. Asking again for
+a theme that deck is already saved in gives you that file's location
+instead of another copy.
 
 - It covers what held up, every kind of failure, when failures clustered and
   the weakest services. **The bad** shows each error whole, as WIRE recorded
   it, with its HTTP status and codes; a long one continues on the next card.
-- For a problem no later call completed, it says whether that tool and
-  operation were called again. WIRE records calls, not retries: asking again
-  happens in the Copilot chat where the call ran.
+- A later call to the same tool and operation doesn't prove anyone meant
+  to retry. A missing completion record doesn't prove the call failed.
 - When the period runs to today, today's bar is drawn open and marked as not
   over yet.
-- A question about one service, tool or operation gets an ordinary answer,
-  not a deck.
-- Ask for insights or recommendations and it ends with **What you can do**,
-  WIRE's next step for each kind of failure.
-- WIRE counts every figure, the same period always gives the same slides, and
-  the file has no prompt text.
+- The deck uses recorded activity across tools and services for the whole
+  period. The slides feature selected services. For just one tool, service
+  or operation, ask for a breakdown in chat instead. If WIRE has no activity
+  for the period, there's no deck to save.
+- If calls failed, ask for insights or recommendations to include **What
+  you can do**, with a next step for each kind of failure.
+- The deck leaves out prompt text, chat names, models and request IDs.
+  Before sharing, review the recorded error messages for names, identifiers
+  or other sensitive details.
 - In the Copilot app the deck opens beside your chat in the WIRE panel. In the
   CLI, the answer gives where it was saved.
 - Asking for slides, a presentation or a PowerPoint gives the same HTML deck,
@@ -336,44 +496,66 @@ dark:
 <!-- skills-table:start (generated by scripts/build-plugin-skills-table.mjs) -->
 | Skill | For |
 | --- | --- |
-| `wire-analyze` | How much, which and how well, across many interactions |
+| `wire-analyze` | Call counts, outcomes and timing across interactions |
 | `wire-interaction` | What one interaction did, call by call |
 | `wire-diagnostic` | Why a call failed: the recorded reason and a next step |
-| `wire-trends` | How activity, failures or timing changed over days or weeks |
+| `wire-trends` | How activity, failures or timing changed by day, week or month |
 | `wire-compare` | Two periods, tools, services, sources or models side by side |
 | `wire-search` | Where a word or message appears in your saved activity |
 | `wire-reports` | A report draft in WIRE, or a report in the chat for filing bugs or evals |
-| `wire-collection` | Whether WIRE's data is current and complete |
-| `wire-visualize` | The chart in every answer with numbers |
+| `wire-collection` | Collection status, source availability and gaps in recorded history |
+| `wire-visualize` | Charts for counts, rates and comparisons in chat |
 | `wire-evals` | Suggested Work IQ eval cases from recurring failures, saved to a file when you ask |
 | `wire-findings-deck` | An HTML slide deck of your Work IQ findings: what held up, what failed, when and where |
 <!-- skills-table:end -->
 
 ## What it asks first
 
-Copilot asks your permission before the agent reads your prompt text, shows
-Search matches, changes a report draft or saves eval cases or a deck to a file. Saving a
-report is always your click in WIRE. The agent can't change settings or
-sources, retry calls or start collection.
+Depending on your permissions, Copilot may ask before the agent reads a
+full prompt, shows Search matches, edits a report draft or writes a file.
+Answers about a failed call can already include a short prompt excerpt.
+
+Even if you've allowed file writes, ask for a deck or a file of suggested
+eval cases directly in that chat. For eval cases, you can also accept the
+agent's confirmation question about saving them. A request relayed from
+another chat isn't approval.
+
+Only you can save a report. In WIRE, [review the report text](reporting.md#report-text-and-privacy)
+and each file preview before choosing **Save report**. If you don't get
+confirmation, use [Check save status](reporting.md#find-a-saved-report)
+instead of saving again. The agent can't change settings or sources,
+retry calls or start collection.
+
+Only a permitted prompt read gives the sender and recorded reason for each
+message. A record of Copilot delivering a message doesn't identify who
+wrote it. The next saved message isn't necessarily part of the same request.
 
 Interactions you've hidden in the WIRE panel stay out of every answer. While
 any are hidden, the agent says its numbers cover only what you can see.
 
 ## Remove WIRE
 
-Remove WIRE first, then the plugin. Your saved activity and reports stay
-unless you delete them in the last step. For a WIRE you started with
-`npm start`, stop it with Ctrl+C and delete its folder.
+Confirm that WIRE has stopped before removing any files or the plugin.
+Closing a browser tab doesn't stop WIRE. If you used `npm start`, press
+Ctrl+C in that terminal and wait for the command to finish before deleting
+the installation folder. Your saved activity and reports stay unless you
+delete them separately.
 
 ### On Windows
 
-Run these in PowerShell.
+These PowerShell commands use the default Windows installation folders.
+Don't delete a folder another installation still uses.
 
-1. Stop WIRE: in the Start menu, choose **WIRE** > **Stop WIRE**, or run:
+1. If available, choose **WIRE > Stop WIRE** in the Start menu. If you know
+   which `WIRE.exe` started this copy, you can run that executable with
+   `stop` instead.
 
-   ```powershell
-   Get-ChildItem "$env:LOCALAPPDATA\WIRE\WindowsHost\*\WIRE.exe" | ForEach-Object { Start-Process $_.FullName -ArgumentList stop-quiet -Wait -WindowStyle Hidden }
-   ```
+   **Don't continue unless you can confirm that this copy closed cleanly.**
+   If Copilot used the original launcher because the updated one couldn't
+   start, WIRE redirects matching **Stop WIRE** shortcuts only after it
+   verifies which copy is running. If the shortcut still points to an
+   inactive copy, "WIRE isn't running." can refer to that copy alone.
+   If you can't confirm shutdown, leave the files in place.
 
 2. Delete WIRE's program:
 
@@ -388,7 +570,7 @@ Run these in PowerShell.
    cmd /c rmdir /s /q "%LOCALAPPDATA%\WIRE"
    ```
 
-4. Delete its Start menu entries:
+4. Delete its Start menu entries if present:
 
    ```powershell
    cmd /c rmdir /s /q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\WIRE"

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildFailureFacts } from "../../lib/failure-facts.mjs";
+import { buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { fixture } from "../support/helpers.mjs";
 
@@ -75,16 +75,78 @@ test("failure insights say what came later in the chat, which names only failed 
     const lines = ids => results.failureInsights(facts, ids, { day }).map(({ lead, text }) => `${lead}: ${text}`);
     // The later completed call used the same path; only the failed call asked for attachments.
     assert.deepEqual(lines(["f1"]), [
-        "Later in this chat: A workiq-fetch call to /chats/{id}/messages completed 4 minutes after this one, on the same path.",
+        "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed. It started 4 minutes after the failed call started, on the same path.",
         "Arguments: None of the 2 completed workiq-fetch calls to /chats/{id}/messages WIRE kept since 11-10 asked for attachments in $select; this one did."]);
     // A timeout has no operation to compare arguments with; WIRE counts calls of the tool that ran longer and completed.
     assert.deepEqual(lines(["a1"]), [
-        "Later in this chat: A workiq-ask call completed 12 minutes after this one.",
+        "Later in this chat: A later workiq-ask call completed. It started 12 minutes after the failed call started.",
         "Timing: 33.3% (1 of 3) of the workiq-ask calls WIRE kept since 11-10 ran longer than this one and still completed, the longest for 120 seconds."]);
     // Nothing later to the same operation is a kept absence; with no completed call to compare, there is no Arguments line.
     assert.deepEqual(lines(["d1"]), ["Later in this chat: WIRE kept no later workiq-fetch call to /shares/{id}/driveItem."]);
     assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
+    facts.failures.find(entry => entry.toolCallIds.includes("f1")).laterInChat.firstCompletedAfterMs = null;
+    assert.equal(lines(["f1"])[0], "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed, on the same path.");
+});
+
+test("timeout comparisons explain which calls had a recorded duration in the reader and agent", () => {
+    const timing = duration => {
+        const facts = buildFailureFacts([request("run", [
+            call("slow", "workiq-fetch", "2026-11-10T19:00:00Z", 30000, timeout),
+            call("first", "workiq-fetch", "2026-11-10T19:01:00Z", 0),
+            call("second", "workiq-fetch", "2026-11-10T19:02:00Z", duration),
+            call("missing", "workiq-fetch", "2026-11-10T19:03:00Z", undefined),
+        ])]).get("run");
+        const shown = shownFailureFacts(facts, { timeZone: "UTC", locale: "en-US" }).failures[0];
+        const reader = createRecordedResults({ screen: true }).failureInsights(facts, ["slow"], { day: () => "Nov 10" });
+        const text = reader.find(item => item.key === "durations").text;
+        assert.equal(shown.insights.find(item => item.lead === "Timing").text, text);
+        assert.match(shown.sentences.at(-1), /other 3 workiq-fetch calls/);
+        return text;
+    };
+    assert.equal(timing(30000), "WIRE has durations for 2 of the 3 other workiq-fetch calls since Nov 10. None of those ran longer than this one and completed.");
+    assert.equal(timing(60000), "WIRE has durations for 3 of the 4 workiq-fetch calls since Nov 10. Of those, 33.3% (1 of 3) ran longer than this one and still completed, the longest for 60 seconds.");
+});
+
+test("an untimed timeout in the group does not exclude a timed peer from comparison", () => {
+    const timing = (...peers) => {
+        const facts = buildFailureFacts([request("run", [
+            call("timed", "workiq-ask", "2026-11-10T19:00:00Z", 90000, timeout),
+            call("untimed", "workiq-ask", "2026-11-10T19:02:00Z", undefined, timeout),
+            ...peers,
+        ])]).get("run");
+        return shownFailureFacts(facts, { timeZone: "UTC", locale: "en-US" }).failures[0].insights.find(item => item.lead === "Timing")?.text;
+    };
+    const other = call("other", "workiq-ask", "2026-11-10T19:04:00Z", 2000);
+    const missing = call("missing", "workiq-ask", "2026-11-10T19:06:00Z", undefined);
+    assert.equal(timing(missing), undefined, "no other recorded duration to compare");
+    assert.equal(timing(other), "No other workiq-ask call WIRE kept since Nov 10 ran longer than the longest timed call in this group and completed.");
+    assert.match(timing(other, missing, call("second", "workiq-ask", "2026-11-10T19:08:00Z", 1000)), /durations for 2 of the 3 other workiq-ask calls/);
+});
+
+test("a missing fetch path proves neither a later match nor its absence", () => {
+    const path = { entityUrls: ["/chats/INVENTED/messages"] };
+    const later = (first, next) => buildFailureFacts([chat("sample", "chat-a", [
+        call("failed", "workiq-fetch", "2026-11-10T19:00:00.000Z", 500, serverError, first),
+        call("later", "workiq-fetch", "2026-11-10T19:00:04.000Z", 600, null, next),
+    ])]).get("sample").failures[0];
+    for (const entry of [later({}, {}), later({}, path), later(path, {})]) {
+        assert.equal(entry.laterInChat, null);
+        assert.equal(entry.laterOperationUnknown, true);
+    }
+    assert.equal(later(path, path).laterInChat.completed, 1);
+    assert.equal(later(path, { entityUrls: ["/me/drive"] }).laterInChat.calls, 0);
+    const batch = later(path, { entityUrls: ["/me/drive", {}] });
+    assert.equal(batch.laterInChat, null);
+    assert.equal(batch.laterOperationUnknown, true);
+    const mixed = buildFailureFacts([chat("mixed", "chat-b", [
+        call("f", "workiq-fetch", "2026-11-10T19:00:00.000Z", 500, serverError, path),
+        call("unknown", "workiq-fetch", "2026-11-10T19:00:04.000Z", 500, null),
+        call("confirmed", "workiq-fetch", "2026-11-10T19:00:08.000Z", 500, null, path),
+    ])]).get("mixed");
+    const insight = createRecordedResults({ screen: true }).failureInsights(mixed, ["f"], { day: value => value });
+    assert.match(insight.find(item => item.key === "later")?.text ?? "", /At least one.*completed.*missing path/i);
+    assert.doesNotMatch(insight[0].text, /%|no later|retry|first came/i);
 });
 
 test("a group's own repeats count as calls made again, the same rule as the agent's eval patterns", () => {
@@ -100,7 +162,24 @@ test("a group's own repeats count as calls made again, the same rule as the agen
     const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
     assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, sameTarget: false });
-    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; a workiq-ask call completed 3 minutes after the first of these.");
+    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 3 minutes after the first failed call in this group started.");
+});
+
+test("later history measures the earliest start among completed matches, even with tied starts", () => {
+    const ask = (id, second, duration, error) => call(id, "workiq-ask", `2026-11-10T19:00:${second}.000Z`, duration, error);
+    const failures = [ask("a", "01", 3500, timeout), ask("b", "06", 1200, serverError)];
+    const slow = ask("slow", "21", 25000), fast = ask("fast", "31", 2000);
+    const history = calls => {
+        const facts = buildFailureFacts([request("run", calls)]).get("run");
+        const group = facts.failures.find(entry => entry.toolCallIds.includes("a"));
+        assert.equal(group.laterInChat.firstCompletedAfterMs, 20000);
+        return createRecordedResults({ screen: true }).failureInsights(facts, group.toolCallIds).find(row => row.key === "later").text;
+    };
+    const expected = "66.7% (2 of 3) of the later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the failed call started.";
+    assert.equal(history([...failures, fast, slow]), expected);
+    assert.equal(history([...failures, { ...fast, startedAt: slow.startedAt }, slow]), expected);
+    assert.equal(history([...failures, slow, fast, ask("repeat", "41", 4000, timeout)]),
+        "Called again once after the first of these, failing the same way; 66.7% (2 of 3) of the other later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the first failed call in this group started.");
 });
 
 test("two other calls read as both or neither, never all 2 or none of the 2", () => {

@@ -36,10 +36,9 @@ async function setup(t, { reports = false } = {}) {
 
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 // A sender WIRE can't read is a WIRE problem in the shared problem message: what happened, why, and what to do next.
-const nothingToDo = "WIRE counts it as a defect to fix. You don't need to do anything.";
-const recheck = "WIRE rechecks it against the original chat automatically while collection is on. You don't need to do anything.";
-async function expectProblem(node, why, next) {
-    await expect(node.locator(".problem-message-what")).toHaveText("WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.");
+const nothingToDo = "WIRE won't fill in the sender later.";
+async function expectProblem(node, why, next, what = "WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.") {
+    await expect(node.locator(".problem-message-what")).toHaveText(what);
     await expect(node.locator(".problem-message-detail")).toHaveText(why);
     await expect(node.locator(".problem-message-next")).toHaveText(next);
 }
@@ -56,7 +55,7 @@ async function inspectOriginal(page, item, name) {
     assert.equal(await text.textContent(), item.data.content);
 }
 
-test("collecting the original event repairs an unverified human prompt without rewriting the interaction", { timeout: 30000 }, async t => {
+test("a saved sender problem remains on the card and in the reader after collection", { timeout: 30000 }, async t => {
     const { app, page, sources, originalFiles } = await setup(t);
     const human = app.cases.find(i => i.name === "human"), current = await loadBoardState(app.context);
     const records = structuredClone(current.evidence), record = records.find(r => r.scenarioId === human.scenarioId);
@@ -67,22 +66,24 @@ test("collecting the original event repairs an unverified human prompt without r
     if (!await card(page, human.scenarioId).count()) await nextPage(page);
     const row = card(page, human.scenarioId);
     await expect(row.locator(".request-card-author")).toHaveText("Prompt");
-    await expectProblem(row.locator(".request-card-origin-reason"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
+    const why = "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.";
+    await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
     await row.locator(".card-glance-open").press("Enter");
     await inspectOriginal(page, human, "Prompt");
-    await expectProblem(page.locator(".request-original .reader-sender-problem"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
+    await expectProblem(page.locator(".request-original .reader-sender-problem"), why, nothingToDo);
     await app.runtime().collector.collectNow();
     await page.goto(app.runtime().url); await ready(page);
     if (!await row.count()) await nextPage(page);
-    await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
+    await expect(row.locator(".request-card-author")).toHaveText("Prompt");
+    await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
     await row.locator(".card-glance-open").press("Enter");
-    await inspectOriginal(page, human, "Human prompt");
-    await expect(page.locator(".request-original .reader-sender-problem")).toHaveCount(0);
+    await inspectOriginal(page, human, "Prompt");
+    await expectProblem(page.locator(".request-original .reader-sender-problem"), why, nothingToDo);
     await page.locator("#closeContextSidebar").click();
     if (!await row.count()) await nextPage(page);
-    await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
+    await expect(row.locator(".request-card-author")).toHaveText("Prompt");
     const after = (await loadBoardState(app.context)).evidence.find(r => r.scenarioId === human.scenarioId);
-    assert.deepEqual(after.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+    assert.deepEqual(after.userPrompt, record.userPrompt);
     assert.equal(after.userPrompt.sourceEventId, record.userPrompt.sourceEventId);
     assert.equal(after.userPrompt.text, record.userPrompt.text);
     assert.deepEqual(after.toolCalls, record.toolCalls);
@@ -224,13 +225,13 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
         const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo, "WIRE couldn't read who sent this prompt.");
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');
         await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
         await expect(original.locator("pre")).toHaveText(e.data.content);
-        if (why) await expectProblem(original.locator(".reader-sender-problem"), why, nothingToDo);
+        if (why) await expectProblem(original.locator(".reader-sender-problem"), why, nothingToDo, "WIRE couldn't read who sent this prompt.");
         else await expect(original.locator(".reader-sender-problem")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
@@ -308,7 +309,7 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         else await expect(original.locator(".reader-sender-problem")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
-    // Older saved rules name what they couldn't check, and WIRE rechecks those prompts automatically.
+    // The reason comes from the rule that saved the message, even after collection resumes.
     const current = await loadBoardState(app.context), records = structuredClone(current.evidence);
     const older = [[cases[1][0], "unsupported-source", 15, "When this was saved, WIRE's sender check couldn't get past the canvas or extra context Copilot attached."],
         [cases[2][0], "invalid-source", 5, "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part."],
@@ -319,21 +320,16 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
             return [saved, why];
         });
     await replaceEvidence(app.context, () => ({ records, importCoverage: current.importCoverage }));
-    await page.goto(app.runtime().url); await ready(page);
-    for (const [saved, why] of older) {
-        const row = card(page, saved.scenarioId);
-        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
-        await expect(row.locator(".request-card-author")).toHaveText("Prompt");
-        await expectProblem(row.locator(".request-card-origin-reason"), why, recheck);
-    }
-    // Collection rechecks them against the originals: each gets its sender and the WIRE problem disappears.
-    await app.runtime().collector.collectNow();
-    await page.goto(app.runtime().url); await ready(page);
-    for (const [saved] of older) {
-        const row = card(page, saved.scenarioId);
-        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
-        await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
-        await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
+    for (const collect of [false, true]) {
+        if (collect) assert.equal((await app.runtime().collector.collectNow()).metrics.lastBytesRead, 0);
+        await page.goto(app.runtime().url); await ready(page);
+        for (const [saved, why] of older) {
+            const row = card(page, saved.scenarioId);
+            for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+            await expect(row.locator(".request-card-author")).toHaveText("Prompt");
+            await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo,
+                saved.userPrompt.authorship.basis === "system-source" ? "WIRE can't identify the original sender." : undefined);
+        }
     }
 });
 
@@ -869,7 +865,7 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     assert.doesNotMatch(JSON.stringify(first.evidence), /explore-1|explore-2/, "The sub-agent's ID is not kept in saved records");
     // An older saved copy that never kept the marker stays unknown, and a copy that recorded none disagrees with the source.
     await replaceEvidence(app.context, records => ({ importCoverage: first.importCoverage, records: records.map(record => ({ ...record,
-        toolCalls: record.toolCalls.map(call => call.toolCallId === orphan.toolCallId ? (({ agentMarkerEvidence: _m, ...older }) => older)(call)
+        toolCalls: record.toolCalls.map(call => call.toolCallId === orphan.toolCallId ? (({ agentMarkerEvidence: _m, agentAttribution: _a, ...older }) => older)(call)
             : call.toolCallId === chained.toolCallId ? { ...call, agentMarkerEvidence: "source-field-absent" } : call) })) }));
     const later = prompt("Invented later typed request."), laterCall = workiq(undefined, randomUUID(), later.data.messageId);
     await appendFile(file, [later, ...laterCall.events].map(e => JSON.stringify(e) + "\n").join(""));

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diff } from "node:util";
-import { agent, limits, overages, repeats, scopes, wording } from "./instruction-limits.mjs";
+import { agent, limits, repeats, scopes, wording } from "./instruction-limits.mjs";
 
 const base = resolve(import.meta.dirname, "../../../..");
 const wordingCheck = ".github/skills/wire-docs-writing/scripts/check-wording.mjs";
@@ -40,11 +40,7 @@ function sizes(docs, problems, prior) {
     function check(name, files, published) {
         const count = source => files.reduce((n, file) => n + (source.get(file)?.match(/\S+/g)?.length ?? 0), 0);
         const words = count(docs), limit = prior ? Math.min(published, count(prior)) : published;
-        if (words <= limit) return;
-        const inherited = overages.get(name);
-        if (inherited && (!prior || files.every(file => docs.get(file) === prior.get(file)))
-            && fingerprint(JSON.stringify(files.map(file => docs.get(file)))) === inherited) return;
-        problems.push(`${name}: ${words} words; limit ${limit}. Remove or replace text.`);
+        if (words > limit) problems.push(`${name}: ${words} words; limit ${limit}. Remove or replace text.`);
     }
     for (const [file, limit] of limits) check(file, [file], limit);
     for (const [name, { files, limit }] of scopes) check(name, files, limit);
@@ -53,12 +49,16 @@ function sizes(docs, problems, prior) {
 function checkWording(docs, problems, prior) {
     const lines = [], locations = [];
     for (const [file, text] of docs) {
-        const accepted = prior && new Set(prior.get(file)?.split("\n").map(fingerprint));
-        const allowed = new Set(wording.get(file)?.filter(key => !accepted || accepted.has(key)));
+        let allowed = wording.get(file);
+        if (allowed && prior && !prior.get(file)?.split("\n").some(line => fingerprint(line) === allowed)) allowed = null;
         let line = 1;
         for (const paragraph of text.split(/\n[ \t]*\n/)) {
             const start = line;
-            const clean = paragraph.split("\n").map(line => allowed.size && allowed.delete(fingerprint(line)) ? "" : line);
+            const clean = paragraph.split("\n").map(line => {
+                if (!allowed || fingerprint(line) !== allowed) return line;
+                allowed = null;
+                return "";
+            });
             for (const raw of clean) {
                 lines.push(raw);
                 locations.push(`${file}:${line++}`);

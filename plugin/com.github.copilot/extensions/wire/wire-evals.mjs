@@ -5,7 +5,7 @@
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { safeView, views } from "./wire-views.mjs";
-import { dayLabel, missingText, periodLabel, spanEnds } from "./wire-guidance.mjs";
+import { callTiming, dayLabel, missingText, periodLabel, repeatReading, spanEnds } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -18,14 +18,24 @@ const SEVERITIES = ["high", "medium", "low"];
 const GRADERS = ["code", "model", "human"];
 const MAX_DETAILS = 5;
 const MAX_ROWS = 5;
+// Failed calls listed one by one with when each was tried again; the rest are counted.
+const EACH_CAP = 10;
+// How long after a failure its first repeat started, in whole units: "45 s", "12 min", "3 h 5 min", "5 days 23 h".
+function gapText(gap) {
+    if (!Number.isFinite(gap) || gap < 0) return null;
+    if (gap < 1000) return `${gap} ms`;
+    const s = Math.round(gap / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return s < 60 ? `${s} s` : m < 60 ? `${m} min` : h < 48 ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${d} days${h % 24 ? ` ${h % 24} h` : ""}`;
+}
 // The save offer an eval answer ends with, word for word, so it reads the same in every chat and the completion check can find it.
 export const SAVE_OFFER_LINE = "To keep these cases, say \"Save the eval cases\" and I'll write them to a Markdown file in Documents\\WIRE eval cases. Nothing is saved in WIRE.";
 // The words a chart or a list shows for each kind of problem, instead of WIRE's internal keys.
 const KIND_LABELS = {
+    failed: "Failed calls", "completed-empty": "Empty read results", "empty-or-missing": "Empty or missing results",
     timeout: "Timed out", access: "Access refused", "sign-in": "Sign-in needed", unavailable: "Service unavailable", "too-large": "Too large",
     throttled: "Throttled", "not-found": "Not found", invalid: "Invalid request", service: "Service error", delivery: "Not delivered",
     unknown: "Other recorded error", "not-recorded": "No reason recorded", unclassified: "Unclassified error",
-    "no-result": "No result recorded", partial: "Partly completed", transport: "Not delivered", "recorded-empty": "Empty result",
+    "no-result": "No result recorded", partial: "Partly completed", transport: "Connection failed", "recorded-empty": "Empty result",
     "explicit-null": "Empty result", "zero-results": "No items returned",
 };
 export const kindLabel = kind => KIND_LABELS[kind] ?? kind;
@@ -84,9 +94,11 @@ function problemOf(call, raw, fact) {
 
 /**
  * Every pattern of problem calls in one WIRE snapshot for a period, ranked, with ids that stay the same for that
- * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall).
+ * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall). `after` is a second read from the day
+ * after the period through today (a past period only): it can only show that a failed call was tried again later in the same chat,
+ * and never adds a call, pattern or count to the period.
  */
-export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false }) {
+export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false, after = null }) {
     const yearOf = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
     const callYears = new Set(calls.map(call => call.startedAt).filter(value => !Number.isNaN(ms(value))).map(value => yearOf.format(new Date(value))));
     // Call times name their year in a year-long period (`years`) or when the calls listed fall in more than one year.
@@ -110,7 +122,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     const chatOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.sourceSessionId ?? byId.get(call.interactionId)?.sourceSessionId ?? null;
     // The operations a batched call named (its own operation unrecorded), as WIRE recorded them.
     const targetsOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.targets ?? [];
-    const startOf = scenario => scenario.userPrompt?.sourceTimestamp ?? scenario.capturedAt ?? null;
+    const startOf = scenario => ms(scenario?.userPrompt?.sourceTimestamp);
 
     // Requests per chat in time order, for "did the user write again soon after?".
     const chats = new Map();
@@ -118,70 +130,154 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         if (!scenario.sourceSessionId) continue;
         chats.set(scenario.sourceSessionId, [...(chats.get(scenario.sourceSessionId) ?? []), scenario]);
     }
-    for (const list of chats.values()) list.sort((a, b) => String(startOf(a)).localeCompare(String(startOf(b))));
-    // A message recorded as the user's own (WIRE can't always verify its origin); not a coordinator or UI message.
-    const human = prompt => ["human-authored", "recorded-user-message-origin-unverified"].includes(prompt?.provenance);
+    for (const list of chats.values()) list.sort((a, b) =>
+        (Number.isFinite(startOf(a)) ? startOf(a) : Infinity) - (Number.isFinite(startOf(b)) ? startOf(b) : Infinity));
+    const human = prompt => prompt?.provenance !== "ui-action" && (prompt?.authorship === undefined
+        ? prompt?.provenance === "human-authored" : prompt.authorship?.actor === "user");
     const callsInChat = new Map();
     for (const call of visible) {
         const chat = chatOf(call);
         if (chat) callsInChat.set(chat, [...(callsInChat.get(chat) ?? []), call]);
     }
+    // "Tried again" is any later repeat in the same chat, even days later: calls after a past period, visible ones only, each once.
+    const afterPeriodInChat = new Map();
+    if (after) {
+        const seen = new Set(visible.map(call => `${call.interactionId}\n${call.toolCallId}`));
+        const laterScenarios = new Map((after.snapshot?.scenarios ?? []).filter(scenario => !after.hidden?.has(scenario.scenarioId)).map(scenario => [scenario.scenarioId, scenario]));
+        const laterRows = new Map((after.snapshot?.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
+        for (const call of after.calls ?? []) {
+            const key = `${call.interactionId}\n${call.toolCallId}`;
+            if (seen.has(key) || !laterScenarios.has(call.interactionId)) continue;
+            seen.add(key);
+            const chat = laterRows.get(key)?.sourceSessionId ?? laterScenarios.get(call.interactionId)?.sourceSessionId ?? null;
+            if (chat) afterPeriodInChat.set(chat, [...(afterPeriodInChat.get(chat) ?? []), { ...call, targets: laterRows.get(key)?.targets ?? [], afterPeriod: true }]);
+        }
+    }
+
+    const toolOnly = (tool, op) => !op && ["workiq-ask", "workiq-retrieve", "workiq-search_paths", "workiq-list_agents"].includes(tool);
+    function operationMatch(tool, op, candidate) {
+        if (toolOnly(tool, op)) return true;
+        if (!op?.startsWith("/")) return null;
+        const targets = candidate.afterPeriod ? candidate.targets : targetsOf(candidate);
+        if (candidate.operation === op || targets.some(target => target?.path === op)) return true;
+        return !candidate.operation?.startsWith("/") && (!targets.length || targets.some(target => !target?.path?.startsWith("/"))) ? null : false;
+    }
+
+    // Group history starts at the first failure and may extend beyond this read. Only visible rows, in the requested period and
+    // (for a past period) after it through today, can establish what followed each individual failure.
+    function afterFailedCall(call, timed) {
+        const chat = chatOf(call), start = ms(call.startedAt);
+        const missingOperation = !call.operation && call.tool && !toolOnly(call.tool, call.operation);
+        if (!chat || !call.tool || !Number.isFinite(start) || !(toolOnly(call.tool, call.operation) || call.operation?.startsWith("/")))
+            return { repeated: null, completed: null, first: null, ...(missingOperation && { missingOperation: true }) };
+        let firstAt = Infinity, uncertainAt = Infinity, first = null, completed = false, uncertainCompletion = false, firstCall = null;
+        let firstTied = false, successAt = Infinity, successCall = null, successTied = false, possibleSuccessAt = Infinity;
+        for (const candidate of [...callsInChat.get(chat) ?? [], ...afterPeriodInChat.get(chat) ?? []]) {
+            if (candidate === call || candidate.tool !== call.tool || candidate.source !== call.source) continue;
+            const at = ms(candidate.startedAt);
+            if (at < start) continue;
+            const match = operationMatch(call.tool, call.operation, candidate);
+            if (match === false) continue;
+            const outcome = candidate.outcome === "success" ? true : candidate.outcome === "failure" ? false : null;
+            const uncertainMatch = !match || !Number.isFinite(at) || at === start;
+            // The first match can be a known failure while the earliest successful start is still uncertain.
+            if (timed && outcome !== false && (uncertainMatch || outcome === null))
+                possibleSuccessAt = Math.min(possibleSuccessAt, Number.isFinite(at) ? at : start);
+            if (uncertainMatch) {
+                uncertainAt = Math.min(uncertainAt, Number.isFinite(at) ? at : start);
+                uncertainCompletion ||= outcome !== false;
+                continue;
+            }
+            if (at < firstAt) { firstAt = at; first = outcome; firstCall = candidate; firstTied = false; }
+            else if (at === firstAt) { first = null; firstTied = true; }
+            if (timed && outcome === true) {
+                if (at < successAt) { successAt = at; successCall = candidate; successTied = false; }
+                else if (at === successAt) successTied = true;
+            }
+            completed ||= outcome === true;
+            uncertainCompletion ||= outcome === null;
+        }
+        return { repeated: Number.isFinite(firstAt) ? true : Number.isFinite(uncertainAt) ? null : false,
+            completed: completed ? true : uncertainCompletion ? null : false, first: firstAt < uncertainAt ? first : null,
+            // When the first confirmed repeat started, and whether that was after the period asked about.
+            ...(firstCall && { firstRepeat: { startedAt: firstCall.startedAt, started: timed ? firstCall.started : local(firstCall.startedAt), afterPeriod: Boolean(firstCall.afterPeriod) } }),
+            ...(timed && firstCall && { firstCall, firstTied, successCall, successTied, successOrderUnknown: Boolean(successCall) && possibleSuccessAt <= successAt }) };
+    }
 
     function afterward(problemCalls) {
         const byInteraction = new Map();
         for (const call of problemCalls) byInteraction.set(call.interactionId, [...(byInteraction.get(call.interactionId) ?? []), call]);
-        let followUp = 0, nextSoon = 0, retried = 0, completed = 0;
+        let followUp = 0, nextSoon = 0, orderUnknown = 0, laterHuman = 0, retried = 0, completed = 0, both = 0, unresolved = 0;
         const askedAgain = [];
         for (const [id, own] of byInteraction) {
             const scenario = byId.get(id);
             const first = Math.min(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
             const last = Math.max(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
-            if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => human(prompt) && ms(prompt.sourceTimestamp) > first)) { followUp++; askedAgain.push(own[0]); }
+            const wrote = Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => prompt.requestRelation === "same-request" && human(prompt) && ms(prompt.sourceTimestamp) > first);
+            if (wrote) { followUp++; askedAgain.push(own[0]); }
             const list = chats.get(scenario.sourceSessionId) ?? [];
-            const next = list[list.indexOf(scenario) + 1];
-            if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;
+            const index = list.indexOf(scenario), next = list[index + 1];
+            const soon = item => item !== scenario && human(item.userPrompt) && startOf(item) > last && startOf(item) - last <= REASK_MINUTES * 60000;
+            // An undated prompt can fall anywhere; tied timestamps do not order their senders.
+            if (!Number.isFinite(startOf(list.at(-1))) || !Number.isFinite(last) || startOf(scenario) > last
+                || startOf(list[index - 1]) === startOf(scenario) || startOf(scenario) === startOf(next)
+                || startOf(next) === startOf(list[index + 2])) {
+                orderUnknown++;
+                if (list.some(soon)) laterHuman++;
+            } else if (next && soon(next)) nextSoon++;
             // The same tool and operation called again in the chat after this interaction's problem with it. For a failed call, WIRE's own fact
             // for that failure (laterInChat, counted from its first failed call, its own repeats included), so this agrees with every other
             // answer about that failure; for other problems (no result, incomplete, empty read), counted here from the target's first problem
             // call. A batched call that named the operation counts as a call to it.
             const firstOf = new Map();
             for (const call of own) { const key = `${call.tool}\n${call.operation}`, at = ms(call.startedAt); if (Number.isFinite(at) && !(firstOf.get(key) <= at)) firstOf.set(key, at); }
-            let again = false, done = false;
+            let again = false, done = false, unknown = false;
             for (const [key, at] of firstOf) {
                 const [tool, operation] = key.split("\n"), op = operation === "null" || operation === "undefined" ? null : operation;
-                const facts = (scenario.failureFacts?.failures ?? []).filter(fact => fact.tool === tool && (fact.operation ?? null) === op && fact.laterInChat);
-                if (facts.length) {
-                    again ||= facts.some(fact => fact.laterInChat.calls > 0);
-                    done ||= facts.some(fact => fact.laterInChat.completed > 0);
+                const facts = hidden.size ? [] : (scenario.failureFacts?.failures ?? []).filter(fact => fact.tool === tool && (fact.operation ?? null) === op
+                    && own.some(call => fact.toolCallIds?.includes(call.toolCallId)));
+                unknown ||= facts.some(fact => fact.laterOperationUnknown);
+                if ((op || toolOnly(tool, op)) && facts.some(fact => fact.laterInChat)) {
+                    again ||= facts.some(fact => fact.laterInChat?.confirmed || fact.laterInChat?.calls > 0);
+                    done ||= facts.some(fact => fact.laterInChat?.completionConfirmed || fact.laterInChat?.completed > 0);
                     continue;
                 }
-                const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => call.tool === tool && ms(call.startedAt) > at
-                    && ((call.operation ?? null) === op || (op !== null && call.operation == null && targetsOf(call).some(target => target?.path === op))));
+                const candidates = [...callsInChat.get(chatOf(own[0])) ?? [], ...afterPeriodInChat.get(chatOf(own[0])) ?? []].filter(call => call.tool === tool && ms(call.startedAt) > at);
+                unknown ||= candidates.some(call => operationMatch(tool, op, call) === null);
+                const later = candidates.filter(call => operationMatch(tool, op, call));
                 again ||= later.length > 0;
                 done ||= later.some(call => call.outcome === "success");
             }
             if (again) retried++;
             if (done) completed++;
+            if (wrote && done) both++;
+            if (unknown) unresolved++;
         }
         const interactions = byInteraction.size;
         const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
         // Not enumerable: the per-interaction list goes with the counts without being read as one of them.
-        return Object.defineProperty({ followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: share(retried), sameCallCompletedLater: share(completed) },
-            "askedAgain", { value: askedAgain, enumerable: false });
+        const matches = count => ({ ...share(count), ...(unresolved && { unresolved }) });
+        const nextRequestSoon = { ...share(nextSoon), ...(orderUnknown && { unresolved: orderUnknown, laterHuman }) };
+        return Object.defineProperties({ followUpInRequest: share(followUp), nextRequestSoon, sameCallLater: matches(retried), sameCallCompletedLater: matches(completed) },
+            { askedAgain: { value: askedAgain }, both: { value: both } });
     }
     // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
     function afterwardText(counts) {
         // The pattern's own counts, never vague: "in 66.7% (2 of 3) of interactions"; nothing to count with one interaction.
-        const how = ({ interactions, of }) => !interactions ? null : of === 1 ? "" : ` in ${ofInteractions(interactions, of)} of interactions`;
+        const how = ({ interactions, of, unresolved }) => !interactions ? null : of === 1 ? "" : ` in ${unresolved ? "at least " : ""}${ofInteractions(interactions, of)} of interactions`;
         const facts = [
             how(counts.followUpInRequest) !== null && `you wrote again in the same request${how(counts.followUpInRequest)}`,
             how(counts.nextRequestSoon) !== null && `your next request came within ${REASK_MINUTES} minutes${how(counts.nextRequestSoon)}`,
-            how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
-                : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
+            counts.nextRequestSoon.unresolved && (counts.nextRequestSoon.laterHuman
+                ? `you sent another request within ${REASK_MINUTES} minutes, but WIRE can't tell whether it was next`
+                : "WIRE can't tell which request came next"),
+            counts.sameCallLater.unresolved ? `${counts.sameCallLater.interactions ? `at least one later call to the same operation ${counts.sameCallCompletedLater.interactions ? "completed" : "was recorded"}; ` : ""}WIRE can't tell whether every later call used the same operation because a path is missing`
+            : how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
+                : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, but no later completion was confirmed` : null,
         ].filter(Boolean);
         // No lead word of its own ("Afterwards, …"): a case that labels the line would say it twice.
         const said = facts.join("; ");
-        return facts.length ? `${said[0].toUpperCase()}${said.slice(1)}.` : "WIRE recorded nothing more in that chat afterwards.";
+        return facts.length ? `${said[0].toUpperCase()}${said.slice(1)}.` : "No qualifying follow-up or repeated operation confirmed.";
     }
 
     const items = visible.map(call => {
@@ -201,6 +297,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         || String(a[0].call.tool).localeCompare(String(b[0].call.tool)) || String(a[0].call.operation).localeCompare(String(b[0].call.operation)) || a[0].kind.localeCompare(b[0].kind));
     const callsOfTool = tally(visible.map(call => call.tool ?? "Unknown"));
     const patterns = ranked.map((group, index) => {
+        for (const item of group) item.patternId = `P${index + 1}`;
         const own = group.map(item => item.call).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
         const [{ problemClass, kind }] = group, tool = own[0].tool ?? "Unknown", of = callsOfTool[tool] ?? own.length;
         const starts = own.map(call => call.startedAt).filter(value => Number.isFinite(ms(value))).sort();
@@ -208,7 +305,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const reasons = Object.values(group.reduce((all, item) => {
             if (item.problemClass !== "failed") return all;
             const text = recordedText(item.call);
-            all[text] ??= { recorded: text, mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null,
+            all[text] ??= { recorded: text, ...(item.call.failure?.message && { quoted: true }), mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null,
                 ...(item.call.failure?.returnedStatuses?.length && { returnedStatuses: item.call.failure.returnedStatuses }), calls: 0 };
             all[text].calls++;
             // Work IQ's request ID for support, when any of these calls recorded one (never said missing when WIRE has it).
@@ -220,21 +317,27 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
         const services = Object.entries(tally(own.map(call => call.serviceReading?.label ?? call.service ?? "Unknown"))).sort((a, b) => b[1] - a[1]);
         const outcomes = afterward(own);
+        const authors = new Map();
+        for (const { call, author } of group) {
+            const previous = authors.get(call.interactionId);
+            authors.set(call.interactionId, previous && previous !== author ? "unknown" : author);
+        }
         return {
             id: `P${index + 1}`, problemClass, kind, kindLabel: kindLabel(kind), ...(group[0].recordedAs && { recordedAs: group[0].recordedAs }), tool, operation: own[0].operation ?? null,
             service: serviceOf(services[0][0]), services: services.map(([name]) => name),
-            calls: own.length, interactions: new Set(own.map(call => call.interactionId)).size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
+            calls: own.length, interactions: authors.size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
             share: { calls: own.length, of, unit: `${tool} calls`, phrase: phraseOf(own.length, of, `${tool} call`) },
             when: starts.length ? days(day(starts[0]), day(starts.at(-1))) : null,
             first: starts[0] ? local(starts[0]) : null, last: starts.length ? local(starts.at(-1)) : null, lastAt: starts.at(-1) ?? null,
             ...(durations.length && { typical: duration(median(durations)), longest: duration(Math.max(...durations)) }),
-            promptAuthors: tally(group.map(item => item.author)),
+            promptAuthors: tally([...authors.values()]),
             mcpErrors: [...new Set(group.map(item => item.mcpError).filter(Boolean))],
             recorded: reasons,
             afterward: afterwardText(outcomes),
             followedUp: outcomes.followUpInRequest.interactions,
-            recovered: (({ interactions, of }) => ({ interactions, of }))(outcomes.sameCallCompletedLater),
-            retried: (({ interactions, of }) => ({ interactions, of }))(outcomes.sameCallLater),
+            both: outcomes.both,
+            recovered: outcomes.sameCallCompletedLater,
+            retried: outcomes.sameCallLater,
             evidence: own.slice(0, 5).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId, started: call.started,
                 ...(request(call) && { request: request(call) }),
                 wireView: views.request(byId.get(call.interactionId)?.interactionBookmark) })),
@@ -243,14 +346,134 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     });
     const authorOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.promptAuthor ?? "unknown";
     // A file meant for others gets the request line without the prompt excerpt.
-    const shared = id => {
-        const call = items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
+    const shared = (id, toolCallId) => {
+        const call = toolCallId ? visible.find(each => each.interactionId === id && each.toolCallId === toolCallId)
+            : items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
         return call ? request(call, { excerpt: false }) : null;
     };
     // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
     const facts = call => request(call, { parts: true }) ?? null;
     const bookmark = id => byId.get(id)?.interactionBookmark;
-    return { items, visible, patterns, afterward, authorOf, shared, facts, bookmark };
+    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, request, bookmark, afterThrough: after?.through ?? null };
+}
+
+function callTotals(outcomes) {
+    const counts = { failed: outcomes.length, repeated: 0, completed: 0, matchUnknown: 0, completionUnknown: 0, firstCompleted: 0, firstFailed: 0 };
+    let afterPeriod = 0;
+    for (const { repeated, completed, first, firstRepeat, missingOperation } of outcomes) {
+        if (missingOperation) counts.missingOperation = (counts.missingOperation ?? 0) + 1;
+        if (repeated === true) counts.repeated++;
+        if (repeated === true && firstRepeat?.afterPeriod) afterPeriod++;
+        if (repeated === null) counts.matchUnknown++;
+        if (completed === true) counts.completed++;
+        if (completed === null) counts.completionUnknown++;
+        if (first === true) counts.firstCompleted++;
+        if (first === false) counts.firstFailed++;
+    }
+    // Repeats first seen after a past period (also counted in `repeated`), and one call's first repeat with its time.
+    if (afterPeriod) counts.afterPeriod = afterPeriod;
+    if (outcomes.length === 1 && outcomes[0].firstRepeat) counts.firstRepeat = outcomes[0].firstRepeat;
+    return counts;
+}
+
+// One failed call's later activity in the user's words: "tried again" is any later call to the same tool and operation in that chat,
+// even after the period asked about, which is then said with its date.
+function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, firstRepeat }) {
+    if (matchUnknown) return "WIRE can't tell whether it was tried again: the chat, operation or timing it needs to match calls is missing or unclear.";
+    if (!repeated) return "Not tried again: WIRE recorded no later call to the same tool and operation in this chat.";
+    // Even the short answer dates a repeat outside the period.
+    const tried = firstRepeat?.started && firstRepeat.afterPeriod ? `Tried again on ${firstRepeat.started}, after the period asked about` : "Tried again";
+    if (firstCompleted) return `${tried}, and the first repeat completed.`;
+    const first = firstFailed ? `${tried}; the first repeat failed` : `${tried}; the first repeat's outcome wasn't recorded`;
+    if (!firstFailed && completionUnknown && !completed) return `${first}.`;
+    return `${first}, and ${completed ? "a later repeat completed" : completionUnknown ? "whether a later repeat completed is unknown" : "no later repeat completed"}.`;
+}
+
+// A candidate is the same projected row across anchor scans. Only that row, never its
+// timestamp, can connect a match to another line. Ties have a time but no single owner.
+function timedCalls(items, outcomes) {
+    const listed = items.map(({ call }, i) => ({ call, outcome: outcomes[i] }))
+        .sort((a, b) => String(a.call.startedAt ?? "").localeCompare(String(b.call.startedAt ?? ""))).slice(0, EACH_CAP);
+    const runs = new Map();
+    const name = call => {
+        if (call && listed.length > 1 && !runs.has(call)) runs.set(call, String.fromCharCode(65 + runs.size));
+    };
+    for (const { outcome } of listed) {
+        if (!outcome.firstTied) name(outcome.firstCall);
+        if (!outcome.successTied) name(outcome.successCall);
+    }
+    const identity = (call, tied) => tied ? { tied: true } : { run: runs.get(call), ended: call.ended };
+    return listed.map(({ call, outcome }) => {
+        const { repeated, completed, first, firstCall, firstTied, successCall, successTied } = outcome;
+        return {
+            tool: call.tool, operation: call.operation ?? null, timing: callTiming(call), run: runs.get(call),
+            tried: repeated === true ? "yes" : repeated === false ? "no" : "unknown",
+            ...(firstCall && { repeatedAt: firstCall.started, afterPeriod: Boolean(firstCall.afterPeriod),
+                after: gapText(ms(firstCall.startedAt) - ms(call.startedAt)), match: identity(firstCall, firstTied) }),
+            firstRepeat: repeated !== true ? null : first === true ? "completed" : first === false ? "failed" : "unknown",
+            laterCompleted: completed,
+            ...(successCall && first !== true && { success: { ...identity(successCall, successTied), started: successCall.started,
+                ...(outcome.successOrderUnknown && { orderUnknown: true }),
+                afterPeriod: Boolean(successCall.afterPeriod), sameStart: ms(successCall.startedAt) === ms(firstCall.startedAt) } }),
+            ...(call.evidenceUrl && { evidenceUrl: call.evidenceUrl }),
+        };
+    });
+}
+
+function callPatternLine({ failed, repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, afterPeriod = 0 }) {
+    if (matchUnknown === failed) return "later match unknown";
+    const known = firstCompleted + firstFailed;
+    return [
+        `${phraseOf(repeated, failed, "failed call")} with a confirmed later match`,
+        afterPeriod && `${phraseOf(afterPeriod, repeated, "repeated call")} first repeated after the period asked about`,
+        completionUnknown && !completed ? "later completion unknown" : `${phraseOf(completed, failed, "failed call")} with a confirmed later completion`,
+        known && `first later match completed in ${phraseOf(firstCompleted, known, "known outcome")}`,
+        (matchUnknown || completionUnknown || repeated > known) && "incomplete evidence",
+    ].filter(Boolean).join("; ");
+}
+
+const statusFacts = (reason, pattern) => [reason.httpStatus && `HTTP ${reason.httpStatus}`, reason.mcpError && `MCP error ${reason.mcpError}`, reason.code && `code ${reason.code}`,
+    ...(reason.returnedStatuses ?? []).filter(status => status !== reason.httpStatus).map(status => `a returned entry with HTTP ${status}`)]
+    .filter(value => value && value !== pattern.recordedAs);
+
+// A requested breakdown, one failure group at a time: its operation, status and recorded reason first, then what happened later in
+// that chat in words, then each failed call's own time and support ID beside its request, so a call's time is never read as another's.
+function breakdownLines(pattern, counts, calls, requests, origin, repeatTimes) {
+    const [first, ...others] = pattern.recorded;
+    const status = [pattern.recordedAs, ...(first && !others.length ? statusFacts(first, pattern) : [])].filter(Boolean);
+    const head = `- **${[pattern.tool, pattern.operation].filter(Boolean).join(" ")} · ${pattern.kindLabel}${status.length ? ` (${status.join(", ")})` : ""}**, `
+        + `${pattern.when ?? "date unknown"}${counts.failed > 1 ? ` · ${counts.failed} failed calls` : ""}`;
+    const reasons = pattern.recorded.map(reason => {
+        const facts = others.length ? statusFacts(reason, pattern) : [];
+        // Without a message, WIRE's text is the codes said above plus why no message was kept: only that note is left to say.
+        const note = reason.recorded.includes("; ") ? reason.recorded.slice(reason.recorded.lastIndexOf("; ") + 2) : reason.recorded;
+        const text = reason.quoted ? `"${reason.recorded}"` : note !== pattern.recordedAs && !NO_REASON.has(reason.recorded) ? note : null;
+        return [facts.join(", "), text].filter(Boolean).join(": ");
+    }).filter(Boolean).map(line => `  - ${line}`);
+    const unknownFirst = counts.repeated && !counts.firstCompleted && !counts.firstFailed;
+    const later = `  - **Later in this chat:** ${counts.failed === 1 && !(repeatTimes && unknownFirst) ? singleOutcome(counts) : `${callPatternLine(counts)}.`}`;
+    const shownIds = new Set(), linked = new Set();
+    const each = pattern.evidence.map(entry => ({ entry, call: calls.get(`${entry.interactionId}\n${entry.toolCallId}`) }))
+        .sort((a, b) => String(a.call?.startedAt ?? "").localeCompare(String(b.call?.startedAt ?? ""))).map(({ entry, call }) => {
+            const id = call?.failure?.requestId;
+            if (id) shownIds.add(id);
+            const own = [callTiming(call ?? entry), id && `Work IQ request ID ${id}`];
+            if (!origin || !entry.wireView) return `  - ${own.filter(Boolean).join(" · ")}`;
+            const key = entry.interactionId, link = `[Open in WIRE](${origin}${entry.wireView})`;
+            // A request's facts are said once; a later group from the same request keeps its own link to it.
+            if (requests.has(key)) {
+                const { n, group } = requests.get(key);
+                const again = group !== pattern.id && !linked.has(key);
+                linked.add(key);
+                return `  - ${[...own, `same request ${n}`].filter(Boolean).join(" · ")}${again ? ` ${link}` : ""}`;
+            }
+            requests.set(key, { n: requests.size + 1, group: pattern.id });
+            linked.add(key);
+            return `  - ${[...own, `Request ${requests.size}: ${entry.request ?? "what was asked wasn't recorded"}`].filter(Boolean).join(" · ")} ${link}`;
+        });
+    const rest = requestIdsOf(pattern).filter(id => !shownIds.has(id));
+    if (rest.length) each.push(`  - Other Work IQ request ID${rest.length > 1 ? "s" : ""} in this group: ${rest.join(", ")}`);
+    return [head, ...reasons, later, ...each].join("\n");
 }
 
 // How strongly a pattern supports an eval case, by WIRE's own counts: across interactions and chats or days, more than
@@ -271,10 +494,13 @@ const USER_SIDE = new Set(["access", "sign-in"]);
 function severity(pattern) {
     const { interactions = 0, of = 0 } = pattern.recovered ?? {};
     if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: Work IQ refused the item or asked for sign-in, which is low by WIRE's rule` };
+    if (pattern.recovered?.unresolved) return interactions
+        ? { severity: "medium", severityWhy: "a later call to the same operation completed; other calls have missing paths" }
+        : { severity: "high", severityWhy: "no later completion could be confirmed because an operation path is missing" };
     // Whether it was called again at all, said apart from whether a later call completed: never a retry that didn't happen.
     const again = pattern.retried?.interactions ?? 0;
     if (!interactions) return { severity: "high", severityWhy: !again ? `no later call to the same tool and operation completed; it wasn't called again${of > 1 ? ` in any of its ${of} interactions` : ""}`
-        : `no later call to the same tool and operation completed; it was called again${of > 1 ? ` in ${ofInteractions(again, of)} of its interactions` : ""}` };
+        : `no later call to the same tool and operation was confirmed complete; it was called again${of > 1 ? ` in ${ofInteractions(again, of)} of its interactions` : ""}` };
     return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${ofInteractions(interactions, of)} of its interactions` : ""}` };
 }
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
@@ -299,6 +525,7 @@ function criteriaNote(pattern) {
     if (NO_REASON.has(pattern.recordedAs)) {
         return `WIRE has no reason${pattern.recordedAs === "no message recorded" ? "" : ` (${pattern.recordedAs})`}: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
     }
+    if (pattern.kind === "timeout") return "A timeout code alone doesn't identify which component set the limit. Test for a response without a timeout.";
     return null;
 }
 
@@ -350,9 +577,15 @@ function row(pattern, origin) {
     };
 }
 // Everything WIRE knows about a pattern, for the few the agent asks about.
-function detail(pattern, origin) {
-    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered: _recovered, retried: _retried, ...rest } = pattern;
-    return { ...rest, caseId: caseId(pattern), ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
+function detail(pattern, origin, caseAftermath) {
+    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered, both, retried: _retried, ...rest } = pattern;
+    const after = caseAftermath && [
+        !pattern.followedUp && "No later message from you was confirmed in the same request.",
+        pattern.afterward,
+        `Both (your follow-up in that request and a later matching completion in that chat): ${phraseOf(both, pattern.interactions, "interaction")} confirmed.`,
+    ].filter(Boolean).join(" ");
+    return { ...rest, ...(after && { afterward: after, laterCompleted: recovered.interactions, both }),
+        caseId: caseId(pattern), ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
         // Each link also as a ready Markdown link to paste whole, so no answer retypes an address.
         evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}`, md: `[Open in WIRE](${origin}${entry.wireView})` }) })) };
 }
@@ -368,22 +601,30 @@ export const CASE_SHAPE = {
     evidence: { patternIds: ["<P ids from wire_eval_patterns for the same period>"] },
 };
 
+const matchesKind = (item, kind) => !kind || item.kind === kind || item.problemClass === kind
+    || kind === "empty-or-missing" && ["completed-empty", "no-result"].includes(item.problemClass);
+const patternInScope = (pattern, { tool, service, kind, qualityAsked, followUpAsked }) =>
+    (!(qualityAsked || followUpAsked) || pattern.followedUp === pattern.interactions)
+    && (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
+    && matchesKind(pattern, kind);
+
 /** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
-export function evalSummary(analysis, { tool, service, kind, details, authors, retry, qualityAsked, origin, rows = MAX_ROWS } = {}) {
-    const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && (!kind || item.kind === kind || item.problemClass === kind);
+export function evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes = false, retry, retrySummary, incidentAsked, requestRetryAsked, followUpAsked, qualityAsked, caseAftermath, origin, rows = MAX_ROWS } = {}) {
+    const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && matchesKind(item, kind);
     const items = analysis.items.filter(matches);
     const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
     // A case cites its entire pattern, not just the first linked example.
     // Keep period totals intact but never label mixed evidence as all followed up.
-    const patterns = analysis.patterns.filter(pattern => (!qualityAsked || pattern.followedUp === pattern.interactions)
-        && (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
-        && (!kind || pattern.kind === kind || pattern.problemClass === kind));
+    const patterns = analysis.patterns.filter(pattern => patternInScope(pattern, { tool, service, kind, qualityAsked, followUpAsked }));
+    const needsFollowUp = qualityAsked || followUpAsked;
     const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
+    const problemPhrase = phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
+    const problemLine = `${kind ? kindLabel(kind) : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
     // Rank and identity are separate: filtering or grouping a shortlist must not renumber it.
     const byStrength = (a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true });
     if (details?.length) {
         const wanted = new Set(details.slice(0, MAX_DETAILS));
-        const found = (qualityAsked ? patterns : analysis.patterns).filter(pattern => wanted.has(pattern.id)).sort(byStrength);
+        const found = patterns.filter(pattern => wanted.has(pattern.id)).sort(byStrength);
         // A shared interaction is not a shared pattern. Point back to the request without merging case evidence.
         const named = new Map();
         const once = (entry, id) => {
@@ -396,9 +637,14 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             const { request, ...rest } = entry;
             return { ...rest, sameRequestAs: first };
         };
-        return { ...base, ...(qualityAsked && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
-            ...(found.length && { rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
-            details: found.map(pattern => detail(pattern, origin)).map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
+        const selected = found.map(pattern => detail(pattern, origin, caseAftermath));
+        const levels = tally(selected.map(item => item.severity));
+        const severityLine = selected.length && (selected.length < 4 || Object.keys(levels).length === 1)
+            && `Severity: ${SEVERITIES.filter(level => levels[level]).map(level => `${phraseOf(levels[level], selected.length, "case")} ${level}`).join(", ")}.`;
+        return { ...base, ...(needsFollowUp && { selection: "Only patterns with a follow-up after the problem in every request qualify. The follow-up doesn't establish answer quality." }),
+            ...(found.length && { problemLine: `${problemLine}.`, rankedCases: found.map(pattern => `${caseId(pattern)}: ${patternLabel(pattern)} (${strength(pattern).strength} evidence)`).join("; ") }),
+            ...(severityLine && { severityLine }),
+            details: selected.map(item => ({ ...item, patternIds: [item.id], evidence: item.evidence.map(entry => once(entry, item.caseId)) })), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
     }
     const kinds = new Map();
     for (const item of items) {
@@ -420,17 +666,34 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         return [name, { calls: own.length, interactions: new Set(own.map(item => item.call.interactionId)).size }];
     }));
     const after = analysis.afterward(items.map(item => item.call));
+    const perCall = retry && !requestRetryAsked && !needsFollowUp && kind && items.length && items.every(item => item.problemClass === "failed")
+        ? items.map(item => ({ id: item.patternId, ...analysis.afterFailedCall(item.call, repeatTimes) })) : null;
+    const eachCall = perCall && repeatTimes && timedCalls(items, perCall);
+    if (incidentAsked && perCall?.length === 1) {
+        const { call, kind, mcpError } = items[0];
+        const afterFailedCalls = { ...callTotals(perCall), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }) };
+        return { ...base, afterFailedCalls, incident: {
+            tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
+            ...call.failure, timing: callTiming(call), request: analysis.request(call),
+            evidenceUrl: call.evidenceUrl, later: eachCall?.[0]?.tried === "yes" ? repeatReading(eachCall[0]) : singleOutcome(afterFailedCalls),
+        } };
+    }
+    const byPattern = perCall && Map.groupBy(perCall, item => item.id);
+    // Each failed call with when it was first tried again and how that went, so "when was it tried again?" has every call's own
+    // date and outcome, whatever the number of failed calls. The period's counts come from callTotals, never from this list.
+    const totalsOf = outcomes => ({ ...callTotals(outcomes), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }),
+        ...(eachCall?.length && { each: eachCall, ...(outcomes.length > EACH_CAP && { eachMore: outcomes.length - EACH_CAP }) }) });
     // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
-    const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
-    const afterPhrases = [retry && [after.sameCallLater.phrase, "had the same tool and operation called again"],
+    const unknown = after.sameCallLater.unresolved;
+    const afterPhrases = perCall ? [] : [retry && !unknown && [after.sameCallLater.phrase, "had the same tool and operation called again"],
         after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
-        after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
-    const problemLine = `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`;
+        !unknown && after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
     const overall = items.length ? problemLine
         + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).reduce((all, part, index, list) => index === 0 ? part : `${all}${index === list.length - 1 ? ", and " : ", "}${part}`, "")}` : ""}.` : null;
     const ranked = [...patterns].sort(byStrength);
     const firstLink = ranked.map(pattern => pattern.evidence[0]?.wireView).find(Boolean);
     const requests = new Map();
+    const callsByKey = new Map(items.map(item => [`${item.call.interactionId}\n${item.call.toolCallId}`, item.call]));
     const retryEvidence = pattern => pattern.evidence.map(entry => {
         if (!origin || !entry.wireView) return "";
         const key = entry.interactionId;
@@ -444,26 +707,39 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         ...(authors && authorShares(analysis, inScope) && { byAuthor: authorShares(analysis, inScope) }),
         // The strongest patterns with agent-written prompts, so an author question can build a case from each side.
         ...(authors && authorShares(analysis, inScope) && { agentWritten: ranked.filter(pattern => pattern.promptAuthors?.agent).slice(0, 3).map(pattern => pattern.id) }),
-        ...(qualityAsked ? { ranking: ranked.length ? "These patterns include only requests where you wrote again after the problem." : "No whole pattern matches that follow-up condition." }
+        ...(needsFollowUp ? { ranking: ranked.length ? "These patterns include only requests where you wrote again after the problem."
+            : after.askedAgain.length ? "Some requests had follow-ups, but no pattern had one in every request. Use the linked requests, not a case covering the whole pattern."
+            : "No confirmed follow-up from you in the same request after the problem." }
             : ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
-        ...(overall && { overall, problemLine: `${problemLine}.`, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
-        afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
+        ...(overall && { overall, problemLine: `${problemLine}.`, ...(ranked.length && { saveOffer: SAVE_OFFER_LINE }), mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
+        ...(perCall ? { afterFailedCalls: totalsOf(perCall) } : {
+            afterProblems: Object.fromEntries(Object.entries(after).filter(([, value]) => !value.unresolved).map(([name, value]) => [name, value.phrase])),
+        }),
+        ...(!perCall && unknown && {
+            ...(after.sameCallLater.interactions && { confirmedAfter: { sameCallLater: after.sameCallLater.phrase, sameCallCompletedLater: after.sameCallCompletedLater.phrase } }),
+            repeatLimit: after.sameCallLater.interactions ? "Some calls are missing the operation name, so more matches are possible."
+                : "WIRE can't tell whether the same operation ran again or completed because some calls are missing the operation name.",
+        }),
         // For a question about calls tried again: each pattern's own outcome, ready to list, from the same counts as the overall line, with
         // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
-        ...(retry && items.length && { retryLines: ranked.slice(0, 8).map(pattern => {
+        ...(retrySummary && items.length && { retrySummary: true }),
+        ...(retry && !retrySummary && items.length && { retryLines: ranked.filter(pattern => !byPattern || byPattern.has(pattern.id)).slice(0, 8).map(pattern => {
+            const label = `${pattern.tool}${byPattern && pattern.operation ? ` ${pattern.operation}` : ""} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when ?? "date unknown"}`;
+            if (byPattern) return breakdownLines(pattern, callTotals(byPattern.get(pattern.id)), callsByKey, requests, origin, repeatTimes);
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
             const said = pattern.recorded?.[0]?.recorded, recorded = said && said !== pattern.recordedAs && !NO_REASON.has(said) ? said : null;
             const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id));
-            return `- ${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when}: `
-                + (!again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
+            return `- ${label}: `
+                + (pattern.retried?.unresolved ? pattern.afterward
+                    : !again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
                 + (recorded ? `. Recorded: "${recorded}"` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + retryEvidence(pattern);
-        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} smaller patterns: ask about one tool or kind to list them.`] : [],
-            ["These counts don't distinguish another call in the same request from one in a later request in that chat. To try again, ask Copilot again in that chat."]).join("\n") }),
+        }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} more ${ranked.length === 9 ? "pattern" : "patterns"}: ask about one tool or kind to list them.`] : [],
+            [perCall ? "\nTo try again, ask Copilot in the original chat." : "These counts don't distinguish another call in the same request from one in a later request in that chat. To try again, ask Copilot again in that chat."]).join("\n") }),
         // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
         // them, the model and the chat said once above the list when every request shares them.
         // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.
-        ...(after.askedAgain.length && { askedAgain: askedAgainList(after.askedAgain, items, analysis, origin) }),
+        ...(!perCall && after.askedAgain.length && { askedAgain: askedAgainList(after.askedAgain, items, analysis, origin) }),
         byKind,
         // Every pattern, ranked by how strongly WIRE's counts support a case: the rows are the strongest, the rest are summed up.
         patterns: ranked.slice(0, rows).map(pattern => row(pattern, origin)),
@@ -473,7 +749,8 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         definitions: {
             phrase: "A pattern's one measure: its share of that tool's calls; in byKind, of all calls in scope.",
             recordedAs: "What WIRE recorded (MCP error, HTTP status, code). Different recordedAs means a different failure.",
-            afterProblems: `Shares of interactions with a problem; nextRequestSoon is within ${REASK_MINUTES} min. Timestamps only.`,
+            ...(perCall ? { afterFailedCalls: "Each failed call once; later calls to the same tool and operation in the same chat, in the period and, for a past period, after it through today. afterPeriod: repeats first seen after the period, also in repeated." }
+                : { afterProblems: `Shares of interactions with a problem; nextRequestSoon is within ${REASK_MINUTES} min. Timestamps only.` }),
             details: `details: up to ${MAX_DETAILS} pattern ids for times, errors, authors, afterwards and links.`,
         },
         ...(items.length && { limits: [
@@ -593,7 +870,7 @@ export function checkEvalCases(document) {
  * Copies WIRE's facts into each case's evidence from its pattern ids: counts with the one denominator, dates,
  * recorded errors word for word and links. Returns the document and the interactions it rests on, or problems.
  */
-export function fillEvidence(document, analysis, { scenarios, hidden }) {
+export function fillEvidence(document, analysis, { scenarios, hidden, scope }) {
     const problems = [], used = new Set();
     const byPattern = new Map(analysis.patterns.map(pattern => [pattern.id, pattern]));
     // A record names its interaction by today's link or any earlier form WIRE still recognizes (a link made before a sign-in).
@@ -611,19 +888,21 @@ export function fillEvidence(document, analysis, { scenarios, hidden }) {
             return { interactionId: id, ...(entry.started && { started: entry.started }), wireView: views.request(scenario?.interactionBookmark) };
         });
         const found = patterns.filter(Boolean);
+        if (scope && found.some(pattern => !patternInScope(pattern, scope))) {
+            problems.push({ case: item.id, field: "evidence.patternIds", expected: "patterns still in the selected scope. Read the patterns again before saving." });
+        }
         for (const pattern of found) pattern.interactionIds.forEach(id => used.add(id));
         for (const entry of linked) if (entry.interactionId) used.add(entry.interactionId);
-        const interactions = [...linked, ...found.flatMap(pattern => pattern.evidence.map(({ interactionId, started, wireView }) => ({ interactionId, started, wireView })))]
+        const interactions = [...found.flatMap(pattern => pattern.evidence), ...linked]
             .filter((entry, index, all) => entry.interactionId && all.findIndex(other => other.interactionId === entry.interactionId) === index).slice(0, 20)
-            .map(entry => ({ ...entry, ...(analysis.shared?.(entry.interactionId) && { request: analysis.shared(entry.interactionId) }) }));
-        // Recorded errors come only from WIRE, word for word: the patterns' own and those of the linked interactions'
-        // problem calls. What the agent wrote is a derived summary; any "recorded" text of its own that WIRE doesn't
-        // hold word for word is kept apart as derived too, never as a recorded field.
+            .map(({ interactionId, toolCallId, started, wireView }) => {
+                const request = analysis.shared?.(interactionId, toolCallId);
+                return { interactionId, started, wireView, ...(request && { request }) };
+            });
+        // A link can point to several failures. Only interaction-only cases use every failure at the link.
         const linkedIds = new Set(linked.map(entry => entry.interactionId).filter(Boolean));
-        const fromWire = [...new Set([
-            ...found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded)),
-            ...analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call)),
-        ])];
+        const fromWire = [...new Set(found.length ? found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded))
+            : analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call)))];
         const supplied = item.observedFailure.recorded ?? [];
         const reworded = supplied.filter(text => !fromWire.includes(text));
         const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;

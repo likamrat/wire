@@ -75,6 +75,10 @@ test("Copilot's call facts keep sizes, limits and failure codes, never text, and
     const reading = callFactsReading({ copilotFacts: recordedCallFacts(failed) });
     assert.equal(reading.copilotFailure.text, "Server error, during the call");
     assert.equal(reading.savedToFile, false);
+    assert.equal(reading.plain.file, "No file recorded: Copilot recorded no file save for this call. That alone doesn't show how large its result was.",
+        "not saved is said in words, never left for a reader to turn into \"it fit in the chat\"");
+    assert.equal(callFactsReading({ copilotFacts: recordedCallFacts(spilled) }).plain.file, "the full result (102 KB) went to a file");
+    assert.equal(callFactsReading({ copilotFacts: recordedCallFacts(undefined) }).plain.file, null, "nothing recorded says nothing about a file");
     assert.deepEqual(callFactsReading({}), { kept: false });
     assert.deepEqual(chatSetupReading({}), { kept: false, effort: "Starting effort not kept" });
 });
@@ -130,7 +134,7 @@ test("Copilot's experiment signal is kept per call as on, off or not reported, a
         "A kept value WIRE doesn't recognise is dropped, never shown");
 });
 
-test("calls saved with Copilot's facts before WIRE kept the experiment signal get only that signal from history still on disk", async t => {
+test("new completions keep experiment signals; older calls keep exactly their saved facts", async t => {
     const events = chat();
     const complete = n => events.find(event => event.id === `end-${n}`).data;
     complete(1).rte = true; complete(2).rte = false;
@@ -142,7 +146,11 @@ test("calls saved with Copilot's facts before WIRE kept the experiment signal ge
         return { ...call, copilotFacts: older };
     }) })), importCoverage: fresh.state.importCoverage }));
     const { calls } = await settle(app);
-    for (const id of ["call-1", "call-2", "call-3"]) assert.deepEqual(calls.get(id).copilotFacts, fresh.calls.get(id).copilotFacts, id);
+    for (const id of ["call-1", "call-2", "call-3"]) {
+        const { experimentSignal, ...older } = fresh.calls.get(id).copilotFacts;
+        assert.deepEqual(calls.get(id).copilotFacts, older, id);
+        assert.equal(calls.get(id).nextPage, undefined);
+    }
     assert.equal(Object.hasOwn(calls.get("call-3").copilotFacts, "experimentSignal"), false, "a completion without the field stays not available");
 });
 
@@ -152,19 +160,16 @@ test("a chat that started without an effort setting reads as not recorded, not a
     assert.deepEqual(chatSetupReading(state.evidence[0]), { kept: true, copilotVersion: "1.0.200", reasoningEffort: null, effortText: null, effort: "Starting effort not recorded" });
 });
 
-test("calls and chats saved before WIRE kept these facts are filled from history still on disk, once", async t => {
+test("saved calls and chats remain unchanged even when their original facts are still on disk", async t => {
     const app = await installation(t, chat({ payload: "x".repeat(1100000) }));
     const first = await settle(app);
     assert.deepEqual(first.calls.get("call-1").copilotFacts, recordedCallFacts(spilled), "a large entry keeps its facts in ordinary collection");
     // An older WIRE saved these interactions without the facts.
     await replaceEvidence(app.context, records => ({ records: records.map(({ chatSetup: _setup, ...record }) => ({ ...record,
         toolCalls: record.toolCalls.map(({ copilotFacts: _facts, ...call }) => call) })), importCoverage: first.state.importCoverage }));
-    const { state, calls } = await settle(app);
-    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
-    assert.deepEqual(calls.get("call-2").copilotFacts.failure, { category: "server_error", stage: "invoke" });
-    assert.deepEqual(calls.get("call-3").copilotFacts, { version: 1, status: "not-recorded" });
-    assert.equal(state.evidence[0].chatSetup.copilotVersion, "1.0.200");
-    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "nothing is read again once filled");
+    const older = await loadBoardState(app.context);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
+    assert.deepEqual((await settle(app)).state.evidence, older.evidence);
 });
 
 test("a call whose history is gone stays without the facts, shown as not kept", async t => {
@@ -178,7 +183,7 @@ test("a call whose history is gone stays without the facts, shown as not kept", 
     assert.deepEqual(callFactsReading(calls.get("call-1")), { kept: false });
 });
 
-test("an archived chat past the app's bounded list gets its calls' facts whenever its calls are shown", async t => {
+test("showing an archived chat past the app's bounded list never triggers historical collection", async t => {
     const app = await installation(t, chat());
     const first = await settle(app);
     await replaceEvidence(app.context, records => ({ records: records.map(({ chatSetup: _setup, ...record }) => ({ ...record,
@@ -198,9 +203,9 @@ test("an archived chat past the app's bounded list gets its calls' facts wheneve
     await app.collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5, archivedChats: true });
     const { state, calls } = await settle(app);
     assert.deepEqual(state.importCoverage.dynamic.archivedBeyondLimit, [sourceId]);
-    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
-    assert.deepEqual(calls.get("call-2").copilotFacts.failure, { category: "server_error", stage: "invoke" });
-    assert.equal(state.evidence[0].chatSetup.copilotVersion, "1.0.200");
+    assert.deepEqual(state.evidence, hidden.state.evidence);
+    assert.equal(calls.get("call-2").copilotFacts, undefined);
+    assert.equal(state.evidence[0].chatSetup, undefined);
 });
 
 test("a period's reading counts saved-to-file calls, failure types, versions and effort, with not kept apart from not recorded", async t => {
@@ -224,6 +229,17 @@ test("a period's reading counts saved-to-file calls, failure types, versions and
     assert.equal(facts.chatFullness.median, "25.6%");
     assert.deepEqual([facts.limits.largeResult, facts.limits.contextWindow, facts.limits.recorded.text], [["20 KB"], ["200,000 tokens"], "66.7% (2)"]);
 });
+test("period signals count only kept calls and do not establish experiment participation", () => {
+    const rows = [true, false, null, undefined].map((signal, i) => ({ toolCallId: `c${i}`, scenarioId: "s", sourceSessionId: "chat",
+        tool: "workiq-fetch", outcome: "success", copilotFacts: callFactsReading({ copilotFacts: signal === undefined ? undefined : recordedCallFacts(undefined, signal) }) }));
+    const { experimentSignal, notKept } = summarizeCopilotFacts(rows);
+    assert.deepEqual([experimentSignal.on, experimentSignal.offOrNotReported, experimentSignal.notAvailable].map(item => [item.count, item.of]),
+        [[1, 3], [1, 3], [1, 3]]);
+    assert.equal(notKept.count, 1);
+    assert.match(experimentSignal.meaning, /signal.*doesn't prove participation/i);
+    assert.doesNotMatch(experimentSignal.meaning, /as part of an experiment/);
+});
+
 test("a period's reading names each list's five largest entries and counts the rest once", () => {
     // Eight chats, each on its own Copilot version and model, so every list is longer than six.
     const rows = Array.from({ length: 8 }, (_, n) => ({ toolCallId: `call-${n}`, scenarioId: `chat-${n}`, sourceSessionId: `chat-${n}`, tool: `workiq-tool-${n}`, outcome: "success",
@@ -236,11 +252,39 @@ test("a period's reading names each list's five largest entries and counts the r
         effort: [{ label: "High effort", count: 3, of: 3, text: "100% (3)" }] });
 });
 
-test("a completion larger than one read page still gives its call's facts when they're read again from the chat", async t => {
+test("a period's saved results keep the file's size apart from the text those calls left in the chat", () => {
+    const saved = callFactsReading({ returnedTextBytes: 512, copilotFacts: recordedCallFacts(spilled) });
+    assert.equal(saved.inChatBytes, 512);
+    assert.equal(callFactsReading({ returnedTextBytes: 512, copilotFacts: recordedCallFacts(failed) }).inChatBytes, null, "only a saved call's text in chat is read as beside a file");
+    const row = (n, facts) => ({ toolCallId: `call-${n}`, scenarioId: "chat", tool: "workiq-fetch", outcome: "success", copilotFacts: facts });
+    const facts = summarizeCopilotFacts([row(1, saved), row(2, callFactsReading({ copilotFacts: recordedCallFacts(spilled) })), row(3, callFactsReading({ returnedTextBytes: 4000, copilotFacts: recordedCallFacts(failed) }))]).savedToFile;
+    assert.deepEqual([facts.sizes.largest, facts.inChat.median, facts.inChat.largest, facts.inChat.withSize.text], ["102 KB", "512 bytes", "512 bytes", "50% (1)"]);
+    assert.equal(summarizeCopilotFacts([row(2, callFactsReading({ copilotFacts: recordedCallFacts(spilled) }))]).savedToFile.inChat, null, "unmeasured is not zero");
+    const readings = [0, 1, 719, 1024, null].map(originalBytes => callFactsReading({ copilotFacts: {
+        ...recordedCallFacts(spilled), savedToFile: { originalBytes } } }));
+    for (const [i, size] of ["0 bytes", "1 byte", "719 bytes", "1 KB"].entries()) {
+        assert.ok(readings[i].plain.file.includes(`(${size})`));
+        assert.ok(readings[i].plain.largeResult.includes(`(${size})`));
+        assert.doesNotMatch(readings[i].plain.largeResult, /large|instead of/i);
+        assert.match(readings[i].plain.whyFile, /20 KB.*doesn't say why/i);
+    }
+    assert.doesNotMatch(readings[4].plain.file, /bytes|KB/);
+    assert.doesNotMatch(readings[4].plain.largeResult, /large|instead of|bytes|KB/i);
+    assert.match(readings[4].plain.largeResult, /saved.*file/i);
+    const above = callFactsReading({ returnedTextBytes: 91, copilotFacts: recordedCallFacts(spilled) });
+    assert.match(above.plain.largeResult, /Large \(102 KB\).*full result.*file/);
+    assert.doesNotMatch(above.plain.largeResult, /instead of/);
+    assert.equal(above.inChatBytes, 91);
+    const { sizes } = summarizeCopilotFacts(readings.map((reading, i) => row(i, reading))).savedToFile;
+    assert.deepEqual([sizes.smallest, sizes.median, sizes.largest, sizes.withSize.count, sizes.withSize.of], ["0 bytes", "1 byte", "1 KB", 4, 5]);
+});
+
+test("a completion larger than one page gives its facts on first collection only", async t => {
     const app = await installation(t, chat({ payload: "x".repeat(5 * 1024 * 1024) }));
     const first = await settle(app);
     await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record,
         toolCalls: record.toolCalls.map(({ copilotFacts: _facts, ...call }) => call) })), importCoverage: first.state.importCoverage }));
     const { calls } = await settle(app);
-    assert.deepEqual(calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
+    assert.deepEqual(first.calls.get("call-1").copilotFacts, recordedCallFacts(spilled));
+    assert.equal(calls.get("call-1").copilotFacts, undefined);
 });

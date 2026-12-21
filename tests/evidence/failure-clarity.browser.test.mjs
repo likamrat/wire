@@ -173,6 +173,12 @@ test("Analyze opens each fetch's own returned error when its batch includes a se
     }
 });
 
+async function expectNextStep(row, advice) {
+    const step = row.locator(".reader-failure-guide .reader-next-step");
+    await expect(step.locator("strong")).toHaveText("What you can do:");
+    await expect(step.locator("span")).toHaveText(advice);
+}
+
 test("Analyze explains a generic managed retrieval error and its reader preserves the provider's exact words", async t => {
     const message = "The retrieval request could not be completed. Contact support if the problem persists.";
     const envelope = { "application/vnd.ms-workiq.retrieval": {
@@ -207,7 +213,7 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     const row = page.locator('[data-tool-call-id="workshop-search"]');
     await expect(row.locator(".reader-entry-label")).toHaveText("Call #1");
     await expect(row.locator(".reader-failure-kind")).toHaveText("Service error");
-    await expect(row.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can fix this. To retry, ask Copilot again in that chat; if it keeps failing, report it to Work IQ support");
+    await expectNextStep(row, "Nothing in WIRE can fix this. To retry, ask Copilot again in the original Copilot chat; if it keeps failing, report it to Work IQ support with the time the call started, shown in Call details.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row).toContainText("workiq-retrieve");
@@ -302,15 +308,15 @@ test("a failed call's recorded reason says what happened, what it means and what
     await expect(novel).toContainText("workiq-ask");
     await expect(novel.locator(".reader-failure-kind")).toHaveText("Other error");
     await expect(novel).toContainText("Recorded reason: MCP server 'cc-invented': McpError: MCP error 1099: Invented new condition");
-    await expect(novel.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can run the call again. To retry, ask Copilot again in that chat. The full error is in Call details.");
+    await expectNextStep(novel, "Nothing in WIRE can run the call again. To retry, ask Copilot again in the original Copilot chat. The full error is in Call details.");
     // As on a real Dec 1 chat: Copilot's MCP client couldn't deliver the call, so Copilot is named as the reporter, not Work IQ.
     await readCall("Open the invented roadmap.", 1);
     const unreached = page.locator('[data-tool-call-id="unreached"]');
     await expect(unreached).toContainText("workiq-fetch");
     await expect(unreached.locator(".reader-failure-kind")).toHaveText("Not delivered to Work IQ");
     await expect(unreached).toContainText("Recorded reason: MCP request failed: Transport send error: Client error: HTTP 404 Not Found (status 404)");
-    await expect(unreached.locator(".reader-failure-guide")).toContainText("What this means: Copilot couldn’t deliver the call to Work IQ, so Work IQ never ran it.");
-    await expect(unreached.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can resend the call. Check that the Work IQ connector is still set up in the Copilot app, then ask Copilot again in that chat.");
+    await expect(unreached.locator(".reader-failure-meaning")).toHaveText("What this means: Copilot couldn’t deliver the call to Work IQ, so Work IQ never ran it. The transport error doesn’t identify which component responded or why.");
+    await expectNextStep(unreached, "Nothing in WIRE can resend the call. Check that the Work IQ connector is still set up in the Copilot app, then ask Copilot again in the original Copilot chat.");
     await expect(unreached).not.toContainText("documentation_url");
     await readCall("Find the invented core identity link.", 3);
     for (const [id, tool, kind, words] of [["slow-search", "workiq-retrieve", "Timed out", "Work IQ took too long to respond"],
@@ -323,13 +329,12 @@ test("a failed call's recorded reason says what happened, what it means and what
     }
     const row = page.locator('[data-tool-call-id="slow-search"]');
     await expect(row.locator(".reader-call-summary")).toContainText("MCP error 1004: Work IQ took too long to respond");
-    await expect(row.locator(".reader-failure-guide")).toContainText("What this means: Work IQ stopped waiting for the service to answer after 91 seconds.");
-    await expect(row.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can run the call again.");
-    for (const id of ["slow-search", "slow-ask"]) await expect(page.locator(`[data-tool-call-id="${id}"] .reader-failure-guide`))
-        .toContainText("To retry, ask Copilot again in that chat; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.");
+    await expect(row.locator(".reader-failure-meaning")).toHaveText("What this means: Work IQ stopped waiting for the service to answer after 91 seconds.");
+    for (const id of ["slow-search", "slow-ask"]) await expectNextStep(page.locator(`[data-tool-call-id="${id}"]`),
+        "Nothing in WIRE can run the call again. To retry, ask Copilot again in the original Copilot chat; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.");
     const proxy = page.locator('[data-tool-call-id="proxy"]');
-    await expect(proxy.locator(".reader-failure-guide")).toContainText("What this means: A service Work IQ relies on couldn’t be reached when the call ran.");
-    await expect(proxy.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can fix this. To retry, ask Copilot again in that chat later.");
+    await expect(proxy.locator(".reader-failure-meaning")).toHaveText("What this means: A service Work IQ relies on couldn’t be reached when the call ran.");
+    await expectNextStep(proxy, "Nothing in WIRE can fix this. To retry, ask Copilot again in the original Copilot chat later.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row.locator(".reader-error-message")).toContainText("MCP error 1004: Work IQ took too long to respond");

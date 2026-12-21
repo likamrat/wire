@@ -3,7 +3,8 @@
 // wire_update reads it):
 // - a direct request to create a findings deck that names no particular service, tool or operation; or
 // - a light or dark copy asked for in the user's next direct turn after a deck saved in this chat: once, and the same deck (its
-//   period and options), never a new scope; a question, a decline or a refusal in between leaves nothing to copy.
+//   period and options), never a new scope; a question, a decline or a refusal in between leaves nothing to copy, and a theme
+//   that deck was already saved in points to that file rather than writing it again.
 // Anything else saves nothing and says so: no message read, a read error, another session's or a forwarded message (a relay says
 // who sent it, not that the user allowed this save here), a question about a deck, a bare yes, a decline, or a narrower or
 // unclear scope. Copilot's own permission prompt still applies on top.
@@ -39,7 +40,8 @@ const params = ({ period, days, from, to, nextSteps } = {}) => Object.fromEntrie
 
 // One per chat. `save({ input, said, turn, write })`: `said` reads the user's current message, `turn` is its number, `write` saves.
 export function createDeckConsent() {
-    let last = null; // The deck saved in this chat most recently: { turn, params, theme }.
+    let last = null, attemptedTurn = null;
+    const attempted = new Set();
     return {
         async save({ input = {}, said, turn, write }) {
             let words = "", at = null;
@@ -55,10 +57,23 @@ export function createDeckConsent() {
                 && !(CREATE.test(asked) && /\b(?:new|another|different)\b/i.test(asked));
             const create = !QUESTION.test(asked) && CREATE.test(asked) && !DECLINED.test(asked);
             if (!copy && !create) return refuse(COPY.test(asked) && COPY_ONLY.test(asked) ? COPY_ASK : ASK);
-            const theme = copy ? (/\bdark\b/i.test(asked) ? "dark" : "light") : input.theme;
-            const scope = copy ? last.params : params(input);
+            const themes = ["light", "dark"].filter(name => new RegExp(`\\b${name}\\b`, "i").test(asked));
+            if (themes.length && COPY_DECLINED.test(asked)) return refuse(ASK);
+            const theme = themes.length === 1 ? themes[0] : themes.length === 2 ? input.theme ?? "light" : undefined;
+            // A copy in a theme this deck was already saved in would only duplicate that file: point to it instead.
+            const existing = copy ? last.saved?.[theme ?? "light"] : null;
+            if (existing) return refuse(`No new deck saved: the ${theme ?? "light"} copy of this deck is already saved, at ${existing}. Open that file instead. To save another deck, ask for a new one.`);
+            // Reserve before the write: a lost receipt must not create another file in this turn.
+            if (attemptedTurn !== at) { attempted.clear(); attemptedTurn = at; }
+            if (attempted.has(theme ?? "light")) return refuse("No new deck saved: this theme was already requested in this turn. Check the first save before trying again.");
+            attempted.add(theme ?? "light");
+            const same = copy || last?.turn === at;
+            const scope = same ? last.params : params(input);
             const result = await write({ ...scope, ...(theme && { theme }) });
-            last = result?.saved === true ? { turn: at, params: scope, theme: theme ?? "light" } : null;
+            // A relative period can move between turns. Bind copies to the dates on the saved file.
+            const { from, to } = result?.period ?? {};
+            last = result?.saved === true ? { turn: at, params: from && to ? params({ from, to, nextSteps: scope.nextSteps }) : scope,
+                saved: { ...(same ? last?.saved : {}), [result.theme ?? theme ?? "light"]: result.file } } : null;
             return result;
         },
     };

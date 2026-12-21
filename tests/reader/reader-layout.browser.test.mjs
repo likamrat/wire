@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { HOST_DELIVERED_FOLLOW_UP, STEERING_FOLLOW_UP } from "../../lib/history.mjs";
 import { fixture, privateFixture, chooseTheme, revealAnalyzeRecords, navigateMain } from "../support/helpers.mjs";
 import { prepareLandingReport, clickReportOption, chooseLandingReportDates } from "../reports/report-journey-helpers.mjs";
 import { contract, retainedResponse, samples } from "../evaluation/assessment-ui-fixtures.mjs";
@@ -55,7 +56,7 @@ function readerRecord() {
     return record;
 }
 
-async function setup(t, records = [readerRecord()], { responseText, assessmentFixture, responseCompleteness = "bounded-fragment", motion = "reduce", sidebarMotion, saveFrozen = false, initialStorage = {}, touch = false } = {}) {
+async function setup(t, records = [readerRecord()], { frontend, responseText, assessmentFixture, responseCompleteness = "bounded-fragment", motion = "reduce", sidebarMotion, saveFrozen = false, initialStorage = {}, touch = false } = {}) {
     const cleanups = [], errors = [], requests = [];
     let runtime, browser, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
@@ -83,7 +84,7 @@ async function setup(t, records = [readerRecord()], { responseText, assessmentFi
         frozen = { files: saved.bundle.files, exports: (await loadBoardState(context)).exports, bytes: new Map() };
         for (const file of Object.values(frozen.files)) frozen.bytes.set(file, await readFile(file));
     }
-    runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
+    runtime = await startServer(context, reports, { port: 0, frontend, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: motion, hasTouch: touch });
     page.setDefaultTimeout(6000);
@@ -379,6 +380,234 @@ test("combined reader bounds, touch alternatives and responsive single-pane pres
     await readerShot(page, "combined-enlarged");
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();
+});
+
+for (const frontend of [undefined, "react"]) test(`compare calls keeps each entry with its call and restores the status link (${frontend ?? "standalone"})`, async t => {
+    const record = readerRecord();
+    record.followUpPrompts = [{ ...record.userPrompt, text: "Who sent the invite?", sourceEventId: "later",
+        sourceTimestamp: "2026-09-30T12:05:00.000Z", association: "Nearest following user message only; follow-up relationship inferred, not confirmed." }];
+    record.toolCalls = ["/me/calendarView", "/me/drive/root/children", "/me/messages"].map((path, i) => ({
+        ...record.toolCalls[0], toolCallId: `visit-${i}`, startEventId: `start-${i}`, completionEventId: `end-${i}`,
+        requestArgs: { entityUrls: [path] }, requestedApiPath: path,
+        apiResults: [{ index: 0, path, statusCode: 200, evidenceLevel: "intermediary-reported" }],
+    }));
+    const { page } = await setup(t, [record], { frontend });
+    const reader = page.locator("#requestContent"), calls = reader.locator(".reader-call-row");
+    await expect(calls).toHaveCount(3);
+    for (const width of [1440, 390]) {
+        if (width === 390) await chooseTheme(page, "dark");
+        await page.setViewportSize({ width, height: 960 });
+        await readerSettled(page);
+        for (const row of await calls.all()) {
+            const call = row.locator(".reader-call-toggle"), entry = row.locator(".reader-returned-facts summary");
+            await entry.click(); await expect(entry).toBeFocused();
+            await expect(row.locator(".api-result-entry")).toContainText("HTTP 200");
+            await expect(row.locator(".reader-api-duration")).toHaveText("Not recorded");
+            await call.press("Enter"); await expect(call).toHaveAttribute("aria-expanded", "true");
+            await expect(call).toBeFocused();
+            await expect(call).toHaveCSS("outline-style", "solid");
+            await expect(call.locator(".reader-call-disclosure")).toHaveCSS("outline-style", "none");
+            await expect(row.locator(".api-result-entry")).toBeVisible();
+            const geometry = await row.evaluate(node => {
+                const rect = selector => node.querySelector(selector).getBoundingClientRect();
+                const center = selector => { const box = rect(selector); return box.y + box.height / 2; };
+                const action = rect(".reader-call-toggle"), entry = rect(".reader-returned-facts summary");
+                return { offset: Math.abs(center(".reader-call-disclosure") - center(".reader-call-duration")),
+                    overlap: action.right > entry.left && action.bottom > entry.top && entry.bottom > action.top,
+                    fits: node.scrollWidth <= node.clientWidth + 1 };
+            });
+            assert.ok(geometry.offset <= 1 && !geometry.overlap && geometry.fits, JSON.stringify(geometry));
+            await call.press("Enter"); await entry.press("Enter");
+        }
+    }
+    await reader.locator(".reader-section-jumps").getByText("Details", { exact: true }).press("Enter");
+    const next = reader.locator(".reader-linked-context summary");
+    await expect(next).toHaveText("Next saved message");
+    await next.click();
+    await expect(reader.locator(".reader-linked-context")).toContainText("Not a confirmed follow-up");
+    const starts = await reader.evaluate(node => [".reader-linked-context summary", ".reader-identifiers-toggle"].map(selector => {
+        const control = node.querySelector(selector), range = document.createRange();
+        range.selectNodeContents(control.lastChild);
+        return [control.querySelector("svg").getBoundingClientRect().left, range.getBoundingClientRect().left];
+    }));
+    assert.deepEqual(starts[0], starts[1]);
+    const status = reader.getByRole("link", { name: "View collection status", exact: true });
+    await status.focus();
+    const position = await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop);
+    await status.press("Enter");
+    await expect(page.locator("#collectionStatusView")).toBeVisible();
+    await expect(page.locator("#pageTitle")).toBeFocused();
+    await expect(page.locator("#collectionSetup")).not.toHaveAttribute("open", "");
+    await page.goBack(); await expect(status).toBeFocused();
+    await expect(page.locator("#contextSidebarBody")).toHaveJSProperty("scrollTop", position);
+});
+
+test("Follows leaves the earlier call's saved result readable without opening tool help", async t => {
+    const record = readerRecord();
+    record.userPrompt.text = "Check the calendar again after a large response.";
+    record.toolCalls = ["/me/calendarView", "/me/messages", "/me/calendarView"].map((path, i) => ({
+        ...record.toolCalls[0], toolCallId: `check-${i + 1}`, startEventId: `start-${i}`, completionEventId: `end-${i}`,
+        requestArgs: { entityUrls: [path] }, requestedApiPath: path,
+        startedAt: `2026-09-30T12:00:0${i * 2 + 2}.000Z`, completedAt: `2026-09-30T12:00:0${i * 2 + 3}.000Z`,
+    }));
+    record.toolCalls[0].nextPage = { version: 1, status: "unavailable", reason: "saved-to-file" };
+    record.toolCalls[0].copilotFacts = { version: 1, status: "recorded", savedToFile: { originalBytes: 204800 }, largeResultLimitBytes: 20480 };
+    const { page } = await setup(t, [record], { frontend: "bundled" });
+    const reader = page.locator("#requestContent"), tip = page.getByRole("tooltip");
+    const row = reader.locator('[data-tool-call-id="check-1"]'), call = row.locator(".reader-call-toggle");
+    const jump = reader.locator('[data-tool-call-id="check-3"]').getByRole("button", { name: "Call #1", exact: true });
+    await page.mouse.move(1, 1);
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 980 });
+        await readerSettled(page);
+        if (width === 1440) await jump.press("Enter");
+        else {
+            await expect(call).toBeFocused();
+            assert.equal(await tip.count(), 0, "Resizing the reader must not open tool help");
+            await jump.click();
+        }
+        await expect(call).toBeFocused();
+        await expect(row.locator(".reader-large-result")).toBeInViewport({ ratio: 1 });
+        assert.ok(await call.evaluate(node => node.getBoundingClientRect().top >=
+            node.closest(".reader-section").querySelector("h2").getBoundingClientRect().bottom));
+        assert.equal(await tip.count(), 0, "The tool description must not cover the earlier result");
+        await readerShot(page, `follows-arrival-${width}`);
+    }
+    await call.hover();
+    await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(call).toBeFocused();
+    await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+});
+
+for (const frontend of [undefined, "react"]) test(`Result lands on the failed call without opening its purpose tooltip (${frontend ?? "standalone"})`, async t => {
+    const record = readerRecord();
+    const completed = { ...record.toolCalls[0], toolCallId: "files", startEventId: "files-start", requestArgs: { entityUrls: ["/me/drive/root/children"] },
+        startedAt: "2026-09-30T12:00:04.000Z", completedAt: "2026-09-30T12:00:05.000Z" };
+    record.toolCalls.push(completed);
+    Object.assign(record.toolCalls[0], { requestArgs: { entityUrls: ["/me/messages"] }, toolSucceeded: false, reportedOutcome: "failed", apiResults: [],
+        failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded",
+            diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure",
+                message: "MCP server 'workiq': MCP error -32001: Request timed out" } } });
+    const { page } = await setup(t, [record], { frontend });
+    const reader = page.locator("#requestContent"), body = page.locator("#contextSidebarBody");
+    const origin = reader.getByRole("button", { name: "Call #1, workiq-fetch: open in Calls" });
+    const call = reader.locator('[data-tool-call-id="invented-reader-call"] .reader-call-toggle'), tip = page.getByRole("tooltip");
+    const full = reader.getByRole("link", { name: "Show full activity" });
+    if (await full.isVisible()) await full.click();
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 960 });
+        await reader.locator(".reader-section-jumps").getByText("Result", { exact: true }).press("Enter");
+        await origin.focus();
+        const top = await body.evaluate(node => node.scrollTop);
+        await origin.press("Enter");
+        await readerSettled(page);
+        await expect(call).toBeFocused();
+        await expect(reader.locator(".reader-interpretation")).toBeInViewport({ ratio: 1 });
+        const columns = reader.locator(".reader-calls-columns");
+        await expect(columns).toBeInViewport({ ratio: 1 });
+        assert.ok(await columns.evaluate(node => node.getBoundingClientRect().top >=
+            node.closest(".reader-section").querySelector("h2").getBoundingClientRect().bottom));
+        await readerShot(page, `result-arrival-${frontend ?? "standalone"}-${width}`);
+        assert.equal(await tip.count(), 0, "The jump leaves the interpretation unobstructed");
+        await page.getByRole("button", { name: "Back to Result", exact: true }).press("Enter");
+        await expect(origin).toBeFocused();
+        await expect(body).toHaveJSProperty("scrollTop", top);
+        await origin.press("Enter");
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        await expect(call).toBeFocused();
+        await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+        await page.getByRole("button", { name: "Back to Result", exact: true }).press("Enter");
+        await expect(tip).toBeHidden();
+    }
+    await origin.press("Enter");
+    await expect(call).toBeFocused();
+    await expect(tip).toBeHidden();
+    await call.hover();
+    await expect(tip).toHaveText(await call.getAttribute("aria-description"));
+});
+
+for (const frontend of [undefined, "react"]) test(`message timing alone does not establish a request link or name a writer (${frontend ?? "standalone"})`, async t => {
+    const record = readerRecord();
+    const message = { ...record.userPrompt, sourceTimestamp: "2026-09-30T12:00:02.500Z" };
+    record.followUpPrompts = [
+        { ...message, sourceEventId: "steer", association: STEERING_FOLLOW_UP, text: "Include the agenda." },
+        { ...message, sourceEventId: "delivery", association: HOST_DELIVERED_FOLLOW_UP, text: "Added context.",
+            authorship: { actor: "agent", basis: "host-system" } },
+        { ...message, sourceEventId: "older-delivery", association: HOST_DELIVERED_FOLLOW_UP, text: "Saved note.",
+            authorship: { actor: "unknown", basis: "system-source" } },
+        { ...message, sourceEventId: "layout", association: HOST_DELIVERED_FOLLOW_UP, text: "Different layout.",
+            authorship: { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" } },
+        { ...message, sourceEventId: "unlinked", text: "A different project." },
+        { ...message, sourceEventId: "conflict", association: STEERING_FOLLOW_UP, sourceTimestamp: "2026-09-29T12:00:02Z", text: "Earlier note." },
+    ];
+    const { page } = await setup(t, [record], { frontend });
+    await sourceToggle(page).press("Enter");
+    const context = page.locator(".reader-linked-context");
+    await context.locator("summary").press("Enter");
+    const row = text => context.locator(".request-context-prompt").filter({ hasText: text });
+    await expect(row("Include the agenda.")).toContainText("Copilot linked this message to the request.");
+    await expect(row("Added context.").locator("[data-prompt-actor=agent]")).toContainText("Agent prompt");
+    await expect(row("Added context.")).toContainText("Copilot sent this system message as part of the request.");
+    await expect(row("Added context.").locator(".reader-sender-problem")).toHaveCount(0);
+    await expect(row("Saved note.").locator("[data-prompt-actor=unknown]")).toBeVisible();
+    await expect(row("Saved note.")).toContainText("Copilot linked this message to the request.");
+    await expect(row("Saved note.").locator(".reader-sender-problem")).toContainText("but not who wrote it.");
+    await expect(row("Saved note.")).not.toContainText("problem in WIRE");
+    await expect(row("Different layout.")).toContainText("Copilot linked this message to the request.");
+    await expect(row("Different layout.").locator(".reader-sender-problem")).toContainText("WIRE couldn't check");
+    await expect(context).not.toContainText("rechecks");
+    await expect(row("A different project.")).toContainText("WIRE can’t verify whether this message belongs to the request.");
+    await expect(row("Earlier note.")).toContainText("The saved records disagree about whether this message belongs to the request.");
+    await expect(context).not.toContainText("while this request was still running");
+    await context.locator("summary").evaluate(node => node.scrollIntoView({ block: "start" }));
+    await readerShot(page, `message-link-${frontend ?? "standalone"}`);
+});
+
+for (const frontend of [undefined, "react"]) test(`later sender evidence stays visible only with the exact authorized event (${frontend ?? "standalone"})`, async t => {
+    const anchor = readerRecord(), next = readerRecord();
+    const later = { text: "Invented separate request.", sourceEventId: "next", sourceTimestamp: "2026-09-30T12:00:06.000Z",
+        status: "full", provenance: "recorded-user-message-origin-unverified" };
+    const identity = { actor: "agent", basis: "source-agent" };
+    anchor.followUpPrompts = [{ ...later, authorship: identity,
+        association: "Nearest following user message only; follow-up relationship inferred, not confirmed." }];
+    next.scenarioId = "reader-later";
+    next.userPrompt = later;
+    next.toolCalls[0] = { ...next.toolCalls[0], toolCallId: "second", startEventId: "second-start", completionEventId: "second-end",
+        startedAt: "2026-09-30T12:00:07.000Z", completedAt: "2026-09-30T12:00:08.000Z" };
+    const { page, context } = await setup(t, [anchor, next], { frontend });
+    const before = await loadBoardState(context);
+    const openAnchor = async () => {
+        await page.locator(`#activityList [data-view-key="request:${anchor.scenarioId}"] .card-glance-open`).press("Enter");
+        await sourceToggle(page).click();
+    };
+    await page.locator("#closeContextSidebar").click();
+    await openAnchor();
+    const linked = page.locator(".reader-linked-context");
+    await linked.locator("summary").click();
+    const row = linked.locator(".request-context-prompt").filter({ hasText: later.text });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator("[data-prompt-actor=agent]")).toContainText("Agent prompt");
+    await expect(row).toContainText("Next saved message");
+    await expect(row).toContainText("Not a confirmed follow-up.");
+    await page.locator("#closeContextSidebar").click();
+    const neighbor = page.locator(`#activityList [data-view-key="request:${next.scenarioId}"]`);
+    await neighbor.getByRole("button", { name: "Hide this interaction", exact: true }).click();
+    await expect(neighbor).toHaveCount(0);
+    const undo = page.locator("#hideUndoToast").getByRole("button", { name: "Undo", exact: true });
+    await expect(undo).toBeVisible();
+    await openAnchor();
+    await expect(linked).toHaveCount(0);
+    await expect(page.locator("#requestContent")).not.toContainText(later.text);
+    await page.locator("#closeContextSidebar").click();
+    await undo.click();
+    await expect(neighbor).toHaveCount(1);
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
 });
 
 test("Source identifiers can be selected without copying or folding the prompt", async t => {
@@ -1007,7 +1236,9 @@ test("following message Copy belongs only to the open linked context", { timeout
     await linked.locator(":scope > summary").focus();
     await page.keyboard.press("Enter");
     await expect(linked.locator(".full-text-content")).toHaveText(following);
-    await expect(linked.locator(".reader-context-heading")).toHaveText("Following message · Agent prompt");
+    await expect(linked.locator("summary")).toHaveText("Other saved message");
+    await expect(linked.locator(".reader-context-heading")).toHaveText("Agent prompt");
+    await expect(linked).toContainText("WIRE can’t verify whether this message belongs to the request.");
     assert.equal(await linked.locator("[data-prompt-actor=agent]").evaluate(node => getComputedStyle(node).color),
         await reader.locator('[data-reader-section="prompt"] [data-prompt-actor=agent]').first().evaluate(node => getComputedStyle(node).color),
         "Subordinate context retains the shared author meaning without a primary prompt treatment");

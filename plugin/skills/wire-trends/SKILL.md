@@ -37,11 +37,17 @@ Request only the measures the question needs; several are fine. Without `measure
 
 When the user wants a trend broken down ("failures by tool over the weeks", "each service by day", "outcomes per week", "how each surface changed"), use one `wire_trends` call with `splitBy` and `bucket`:
 
+For a split other than outcome, pass `splitMeasure`: `calls`, `failures`, `successRate` or `failureRate`. When only the interval or grouping changes, carry forward the measure, dates and filters. For a new question, use its own measure and dates instead. Declare `counts` only for counts, not rates. A group's share of calls isn't its success rate. If the earlier measure isn't clear, clarify it rather than changing the question. If a new read has a different total, name the change; don't reconcile across reads.
+
+For a rate comparison regrouped by time alone, use `splitBy: "outcome"` with the requested `bucket`. Include `failures` in `asked` for failure rates. Keep both original periods: read separated windows individually, not the intervening dates. Each explicit weekly outcome rate can cover up to 366 days. Keep each period's year, link and chart together. Don't shorten the dates to the active weeks. If WIRE returns a coarser interval, say which one it used.
+
+Use the whole bucket's calls as the base of its success and failure rates, not the calls in a single outcome group. A bucket with no calls has no rate. With one active bucket, give its rates beside the counts chart; there's no second rate to compare. Keep ties, including equal rates with different counts.
+
 | The user says… | `splitBy` | Add |
 |---|---|---|
 | by tool, per tool | `tool` | |
 | by service, Mail vs Calendar… | `service` | |
-| succeeded vs failed vs no result, or a success or failure rate by day, week or month | `outcome` | `bucket`; its ready chart is the measure the question asks about: calls by result for "how many", the failure rate for failures or errors, otherwise the success rate. The problems measure counts interactions with a problem, never a rate of calls, and WIRE always has the rate. |
+| succeeded vs failed vs no result, or a success or failure rate by day, week or month | `outcome` | `bucket`; its ready chart is the measure the question asks about: calls by result for "how many", the failure rate for failures or errors, otherwise the success rate. Only periods with calls have a rate. The problems measure counts interactions with a problem, not a rate of calls. |
 | by operation or API path | `operation` | `filters.tool` to keep it readable |
 | app vs CLI, by surface or source | `source` | |
 | two dimensions (services × outcome) | the one to compare across | `filters` for the other, or `splitBy: "outcome"` with `filters.service` |

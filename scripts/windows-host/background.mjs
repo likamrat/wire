@@ -42,15 +42,16 @@ try {
         await rm(errorFile, { force: true });
         const binding = JSON.parse(await readFile(path.join(home, "binding.json"), "utf8"));
         if (binding.developmentMain) throw refuse("A development host starts only through WIRE.exe.");
-        const own = await realpath(fileURLToPath(new URL("../../", import.meta.url)));
-        if (own.toLowerCase() !== (await realpath(binding.root)).toLowerCase()) throw refuse("This host belongs to another WIRE installation.");
+        const own = await realpath(fileURLToPath(new URL(binding.testBuild ? "." : "../../", import.meta.url)));
+        if (own.toLowerCase() !== (await realpath(binding.testBuild ? home : binding.root)).toLowerCase()) throw refuse("This host belongs to another WIRE installation.");
         process.chdir(binding.root);
         process.env.PATH = [path.dirname(binding.git), path.dirname(binding.node), process.env.PATH ?? ""].join(path.delimiter);
         process.env.WORKIQ_EVIDENCE_DATA_DIR = binding.store;
         process.env.WIRE_UPDATE_CHANNEL = "release";
         delete process.env.NODE_OPTIONS; delete process.env.NODE_PATH;
-        const launcher = await import(pathToFileURL(path.join(binding.root, "lib", "update-launch.mjs")));
-        owner = await launcher.launchInstallation(binding.root, [...(binding.installed ? ["--start-installed", binding.root] : []), "--port", String(binding.port)]);
+        const launcher = await import(pathToFileURL(path.join(own, "lib", "update-launch.mjs")));
+        owner = await launcher.launchInstallation(binding.root, [...(binding.installed ? ["--start-installed", binding.root] : []), "--port", String(binding.port)],
+            { testBuild: binding.testBuild });
         if (!owner) throw refuse("This is not a clean, managed WIRE installation on official main. No manual writer was started.");
         if (stopWanted) void owner.stop();
         process.exitCode = await owner.finished;
