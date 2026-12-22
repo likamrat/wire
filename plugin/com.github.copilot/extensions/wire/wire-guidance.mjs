@@ -656,10 +656,9 @@ const scoped = (input, result) => callsOf(input, result) !== "Work IQ calls";
 export const cutoffCounts = Symbol("measured calls at the duration cutoff");
 const hasCutoffs = (tool, input, result) => tool === "wire_query" && input?.about === "timing"
     && (result?.groups?.some(group => group[cutoffCounts]) || result?.otherGroup?.[cutoffCounts]);
-function withoutCutoffs(result) {
-    const plain = ({ [cutoffCounts]: _counts, ...group }) => group;
-    return { ...result, groups: result.groups.map(plain), ...(result.otherGroup && { otherGroup: plain(result.otherGroup) }) };
-}
+const eachGroup = (result, change) => ({ ...result, groups: result.groups.map(change), ...(result.otherGroup && { otherGroup: change(result.otherGroup) }) });
+const withoutCutoffs = result => eachGroup(result, ({ [cutoffCounts]: _counts, ...group }) => group);
+const countsOnly = result => eachGroup(result, group => group[cutoffCounts] ? { ...group, [cutoffCounts]: { ...group[cutoffCounts], brief: true } } : group);
 
 function queryGroups(result) {
     if (result.visibleOnly) return result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool;
@@ -1273,7 +1272,9 @@ const guides = {
                 : `${group.calls} call${group.calls === 1 ? "" : "s"}`;
             const counts = group[cutoffCounts];
             const measured = count => amount({ count, of: group.timedCalls });
-            const base = counts ? `${coverage}; cutoff ${group.p95Ms / 1000} s: ${measured(counts.faster)} faster, ${measured(counts.equal)} equal, ${measured(counts.slower)} slower` : coverage;
+            // No timed call ran longer, so this cutoff is the longest one measured. Otherwise the slower count says some did.
+            const longest = counts?.slower === 0 && !counts.brief ? ", the longest measured" : "";
+            const base = counts ? `${coverage}; cutoff ${group.p95Ms / 1000} s${longest}: ${measured(counts.faster)} faster, ${measured(counts.equal)} equal, ${measured(counts.slower)} slower` : coverage;
             return `- ${group.label}: typical ${group.typical}, slowest 5% ${group.slowest5Percent} (${base})`;
         }), ...groups.filter(group => group.calls && group.timedCalls === 0).map(group => `- ${group.label}: no durations recorded.`)].join("\n") || null;
         // How failures changed over time: each bucket's failure rate in words, percentage first, so no month or week is given as a bare
@@ -2289,10 +2290,11 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         if (typeof note === "function") note = await note();
         const result = preparedResult(tool, input, guided, note);
-        // Reformat the same read, including its closing sentence, only if the complete split still doesn't fit.
-        if (supplemental && !incomplete && Buffer.byteLength(result.textResultForLlm) > RESULT_LIMIT)
-            return preparedResult(tool, input, prepare(withoutCutoffs(facts)), note);
-        return result;
+        // Reformat the same read, including its closing sentence, only if it doesn't fit: first without naming the longest time, then without the split.
+        const over = answer => Buffer.byteLength(answer.textResultForLlm) > RESULT_LIMIT;
+        if (!supplemental || incomplete || !over(result)) return result;
+        const brief = preparedResult(tool, input, prepare(countsOnly(facts)), note);
+        return over(brief) ? preparedResult(tool, input, prepare(withoutCutoffs(facts)), note) : brief;
     } catch (error) {
         // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
         const rejection = rejectionOf(error);
