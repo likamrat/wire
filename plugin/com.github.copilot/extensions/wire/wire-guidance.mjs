@@ -628,7 +628,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them. Lead w
     + "A case links every interaction it cites: its pattern's `link` and each of its `alsoLinks` (or every evidence entry's `md` in its details), never only the first of them. "
     + "Each figure once: the `overall` line's figures (its percentages and counts) are said in that line only, never again in a case or the severity line. "
     + "In the JSON, each case's observedFailure has `recorded`: every recorded error of its patterns, word for word, and `summary`: your plain-words description. "
-    + "If the result has `chats`, say which chats were counted. In one reply, in this order: the overall line, the chart, the cases, then the cases by severity: with 4 or more cases whose severities differ, a second chart block "
+    + "If the result has `chats`, say which chats were counted. In one reply, in order: requested result, the rest of `overall`, chart, case details, then severity: with 4+ cases whose severities differ, a second chart block "
     + "(a Bar Chart with one bar per severity, labelled High, Medium and Low, counts from your own cases and a percentage-first title such as \"High: 50% (2 of 4 cases)\", in chart-format's shape); "
     + "otherwise give `severityLine` for the same selected cases, percentage first out of cases, not calls. Put the `saveOffer` line word for word before the final JSON block. Nothing follows the block. "
     + "If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
