@@ -1763,7 +1763,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const { from: _from, to: _to, ...filters } = input.filters ?? {};
         const wide = await again({ ...input, from: undefined, to: undefined, days: 30, filters });
         if ((matching(wide) ?? 0) <= had) return result;
-        return { ...wide, widened: { period: result.period, calls: had, ...limitsOf(result), unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : failures ? "failed Work IQ tool calls" : result.layer && result.layer !== "tool" && result.countUnit || "Work IQ tool calls" } };
+        // Calls in the short window WIRE can't answer for: file details never kept or never recorded by Copilot, or no recorded result.
+        const facts = result.copilotFacts, [unknown, of] = input.copilotAsked?.includes("file") ? [(facts.notKept?.count ?? 0) + (facts.notRecorded?.count ?? 0), facts.calls]
+            : failures ? [result.totals.noResultRecorded ?? 0, result.totals.calls] : [0];
+        return { ...wide, widened: { period: result.period, calls: had, ...(!had && unknown > 0 && { unknown: { count: unknown, of } }), ...limitsOf(result), unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : failures ? "failed Work IQ tool calls" : result.layer && result.layer !== "tool" && result.countUnit || "Work IQ tool calls" } };
     }
     // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
