@@ -574,7 +574,7 @@ export function forAgent(tool, full, input = {}) {
     if (tool === "wire_get_interaction" && guided?.failureContext && guided.request && guided.failureContext.startsWith(guided.request))
         return { ...guided, request: "(in failureContext)" };
     if (tool === "wire_get_interaction" && guided?.answerBlock && !guided.parts)
-        return { ...guided, ...(guided.idLines && guided.answerBlock.includes(idAnswer(guided.idLines)) && { idLines: SHOWN }) };
+        return { ...guided, ...(guided.idLines && guided.answerBlock.includes(guided.idLines) && { idLines: SHOWN }) };
     // With no calls to explain, the ready text is the whole answer: there are no parts to write it from.
     const nothing = tool === "wire_find_failures" && guided?.totals?.calls === 0 && !guided.partsReading;
     if (!COMPOSE.has(tool) || nothing || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
@@ -983,21 +983,7 @@ const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks rec
 function requestIds(text) {
     const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
     const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
-    return [lines[0], ...withId, noRequestId(lines)].filter(Boolean).join("; ");
-}
-const NO_REQUEST_ID = /; no Work IQ request ID recorded$/;
-function noRequestId(lines) {
-    const calls = lines.filter(line => NO_REQUEST_ID.test(line)).length;
-    return calls && !lines.some(line => /; Work IQ request ID \S+$/.test(line)) && `no Work IQ request ID recorded for ${calls === 1 ? "the recorded call" : `any of the ${calls} recorded calls`}`;
-}
-// The ID lines as an answer: the first one covers the session ID and the Work IQ request IDs, or that none was recorded.
-// A call's own IDs never leave its line, so calls with the same tool and time can't be mixed up.
-export function idAnswer(text) {
-    const [session, ...lines] = text.split("\n"), found = lines.filter(line => /; Work IQ request ID \S+$/.test(line));
-    const others = lines.filter(line => !found.includes(line)), missing = noRequestId(lines);
-    if (found.length === 1) return [`${session}; ${found[0].slice(2)}`, ...others].join("\n");
-    if (found.length) return [`${session}; Work IQ request IDs recorded for ${found.length} calls:`, ...found, ...others].join("\n");
-    return missing ? [`${session}; ${missing}`, ...lines.map(line => line.replace(NO_REQUEST_ID, ""))].join("\n") : text;
+    return [lines[0], ...withId].filter(Boolean).join("; ");
 }
 
 function callSequence(calls, includeEntries) {
@@ -1765,7 +1751,7 @@ const guides = {
         }
         const promptFirst = prompt && !ending && !chatErrors;
         const opening = input.failureClock && input.failureBoundaries && failed.length && !input.elapsedAsked ? FAILURE_CLOCK
-            : ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (promptFirst ? card : ids ? idAnswer(ids).split("\n")[0].replace(/^- /, "")
+            : ending ? ending.split("\n")[0].replace(/^- /, "") : chatErrors || (promptFirst ? card : ids ? requestIds(ids)
             : input.effortAsked && result.effortLines ? [result.effortLines.split("\n")[0].replace(/^- /, ""), card].filter(Boolean).join(" · ")
             : input.experimentAsked ? experimentFinding(result)
             : input.copilotFailureAsked && failed.length === 1 ? failed[0].copilotFacts?.plain?.copilotFailure
@@ -1783,7 +1769,7 @@ const guides = {
             ...(failureContext && { failureContext }),
             ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls, input.entriesAsked) }),
             ...(reasoningBlock && { answerBlock: reasoningBlock }),
-            ...(focused && (ending || chatErrors || ids) && { answerBlock: [promptFirst && card, ending || chatErrors || idAnswer(ids),
+            ...(focused && (ending || chatErrors || ids) && { answerBlock: [promptFirst && card, ending || chatErrors || ids,
                 ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), !promptFirst && card, settings,
                 failureContext || (result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`)].filter(Boolean).join("\n\n") }),
             present: [opening && "Start with `opening` as written; don't repeat it in an introduction or in the details.",
