@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isWireAgent } from "./wire-handoff.mjs";
 import { CHOICE_LABEL } from "./wire-suggest.mjs";
-import { ANSWER_LEAD, DATA_MARK, idAnswer, requestedDays, resultData } from "./wire-guidance.mjs";
+import { ANSWER_LEAD, DATA_MARK, requestedDays, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
 
@@ -464,7 +464,7 @@ export function createCompletionGuard() {
                         : deckFinding && result.answerBlock?.includes(deckFinding) ? [result.period.label, deckFinding]
                         : toolName === "wire_search" && result.found ? [result.found]
                         : settingsProof ? [settings, sdk]
-                        : identifiers ? [result.requestContext && result.opening, result.answerBlock?.includes(idAnswer(result.idLines)) ? idAnswer(result.idLines) : result.idLines].filter(Boolean)
+                        : identifiers ? [result.requestContext && result.opening, result.idLines].filter(Boolean)
                         : toolName === "wire_update" && result.updated === false && result.to && result.answer && !result.answer.includes("\n") ? [result.answer]
                         : toolName === "wire_query" && result.askedLine && result.reading?.interpretation && closing.endsWith(result.askedLine)
                             ? [result.askedLine, result.reading.interpretation]

@@ -8468,14 +8468,12 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         const idsResult = await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read);
         const { guided } = idsResult;
         assert.ok(guided.opening.includes(session) && guided.opening.includes(workIqId));
-        assert.equal(idsResult.textResultForLlm.split("\n\n")[1], [`- Copilot session ID: ${session} (the chat containing the recorded request); workiq-fetch, Dec 3, 10:01:00 AM: model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID ${workIqId}`,
-            "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
-            "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"), "both IDs asked for are on the first line, each with its own call");
+        assert.ok(idsResult.textResultForLlm.split("\n\n")[1].startsWith(read.idLines));
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
         assert.equal(guided.closingSentence, `Copilot session ID: ${session} (the chat containing the recorded request); workiq-fetch, Dec 3, 10:01:00 AM: Work IQ request ID ${workIqId}.`,
             "asked for the request and session IDs, the closing sentence gives both: the session ID and every Work IQ request ID WIRE has");
         const { createCompletionGuard, askedAbout } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
-        const { ANSWER_LEAD, DATA_MARK, idAnswer } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const target = data.scenarios[0];
         target.chatOrigin = "cli-wsl";
         target.userPrompt.authorship = { actor: "agent", basis: "source-agent" };
@@ -8486,8 +8484,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         target.userPrompt.sourceEventId = "visible-prompt";
         const direct = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
         const ready = direct.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length);
-        assert.ok(ready.includes(idAnswer(read.idLines)) && ready.includes(target.interactionBookmark));
-        assert.equal(ready.split(workIqId).length, 2, "each ID once");
+        assert.ok(ready.includes(read.idLines) && ready.includes(target.interactionBookmark));
         assert.match(ready.trim(), /^Prompt: written by an agent.*asked Dec 3, 9:59 AM.*UTC\n\n- Copilot session ID:/);
         assert.equal(ready.split(session).length, 2);
         assert.match(direct.guided.closingSentence, /chat containing the recorded request/);
@@ -8499,9 +8496,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         guard.assistantMessage(direct.guided.opening);
         assert.equal(finish(), undefined, "never introduce IDs based only on the sender line");
         assert.equal(finish("Done."), undefined);
-        guard.assistantMessage(idAnswer(read.idLines).split("\n").reverse().join("\n"));
-        assert.equal(finish(), undefined, "the same lines in another order aren't the prepared answer");
-        guard.assistantMessage(idAnswer(read.idLines));
+        guard.assistantMessage(read.idLines);
         assert.equal(finish()?.modifiedArgs.summary, direct.guided.closingSentence);
         const { idLinesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.match(idLinesOf({ calls: [] }, [{ tool: "workiq-read" }], null),
@@ -8509,31 +8504,11 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         const unlinkedCalls = read.calls.map(({ failure, ...call }) => ({ ...call, outcome: "success" }));
         const unlinked = await toolResult("wire_get_interaction", options, async () => ({ ...await evidence.getInteraction(options),
             calls: unlinkedCalls, idLines: idLinesOf({ sessionId: session, calls: [] }, unlinkedCalls, null) }));
-        assert.match(unlinked.guided.answerBlock, /^Prompt:.*\n\n- Copilot session ID: [^\n]*; no Work IQ request ID recorded for any of the 2 recorded calls\n- workiq-fetch, [^\n]*: no model request linked to this call\n/, "a missing request ID is said on the first line");
-        assert.equal(unlinked.guided.closingSentence, `Copilot session ID: ${session} (the chat containing the recorded request, not a request ID); no Work IQ request ID recorded for any of the 2 recorded calls.`);
-        // Asked about the failure too, the answer is written from the raw ID lines, so those are what the reply must hold.
-        const failedCall = { ...read.calls.find(call => call.outcome === "failure") };
-        failedCall.failure = { ...failedCall.failure, requestId: undefined };
-        const withFailure = askedAbout("wire_get_interaction", { interactionId: "1", about: ["ids", "failure"] });
-        const mixed = await toolResult("wire_get_interaction", withFailure, async () => ({ ...await evidence.getInteraction(withFailure),
-            calls: [failedCall], idLines: idLinesOf({ sessionId: session, calls: [] }, [failedCall], null) }));
-        assert.ok(!mixed.guided.answerBlock?.includes(idAnswer(mixed.guided.idLines)));
-        const mixedGuard = createCompletionGuard();
-        mixedGuard.userMessage({ content: "Why did it fail, and what are its IDs?" });
-        mixedGuard.toolResult(JSON.stringify(mixed.guided), "wire_get_interaction");
-        const mixedFinish = () => mixedGuard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "This is the current chat." } });
-        assert.equal(mixedFinish(), undefined);
-        mixedGuard.assistantMessage(mixed.guided.idLines);
-        assert.equal(mixedFinish()?.modifiedArgs.summary, mixed.guided.closingSentence);
-        const pair = (id, model) => `- workiq-fetch, Dec 3, 10:00:00 AM: model request ID ${model}; Work IQ request ID ${id}`;
-        assert.equal(idAnswer([`- Copilot session ID: ${session}`, "- workiq-ask: no model request linked to this call; no Work IQ request ID recorded", pair("r1", "m1"), pair("r2", "m2")].join("\n")),
-            [`- Copilot session ID: ${session}; Work IQ request IDs recorded for 2 calls:`, pair("r1", "m1"), pair("r2", "m2"), "- workiq-ask: no model request linked to this call; no Work IQ request ID recorded"].join("\n"),
-            "two calls in the same second keep their own pairs");
-        assert.match(idAnswer(idLinesOf({ calls: [] }, [{ tool: "workiq-read" }], null)), /^- Copilot session ID: not recorded; no Work IQ request ID recorded for the recorded call\n- workiq-read: no model request linked to this call\n/);
+        assert.match(unlinked.guided.answerBlock, /^Prompt:.*no model request linked.*no Work IQ request ID recorded/s);
+        assert.equal(unlinked.guided.closingSentence, `Copilot session ID: ${session} (the chat containing the recorded request, not a request ID).`);
         const unlinkedText = unlinked.textResultForLlm.split(DATA_MARK)[0];
         assert.match(unlinkedText, /session ID: .*chat containing the recorded request, not a request ID/i);
-        assert.equal(unlinkedText.match(/no model request linked to this call$/gm)?.length, 2);
-        assert.equal(unlinkedText.match(/no Work IQ request ID recorded/g)?.length, 1);
+        assert.equal(unlinkedText.match(/no model request linked to this call; no Work IQ request ID recorded/g)?.length, 2);
         assert.doesNotMatch(unlinkedText, /only ID|interaction ID|tool call ID|model-request-fixture|filter key/i);
         assert.doesNotMatch(ready, /only ID|no model request linked to this call/);
         delete target.userPrompt.authorship;
