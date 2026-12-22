@@ -9,7 +9,27 @@ import { createTimingPresentation, createAssessmentWording } from "../../web/ass
 import { createReportComparison } from "../../web/report-comparison.mjs";
 import { compareFrozenReportFacts } from "../../lib/frozen-report-comparison.mjs";
 
-test("live saved-report and period comparisons keep signed milliseconds and seconds equivalent", { timeout: 30000 }, async t => {
+// The change each one states, in milliseconds: negative is faster. Anything but its own amount, unit and direction fails.
+const direction = { "\u2212": -1, "+": 1, faster: -1, slower: 1 };
+const inMs = (amount, unit) => Math.round(Number(amount.replaceAll(",", "")) * (unit === "s" ? 1000 : 1));
+function compareChange(text) {
+    if (text === "Unchanged") return 0;
+    const [, amount, unit, way] = /^([\d,.]+) (ms|s)\s(faster|slower)$/.exec(text) ?? assert.fail(`Compare's change: ${text}`);
+    return direction[way] * inMs(amount, unit);
+}
+function spokenChange(text) {
+    const [, zero, sign, amount, unit] = /Change: (?:(0 ms)|([\u2212+])([\d,.]+) (ms|s))\.$/.exec(text) ?? assert.fail(`Compare's spoken change: ${text}`);
+    return zero ? 0 : direction[sign] * inMs(amount, unit);
+}
+function reportChange(text) {
+    if (text === "Unchanged") return 0;
+    const [, sign, amount, , secondSign, seconds] = /^([\u2212+])([\d,.]+) ms( \(([\u2212+])([\d,.]+) s\))?$/.exec(text) ?? assert.fail(`The report's change: ${text}`);
+    const change = direction[sign] * inMs(amount, "ms");
+    if (seconds) assert.equal(direction[secondSign] * inMs(seconds, "s"), change, "the report's own two units agree");
+    return change;
+}
+
+test("live saved-report and period comparisons state the same change, each in its own wording", { timeout: 30000 }, async t => {
     const cases = [
         [-11850, "\u221211,850 ms (\u221211.85 s)"], [11850, "+11,850 ms (+11.85 s)"],
         [-325, "\u2212325 ms"], [325, "+325 ms"], [0, "Unchanged"],
@@ -62,7 +82,10 @@ test("live saved-report and period comparisons keep signed milliseconds and seco
         await page.goto(runtime.url + `#analyze?compare=periods&aFrom=${from}&aTo=${from}&bFrom=${to}&bTo=${to}`);
         await page.locator("#createPeriodReport:visible").waitFor();
         await page.getByRole("button", { name: "Timing", exact: true }).click();
-        await expect(page.locator(".compare-latency tbody tr").first()).toContainText(expected);
+        const typical = page.locator(".compare-latency tbody tr").first();
+        await expect.poll(async () => compareChange(await typical.locator(".compare-value-detail").textContent())).toBe(delta);
+        const [spoken] = await typical.getByRole("button", { name: /Selected: / }).evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
+        assert.equal(spokenChange(spoken), delta);
         const report = (id, value) => ({
             schemaVersion: 1, bundleId: `export-${id}`, snapshotHash: id.repeat(64), disclosureReviewed: true,
             patternVersion: 1, toolRows: [], patterns: [],
@@ -74,5 +97,6 @@ test("live saved-report and period comparisons keep signed milliseconds and seco
         const model = compareFrozenReportFacts(report("a", 12000), report("b", 12000 + delta));
         await saved.evaluate(model => window.formatter.render(document.querySelector("main"), model), model);
         await expect(saved.locator(".comparison-delta")).toHaveText(expected);
+        assert.equal(reportChange(await saved.locator(".comparison-delta").textContent()), delta);
     }
 });
