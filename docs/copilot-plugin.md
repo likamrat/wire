@@ -615,8 +615,15 @@ instead of another copy.
 
 If a Work IQ service error keeps happening, give Work IQ support the request
 ID for the call that failed. With the interaction open in the WIRE panel,
-ask the agent "What's the Work IQ request ID for this failed call?" Or find
-it yourself:
+ask the agent "What's the Work IQ request ID for this failed call?"
+
+The answer can start with the chat's session ID. Send the **Work IQ request
+ID** instead. If several calls have one, use the ID beside the failed call's
+tool and time. If two calls share both, find the ID in WIRE. If the answer
+says no Work IQ request ID was recorded, use the call's start time from
+step 3 below.
+
+To find these details in WIRE:
 
 1. In **Analyze**, open the interaction. Under **Calls**, open the failed call.
 2. Copy the **Work IQ request ID** shown with the error. Each failed call can
