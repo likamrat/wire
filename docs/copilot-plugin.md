@@ -620,8 +620,8 @@ ask the agent "What's the Work IQ request ID for this failed call?"
 The answer can start with the chat's session ID. Send the **Work IQ request
 ID** instead. If several calls have one, use the ID beside the failed call's
 tool and time. If two calls share both, find the ID in WIRE. If the answer
-says no Work IQ request ID was recorded, use the call's start time from
-step 3 below.
+says no Work IQ request ID was recorded for the failed call, use its start
+time from step 3 below.
 
 To find these details in WIRE:
 
