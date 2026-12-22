@@ -884,7 +884,7 @@ function copilotAnswer(input, result) {
             return null;
         })())) };
 }
-// Whether a breakdown group is the model the question names ("when Claude Opus 5.5 was answering").
+// Whether a breakdown group is the model the question names ("when Claude Opus 5.6 was answering").
 const plainWords = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
 const namedModel = (input, group) => Boolean(input?.modelWords && group?.label && plainWords(input.modelWords).includes(plainWords(group.label)));
 // How a request ran, from WIRE's run reading: given only when asked, in WIRE's words, never a cause of the agent's own.

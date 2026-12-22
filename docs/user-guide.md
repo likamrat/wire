@@ -511,7 +511,7 @@ them beside WIRE's reading, never in its place.
 - **Effort used:** **Call details** shows, for each call, the effort Copilot
   recorded on the model request that made it, with that request's model, such
   as **Medium effort, recorded on the model request that made this call
-  (Claude Opus 5.5)**. When there's none, it says why: **Not recorded**, **Not
+  (Claude Opus 5.6)**. When there's none, it says why: **Not recorded**, **Not
   kept**, **Not linked** (WIRE can't tie the call to one model request) or
   **Conflicting**. WIRE never fills it in from the starting effort.
   A call can show its effort before WIRE has a token total for the whole
