@@ -1311,7 +1311,7 @@ test("engineering report headers date each preparation after its evidence and no
 });
 
 // Invented calls read by WIRE's own card facts and analytics, so a report is tested from records to what the agent is sent.
-async function recordedWire(t, scenarios, { hidden, onRead, now = "2026-12-21T21:00:00Z" } = {}) {
+async function recordedWire(t, scenarios, { hidden, onRead, now = "2026-12-21T21:00:00Z", rowOf = row => row } = {}) {
     const { buildFailureFacts, shownFailureFacts } = await import("../../lib/failure-facts.mjs");
     const { buildActivityAnalytics } = await import("../../lib/activity-analytics.mjs");
     const context = { timeZone: "America/Los_Angeles", locale: "en-US" }, facts = buildFailureFacts(scenarios);
@@ -1324,7 +1324,7 @@ async function recordedWire(t, scenarios, { hidden, onRead, now = "2026-12-21T21
         onRead?.(from);
         const day = iso => new Intl.DateTimeFormat("en-CA", { timeZone: context.timeZone }).format(new Date(iso));
         const calls = buildActivityAnalytics(scenarios, { layer: "tool", filters: { scope: "all", includeMetadata: true } }).rows
-            .filter(row => (!from || day(row.startedAt) >= from) && (!to || day(row.startedAt) <= to) && (!tools || tools.includes(row.tool))).map(row => ({ ...row, sourceOrigin: "app" }));
+            .filter(row => (!from || day(row.startedAt) >= from) && (!to || day(row.startedAt) <= to) && (!tools || tools.includes(row.tool))).map(row => rowOf({ ...row, sourceOrigin: "app" }));
         const count = outcome => calls.filter(row => row.outcome === outcome).length;
         res.end(JSON.stringify({ revision: 1, scenarios: scenarios.map(item => ({ ...item, ...(facts.has(item.scenarioId)
             && { failureFacts: { ...facts.get(item.scenarioId), shown: shownFailureFacts(facts.get(item.scenarioId), context) } }) })),
@@ -1372,6 +1372,63 @@ test("a report's findings name what their counts count and keep the calls' dates
         assert.deepEqual(finding.evidence.map(item => [item.interactionId, item.toolCallId]), [["new-1", "f-1"]]);
         assert.ok(sent.parts[0].line.includes(finding.evidence[0].evidenceUrl), "the finding and its line open the same request");
     }
+});
+
+test("a call that asked for several paths names them, so it never reads as one with no path recorded", async t => {
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const mail = "https://graph.microsoft.com/v1.0/me/messages/AAMkInvented1?$select=subject", again = "/me/messages/AAMkInvented2", bad = "https://example.invalid/secret";
+    const paths = ["/me/events", "/me/joinedTeams", "/me/todo/lists", "/me/drive/root/children", "/me/calendar/events", "/planner/tasks/invented-task"];
+    const cases = [
+        ["one path", [mail], "/me/messages/{id}"],
+        ["one path twice", [mail, again], null, "/me/messages/{id}, 2 times"],
+        ["several services", [mail, "/me/events", again], null, "/me/messages/{id}, 2 times; /me/events"],
+        ["one it can't use", [mail, bad], null, "/me/messages/{id}; 1 target with no usable path"],
+        ["none it can use", [bad, bad, bad], null, "none of its 3 targets has a usable path"],
+        ["a single one it can't use", [bad], "[endpoint unavailable]"],
+        ["no target", [], null],
+        ["more than five", [mail, ...paths, again, "/planner/tasks/invented-other", bad, bad], null,
+            "/me/messages/{id}, 2 times; /me/events; /me/joinedTeams; /me/todo/lists; /me/drive/root/children; 2 more paths (3 targets); 2 targets with no usable path"]];
+    const calls = cases.map(([name, entityUrls], i) => ({ ...recordedCall(`t-${i}`, "workiq-fetch", `2026-12-16T18:0${i}:00Z`), requestArgs: { entityUrls } }));
+    const hiddenOne = ["new-2", [{ ...recordedCall("h", "workiq-fetch", "2026-12-16T19:00:00Z"), requestArgs: { entityUrls: ["/me/contacts", "/me/people"] } }]];
+    const records = await reportRecords([["new-1", calls], hiddenOne]);
+    const read = async (wire, asked) => {
+        const input = { interactionId: "new-1", ...asked }, { textResultForLlm: text } = await toolResult("wire_get_interaction", input, () => wire.getInteraction(input));
+        assert.doesNotMatch(text, /AAMkInvented|invented-task|invented-other|example\.invalid\/secret|\/me\/contacts|\/me\/people/, "only WIRE's normalized paths, of this request's calls");
+        return resultData(text).calls;
+    };
+    const expected = cases.map(([, , operation, requested]) => [operation, requested]);
+    for (const hidden of [undefined, () => ({ refs: new Set([cardRef("new-2")]), unknown: false })])
+        for (const asked of [{}, { pageAsked: true }, { entriesAsked: true }])
+            assert.deepEqual((await read(await recordedWire(t, records, { hidden }), asked)).map(call => [call.operation, call.requestedPaths]), expected, JSON.stringify(asked));
+    const targets = (await read(await recordedWire(t, records), { entriesAsked: true }))[3].resultMetadata.requestedTargets;
+    assert.deepEqual(targets, ["/me/messages/{id}", null], "every target stays in its own recorded place");
+    const older = await read(await recordedWire(t, records, { rowOf: ({ targets: _targets, targetCount: _count, ...row }) => row }), {});
+    assert.deepEqual(older.map(call => [call.operation, call.requestedPaths]), cases.map(([, , operation]) => [operation, undefined]), "a WIRE that doesn't send targets adds nothing");
+    // A request too big to send whole leaves out calls, never part of a call's paths.
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...calls.at(-1), toolCallId: `m-${i}`, startEventId: `start-m-${i}`, completionEventId: `end-m-${i}`, startedAt: new Date(Date.UTC(2026, 11, 16, 18, i)).toISOString() }));
+    const big = await recordedWire(t, await reportRecords([["new-1", many]])), one = { interactionId: "new-1" };
+    const { textResultForLlm: fitted } = await toolResult("wire_get_interaction", one, () => big.getInteraction(one)), kept = resultData(fitted);
+    assert.ok(Buffer.byteLength(fitted) <= 18000 && kept.calls.length > 0 && kept.calls.length < many.length);
+    assert.equal(kept.callsLeftOut, many.length - kept.calls.length);
+    for (const call of kept.calls) assert.equal(call.requestedPaths, cases.at(-1)[3]);
+    // Very long paths are counted, not cut into another path, so one call can't outgrow a result.
+    const long = "/x".repeat(800), prefixes = ["/me/messages", "/me/events", "/me/contacts", "/me/drive", "/me/chats"];
+    for (const [entityUrls, expected] of [
+        [prefixes.map(path => path + long), "5 paths (5 targets) too long to list"],
+        [["/me/events", ...prefixes.map(path => path + long), "/me/events", bad], "/me/events, 2 times; 5 more paths (5 targets); 1 target with no usable path"]]) {
+        const lone = await recordedWire(t, await reportRecords([["new-1", [{ ...calls[0], requestArgs: { entityUrls } }]]]));
+        const { textResultForLlm: whole } = await toolResult("wire_get_interaction", one, () => lone.getInteraction(one));
+        assert.ok(Buffer.byteLength(whole) <= 18000);
+        assert.equal(resultData(whole).calls[0].requestedPaths, expected);
+    }
+    // Failed calls that asked for different paths are still one kind of failure, and no call's paths stand for the others.
+    const failed = [["/me/events", mail], ["/me/joinedTeams", again]].map((entityUrls, i) => ({ ...recordedCall(`b-${i}`, "workiq-fetch", `2026-12-17T18:0${i}:00Z`, SERVER_ERROR), requestArgs: { entityUrls } }));
+    const wire = await recordedWire(t, await reportRecords([["new-3", failed]])), range = { from: "2026-12-15", to: "2026-12-21" };
+    const { groups } = await wire.findFailures(range);
+    assert.deepEqual(groups.map(group => [group.count, group.operation, group.requestedPaths]), [[2, null, undefined]]);
+    const { text, sent } = await reportOf(wire, range);
+    assert.equal(sent.reportFindings.length, 1);
+    assert.doesNotMatch(text, /requestedPaths/);
 });
 
 test("a report's findings keep each call with its own request, support ID and link, and never borrow another kind's history", async t => {

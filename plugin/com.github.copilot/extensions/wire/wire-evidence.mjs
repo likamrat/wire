@@ -683,6 +683,19 @@ const KIND = Symbol("failure kind");
 const kindOfCall = (row, call) => row.failureKind !== "unknown" ? row.failureKind : JSON.stringify(["unknown", call?.failureEvidence, call?.resultEvidence?.statusCode,
     call?.resultEvidence?.diagnostic, (call?.apiResults ?? []).map(({ statusCode, errorCode, errorDiagnostic }) => [statusCode, errorCode, errorDiagnostic])],
     (key, value) => key === "requestId" ? undefined : value);
+// A call that asked for several targets has no single operation. Its paths are named as WIRE's card names them, each once with its count.
+function requestedPaths(targets) {
+    if (!(targets?.length > 1)) return null;
+    const paths = new Map(), n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+    for (const { path } of targets) if (path?.startsWith("/")) paths.set(path, (paths.get(path) ?? 0) + 1);
+    if (!paths.size) return `none of its ${targets.length} targets has a usable path`;
+    // At most five, and only whole paths: one too long to send is counted with the rest, never cut into another path.
+    const all = [...paths], shown = all.map(([path, count]) => count > 1 ? `${path}, ${count} times` : path)
+        .filter((text, at, list) => at < 5 && list.slice(0, at + 1).join("; ").length <= 1000);
+    const rest = all.slice(shown.length), sum = list => list.reduce((total, [, count]) => total + count, 0), unusable = targets.length - sum(all);
+    return [...shown, rest.length && `${n(rest.length, shown.length ? "more path" : "path")} (${n(sum(rest), "target")})${shown.length ? "" : " too long to list"}`, unusable && `${n(unusable, "target")} with no usable path`].filter(Boolean).join("; ");
+}
+
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
 function projectCall(row, evidence, origin, local = () => null, names = {}, repeatTimes = false) {
     const scenario = evidence.byId.get(row.scenarioId);
@@ -705,6 +718,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}, repe
         ...(Number.isFinite(row.durationMs) && { duration: readableDuration(row.durationMs) }),
         tool: row.tool ?? null,
         operation: row.endpoint?.path ?? null,
+        ...(row.targets?.length > 1 && { requestedPaths: requestedPaths(row.targets) }),
         method: row.endpoint?.method ?? null,
         queryFields: row.endpoint?.queryShape ?? [],
         service: serviceOf(row),
