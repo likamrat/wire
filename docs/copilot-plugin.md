@@ -397,6 +397,11 @@ still collects to narrow the results.
   For "last week" or "last month", check whether the dates cover the
   previous calendar week or month, or the last 7 or 30 days. If this week
   or month has little activity, the last 7 days may appear separately for context.
+- **Nothing found.** Check what the answer looked for. "WIRE recorded no
+  workiq-ask calls on Jan 8" covers one tool. Other tools may have calls
+  that day, so ask again without naming a tool. "In the chats it has read"
+  means WIRE couldn't read some chats in full, and calls in them could be
+  missing. "Visible" means the answer leaves out interactions you've hidden.
 - **Failures.** In **Where they failed**, a tool's share is its portion of
   all failed calls. Its failure rate is the portion of its own calls that
   failed. A busy tool can account for most failures even with a low failure rate.
