@@ -23,7 +23,7 @@ import { FIRST_RUN_MARKER, firstRun, notSetUp, panelSetupUnavailable, setupWindo
 import { pluginSource } from "./wire-plugin-source.mjs";
 import { agentVersionLine, createVersionNotice, installedVersion, manualUpdate, publishedVersion, updatePlugin } from "./wire-version.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
-import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
+import { deckDates, deckDirectory, saveFindingsDeck } from "../../../skills/wire-findings-deck/deck/save.mjs";
 import { createDeckConsent } from "./deck-consent.mjs";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -207,7 +207,7 @@ const handlers = {
     },
     // Saved only on the user's own direct request for a findings deck in this chat, or a light or dark copy of the deck just saved (deck-consent.mjs).
     wire_save_findings_deck: input => deckConsent.save({ input, said: async () => (completion.words() || await questionFrom(session, completion)) && completion.own(), turn: () => completion.turn(),
-        write: params => saveFindingsDeck(evidence, params) }),
+        dates: params => deckDates(evidence, params), write: params => saveFindingsDeck(evidence, params) }),
     // Asks first (wire-version.mjs): it runs only on the user's own yes to its question or update note, read from their turn.
     wire_update: async input => ({ responseType: "value", ...(await updatePlugin({ localCopy, said: completion.own(), turn: completion.turn(), answers: at => completion.answers(at), chat: session?.sessionId ?? "this chat" })) }),
 };

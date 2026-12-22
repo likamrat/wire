@@ -505,6 +505,10 @@ instead of another copy.
   period. The slides feature selected services. For just one tool, service
   or operation, ask for a breakdown in chat instead. If WIRE has no activity
   for the period, there's no deck to save.
+- If you ask for a figure a deck doesn't hold, such as token costs, WIRE
+  saves nothing. It tells you what's missing and asks whether you still want
+  the standard deck. Reply "Save the standard deck" in your next message to
+  get it, with the dates in the question and the same options.
 - If calls failed, ask for insights or recommendations to include **What
   you can do**, with a next step for each kind of failure.
 - The deck leaves out prompt text, chat names, models and request IDs.

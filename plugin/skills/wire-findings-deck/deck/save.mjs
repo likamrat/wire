@@ -3,10 +3,19 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { collectFindings } from "./collect.mjs";
+import { collectFindings, deckRange } from "./collect.mjs";
 import { loadAssets, rangeLabel, renderDeck } from "./render.mjs";
 
 export const deckDirectory = () => path.join(os.homedir(), "Documents", "WIRE decks");
+
+// The dates a deck asked for now would cover, before anything is read or saved.
+export function deckDates(evidence, input, now = new Date()) {
+    const day = evidence.thisWeek().to, range = deckRange(input, now, day);
+    if (!range.days) return range;
+    const from = new Date(`${day}T12:00:00Z`);
+    from.setUTCDate(from.getUTCDate() - range.days + 1);
+    return { from: from.toISOString().slice(0, 10), to: day };
+}
 
 export async function saveFindingsDeck(evidence, { period, days, from, to, theme = "light", nextSteps = false } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
     const findings = await collectFindings(evidence, { period, days, from, to }, now());
