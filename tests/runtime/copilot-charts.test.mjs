@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
-import { ANSWER_LEAD, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { ANSWER_LEAD, DATA_MARK, failuresByReason, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 
 const timeZone = "America/Los_Angeles";
 const baseline = { from: "2026-12-02", to: "2026-12-08" };
@@ -1837,6 +1837,122 @@ test("a failure list keeps tools that were used but never failed as empty rows",
         assert.match(spec.chart_spec.subtitle, /Dec 15 \(so far\)/);
         assert.match(answer.opening, /so far|isn't over/);
     }
+});
+
+test("where and version questions name each failure once under its reason; anything else keeps the full record", async () => {
+    const kinds = [["delivery", "Not delivered to Work IQ", null], ["service", "Service error", "InternalError"], ["access", "Access refused", "accessDenied"]];
+    const id = i => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, card = i => `record=interaction-bookmark-v2-${String(i).padStart(32, "0")}`;
+    const failure = (i, change = {}) => { const [kind, title, code] = kinds[i % 3];
+        return { scenarioId: `s${i}`, sourceSessionId: `c${i % 2}`, toolCallId: `t${i}`, tool: "workiq-fetch", endpoint: { path: `/p${i}` }, outcome: "failure", startedAt: `2026-12-11T10:${String(i).padStart(2, "0")}:00Z`, endedAt: `2026-12-11T10:${String(i).padStart(2, "0")}:05Z`,
+            status: 500, failureReason: kind, failureTitle: title, ...(code && { failureCode: code }), failureReading: { status: 500, message: `Invented reason ${i % 3}.`, ...(code && { codes: [code], requestId: id(i) }) }, ...change }; };
+    const source = failures => { const rows = [...failures, { ...failure(99), startedAt: "2026-12-11T11:00:00Z", endedAt: "2026-12-11T11:00:05Z", endpoint: { path: "/fine" }, outcome: "success", status: 200, failureReason: undefined, failureTitle: undefined, failureReading: undefined }], count = failures.length;
+        return createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
+            fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? { revision: 1,
+                scenarios: rows.map(row => ({ scenarioId: row.scenarioId, sourceSessionId: row.sourceSessionId, interactionBookmark: `interaction-bookmark-v2-${row.scenarioId.slice(1).padStart(32, "0")}`, chatSetup: { copilotVersion: row.sourceSessionId === "c0" ? "1.0.0" : "2.0.0" },
+                    toolCalls: [{ toolCallId: row.toolCallId }], userPrompt: { text: `Private prompt ${row.scenarioId}`, sourceTimestamp: row.startedAt },
+                    failureFacts: row.outcome === "failure" ? { failures: [{ toolCallIds: [row.toolCallId], tool: row.tool, kind: row.failureReason, ...(row.limit && { limit: row.limit }) }] } : null })),
+                analytics: { unit: "Work IQ tool calls", calls: rows, totals: totals(count + 1, 1), copilotFacts: { version: 2, calls: count, kept: { count, of: count }, notKept: { count: 0, of: count }, notRecorded: { count: 0, of: count },
+                    chats: { count: 2, kept: { count: 2 }, notKept: { count: 0 }, copilotVersions: ["1.0.0", "2.0.0"].map(label => ({ label, count: 1, of: 2 })), effort: [] } } } } : {}) }); };
+    const several = (count, change) => Array.from({ length: count }, (_, i) => failure(i, change));
+    const times = (text, part) => text.split(part).length - 1;
+    const find = async (failures, fields, words = "Tell me about the failures.") => { const input = calendarWeek("wire_find_failures", { ...later, ...fields }, words);
+        const { textResultForLlm, guided } = await toolResult("wire_find_failures", input, () => source(failures).findFailures(input));
+        const sent = resultData(textResultForLlm); return { sent, guided, short: Boolean(sent.failuresByReason), text: [sent.opening, sent.whereLine, ...(sent.failuresByReason ?? []), ...(sent.parts ?? []).map(part => part.line), ...(sent.otherParts ?? [])].join("\n") }; };
+    for (const count of [7, 9]) {
+        const { sent, short, text } = await find(several(count), { asked: ["overview"] });
+        assert.ok(short && !sent.parts && !sent.groups && !sent.continueWith, "one complete result, with no second copy of the failures");
+        for (let i = 0; i < count; i++) { assert.equal(times(text, `**workiq-fetch /p${i}, Dec 11**`), 1); assert.equal(times(text, card(i)), 1, "every card is linked once"); }
+        for (const i of [0, 1, 2]) assert.equal(times(text, `"Invented reason ${i}."`), 1, "each recorded error is said once");
+        assert.equal(times(text, "What you can do:"), 3, "each distinct step is given once, under its reason");
+        assert.doesNotMatch(text, /Private prompt|\) of failures$|started Dec/m);
+    }
+    // One group of six calls keeps every card and every request ID.
+    const six = several(18).filter((_row, i) => i % 3 === 1).map(row => ({ ...row, endpoint: { path: "/same" } }));
+    const grouped = await find(six, { asked: ["overview"] });
+    assert.ok(grouped.short);
+    for (const row of six) { const i = row.scenarioId.slice(1); assert.equal(times(grouped.text, card(i)), 1); assert.equal(times(grouped.text, id(i)), 1); }
+    // Different errors with one next step: the step is given once and says which errors it covers.
+    const errors = await find(several(12).filter((_row, i) => i % 3 === 1).map((row, i) => ({ ...row, failureReading: { ...row.failureReading, message: `Invented detail ${i}.` } })), { asked: ["overview"] });
+    assert.equal(times(errors.text, "What you can do"), 1);
+    assert.match(errors.text, /What you can do about this and the 3 errors above: Ask again/);
+    // Different days, and an ID only one call recorded: each stays beside its own card.
+    const spread = await find([failure(1, { endpoint: { path: "/same" }, failureReading: { status: 500, message: "Invented reason 1." } }),
+        failure(4, { endpoint: { path: "/same" }, failureCode: undefined, startedAt: "2026-12-12T10:00:00Z", endedAt: "2026-12-12T10:00:05Z", failureReading: { status: 500, message: "Invented reason 1.", requestId: id(4) } })], { asked: ["overview"] });
+    assert.match(spread.text, new RegExp(`\\(2 calls\\)\\*\\* · Dec 12, Work IQ request ID ${id(4)} \\[Open in WIRE 1\\]\\([^)]*${card(4)}\\); Dec 11, no Work IQ request ID recorded \\[Open in WIRE 2\\]\\([^)]*${card(1)}\\)`));
+    // The same with an error text that quotes only one of the IDs.
+    const quoting = { status: 500, message: `Invented reason, request ${id(1)}.` };
+    const pair = [failure(1, { endpoint: { path: "/same" }, failureCode: undefined, failureReading: { ...quoting, requestId: id(1) } }), failure(4, { endpoint: { path: "/same" }, failureCode: undefined, failureReading: { ...quoting, requestId: id(4) } })];
+    const quoted = (await find(pair, { asked: ["overview"] })).text;
+    assert.match(quoted, new RegExp(`Work IQ request ID ${id(4)} \\[Open in WIRE 1\\][^;]*; Work IQ request ID ${id(1)} \\[Open in WIRE 2\\]`));
+    assert.doesNotMatch(quoted, /no Work IQ request ID/);
+    // An item's own identifier in the error text is no request ID, and calls on one card say how many share an entry.
+    const item = i => ({ failureCode: undefined, failureReading: { status: 500, message: "No item ffffffff-ffff-4fff-8fff-ffffffffffff.", ...(i === 1 && { requestId: id(1) }) } });
+    assert.match((await find([failure(1, item(1)), failure(4, item(4))], { asked: ["overview"] })).text, /\/p4, Dec 11\*\* · no Work IQ request ID recorded \[Open/);
+    const onCards = (...calls) => failuresByReason("wire_find_failures", { asked: ["overview"] }, [{ tool: "workiq-fetch", when: "Dec 11", count: 3, message: "Invented reason.", limits: [null],
+        members: calls.map(([card, requestId]) => ({ day: "Dec 11", evidenceUrl: `http://wire.invalid/${card}`, failure: { requestId } })) }], { room: 9999 })[0];
+    assert.match(onCards([1, "a"], [1, "a"], [1]), /Work IQ request ID a \(2 calls\) and no Work IQ request ID recorded \[Open in WIRE\]/);
+    assert.match(onCards([1, "a"], [1, "a"], [2]), /Work IQ request ID a \(2 calls\) \[Open in WIRE 1\][^;]*; no Work IQ request ID recorded \[Open in WIRE 2\]/);
+    assert.match(onCards([1], [2], [2]), /· \[Open in WIRE 1\][^;]*; 2 calls \[Open in WIRE 2\]/);
+    // Several calls behind one operation keep their share when the list above doesn't give it.
+    const partly = await find([failure(1, { endpoint: { path: "/same" } }), failure(4, { endpoint: { path: "/same" } }), failure(7)], { asked: ["overview"] });
+    assert.match(partly.text, /\/same, Dec 11 \(66\.7%, 2 of 3 failed calls\)\*\*/);
+    // WIRE's note stays with the step it belongs to. One error that needs two different steps keeps the full record.
+    const note = "It doesn't show whether the change was made before the wait ended, so check the item before asking again.";
+    const waited = (i, tool, limit) => failure(i, { tool, failureReason: "timeout", failureTitle: "Timed out", failureCode: undefined, failureReading: { status: 504, message: "Timed out." }, ...(limit && { limit: note }) });
+    const changes = await find([waited(0, "workiq-create_entity", true), waited(1, "workiq-update_entity", true)], { asked: ["overview"] });
+    assert.ok(changes.short);
+    assert.match(changes.text, new RegExp(`What you can do: [^\\n]*${note}`));
+    assert.equal(times(changes.text, note), 1);
+    for (const requestId of [undefined, id(0)]) { const [change, read] = [waited(0, "workiq-create_entity", true), waited(1, "workiq-fetch")];
+        assert.equal((await find([{ ...change, failureReading: { ...change.failureReading, ...(requestId && { requestId }) } }, read], { asked: ["overview"] })).short, false); }
+    // A status only the returned entry recorded is never said as the call's own.
+    const entry = await find([failure(1, { status: null, failureReading: { message: "Invented reason 1.", codes: ["InternalError"], returned: [{ status: 503 }] } }), failure(0)], { asked: ["overview"] });
+    assert.match(entry.text, /a returned entry with HTTP 503, "Invented reason 1\."/);
+    assert.equal((await find([], { asked: ["overview"] })).sent.totals.failed, 0, "no failures is still an answer");
+    // Too much for one result, per-call details, any other question or nothing declared: the full record.
+    for (const count of [1, 50]) assert.equal((await find(several(count), { asked: ["overview"] })).short, false);
+    const busy = await find(several(50), { asked: ["overview"] });
+    assert.match(busy.text, /2% \(1 of 50\)/, "a paged list keeps each failure's share");
+    for (const count of [20, 30, 40, 50]) { const { sent, short } = await find(several(count), { asked: ["overview"] });
+        assert.ok(!Object.keys(sent).some(key => key.endsWith("LeftOut")), "nothing is cut to fit"); if (short) assert.equal(times(sent.failuresByReason.join("\n"), "[Open in WIRE]"), count); }
+    assert.equal((await find(several(4), { asked: ["overview"], details: true })).short, false);
+    for (const asked of [["overview", "one"], ["overview", "list"], ["overview", "report"], ["requestId"], ["requestId", "code"], ["list"], ["errors"], undefined]) {
+        const { short, text } = await find(several(4), asked && { asked });
+        assert.equal(short, false, String(asked));
+        assert.match(text, /Invented reason 0\..*What you can do:.*Private prompt s0/s);
+    }
+    const three = (await find(several(3), { asked: ["list"] })).text;
+    assert.match(three, /Service error 33\.3% \(1.*Invented reason 1\./s);
+    assert.doesNotMatch(three, /\) of failures$/m, "a share the list by tool and reason already gives isn't repeated under the failure");
+    assert.match((await find(several(4), { asked: ["list"] })).text, /25% \(1 of 4\) of failures$/m, "one of two with that reason has a share nothing else gives");
+    const query = async (failures, fields, words = "Break the failures down.") => { const input = calendarWeek("wire_query", { ...later, ...fields }, words);
+        const { textResultForLlm, guided } = await toolResult("wire_query", input, () => source(failures).query(input)); return { sent: textResultForLlm, text: guided.answerBlock }; };
+    const failuresOnly = { filters: { outcomes: ["failure"] } };
+    const versions = (await query(several(4), { asked: ["version", "breakdown"], groupBy: "tool", ...failuresOnly })).text;
+    assert.match(versions, /\/p0, Dec 11\*\* · Copilot at chat start: 1\.0\.0 · \[Open in WIRE\]/);
+    assert.match(versions, /\/p1, Dec 11\*\* · Copilot at chat start: 2\.0\.0 · \[Open in WIRE\]\([^)]+\) · Service error · Recorded: code InternalError, HTTP 500, "Invented reason 1\."/);
+    assert.doesNotMatch(versions, /Private prompt|What you can do|not a mapping/);
+    const both = (await query(several(4), { asked: ["version", "failures"], groupBy: "tool", ...failuresOnly })).text;
+    for (const i of [1, 2]) assert.equal(times(both, id(i)), 1, "asked about the failures too, their request IDs stay");
+    assert.equal(times(both, "reconnect Work IQ in Copilot"), 1, "and so does each next step");
+    // A long daily breakdown leaves no room for the list: the form that is cut to fit, never a result too long to read.
+    const daily = Array.from({ length: 36 }, (_, i) => failure(i, { tool: "workiq-fetch", failureReason: "service", failureTitle: "Service error", failureReading: { status: 500, message: "Invented reason." } }));
+    const days = Array.from({ length: 52 }, (_, i) => new Date(Date.UTC(2026, 9, 25 + i)).toISOString().slice(0, 10));
+    const longInput = calendarWeek("wire_query", { from: days[0], to: days.at(-1), asked: ["failures", "breakdown"], groupBy: "tool", bucket: "day" }, "Break the failures down by day.");
+    const read = await source(daily).query(longInput);
+    assert.ok(Object.getOwnPropertySymbols(read.failures).length, "short enough to list on its own");
+    const { textResultForLlm: long } = await toolResult("wire_query", longInput, async () => ({ ...read,
+        timeSeries: { bucket: "day", points: days.map(day => ({ from: day, to: day, calls: 1, succeeded: 0, failed: 1, noResultRecorded: 0, successPercent: 0 })) } }));
+    assert.ok(Buffer.byteLength(long) <= 18_000, `${Buffer.byteLength(long)} bytes`);
+    assert.match(long, /Private prompt/);
+    // Two versions behind one group: only the full record says which call had which.
+    const same = [0, 3].map(i => failure(i, { endpoint: { path: "/same" } }));
+    assert.match((await query(same, { asked: ["version"], groupBy: "tool", ...failuresOnly })).text, /Private prompt s0[^\n]*1\.0\.0[^]*Private prompt s3[^\n]*2\.0\.0/);
+    const byTool = await query(several(4), { asked: ["breakdown", "failures"], groupBy: "tool" });
+    assert.match(byTool.text, /\/p1, Dec 11\*\* · Work IQ request ID 00000000-0000-4000-8000-000000000001 \[Open in WIRE\]/);
+    assert.equal(times(byTool.text, "reconnect Work IQ in Copilot"), 1);
+    assert.doesNotMatch(byTool.sent, /Private prompt/, "nor in the data beside the answer");
+    assert.match((await query(several(4), { groupBy: "tool" })).text, /Private prompt s0/, "nothing declared keeps the full record");
 });
 
 test("a failure overview with empty rows groups every reason under its tool without losing shared totals", async () => {
