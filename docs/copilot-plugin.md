@@ -409,9 +409,13 @@ still collects to narrow the results.
   **workiq-ask 0% (0 of 4): none of its 6 calls failed**.
   **0 of 3 calls failed** doesn't mean all three succeeded. Some may have
   returned partial results. With no calls, there's no failure rate.
-  Each failure leads with its operation, status, recorded reason (or why the
-  text is missing) and link, then how the other calls went and what to do
-  next. Different errors stay separate even if they share a status.
+- **Short and full failure lists.** A short list, such as the answer to "Where
+  do my failures come from?", can give each recorded error and next step
+  once. The failures it covers follow, each with its tool, day and link. In a
+  full list, each failure leads with its operation, status, recorded reason
+  (or why the text is missing) and link, then how the other calls went and
+  what to do next. Ask for the details of each failure to get the full list.
+  Different errors stay separate even if they share a status.
 - **One service or chat.** Ask "Break down my Teams calls by tool." For one
   chat, open an interaction from it in the WIRE panel and ask "Break down
   the calls in this chat that day by tool." Shares then use only that
@@ -421,12 +425,12 @@ still collects to narrow the results.
   In the list, **asked** is the prompt time. **Started** and **ended**
   refer to the tool call, when recorded. None of these times tells you
   exactly when the error occurred.
-  The list gives the prompt excerpt, author, model, effort, chat and link
+  A full list gives the prompt excerpt, author, model, effort, chat and link
   once per request when available. Two calls can start in the same second.
   Use the operation and Work IQ request ID to tell them apart.
 - **Copilot version.** Ask which version Copilot recorded when the chat
   started. Version totals count chats whose setup WIRE kept. To check
-  a particular failure, look for the version beside its request. The
+  a particular failure, look for the version listed with it. The
   version installed today can't fill a gap in an older chat.
 - **Experiment signals.** Ask "How many calls had an experiment signal?"
   The share uses calls whose Copilot details WIRE kept. Calls without those
@@ -498,6 +502,8 @@ still collects to narrow the results.
   66.7% (10 of 15) are 33.3 percentage points apart, not 33.4.
   If both sides have measured rates but either has fewer than 5 calls,
   the difference describes those calls, not which side is more reliable.
+  A higher success rate doesn't mean more calls succeeded. If you made fewer
+  calls, the number that succeeded can fall while the rate rises.
   The answer names any filters it used, such as **Mail, Human prompts only**.
   If the two sides use different filters, each is named by its own, and WIRE
   doesn't rank which tool changed most. If you've hidden interactions, the
