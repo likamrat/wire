@@ -2385,7 +2385,8 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         const incomplete = supplemental && queryGroups(facts).some(group => group.typical && !group[cutoffCounts]);
         const guided = prepare(incomplete ? withoutCutoffs(facts) : facts);
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
-        if (typeof note === "function") note = await note();
+        // A question waiting for the user's reply carries no other offer that the same reply could accept.
+        note = guided?.waiting ? null : typeof note === "function" ? await note() : note;
         const result = preparedResult(tool, input, guided, note);
         // Reformat the same read, including its closing sentence, only if it doesn't fit: first without naming the longest time, then without the split.
         const over = answer => Buffer.byteLength(answer.textResultForLlm) > RESULT_LIMIT;
@@ -2527,7 +2528,8 @@ export function closingOf(tool, out, input = {}) {
             ?? (input.endingAsked && typeof out.runEnding === "string" ? out.runEnding : null)
             ?? ([input.timingAsked, cardDetails(input), input.effortAsked, input.idsAsked, input.experimentAsked, input.endingAsked, input.workIqAsked, input.failureAsked, input.pageAsked, input.reasoningAsked].some(Boolean) ? null
                 : p["this request"] ? `This request: ${p["this request"]}` : typeof out.runEnding === "string" ? out.runEnding : null),
-        wire_save_findings_deck: () => { const none = /^- (No Work IQ call failed)\b/m.exec(String(out.answerBlock ?? ""))?.[1];
+        wire_save_findings_deck: () => { if (out.waiting) return "No deck saved yet; waiting for your reply";
+            const none = /^- (No Work IQ call failed)\b/m.exec(String(out.answerBlock ?? ""))?.[1];
             // A period with no failure: that's its finding, never a headline that gives only a direction and no figure.
             const finding = deck ?? (none ? `${none.toLowerCase().replace(/^no work iq/, "no Work IQ")}, so it has no failure slides` : null) ?? titles.find(Boolean);
             return finding ? `Your findings deck${out.period?.label ? ` for ${out.period.label}` : ""}: ${finding}` : null; },

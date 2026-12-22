@@ -49,12 +49,12 @@ The deck omits prompt text, chat names, models and request IDs. The user should 
 1. Call `wire_save_findings_deck` once per theme asked for, with `nextSteps: true` when the user asked for recommendations, insights, next steps or what to do. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
 2. When `open_canvas` is one of your tools (the Copilot app), open the saved deck beside the chat before you reply: `open_canvas` with canvasId `wire`, instanceId `wire-deck` and the result's `canvasInput`, with no text in that response. Without `open_canvas` (the Copilot CLI), skip this: the saved path is the answer.
 3. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", "I opened…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
-4. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
+4. When `saved` is false, post its `answerBlock` as written: the reason and what to try instead.
 
 WIRE uses recorded activity from the whole period, without filtering to one tool or service. The slides show selected services. The What you can do slide is added only with `nextSteps`.
 
 - **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`), loading `wire-analyze` and `wire-visualize` with this skill. Give WIRE's filtered answer with its chart. State once that no deck was saved because decks cover all services. If the answer already explains this, don't add a preface. Never offer or save a broader file. A full deck is saved only when they ask for one in a later message of their own.
 - **Recommendations, insights or what to do:** save the deck with `nextSteps: true`; its What you can do slide holds WIRE's own steps, so add no line saying the deck has no recommendations. Only when the result's `nextSteps` is false (no call failed, so there's no step to give) does its `answerBlock` say so; post it as written.
-- **Other figures** the deck doesn't hold: save the deck, and say in one line before the answer which of them it doesn't show.
+- **Other figures** the deck doesn't hold: name them in `missing`. WIRE asks before saving anything; post its question as written.
 
 Open the file only when the user asks; the WIRE panel only for a deck just saved (step 2) or when the user asks.
