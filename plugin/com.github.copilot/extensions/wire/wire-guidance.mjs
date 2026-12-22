@@ -547,8 +547,18 @@ export function forAgent(tool, full, input = {}) {
             ...((pages?.page ?? 1) === 1 && { chats, copilotNotes, wireLink, ...(!wireLink && { wireUrl: sent.wireUrl }), unreadChats, nextBlock, closingSentence }),
             answer: "Use opening, whereLine, chartBlock, then every parts.line and otherParts bullet verbatim across all pages in page order. Keep the numbered requests with their evidence. Give the view link, applicable coverage notes and nextBlock once." };
     }
+    // A report's findings replace the groups they were built from. A request, or a long message, that its own line gives whole isn't sent twice.
+    const { reportFindings } = sent, lines = [...parts ?? [], ...sent.otherParts ?? []].map(part => part?.line ?? part);
+    if (reportFindings) {
+        delete data.groups;
+        if (data.lastSevenDays) { const { groups: _groups, otherGroups: _others, ...week } = data.lastSevenDays; data.lastSevenDays = week; }
+    }
     return { ...(next ? { continueWith: `Call wire_find_failures with the same input and page ${next} before replying.` } : { reply: COMPOSE_FIRST }),
-        ...data, ...(groups && { groups }), ...(parts && { parts }) };
+        ...data, ...(groups && !reportFindings && { groups }), ...(parts && { parts }),
+        ...(reportFindings && { reportFindings: reportFindings.map(({ request, recorded: { message, ...recorded }, ...finding }, index) => {
+            const inLine = text => String(lines[index]).includes(text);
+            return { ...finding, ...(request && !inLine(request) && { request }), recorded: { ...(!(message?.length > 300 && inLine(message)) && { message }), ...recorded } };
+        }) }) };
 }
 // Ready lines already in the answer, paragraph by paragraph: the reading line may sit between a finding and the lines after it.
 export const shownIn = (block, text) => typeof block === "string" && typeof text === "string" && text.split("\n\n").every(part => block.includes(part));
@@ -2098,7 +2108,7 @@ const EVAL_OTHER_OMITTED = {
     retry: "Each pattern's outcome when its call was tried again (retryLines) was left out so this result fits in one read; a question about calls tried again gets it.",
 };
 // Last, for any tool: the data's largest list is halved, again until the result fits, never the guidance or the ready answer.
-const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock", "parts", "otherParts",
+const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock", "parts", "otherParts", "reportFindings",
     "nextBlock", "mustContain", "overall", "saveOffer", "ranking", "updateNote", "wireLink", "unreadChats", "evalAnswer", "rule", "tokenLines"]);
 const LEFT_OUT = "Lists ending in a leftOut count are only their first part, so this result fits in one read; ask about a shorter period, one tool or one kind of problem for the rest.";
 function halveLargest(copy) {
@@ -2239,11 +2249,10 @@ export function fitted(sent, { tool, input = {} } = {}) {
     return out;
 }
 
-// The header dates this preparation of the findings, not the recorded calls or the eventual chat post.
-function engineeringReportHeader(result) {
-    const timeZone = result?.period?.timeZone;
-    if (result?.responseType !== "value" || result.pages?.next || !(result.parts?.length || result.otherParts?.length)) return null;
-    if (typeof timeZone !== "string" || !timeZone) return null;
+// An instant as an ISO time with its offset in WIRE's time zone; null for a missing time or an unknown zone.
+export function zonedTime(instant, timeZone) {
+    const date = new Date(instant ?? NaN);
+    if (Number.isNaN(date.getTime()) || typeof timeZone !== "string" || !timeZone) return null;
     let format;
     try {
         format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hourCycle: "h23",
@@ -2252,14 +2261,28 @@ function engineeringReportHeader(result) {
         if (error instanceof RangeError) return null;
         throw error;
     }
-    const parts = Object.fromEntries(format.formatToParts(new Date()).map(part => [part.type, part.value]));
+    const parts = Object.fromEntries(format.formatToParts(date).map(part => [part.type, part.value]));
     const offset = parts.timeZoneName === "GMT" ? "+00:00" : parts.timeZoneName.replace(/^GMT/, "");
     if (!/^[+-]\d{2}:\d{2}$/.test(offset)) return null;
-    const generatedAt = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}${offset}`;
-    return { schema: "wire.engineering-report", version: 1, generatedAt };
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}${offset}`;
+}
+
+// The header dates this preparation of the findings, not the recorded calls or the eventual chat post.
+function engineeringReportHeader(result) {
+    if (result?.responseType !== "value" || result.pages?.next || !(result.parts?.length || result.otherParts?.length)) return null;
+    const { timeZone } = result.period ?? {}, generatedAt = zonedTime(new Date(), timeZone);
+    // A near-empty calendar period is reported as its last seven days, so those are the findings' dates.
+    const { from = null, to = null } = result.lastSevenDays?.groups?.length ? result.lastSevenDays : result.period ?? {};
+    return generatedAt && { schema: "wire.engineering-report", version: 2, generatedAt,
+        source: { product: "WIRE", timeZone, period: { from, to }, basis: result.hidden ? "visible activity only" : "all activity" } };
 }
 
 function preparedResult(tool, input, guided, note) {
+    // A report still to be read: only what the finished one takes from here, so nothing in it stands as an answer or a closing.
+    if (guided?.reportFindingsNext) {
+        const { reportFindingsNext: continueWith, responseType, partsReading, period, hidden, chats, unreadChats } = guided;
+        [note, guided] = [null, { continueWith, responseType, partsReading, period, hidden, chats, unreadChats }];
+    }
     if (note && guided && typeof guided === "object" && !Array.isArray(guided)) guided = { ...guided, updateNote: note };
     if (tool === "wire_find_failures" && input?.reportAsked) {
         const reportHeader = engineeringReportHeader(guided);
@@ -2505,6 +2528,9 @@ export function failureLabels(groups) {
     const base = groups.map(group => `${group.tool} · ${reason(group)}`);
     return groups.map((group, index) => ({ ...group, label: base.indexOf(base[index]) !== base.lastIndexOf(base[index]) && group.operation ? `${group.tool} ${group.operation} · ${reason(group)}` : base[index] }));
 }
+// Those labels with their calls, busiest first: groups that still read the same are one bar with all their calls.
+export const failureTotals = groups => [...failureLabels(groups).reduce((all, { label, count }) => all.set(label, (all.get(label) ?? 0) + count), new Map())]
+    .map(([label, count]) => ({ label, count })).sort((p, q) => q.count - p.count);
 // Category bars, largest first and Other last; labels longer than a short word go on horizontal bars so they're never cut off.
 // The ranking is set on the category encoding, as a JSON-encoded order that flint-chart keeps exactly, so Other stays last.
 function ordered(items, value, category) {
@@ -2606,7 +2632,7 @@ const charts = {
                 + `${RESULT_COLORS}; color = that result field too. ${valueLabels(2)}${readable(result, { category: "Result", measure: "Work IQ tool calls" })}`;
         }
         return `When the answer covers failures across the period (not one request): ${REQUIRED} Bar Chart: category axis = each group's tool and recorded reason ("tool · reason"); value axis = failed Work IQ tool calls from zero. `
-            + ordered(failureLabels(result.groups), group => group.count, "Tool · reason")
+            + ordered(failureTotals(result.groups), group => group.count, "Tool · reason")
             + readable(result, { category: "Tool · reason", measure: "Failed Work IQ tool calls" });
     },
     wire_eval_patterns(input, result) {
@@ -2648,9 +2674,12 @@ function reasonsByCount(byTool) {
 const unfailedBars = result => (result.failedByTool ?? []).filter(item => item.count === 0).map(item => ({ label: `${item.tool} · no failures`, count: 0 }));
 function failureBars(result) {
     const failed = result.totals?.failed ?? 0;
-    const pool = (result.groups?.length ?? 0) >= 2 ? result.groups : [...(result.groups ?? []), ...(result.otherGroups ?? [])];
-    const labelled = result.chartBars ?? failureLabels(pool).sort((p, q) => q.count - p.count);
-    const named = result.chartBars ? 8 : pool === result.groups ? 7 : 5;
+    const all = [...(result.groups ?? []), ...(result.otherGroups ?? [])].map(group => ({ ...group, message: group.message ?? group.recorded }));
+    // The groups in full name the bars; a bar still counts every call that reads the same, in brief groups too.
+    const full = (result.groups?.length ?? 0) >= 2 ? result.groups.length : all.length;
+    const own = new Set(failureLabels(all).slice(0, full).map(group => group.label));
+    const labelled = result.chartBars ?? failureTotals(all).filter(bar => own.has(bar.label));
+    const named = result.chartBars ? 8 : (result.groups?.length ?? 0) >= 2 ? 7 : 5;
     const shown = labelled.slice(0, labelled.length > named + 1 ? named : named + 1);
     const rest = failed - shown.reduce((sum, group) => sum + group.count, 0);
     // Tools used in this scope that never failed are empty bars, after every failure.
@@ -3223,10 +3252,11 @@ export const withCompletion = (facts, said) => { const completion = typeof facts
 // What WIRE didn't record for a failure, said once in its line (never as null, and never again in its step): an HTTP status or a
 // Work IQ request ID that none of its calls recorded, and that its message doesn't carry either.
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+// `requestIdElsewhere`: the line names one request of several, and another of them recorded an ID.
 export const unrecordedOf = item => {
     const text = `${item.recorded ?? ""} ${item.kindTitle ?? ""}`;
     const status = item.returnedStatuses?.length ? "call HTTP status" : !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status";
-    const missing = [item.httpStatus == null && status, !item.requestId && !item.requestIds?.length && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
+    const missing = [item.httpStatus == null && status, !item.requestIdElsewhere && !item.requestId && !item.requestIds?.length && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
     return missing.length ? `no ${missing.join(" or ")} recorded` : null;
 };
 
@@ -3294,7 +3324,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
     const compact = overview && all > 7;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
-        kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1, timing: group.timing, modelSplit: group.modelSplit ?? null,
+        kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, requestIdElsewhere: group.requestIdElsewhere, link: group.evidenceUrl ?? null, count: group.count ?? 1, timing: group.timing, modelSplit: group.modelSplit ?? null,
         request: group.requestAgain ?? group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // when it was asked and then the call's recorded boundaries,
@@ -3487,7 +3517,7 @@ export function guide(tool, input, result) {
     }
     // A later part of a busy period's failure groups only adds lines to an answer already being written: no reading, chart or prompts of its own.
     const laterPage = tool === "wire_find_failures" && (result.pages?.page ?? 1) > 1;
-    const support = tool === "wire_find_failures" && input?.supportId && !result.pages && !result.lastSevenDays
+    const support = tool === "wire_find_failures" && input?.supportId && !input.reportAsked && !result.pages && !result.lastSevenDays
         ? [...(result.groups ?? []), ...(result.otherGroups ?? [])].filter(asksForId) : [];
     const extra = responseType !== "value" || laterPage ? {} : support.length ? { noChart: true, reading: { interpretation: `Only failures whose messages mention a request ID${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${rolling(input, result.period, result)}.` },
         present: "Give only the requested support identifiers with the matching recorded failures and their links." } : guides[tool]?.(input ?? {}, result) ?? {};
@@ -3642,13 +3672,13 @@ function askedOf(input, result) {
     if (asked.includes("requestId")) {
         const withIds = all.filter(group => ids(group).length), named = withIds.filter(asksForId);
         const chosen = named.length ? named : withIds, count = chosen.reduce((sum, group) => sum + ids(group).length, 0);
-        lines.push(!chosen.length ? `WIRE recorded no Work IQ request ID for these failed calls. For support, use ${SUPPORT_DETAILS}.`
+        if (chosen.length || !result.pages) lines.push(!chosen.length ? `WIRE recorded no Work IQ request ID for these failed calls. For support, use ${SUPPORT_DETAILS}.`
             : chosen.length === 1 ? `**Work IQ request ID${count === 1 ? "" : "s"} WIRE recorded:** ${ids(chosen[0]).join(", ")} (${what(chosen[0])}).`
             : `**Work IQ request IDs WIRE recorded:**\n${chosen.map(group => `- ${what(group)}: ${ids(group).join(", ")}`).join("\n")}`);
     }
     if (asked.includes("code")) {
         const coded = all.map(group => [group, [...(group.codes ?? []).filter(code => code !== "failure").map(code => `code ${code}`), group.httpStatus && `HTTP ${group.httpStatus}`].filter(Boolean)]).filter(([, codes]) => codes.length);
-        lines.push(coded.length ? `**Recorded codes:**\n${coded.map(([group, codes]) => `- ${what(group)}: ${codes.join(", ")}`).join("\n")}` : "WIRE recorded no error code or HTTP status for these failed calls.");
+        if (coded.length || !result.pages) lines.push(coded.length ? `**Recorded codes:**\n${coded.map(([group, codes]) => `- ${what(group)}: ${codes.join(", ")}`).join("\n")}` : "WIRE recorded no error code or HTTP status for these failed calls.");
     }
     if (asked.includes("time")) {
         const times = all.map(group => `- ${[group.tool, group.kindTitle].filter(Boolean).join(", ")}: ${group.timing ?? (group.when ? `call starts: ${group.when}` : "start and end not recorded")}`).join("\n");
@@ -3658,12 +3688,13 @@ function askedOf(input, result) {
     return lines.join("\n\n") || null;
 }
 
+export const messageStatusOf = group => group.httpStatus == null ? Number(/\bHTTP (\d{3})\b/.exec(group.message ?? "")?.[1]) || null : null;
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
 // word, or the code with a plain note that no message was recorded, never a bare null.
 function recordedOf(group) {
     const parts = [group.codes?.length && `code ${group.codes.join(", ")}`, group.mcpError && `MCP error ${group.mcpError}`, group.httpStatus && `HTTP ${group.httpStatus}`, group.signal && `signal ${group.signal}`].filter(Boolean);
     // A status found only inside the message text is labelled as read from it, never presented as WIRE's recorded httpStatus.
-    const inMessage = group.httpStatus == null ? Number(/\bHTTP (\d{3})\b/.exec(group.message ?? "")?.[1]) || null : null;
+    const inMessage = messageStatusOf(group);
     return { ...group, recorded: group.message ?? group.summary ?? `${parts.length ? `${parts.join(", ")}; ` : ""}${group.noMessage ?? "no message recorded"}`, ...(inMessage && { statusInMessage: inMessage }) };
 }
 

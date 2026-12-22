@@ -1,4 +1,4 @@
-import { callTiming, callTimings, cutoffCounts, dayLabel, failureLabels, historyOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong } from "./wire-guidance.mjs";
+import { callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -676,6 +676,13 @@ function resultMetadata(row, source) {
 }
 
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
+// WIRE's class for a failed call, kept off the result (JSON leaves symbols out): a call it couldn't classify has no title to tell it by.
+const KIND = Symbol("failure kind");
+// That call is known by everything recorded about its error but the request ID, so calls grouped together always share WIRE's own
+// recurrence count, whatever part of that evidence it reads.
+const kindOfCall = (row, call) => row.failureKind !== "unknown" ? row.failureKind : JSON.stringify(["unknown", call?.failureEvidence, call?.resultEvidence?.statusCode,
+    call?.resultEvidence?.diagnostic, (call?.apiResults ?? []).map(({ statusCode, errorCode, errorDiagnostic }) => [statusCode, errorCode, errorDiagnostic])],
+    (key, value) => key === "requestId" ? undefined : value);
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
 function projectCall(row, evidence, origin, local = () => null, names = {}, repeatTimes = false) {
     const scenario = evidence.byId.get(row.scenarioId);
@@ -718,6 +725,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}, repe
         // Only a kind that says something: a failure WIRE couldn't classify ("Unrecognized error") is named by its recorded code or message instead.
         ...(row.outcome === "failure" && row.failureTitle && !["unknown", "not-recorded"].includes(row.failureKind) && { failureTitle: row.failureTitle }),
         ...(row.failureBasis === "returned-entry" && { failureBasis: row.failureBasis }),
+        ...(row.failureKind && { [KIND]: kindOfCall(row, call) }),
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
@@ -1514,8 +1522,51 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
-        ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));
+        ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(request !== whole && requestId && { requestIdElsewhere: true }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
+}
+
+// Each failure group's facts as a report's JSON carries them, so a handoff never rebuilds a count, date, ID or link from a sentence.
+// `recurrence` names the failure its `failed` counts, and keeps the span of WIRE's whole kept history apart from the days that failure was seen.
+const FINDING_CALLS = 3;
+function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
+    const ref = (scenarioId, id) => `${scenarioId}\n${id}`;
+    // A call without an ID, or one whose ID another tool's call reuses, matches no facts.
+    const factsOf = new Map(), kindOf = new Map((data?.analytics?.calls ?? []).filter(row => row.toolCallId).map(row => [`${ref(row.scenarioId, row.toolCallId)}\n${row.tool}`, row.failureKindTitle]));
+    for (const { scenarioId, failureFacts } of data?.scenarios ?? []) for (const entry of failureFacts?.failures ?? []) for (const id of (entry.toolCallIds ?? []).filter(Boolean))
+        factsOf.set(`${ref(scenarioId, id)}\n${entry.tool}`, { kind: entry.kind, from: failureFacts.retainedFrom, to: failureFacts.retainedTo, ...entry.recurrence });
+    const day = iso => Number.isFinite(Date.parse(iso)) ? civilDay(new Date(iso), timeZone) : null;
+    const joined = values => [...new Set(values.filter(value => value != null))].join(", ") || null;
+    const last = values => values.every(Boolean) ? values.toSorted((a, b) => Date.parse(a) - Date.parse(b)).at(-1) : null;
+    return groups.map((group, index) => {
+        const { members } = group, starts = members.map(call => call.startedAt).filter(Boolean).sort();
+        const factKey = call => `${ref(call.interactionId, call.toolCallId)}\n${call.tool}`;
+        const known = members.map(call => factsOf.get(factKey(call))), seen = known[0];
+        // WIRE's history counts are withheld while a card is hidden, and one group never takes counts its calls don't share.
+        const failure = kindOf.get(factKey(members[0])) ?? group.kindTitle ?? null;
+        const recurrence = !hiding && seen?.toolCalls && known.every(item => JSON.stringify(item) === JSON.stringify(seen)) ? {
+            failure: seen.kind === "unknown" ? "this same recorded error" : failure ?? seen.kind,
+            failed: seen.failed, of: seen.toolCalls, unit: `${group.tool} calls in WIRE's kept history, any outcome`, requests: seen.interactions,
+            historyFrom: day(seen.from), historyTo: day(seen.to), firstFailure: day(seen.firstAt), lastFailure: day(seen.lastAt) } : null;
+        // Several support IDs, or one that not every call has, go beside their own calls, never as the group's.
+        const ids = [...new Set(members.map(call => call.failure?.requestId).filter(Boolean))], inMessage = messageStatusOf(group);
+        const perCall = ids.length > 1 || ids.length === 1 && members.some(call => !call.failure?.requestId);
+        return {
+            id: `F${index + 1}`, kind: "failure", failure,
+            affected: { tool: group.tool, operation: group.operation, service: joined(members.map(call => call.service)),
+                source: joined(members.map(call => SURFACES[call.source])) },
+            ...(group.request && { request: group.request }),
+            recorded: { message: group.message ?? missingText(members[0].failure?.messageStatus), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
+                mcpError: joined(members.map(call => call.failure?.mcpError)), ...(!perCall && { requestId: ids[0] ?? null }) },
+            ...((inMessage || group.returnedStatuses?.length) && { derived: { statusInMessage: inMessage, returnedEntryStatuses: group.returnedStatuses ?? [] } }),
+            counts: { failed: group.count, of, unit: `${tool ?? "Work IQ tool"} calls in this period${service ? ` (${service} only)` : ""}` },
+            recurrence,
+            timeRange: { firstStarted: zonedTime(starts[0], timeZone), lastStarted: zonedTime(starts.at(-1), timeZone), lastEnded: zonedTime(last(members.map(call => call.completedAt)), timeZone) },
+            evidence: members.toSorted((a, b) => Boolean(b.failure?.requestId) - Boolean(a.failure?.requestId)).slice(0, FINDING_CALLS).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId,
+                ...(members.length > 1 && { started: zonedTime(call.startedAt, timeZone) }), ...(perCall && { requestId: call.failure?.requestId ?? null }), evidenceUrl: call.evidenceUrl })),
+            ...(members.length > FINDING_CALLS && { evidenceLeftOut: members.length - FINDING_CALLS }),
+        };
+    });
 }
 
 function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
@@ -1524,7 +1575,8 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
         // Calls that recorded different messages, or a message and none, are never one group, even with the same status or signal: each
         // group's message and count are its own calls'. Its HTTP status and codes are too: a group keyed by WIRE's signal never shows one
         // call's status or code for calls that recorded another. WIRE's own reason (reasonKey) is unchanged for other uses.
-        const key = JSON.stringify([call.tool, call.operation, reasonKey(call), call.failure?.message, call.httpStatus,
+        // Calls WIRE classed as different failures, or lacks the text of for different reasons, are separate too.
+        const key = JSON.stringify([call.tool, call.operation, reasonKey(call), call.failure?.message ?? missingText(call.failure?.messageStatus), call[KIND], call.failureTitle, call.failure?.mcpError, call.httpStatus,
             call.failure?.codes, call.failure?.returnedStatuses?.toSorted((a, b) => a - b)]);
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
@@ -1589,8 +1641,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // a card is hidden when its visibility reference is hidden, or every card when WIRE couldn't read
     // its hidden cards. Hidden interactions are never listed, read or quoted, and while any card is hidden
     // every count the agent gets covers visible activity only.
-    function hiddenIds(data) {
-        const { refs, unknown } = hiddenCards();
+    function hiddenIds(data, { refs, unknown } = hiddenCards()) {
         const ids = new Set();
         if (!unknown && !refs.size) return ids;
         for (const scenario of data?.scenarios ?? []) {
@@ -1602,6 +1653,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return ids;
     }
     const anyHidden = () => { const { refs, unknown } = hiddenCards(); return unknown || refs.size > 0; };
+    const hiddenKey = ({ refs, unknown }) => JSON.stringify([unknown, [...refs].sort()]);
     // A message on a visible card may also be the prompt or a later message of a hidden card.
     function visibleMessages(data, scenario) {
         if (!anyHidden()) return () => true;
@@ -2172,13 +2224,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return widened(input, await this.findFailuresPeriod(input), next => this.findFailuresPeriod(next), { failures: true });
         },
         async findFailuresPeriod(input = {}) {
-            const { days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false } = input;
+            const { days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false, reportAsked = false } = input;
             const context = timeContext();
             const instant = now();
             const period = periodFilters({ days, from, to }, { now: instant, timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const snapshot = await read(filters);
-            const hiding = anyHidden(), hidden = hiddenIds(snapshot.data);
+            // One reading of what's hidden decides everything counted from this snapshot.
+            const cards = hiddenCards(), hiding = cards.unknown || cards.refs.size > 0, hidden = hiddenIds(snapshot.data, cards);
             const all = calls(snapshot), visible = all.filter(call => !hidden.has(call.interactionId));
             const failed = visible.filter(call => call.outcome === "failure").sort(newestFirst);
             // Per-call details for the most recent calls, as many as fit the size budget (WIRE's agent can't read a result over
@@ -2205,15 +2258,26 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Every group in full or in brief, each complete: its kind, recorded error, what was asked (the request line of its latest
             // call) and its link. The largest groups come in full; the rest in brief, as many as fit this result, and the remainder on
             // further pages (`page`), so a busy period never leaves a group bare. Pages are cut the same way on every call.
-            const groups = requestsOnce(snapshot, groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }), overviewAsked && !details);
+            const groups = requestsOnce(snapshot, groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) }), overviewAsked && !details && !reportAsked);
             const size = value => Buffer.byteLength(JSON.stringify(value ?? []));
             // A group in brief becomes one ready line: its data plus its step and labels.
             // A group's line adds its heading, share and step to its data.
             // With details (a report), fewer groups in full, so per-call details fit too.
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 3 : 7, { hiding });
+            // A report's findings stand in for the groups' data, each on the same page as its group's line.
+            const findings = reportAsked ? findingsOf(groups, snapshot.data, { of: visible.length, tool, service, timeZone: context.timeZone, hiding }) : null;
+            // What a finding adds beside its line, which already gives a long message whole, and the request unless it points to an
+            // earlier one or, in a group in brief, names only the latest of several.
+            const findingCost = (at, brief = false) => size({ ...findings[at], ...(!(groups[at].requestAgain || brief && groups[at].requestBrief) && { request: undefined }),
+                ...(findings[at].recorded.message?.length > 300 && { recorded: { ...findings[at].recorded, message: undefined } }) });
+            const findingRoom = () => findings ? Math.max(0, grouped.groups.reduce((sum, _group, at) => sum + findingCost(at), 0) - size(grouped.groups)) : 0;
             // Groups in full reach the agent as a ready line and their counts, so they cost about twice their data; fewer when they'd crowd out the rest.
             const firstOverhead = !details && groups.length <= 7 ? GUIDANCE_ROOM : GUIDE_FIRST;
-            for (let full = 6; full >= 3 && size(grouped.groups) * 2 > RESULT_BUDGET - firstOverhead; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            const weight = () => size(grouped.groups) * 2 + findingRoom();
+            for (let full = 6; full >= 3 && weight() > RESULT_BUDGET - firstOverhead; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            // A report's first page gives up more only when it would be too long to read, as with failures from many requests.
+            for (let full = 2; findings && full >= 1 && weight() > 16 * 1024 - firstOverhead; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            const findingAt = new Map((grouped.otherGroups ?? []).map((group, i) => [group, grouped.groups.length + i]));
             // Each tool's failed calls by WIRE's own failure reason (the card's kind, its words and every code its calls recorded), as the
             // screen's "Why calls failed" groups them: counted over the visible failed calls, in WIRE's words for each group.
             const rowOf = new Map((snapshot.data.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
@@ -2244,9 +2308,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const whereRoom = 2 * JSON.stringify(failedByTool.map(item => item.reasons ?? [])).length + 320;
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
-            const compact = overviewAsked && !details && groups.length > 7 ? overviewSizes(grouped, failed.length) : null;
-            const lineSize = group => compact?.brief.get(group) ?? size(group) + 190;
-            const firstRoom = RESULT_BUDGET - (compact ? GUIDANCE_ROOM + compact.full : GUIDE_FIRST + 2 * size(grouped.groups)) - (details ? 4096 : 0) - whereRoom;
+            const compact = overviewAsked && !details && !findings && groups.length > 7 ? overviewSizes(grouped, failed.length) : null;
+            const lineSize = group => (compact?.brief.get(group) ?? size(group) + 190) + (findings ? findingCost(findingAt.get(group), true) : 0);
+            const firstRoom = RESULT_BUDGET - (compact ? GUIDANCE_ROOM + compact.full : GUIDE_FIRST + 2 * size(grouped.groups)) - (details ? 4096 : 0) - whereRoom
+                - findingRoom();
             const laterRoom = RESULT_BUDGET - 2.5 * 1024;
             const pages = [[]];
             let left = firstRoom;
@@ -2257,10 +2322,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const pageCount = pages.length, at = Math.min(Math.max(Number.isInteger(page) ? page : 1, 1), pageCount);
             const groupCount = grouped.groups.length + (grouped.otherGroups?.length ?? 0);
             // A first part's chart ranks every group, not only this part's: the busiest seven by tool and reason, the rest as Other.
-            const ranked = [...failureLabels([...grouped.groups, ...(grouped.otherGroups ?? [])].map(group => ({ ...group, message: group.message ?? group.recorded })))
-                .reduce((all, group) => all.set(group.label, (all.get(group.label) ?? 0) + group.count), new Map())].map(([label, count]) => ({ label, count })).sort((p, q) => q.count - p.count);
+            const ranked = failureTotals([...grouped.groups, ...(grouped.otherGroups ?? [])].map(group => ({ ...group, message: group.message ?? group.recorded })));
             const chartBars = ranked.length > 8 ? [...ranked.slice(0, 7), { label: "Other", count: ranked.slice(7).reduce((sum, bar) => sum + bar.count, 0) }] : ranked;
             const paging = pageCount > 1 ? { pages: { page: at, of: pageCount, groups: groupCount, ...(at < pageCount && { next: at + 1 }) }, ...(at === 1 && { chartBars }) } : {};
+            const pageFindings = findings && [...(at === 1 ? findings.slice(0, grouped.groups.length) : []), ...pages[at - 1].map(group => findings[findingAt.get(group)])];
             grouped = at === 1 ? { ...grouped, otherGroups: pages[0] } : { groups: [], otherGroups: pages[at - 1], ...(grouped.kinds && { kinds: grouped.kinds }) };
             if (!grouped.otherGroups.length) delete grouped.otherGroups;
             const room = Math.max(1024, RESULT_BUDGET - 8 * 1024 - (details ? 1024 : 0) - 2 * size(grouped.groups) - (grouped.otherGroups ?? []).reduce((sum, group) => sum + lineSize(group), 0));
@@ -2285,11 +2350,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
-                ...grouped, ...paging,
+                ...grouped, ...paging, ...(pageFindings?.length && { reportFindings: pageFindings }),
                 ...(details ? at === 1 ? detail : {}
                     : { details: "Per-call details and each request's facts are left out to keep this short; ask again with details: true (and a tool, service or date) for them." }),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
-                ...withUnread(snapshot.data, snapshot.origin, (snapshot.data.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId)), { ranges: [period], timeZone: context.timeZone, hiding: anyHidden() }),
+                ...withUnread(snapshot.data, snapshot.origin, (snapshot.data.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId)), { ranges: [period], timeZone: context.timeZone, hiding }),
                 ...withheld(hiding),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
@@ -2301,7 +2366,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const week = periodFilters({ days: 7 }, { now: now(), timeZone: context.timeZone });
                 if (week.from < period.from || week.to !== period.to) {
                     const wide = await read({ ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) });
-                    const hiddenWide = hiddenIds(wide.data), wideCalls = calls(wide).filter(call => !hiddenWide.has(call.interactionId));
+                    const cardsNow = hiddenCards(), hiddenWide = hiddenIds(wide.data, cardsNow);
+                    // A card hidden or restored since the first read would leave the two periods counting different activity.
+                    if (hiddenKey(cardsNow) !== hiddenKey(cards)) return this.findFailuresPeriod(input);
+                    const wideCalls = calls(wide).filter(call => !hiddenWide.has(call.interactionId));
                     const wideFailed = wideCalls.filter(call => call.outcome === "failure").sort(newestFirst);
                     // The other reading answered in full: each group's recorded error, when, what was asked and its evidence link.
                     const wideGroups = requestsOnce(wide, groupFailures(wideFailed, context.timeZone));
@@ -2311,6 +2379,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ...(wideCalls.length && { failedPhrase: `${Math.round(wideFailed.length / wideCalls.length * 1000) / 10}% (${wideFailed.length} of ${wideCalls.length} Work IQ tool calls) failed` }),
                         ...(wideFailed.length && { groups: wideGrouped.groups, ...(wideGrouped.otherGroups?.length && { otherGroups: wideGrouped.otherGroups }),
                         wireUrl: `${snapshot.origin}${views.analyze(wideFilters)}` }) };
+                    // The report covers these seven days, so its findings are theirs.
+                    // This part has no pages, so they come whole or from their own paged read, never as a first few.
+                    if (findings && wideFailed.length) {
+                        const own = findingsOf(wideGroups, wide.data, { of: wideCalls.length, tool, service, timeZone: context.timeZone, hiding });
+                        for (const key of ["reportFindings", "pages", "chartBars"]) delete result[key];
+                        if (size(own) + 2 * size([wideGrouped.groups, wideGrouped.otherGroups]) <= RESULT_BUDGET - 2.5 * 1024) result.reportFindings = own;
+                        else result.reportFindingsNext = `This isn't the report yet. Call wire_find_failures with the same filters and asked, from ${week.from} to ${week.to}, for its findings. Then open the report with this result's partsReading.`;
+                    }
                 }
             }
             const incident = singleFailureGroup(input, result);

@@ -1301,12 +1301,272 @@ test("engineering report headers date each preparation after its evidence and no
             return value;
         }, { note: async () => { await Promise.resolve(); t.mock.timers.setTime(Date.parse(ready)); return null; } });
         const sent = resultData(result.textResultForLlm);
-        assert.deepEqual(sent.reportHeader, { schema: "wire.engineering-report", version: 1, generatedAt: ready });
+        assert.deepEqual(sent.reportHeader, { schema: "wire.engineering-report", version: 2, generatedAt: ready,
+            source: { product: "WIRE", timeZone: "America/Los_Angeles", period: { from: "2026-12-02", to: "2026-12-03" }, basis: "all activity" } });
         assert.deepEqual(sent.reportHeader, result.guided.reportHeader);
         assert.deepEqual(sent.period, { from: input.from, to: input.to, timeZone: "America/Los_Angeles" });
         assert.match(sent.parts[0].line, /No permission to access it/);
         if (details) assert.equal(sent.failures[0].startedAt, "2026-12-03T10:00:00Z");
     }
+});
+
+// Invented calls read by WIRE's own card facts and analytics, so a report is tested from records to what the agent is sent.
+async function recordedWire(t, scenarios, { hidden, onRead, now = "2026-12-21T21:00:00Z" } = {}) {
+    const { buildFailureFacts, shownFailureFacts } = await import("../../lib/failure-facts.mjs");
+    const { buildActivityAnalytics } = await import("../../lib/activity-analytics.mjs");
+    const context = { timeZone: "America/Los_Angeles", locale: "en-US" }, facts = buildFailureFacts(scenarios);
+    const server = await listen(async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        const { from, to, tools } = body ? JSON.parse(body).filters ?? {} : {};
+        onRead?.(from);
+        const day = iso => new Intl.DateTimeFormat("en-CA", { timeZone: context.timeZone }).format(new Date(iso));
+        const calls = buildActivityAnalytics(scenarios, { layer: "tool", filters: { scope: "all", includeMetadata: true } }).rows
+            .filter(row => (!from || day(row.startedAt) >= from) && (!to || day(row.startedAt) <= to) && (!tools || tools.includes(row.tool))).map(row => ({ ...row, sourceOrigin: "app" }));
+        const count = outcome => calls.filter(row => row.outcome === outcome).length;
+        res.end(JSON.stringify({ revision: 1, scenarios: scenarios.map(item => ({ ...item, ...(facts.has(item.scenarioId)
+            && { failureFacts: { ...facts.get(item.scenarioId), shown: shownFailureFacts(facts.get(item.scenarioId), context) } }) })),
+        analytics: { unit: "Work IQ tool calls", calls, totals: { total: calls.length, success: count("success"), failure: count("failure"), unknown: 0 } } }));
+    });
+    t.after(() => server.close());
+    return createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date(now), timeContext: () => context, ...(hidden && { hiddenCards: hidden }) });
+}
+const recordedCall = (id, tool, startedAt, error = null, requestId = null) => ({ tool, toolCallId: id, startEventId: `start-${id}`, completionEventId: `end-${id}`,
+    startedAt, completedAt: new Date(Date.parse(startedAt) + 4000).toISOString(), durationMs: 4000, requestArgs: {}, toolSucceeded: !error, reportedOutcome: error ? "failed" : "succeeded",
+    apiResults: [], observedGraphHttp: false, ...(error && { failureEvidence: { version: 1, reason: "error-code-recorded", code: error.code, messageStatus: "text-excluded", messageSignal: null,
+        diagnostic: { version: 1, source: "completion-error", status: "recorded", code: error.code, message: error.message, ...(requestId && { requestId }) } } }) });
+const SERVER_ERROR = { code: "InternalServerError", message: "The invented service could not finish." };
+const REFUSED = { code: "accessDenied", message: "The invented link is not open to you." };
+// Forty earlier fetches from Oct 5: three service errors between Oct 12 and Nov 20, one refusal, the rest completed. One other tool's
+// call came first, on Sep 8, so WIRE's kept history starts before any fetch.
+async function reportRecords(recent) {
+    const { fixture } = await import("../support/helpers.mjs");
+    const request = (id, toolCalls) => ({ ...fixture(id), interactionBookmark: `interaction-bookmark-v2-${id.replace(/\D/g, "").padStart(32, "0")}`, cardVisibilityRef: cardRef(id), toolCalls });
+    const at = day => new Date(Date.UTC(2026, 9, 5 + day, 18)).toISOString();
+    const earlier = Array.from({ length: 40 }, (_, i) => recordedCall(`old-${i}`, "workiq-fetch", at(i * 1.5), { 5: SERVER_ERROR, 6: SERVER_ERROR, 30: SERVER_ERROR, 12: REFUSED }[i]));
+    earlier.push(recordedCall("other", "workiq-retrieve", "2026-09-08T18:00:00Z"));
+    return [...earlier.map((call, i) => request(`old-${i + 100}`, [call])), ...recent.map(([id, calls]) => request(id, calls))];
+}
+const reportOf = async (evidence, input) => {
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { textResultForLlm: text, guided } = await toolResult("wire_find_failures", { ...input, reportAsked: true }, async () => evidence.findFailures({ ...input, reportAsked: true }));
+    return { text, guided, sent: resultData(text) };
+};
+
+test("a report's findings name what their counts count and keep the calls' dates apart from the failure's dates", async t => {
+    const wire = await recordedWire(t, await reportRecords([["new-1", [recordedCall("f-1", "workiq-fetch", "2026-12-16T01:12:53.771Z", SERVER_ERROR), recordedCall("f-2", "workiq-fetch", "2026-12-18T20:00:00Z")]]]));
+    // Nothing yet this week, so the report covers the last seven days.
+    for (const input of [{ from: "2026-12-21", to: "2026-12-21", relative: true }, { from: "2026-12-15", to: "2026-12-21" }, { from: "2026-12-15", to: "2026-12-21", details: true }]) {
+        const { sent } = await reportOf(wire, input);
+        assert.equal(sent.reportFindings?.length, 1);
+        const [finding] = sent.reportFindings;
+        assert.equal(finding.failure, "Service error");
+        assert.deepEqual(finding.recurrence, { failure: "Service error", failed: 4, of: 42, unit: "workiq-fetch calls in WIRE's kept history, any outcome", requests: 4,
+            historyFrom: "2026-09-08", historyTo: "2026-12-18", firstFailure: "2026-10-12", lastFailure: "2026-12-15" });
+        assert.deepEqual(finding.counts, { failed: 1, of: 2, unit: "Work IQ tool calls in this period" });
+        assert.deepEqual(sent.reportHeader.source, { product: "WIRE", timeZone: "America/Los_Angeles", period: { from: "2026-12-15", to: "2026-12-21" }, basis: "all activity" });
+        assert.deepEqual(finding.timeRange, { firstStarted: "2026-12-15T17:12:53.771-08:00", lastStarted: "2026-12-15T17:12:53.771-08:00", lastEnded: "2026-12-15T17:12:57.771-08:00" });
+        assert.deepEqual([finding.recorded.message, finding.recorded.code, finding.recorded.httpStatus, finding.recorded.requestId, finding.affected.operation], [SERVER_ERROR.message, "InternalServerError", null, null, null]);
+        assert.deepEqual(finding.evidence.map(item => [item.interactionId, item.toolCallId]), [["new-1", "f-1"]]);
+        assert.ok(sent.parts[0].line.includes(finding.evidence[0].evidenceUrl), "the finding and its line open the same request");
+    }
+});
+
+test("a report's findings keep each call with its own request, support ID and link, and never borrow another kind's history", async t => {
+    const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    const wire = await recordedWire(t, await reportRecords([
+        ["new-1", [recordedCall("a", "workiq-fetch", "2026-12-16T18:00:00.100Z", SERVER_ERROR, ids[0]), recordedCall("r", "workiq-fetch", "2026-12-16T18:05:00Z", REFUSED)]],
+        ["new-2", [recordedCall("b", "workiq-fetch", "2026-12-16T18:00:00.700Z", SERVER_ERROR, ids[1])]]]));
+    const { sent } = await reportOf(wire, { from: "2026-12-15", to: "2026-12-21" });
+    const [errors, refused] = sent.reportFindings;
+    assert.deepEqual(errors.evidence.map(item => [item.interactionId, item.toolCallId, item.requestId]).sort(), [["new-1", "a", ids[0]], ["new-2", "b", ids[1]]]);
+    assert.ok(!("requestId" in errors.recorded), "two IDs are never one, or none");
+    assert.deepEqual([errors.recurrence.failure, errors.recurrence.failed, errors.recurrence.of], ["Service error", 5, 43]);
+    assert.deepEqual([refused.recurrence.failure, refused.recurrence.failed, refused.recurrence.of, refused.recurrence.firstFailure], ["Access refused", 2, 43, "2026-10-23"]);
+    assert.deepEqual(sent.reportFindings.map(item => item.id), ["F1", "F2"]);
+    assert.equal(new Set(errors.evidence.map(item => item.evidenceUrl)).size, 2, "each call opens its own request");
+    assert.equal(refused.evidence[0].evidenceUrl, errors.evidence.find(item => item.toolCallId === "a").evidenceUrl, "two failures of one request share its link");
+    // While a card is hidden, its calls and WIRE's history counts stay out of the findings.
+    const hiding = await recordedWire(t, await reportRecords([["new-1", [recordedCall("a", "workiq-fetch", "2026-12-16T18:00:00Z", SERVER_ERROR)]], ["new-2", [recordedCall("b", "workiq-fetch", "2026-12-16T19:00:00Z", SERVER_ERROR)]]]),
+        { hidden: () => ({ refs: new Set([cardRef("new-2")]), unknown: false }) });
+    const visible = await reportOf(hiding, { from: "2026-12-15", to: "2026-12-21" });
+    assert.deepEqual(visible.sent.reportFindings.map(item => [item.counts.failed, item.counts.of, item.recurrence, item.evidence.map(call => call.toolCallId)]), [[1, 1, null, ["a"]]]);
+    assert.doesNotMatch(visible.text, /new-2/);
+    assert.equal(visible.sent.reportHeader.source.basis, "visible activity only");
+});
+
+test("a report's findings keep one support ID with its call, and a second question never drops a finding", async t => {
+    const id = "33333333-3333-4333-8333-333333333333";
+    const asks = { code: "Blocked", message: "Contact invented support with the request ID." };
+    const wire = await recordedWire(t, await reportRecords([
+        ["new-1", [recordedCall("a", "workiq-fetch", "2026-12-16T18:00:00Z", SERVER_ERROR, id)]],
+        ["new-2", [recordedCall("b", "workiq-fetch", "2026-12-17T18:00:00Z", REFUSED)]],
+        ["new-3", [recordedCall("c", "workiq-ask", "2026-12-18T18:00:00Z", asks, id.replaceAll("3", "4"))]]]));
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    for (const asked of [["report"], ["report", "requestId"], ["report", "overview"]]) {
+        const input = calendarWeek("wire_find_failures", { from: "2026-12-15", to: "2026-12-21", asked }, "Write a report for filing bugs.", wire);
+        const { sent } = await reportOf(wire, input);
+        const lines = [...sent.parts.map(item => item.line), ...sent.otherParts ?? []];
+        assert.equal(sent.reportFindings.length, 3, asked.join());
+        sent.reportFindings.forEach((finding, i) => assert.ok(lines[i].includes(finding.recorded.message), "each finding sits with its own line"));
+        const of = call => sent.reportFindings.find(item => item.evidence[0].toolCallId === call).recorded.requestId;
+        assert.deepEqual([of("a"), of("b"), of("c")], [id, null, id.replaceAll("3", "4")]);
+    }
+    // One of two calls that failed alike has an ID: it is that call's, not the group's.
+    const mixed = await recordedWire(t, await reportRecords([["new-1", [recordedCall("a", "workiq-fetch", "2026-12-16T18:00:00Z", SERVER_ERROR, id)]], ["new-2", [recordedCall("b", "workiq-fetch", "2026-12-17T18:00:00Z", SERVER_ERROR)]]]));
+    const [both] = (await reportOf(mixed, { from: "2026-12-15", to: "2026-12-21", tool: "workiq-fetch" })).sent.reportFindings;
+    assert.ok(!("requestId" in both.recorded));
+    assert.deepEqual(both.evidence.map(item => [item.toolCallId, item.requestId]).sort(), [["a", id], ["b", null]]);
+    assert.deepEqual(both.counts, { failed: 2, of: 2, unit: "workiq-fetch calls in this period" });
+});
+
+test("a report's findings leave out nothing silently: extra calls are counted, and a long error stays whole in its line", async t => {
+    const long = { code: "InternalServerError", message: `The invented service stopped. ${"It gave a long account of itself. ".repeat(40)}`.trim() };
+    const wire = await recordedWire(t, await reportRecords([["new-1", Array.from({ length: 7 }, (_, i) => recordedCall(`many-${i}`, "workiq-fetch", `2026-12-16T18:0${i}:00Z`, SERVER_ERROR))],
+        ["new-2", [recordedCall("long", "workiq-ask", "2026-12-17T18:00:00Z", long)]]]));
+    const { text, sent } = await reportOf(wire, { from: "2026-12-15", to: "2026-12-21" });
+    assert.deepEqual([sent.reportFindings[0].counts.failed, sent.reportFindings[0].evidence.length, sent.reportFindings[0].evidenceLeftOut], [7, 3, 4]);
+    assert.ok(!("message" in sent.reportFindings[1].recorded) && sent.parts[1].line.includes(long.message));
+    assert.equal(text.split(long.message).length - 1, 1, "sent once");
+});
+
+test("a card hidden while a report is read keeps WIRE's history counts out of it", async t => {
+    let hide = false;
+    const wire = await recordedWire(t, await reportRecords([["new-1", [recordedCall("a", "workiq-fetch", "2026-12-16T18:00:00Z", SERVER_ERROR)]], ["new-2", [recordedCall("b", "workiq-fetch", "2026-12-17T18:00:00Z", SERVER_ERROR)]]]),
+        { onRead: from => { if (from === "2026-12-15") hide = true; }, hidden: () => ({ refs: new Set(hide ? [cardRef("new-2")] : []), unknown: false }) });
+    const { text, sent } = await reportOf(wire, { from: "2026-12-21", to: "2026-12-21", relative: true });
+    assert.deepEqual(sent.reportFindings.map(item => [item.counts.failed, item.recurrence]), [[1, null]]);
+    assert.equal(sent.reportHeader.source.basis, "visible activity only");
+    assert.doesNotMatch(text, /new-2|WIRE kept/);
+});
+
+test("a card hidden while a report is read takes its failure in the first period out too", async t => {
+    let hide = false;
+    const wire = await recordedWire(t, await reportRecords([["new-2", [recordedCall("b", "workiq-fetch", "2026-12-21T18:00:00Z", SERVER_ERROR)]]]),
+        { onRead: from => { if (from === "2026-12-15") hide = true; }, hidden: () => ({ refs: new Set(hide ? [cardRef("new-2")] : []), unknown: false }) });
+    const { text, sent } = await reportOf(wire, { from: "2026-12-21", to: "2026-12-21", relative: true });
+    assert.deepEqual([sent.reportFindings, sent.totals.failed], [undefined, 0]);
+    assert.doesNotMatch(text, /new-2|could not finish/);
+});
+
+test("a report's findings keep a lone support ID past the evidence limit and never give one call's missing text to another", async t => {
+    const id = "55555555-5555-4555-8555-555555555555";
+    const lost = (call, startedAt, messageStatus) => { const made = recordedCall(call, "workiq-retrieve", startedAt, { code: "failure" });
+        made.failureEvidence = { version: 1, reason: "error-details-excluded", code: "failure", messageStatus, messageSignal: null }; return made; };
+    const wire = await recordedWire(t, await reportRecords([
+        ["new-1", Array.from({ length: 7 }, (_, i) => recordedCall(`many-${i}`, "workiq-fetch", `2026-12-16T18:0${i}:00Z`, SERVER_ERROR, i === 0 ? id : null))],
+        ["new-2", [lost("private", "2026-12-17T18:00:00Z", "sensitive-excluded"), lost("large", "2026-12-17T19:00:00Z", "size-excluded")]]]));
+    const { sent } = await reportOf(wire, { from: "2026-12-15", to: "2026-12-21" });
+    assert.ok(sent.reportFindings[0].evidence.some(item => item.toolCallId === "many-0" && item.requestId === id));
+    const missing = sent.reportFindings.filter(item => item.affected.tool === "workiq-retrieve");
+    assert.equal(missing.length, 2);
+    assert.equal(new Set(missing.map(item => item.recorded.message)).size, 2, JSON.stringify(missing.map(item => [item.failure, item.recorded.message])));
+});
+
+test("a busy report's pages stay readable with failures from several requests, and an early page never says a later one's ID is missing", async t => {
+    const id = "66666666-6666-4666-8666-666666666666", kinds = 14, requests = 6;
+    const recent = Array.from({ length: requests }, (_, r) => [`new-${r + 1}`, Array.from({ length: kinds }, (_, k) => recordedCall(`g-${r}-${k}`, "workiq-fetch",
+        new Date(Date.UTC(2026, 11, 16 + r % 4, 18, r * 2, k)).toISOString(), { code: `Invented${k}`, message: `Invented failure number ${k}.` }, k === kinds - 1 && r === 0 ? id : null))]);
+    const wire = await recordedWire(t, await reportRecords(recent));
+    const ids = [];
+    for (let page = 1, next = true; next; page++) {
+        const { text, sent } = await reportOf(wire, { from: "2026-12-15", to: "2026-12-21", valueAsked: ["requestId"], page });
+        assert.ok(Buffer.byteLength(text) <= 14 * 1024, `page ${page}: ${Buffer.byteLength(text)} bytes`);
+        assert.doesNotMatch(text, /recorded no Work IQ request ID/);
+        ids.push(...sent.reportFindings.map(item => item.id));
+        next = sent.pages?.next;
+    }
+    assert.deepEqual(ids, Array.from({ length: kinds }, (_, i) => `F${i + 1}`));
+});
+
+test("failures WIRE classes apart never share a finding, alike ones share a bar, and a shortened line never denies another call's ID", async t => {
+    const id = "77777777-7777-4777-8777-777777777777";
+    const nested = (call, startedAt, code) => { const made = recordedCall(call, "workiq-retrieve", startedAt, { code: "BatchFailed", message: "The invented batch failed." });
+        made.failureEvidence.diagnostic.details = [{ code }]; return made; };
+    const apart = await recordedWire(t, await reportRecords([["new-1", [nested("denied", "2026-12-16T18:00:00Z", "AccessDenied"), nested("broken", "2026-12-16T19:00:00Z", "InternalServerError")]]]));
+    const kinds = (await reportOf(apart, { from: "2026-12-15", to: "2026-12-21" })).sent.reportFindings.map(item => [item.evidence.map(call => call.toolCallId).join(), item.failure]);
+    assert.deepEqual(kinds.sort(), [["broken", "Service error"], ["denied", "Access refused"]]);
+    // So are two WIRE can't classify: one gave no reason, the other a code of its own.
+    const bare = (call, startedAt, details) => { const made = recordedCall(call, "workiq-retrieve", startedAt, { code: "failure" });
+        made.failureEvidence.diagnostic = { version: 1, source: "completion-error", status: "recorded", code: "failure", ...(details && { details }) }; return made; };
+    const unclassed = await recordedWire(t, await reportRecords([["new-1", [bare("silent", "2026-12-16T18:00:00Z"), bare("coded", "2026-12-16T19:00:00Z", [{ code: "Conflict" }])]]]));
+    const silent = (await reportOf(unclassed, { from: "2026-12-15", to: "2026-12-21" })).sent.reportFindings;
+    assert.equal(silent.length, 2);
+    assert.notEqual(silent[0].failure, silent[1].failure);
+    // And two that started together and differ only in the code an entry returned.
+    const entry = (call, code) => ({ ...bare(call, "2026-12-16T20:00:00Z"), apiResults: [{ index: 0, statusCode: 409, errorCode: code }] });
+    // Or only in the details behind a message that says nothing.
+    const said = (call, details) => { const made = entry(call, "Conflict"); made.apiResults[0].errorDiagnostic = { version: 1, status: "recorded", code: "Conflict", message: "failure", ...(details && { details }) }; return made; };
+    for (const pair of [[entry("conflict", "Conflict"), entry("duplicate", "Duplicate")], [said("plain"), said("detailed", [{ code: "Conflict" }])]]) {
+        const together = await recordedWire(t, await reportRecords([["new-1", pair]]));
+        assert.deepEqual((await reportOf(together, { from: "2026-12-15", to: "2026-12-21" })).sent.reportFindings.map(item => [item.counts.failed, item.recurrence.failed]), [[1, 1], [1, 1]]);
+    }
+    const twice = await recordedWire(t, await reportRecords([["new-1", [entry("one", "Conflict"), entry("two", "Conflict")]]]));
+    assert.deepEqual((await reportOf(twice, { from: "2026-12-15", to: "2026-12-21" })).sent.reportFindings.map(item => [item.counts.failed, item.recurrence.failed]), [[2, 2]], "the same recorded error stays one finding");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const lost = (call, startedAt, messageStatus) => { const made = recordedCall(call, "workiq-retrieve", startedAt, REFUSED);
+        made.failureEvidence = { version: 1, reason: "error-code-recorded", code: "accessDenied", messageStatus, messageSignal: null }; return made; };
+    const alike = await recordedWire(t, await reportRecords([["new-1", [lost("private", "2026-12-17T18:00:00Z", "sensitive-excluded"), lost("large", "2026-12-17T19:00:00Z", "size-excluded")]]]));
+    const { guided } = await toolResult("wire_find_failures", { from: "2026-12-15", to: "2026-12-21" }, () => alike.findFailures({ from: "2026-12-15", to: "2026-12-21" }));
+    assert.match(guided.chartBlock, /100% \(2 of 2\) of failures/);
+    // The latest of eight requests has no ID; an earlier one does. The line in brief names only the latest.
+    const recent = Array.from({ length: 8 }, (_, r) => [`new-${r + 1}`, Array.from({ length: 6 }, (_, k) => recordedCall(`g-${r}-${k}`, "workiq-fetch",
+        new Date(Date.UTC(2026, 11, 16, 18 + r, k)).toISOString(), { code: `Invented${k}`, message: `Invented failure number ${k}.` }, r === 0 ? id : null))]);
+    const wire = await recordedWire(t, await reportRecords(recent));
+    let brief = 0;
+    for (let page = 1, next = true; next; page++) {
+        const { sent } = await reportOf(wire, { from: "2026-12-15", to: "2026-12-21", page });
+        const lines = [...sent.parts.map(item => item.line), ...sent.otherParts ?? []];
+        brief += sent.otherParts?.length ?? 0;
+        sent.reportFindings.forEach((finding, i) => {
+            assert.ok(finding.evidence.some(call => call.requestId === id));
+            assert.doesNotMatch(lines[i].split("[Open in WIRE]")[0], /no (HTTP status or )?Work IQ request ID/);
+        });
+        next = sent.pages?.next;
+    }
+    assert.ok(brief > 0, "some lines were shortened");
+});
+
+test("a report of the last seven days never sends the reader on through the near-empty period's own pages", async t => {
+    const long = k => ({ code: `Invented${k}`, message: `Invented failure ${k}. ${"It went on about itself. ".repeat(38)}`.trim() });
+    const wire = await recordedWire(t, await reportRecords([["new-1", [recordedCall("a", "workiq-fetch", "2026-12-21T18:00:00Z", long(1))]], ["new-2", [recordedCall("b", "workiq-ask", "2026-12-21T19:00:00Z", long(2))]],
+        ["new-3", [recordedCall("ok", "workiq-fetch", "2026-12-17T19:00:00Z")]]]));
+    for (const details of [false, true]) {
+        const { sent } = await reportOf(wire, { from: "2026-12-21", to: "2026-12-21", relative: true, details });
+        if (sent.continueWith) { assert.match(sent.continueWith, /from 2026-12-15 to 2026-12-21/); continue; }
+        assert.deepEqual([sent.pages, sent.reportFindings.map(item => item.counts.of), sent.reportHeader.source.period.from], [undefined, [3, 3], "2026-12-15"]);
+    }
+});
+
+test("a near-empty week with many failures points to every finding, never a first few", async t => {
+    const recent = Array.from({ length: 9 }, (_, i) => [`new-${i + 1}`, [recordedCall(`w-${i}`, "workiq-fetch", new Date(Date.UTC(2026, 11, 16, 18, i)).toISOString(), { code: `Invented${i}`, message: `Invented failure number ${i}.` })]]);
+    const wire = await recordedWire(t, await reportRecords(recent));
+    const { sent, guided } = await reportOf(wire, { from: "2026-12-21", to: "2026-12-21", relative: true });
+    // Unfinished, so nothing in it reads as the answer: no lines, no header, no word to reply.
+    assert.deepEqual([sent.reportFindings, sent.reportHeader, sent.parts, sent.reply], [undefined, undefined, undefined, undefined]);
+    assert.match(sent.continueWith, /isn't the report yet.*from 2026-12-15 to 2026-12-21/);
+    assert.match(sent.partsReading, /here are the last 7 days/);
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard();
+    guard.userMessage({ content: "Write a report of this week's failures for another agent." });
+    const hint = guard.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify(sent) } }).additionalContext;
+    assert.ok(hint.includes(sent.continueWith) && !/Reply now|Post /.test(hint), hint);
+    guard.toolResult(JSON.stringify(guided), "wire_find_failures");
+    guard.assistantMessage("WIRE couldn't read those days just now.");
+    assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } }), undefined, "an unfinished read never supplies the closing");
+    const findings = [];
+    for (let page = 1, next = true; next; page++) {
+        const { sent: part } = await reportOf(wire, { from: "2026-12-15", to: "2026-12-21", page });
+        const lines = [...part.parts.map(item => item.line), ...part.otherParts ?? []];
+        assert.equal(part.reportFindings.length, lines.length);
+        part.reportFindings.forEach((finding, i) => assert.ok(lines[i].includes(finding.recorded.message), "each finding sits with its own line"));
+        findings.push(...part.reportFindings);
+        next = part.pages?.next;
+    }
+    assert.deepEqual(findings.map(item => item.id), recent.map((_, i) => `F${i + 1}`));
+    assert.equal(new Set(findings.map(item => item.evidence[0].toolCallId)).size, 9);
 });
 
 test("only report findings get a header, with the offset at preparation even when the clock repeats", async t => {
@@ -1409,6 +1669,8 @@ test("results whose ready text would be the whole answer send the agent parts to
     const pagedBars = JSON.parse(/```chart\n(.*)\n```/s.exec(paged.chartBlock)[1]).data.values.map(row => row.k);
     assert.deepEqual(pagedBars.filter(label => !paged.say.phrases[label]), [], "no bar without its share");
     assert.equal(paged.say.phrases.Other, "50% (2 of 4 failed Work IQ tool calls)");
+    const same = guide("wire_find_failures", { days: 7 }, { ...four, groups: four.groups.slice(0, 2), otherGroups: [{ ...four.groups[0], count: 2 }] });
+    assert.match(same.chartBlock, /75% \(3 of 4\) of failures/, "a named bar counts the calls a group in brief shares with it");
     // A recorded code a message doesn't name is printed with it, never dropped (Copilot's generic "failure" marker isn't a code).
     const coded = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], codes: ["InternalError", "failure"], message: "The retrieval request could not be completed." }] });
     assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." \(no HTTP status or Work IQ request ID recorded\) \[Open in WIRE\]/,

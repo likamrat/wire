@@ -471,7 +471,7 @@ export function createCompletionGuard() {
             if (toolName === "skill" && typeof toolArgs?.skill === "string") skillsTried.add(toolArgs.skill.split(":").pop());
             if (/^wire_/.test(toolName ?? "")) {
                 const text = toolResult?.textResultForLlm, sent = resultData(text);
-                if (toolName === "wire_find_failures" && sent?.pages?.next) pending = sent.continueWith;
+                if (toolName === "wire_find_failures" && sent?.continueWith) pending = sent.continueWith;
                 else if (toolName === "wire_get_interaction" && sent?.requestContext && Object.hasOwn(sent.requestContext, "chatDay"))
                     pending = "For a direct question about this card, give its sender, prompt time and explicitly requested IDs as labeled, without another lookup. "
                         + "Only if asked for activity in the same chat on the request day, this is an intermediate lookup. "
