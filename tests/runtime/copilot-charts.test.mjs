@@ -489,28 +489,46 @@ test("duration cutoffs distinguish ties and slower calls even when every display
     assert.equal(over.guided.chartBlock, tied.guided.chartBlock);
     assert.deepEqual(over.data.groups, tied.data.groups);
     assert.match(over.ready, /workiq-fetch: typical 2 s, slowest 5% 2 s .*20 calls; cutoff 2\.001 s: 90% \(18 of 20\) faster, 5% \(1 of 20\) equal, 5% \(1 of 20\) slower/);
-    assert.match(tied.ready, /cutoff 2\.001 s: 90% \(18 of 20\) faster, 10% \(2 of 20\) equal, 0% \(0 of 20\) slower/);
-    assert.match(over.ready, /75% \(3 of 4\) timed; cutoff 3 s: 0% \(0 of 3\) faster, 100% \(3 of 3\) equal, 0% \(0 of 3\) slower/);
+    assert.match(tied.ready, /cutoff 2\.001 s, the longest measured: 90% \(18 of 20\) faster, 10% \(2 of 20\) equal, 0% \(0 of 20\) slower/);
+    assert.match(over.ready, /75% \(3 of 4\) timed; cutoff 3 s, the longest measured: 0% \(0 of 3\) faster, 100% \(3 of 3\) equal, 0% \(0 of 3\) slower/);
     assert.doesNotMatch(over.guided.answerBlock, /succeeded|failed/);
+    // One slower call in 2,500 rounds to 0%, but the cutoff still isn't the longest measured time.
+    const rounded = await durationQuery([[[...Array(2499).fill(1000), 9000]]], { groupBy: "tool", asked: ["timing"] });
+    assert.match(rounded.ready, /cutoff 1 s: 100% \(2499 of 2500\) equal|cutoff 1 s: 0% \(0 of 2500\) faster, 100% \(2499 of 2500\) equal, 0% \(1 of 2500\) slower/);
+    assert.doesNotMatch(rounded.ready, /longest measured/);
+});
+
+test("naming the longest measured time never costs a long timing answer its counts", async () => {
+    const paths = "messages events calendar calendarView calendars drive drives items children root sites lists members owners attachments planner plans tasks buckets mailFolders inbox sentitems drafts deleteditems manager directReports joinedTeams businessapps connectors tools applications servicePrincipals".split(" ");
+    const shown = { named: 0, brief: 0, plain: 0 };
+    for (let count = 20; count <= paths.length; count++) {
+        const options = { groupBy: "endpoint", limit: count }, rows = paths.slice(0, count).map(path => [[1999, 2001, 2001, null], "fetch", `/me/${path}`]);
+        const { ready, text } = await durationQuery(rows, options);
+        assert.ok(Buffer.byteLength(text) <= 18000);
+        const [counts, longest] = [/cutoff /g, /the longest measured/g].map(pattern => ready.match(pattern)?.length ?? 0);
+        assert.ok([0, count].includes(counts) && [0, counts].includes(longest), "every group is described the same way");
+        shown[longest ? "named" : counts ? "brief" : "plain"]++;
+    }
+    assert.ok(shown.named && shown.brief && shown.plain, JSON.stringify(shown));
 });
 
 test("duration cutoffs use only measured members of the selected group and the combined Other", async () => {
     const rows = [[[0, 100, 200, 200, null, -1]], [[9500, 9500], "fetch", "/me/events"], [[0, null], "ask"], [[null], "retrieve"]];
     const ordinary = await durationQuery(rows);
-    assert.match(ordinary.ready, /workiq-fetch: .*75% \(6 of 8\) timed; cutoff 9\.5 s: 66\.7% \(4 of 6\) faster, 33\.3% \(2 of 6\) equal, 0% \(0 of 6\) slower/);
-    assert.match(ordinary.ready, /workiq-ask: .*cutoff 0 s: 0% \(0 of 1\) faster, 100% \(1 of 1\) equal, 0% \(0 of 1\) slower/);
+    assert.match(ordinary.ready, /workiq-fetch: .*75% \(6 of 8\) timed; cutoff 9\.5 s, the longest measured: 66\.7% \(4 of 6\) faster, 33\.3% \(2 of 6\) equal, 0% \(0 of 6\) slower/);
+    assert.match(ordinary.ready, /workiq-ask: .*cutoff 0 s, the longest measured: 0% \(0 of 1\) faster, 100% \(1 of 1\) equal, 0% \(0 of 1\) slower/);
     assert.match(ordinary.ready, /workiq-retrieve: no durations recorded\./);
     const filtered = await durationQuery(rows, { filters: { tools: ["workiq-fetch"] } });
-    assert.match(filtered.ready, /Mail: .*66\.7% \(4 of 6\) timed; cutoff 0\.2 s: 50% \(2 of 4\) faster, 50% \(2 of 4\) equal, 0% \(0 of 4\) slower/);
-    assert.match(filtered.ready, /Calendar: .*cutoff 9\.5 s: 0% \(0 of 2\) faster, 100% \(2 of 2\) equal, 0% \(0 of 2\) slower/);
+    assert.match(filtered.ready, /Mail: .*66\.7% \(4 of 6\) timed; cutoff 0\.2 s, the longest measured: 50% \(2 of 4\) faster, 50% \(2 of 4\) equal, 0% \(0 of 4\) slower/);
+    assert.match(filtered.ready, /Calendar: .*cutoff 9\.5 s, the longest measured: 0% \(0 of 2\) faster, 100% \(2 of 2\) equal, 0% \(0 of 2\) slower/);
     const mail = await durationQuery(rows, { filters: { workloads: ["Mail"] } });
-    assert.match(mail.ready, /workiq-fetch: .*cutoff 0\.2 s: 50% \(2 of 4\) faster, 50% \(2 of 4\) equal, 0% \(0 of 4\) slower/);
+    assert.match(mail.ready, /workiq-fetch: .*cutoff 0\.2 s, the longest measured: 50% \(2 of 4\) faster, 50% \(2 of 4\) equal, 0% \(0 of 4\) slower/);
     const capped = await durationQuery([...rows, [[500, 900], "fetch_blob"]], { groupBy: "tool", limit: 1 });
-    assert.match(capped.ready, /Other: .*60% \(3 of 5\) timed; cutoff 0\.9 s: 66\.7% \(2 of 3\) faster, 33\.3% \(1 of 3\) equal, 0% \(0 of 3\) slower/);
+    assert.match(capped.ready, /Other: .*60% \(3 of 5\) timed; cutoff 0\.9 s, the longest measured: 66\.7% \(2 of 3\) faster, 33\.3% \(1 of 3\) equal, 0% \(0 of 3\) slower/);
     const failed = await durationQuery([[[9, 9, 12, null], "fetch", "/me/messages", false], [[4444, 5555]]],
         { groupBy: "tool", filters: { outcomes: ["failure"] }, asked: ["timing"] });
     assert.equal(failed.data.groups[0].allCalls, 6);
-    assert.match(failed.ready, /75% \(3 of 4\) timed; cutoff 0\.012 s: 66\.7% \(2 of 3\) faster, 33\.3% \(1 of 3\) equal, 0% \(0 of 3\) slower/);
+    assert.match(failed.ready, /75% \(3 of 4\) timed; cutoff 0\.012 s, the longest measured: 66\.7% \(2 of 3\) faster, 33\.3% \(1 of 3\) equal, 0% \(0 of 3\) slower/);
 });
 
 test("duration cutoffs stay absent for withheld, incomplete or inconsistent evidence and unrelated reads", async () => {
