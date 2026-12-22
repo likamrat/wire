@@ -7,6 +7,7 @@ import { searchFixture } from "../search/live-search-fixture.mjs";
 import { frontendRecords } from "../support/frontend-fixture.mjs";
 import { chooseTheme, fulfillFixtureUpdateStatus, navigateMain, selectActivityOption } from "../support/helpers.mjs";
 import { palettes } from "../../web/theme.mjs";
+import { createChartDownload } from "../../web/frontend/chart-png.ts";
 
 const proof = process.env.WIRE_ANALYZE_HOMEPAGE_PROOFS;
 async function setup(t, frontend = "react", options = {}) {
@@ -101,6 +102,49 @@ for (const frontend of ["react", "bundled"]) test(`download a populated chart as
     await tools.locator('[data-trend-mark][data-series="workiq-fetch"]').nth(3).press("Enter");
     await expect(tools.locator(".trends-point")).toBeVisible();
     await download(tools, tools.locator(".trends-chart-body"), "tool-usage");
+});
+test("a chart PNG has no see-through or cut edge at any fractional size, theme or scale", { timeout: 60000 }, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: new URL(route.request().url()).pathname === "/assets/chart-image-frame"
+        ? '<!doctype html><meta name="wire-chart-image"><body></body>' : "<!doctype html><body></body>" }));
+    await page.goto("http://chart.invalid/");
+    const draw = ({ source, width, height, dark }) => new Promise((resolve, reject) => {
+        const part = document.createElement("div");
+        part.style.cssText = `--ink:${dark ? "#eee" : "#222"};--muted:#888;--paper:${dark ? "#101820" : "#fffdf8"};font-family:sans-serif;box-sizing:border-box;width:${width}px;height:${height}px;border:6px solid rgb(220,0,60)`;
+        const save = async blob => {
+            const image = await createImageBitmap(blob), { width: w, height: h } = image, canvas = document.createElement("canvas");
+            canvas.width = w; canvas.height = h;
+            const context = canvas.getContext("2d"); context.drawImage(image, 0, 0);
+            const rgba = context.getImageData(0, 0, w, h).data;
+            let clear = 0; for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) clear++;
+            // The chart's own border, read from each edge of the image inward.
+            const red = (x, y) => { const i = (y * w + x) * 4; return rgba[i] > 150 && rgba[i + 1] < 90 && rgba[i + 2] < 130; };
+            const inward = at => { let gap = 0, line = 0; while (gap < 300 && !at(gap)) gap++; while (line < 300 && at(gap + line)) line++; return { gap, line }; };
+            // Down the middle: the top border, then the bottom one.
+            const runs = []; for (let y = 0; y < h; y++) if (red(w >> 1, y)) { if (y && red(w >> 1, y - 1)) runs[runs.length - 1]++; else runs.push(1); }
+            const y = h - Math.round(60 * w / (Math.ceil(width) + 40));
+            resolve({ w, h, clear, runs, edges: [inward(n => red(w >> 1, h - 1 - n)), inward(n => red(n, y)), inward(n => red(w - 1 - n, y))] });
+        };
+        const button = (0, eval)(`(${source})`)({ icon: () => document.createElement("i"), current: () => () => true, save: blob => save(blob).catch(reject), report: reason => reject(Error(reason)) })(
+            () => ({ title: "Invented chart", context: ["Nov 1 to Nov 20"], parts: [part] }));
+        button.style.cssText = "width:20px;height:20px";
+        document.body.replaceChildren(part, button); button.click();
+    });
+    const source = createChartDownload.toString();
+    for (const dark of [false, true]) for (const [width, height] of [
+        [420, 200], [420, 200.2], [420, 200.6], [420.3, 200.8], [420.5, 200.5],
+        // Large charts are drawn below 3x, limited by area, height or width.
+        [1000, 2700], [613.3, 3300.2], [3300.6, 401.4],
+    ]) {
+        const { w, h, clear, runs, edges } = await page.evaluate(draw, { source, width, height, dark }), scale = w / (Math.ceil(width) + 40);
+        const seen = JSON.stringify({ width, height, dark, w, h, clear, runs, edges });
+        assert.equal(clear, 0, seen);
+        assert.ok(scale >= 2 && scale <= 3 && (height > 300 || scale === 3), seen);
+        assert.ok(runs.length === 2 && runs.every(line => Math.abs(line - 6 * scale) <= 2), seen);
+        for (const { gap, line } of edges) assert.ok(gap >= 20 * scale - 2 && gap <= 21 * scale + 2 && Math.abs(line - 6 * scale) <= 2, seen);
+    }
 });
 for (const frontend of ["bundled", "react"]) test(`ordinary Analyze entry paints intermediate counts and an accessible responsive donut (${frontend})`, async t => {
     // Interactions opens Analyze, so the ring starts below the list; a tall window keeps it in view while it builds.
