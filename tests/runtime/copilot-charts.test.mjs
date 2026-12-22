@@ -86,7 +86,7 @@ test("the comparison and the tool change use the same two weeks, including the u
         assert.ok(small.answer.includes(`${gap} percentage points higher`));
         assert.equal(small.answer.split(`${gap} percentage points higher`).length, 2);
         assert.match(small.answer, /Call volume rose/);
-        assert.doesNotMatch(small.answer, /succeeded more often|more reliable/);
+        assert.doesNotMatch(small.answer, /succeeded more often|success rate was (higher|lower)|more reliable/);
     }
 });
 
@@ -147,7 +147,35 @@ test("the same period comparison plots reliability as rates and call volume as c
         later: { ...result.later, totals: { calls: 10000, succeeded: 4996, failed: 5004 } } });
     assert.match(slight.ready, /0\.02 percentage points higher/);
     assert.match(slight.chart.chart_spec.title, /0\.02 points higher/);
-    assert.doesNotMatch(slight.ready, /no change|same rate/);
+    assert.doesNotMatch(slight.ready, /no change|same rate|success rate was the same/);
+});
+
+test("a period comparison says which way the success rate moved, and says so when the number that succeeded moved the other way", async () => {
+    const read = async (before, after, layer) => {
+        const [from, to] = [{ from: "2026-10-01", to: "2026-10-30" }, { from: "2026-11-01", to: "2026-11-20" }];
+        const side = (period, [calls, succeeded]) => ({ ...period, totals: { calls, succeeded, failed: calls - succeeded } });
+        const input = calendarWeek("wire_compare_periods", { baseline: from, later: to, ...(layer && { layer }) }, "Did things get better?", evidence);
+        const { textResultForLlm, guided } = await toolResult("wire_compare_periods", input, () => ({ baseline: side(from, before), later: side(to, after), timeZone }));
+        assert.doesNotMatch(textResultForLlm, /succeeded (more|less) often/);
+        return { ready: textResultForLlm.split(DATA_MARK)[0], rule: guided.reading.rule };
+    };
+    const higher = await read([100, 80], [60, 54]);
+    assert.match(higher.ready, /the success rate was higher from Nov 1 to Nov 20, though fewer calls succeeded\./);
+    assert.match(higher.ready, /80% \(80 of 100\) succeeded[^]*90% \(54 of 60\) succeeded/);
+    assert.match((await read([60, 54], [100, 80])).ready, /the success rate was lower from Nov 1 to Nov 20, though more calls succeeded\./);
+    for (const [before, after, line] of [[[60, 48], [100, 90], /the success rate was higher from Nov 1 to Nov 20\./], [[100, 90], [60, 48], /the success rate was lower from Nov 1 to Nov 20\./],
+        [[50, 40], [60, 40], /the success rate was lower from Nov 1 to Nov 20\./], [[100, 90], [60, 54], /the success rate was the same in both\./]]) {
+        const { ready } = await read(before, after);
+        assert.match(ready, line);
+        assert.doesNotMatch(ready, /though (more|fewer) calls succeeded/);
+    }
+    // Another layer counts result entries, so it says nothing about how many calls succeeded.
+    const entries = (await read([10, 8], [6, 6], "reported-api")).ready;
+    assert.match(entries, /the success rate was higher from Nov 1 to Nov 20\./);
+    assert.doesNotMatch(entries, /though (more|fewer) calls succeeded/);
+    for (const [before, after] of [[[0, 0], [60, 54]], [[60, 54], [0, 0]]]) assert.doesNotMatch((await read(before, after)).ready, /success rate was|though/);
+    assert.match(higher.rule, /dates, a layer or a scope the line doesn't name/);
+    assert.doesNotMatch(higher.rule, /reading of words/, "WIRE names the measure, so the reply adds no reading of \"better\"");
 });
 
 test("a direct comparison of two scopes plots the asked rates, not the size of each scope", async () => {
@@ -429,7 +457,7 @@ test("a missing comparison total or numerator is not a measured zero", async () 
         const result = await toolResult("wire_compare_periods", input, () => ({ timeZone, baseline: { ...baseline, totals: missing },
             later: { ...later, totals: { calls: 6, succeeded: 4, failed: 2 } } }));
         assert.match(result.guided.answerBlock, expected);
-        assert.doesNotMatch(`${result.guided.answerBlock} ${result.guided.closingSentence}`, /no Work IQ tool calls|0 of 6|points (higher|lower)|no change|same rate|NaN/);
+        assert.doesNotMatch(`${result.guided.answerBlock} ${result.guided.closingSentence}`, /no Work IQ tool calls|0 of 6|points (higher|lower)|no change|same rate|success rate was the same|NaN/);
         assert.ok(!result.guided.chartBlock);
     }
 });
@@ -589,6 +617,7 @@ test("a requested model and the slowest typical tool keep their finding through 
     ]) {
         const input = calendarWeek("wire_query", { ...later, asked, groupBy }, words);
         const result = await toolResult("wire_query", input, () => ({ groupBy, groups, period: { ...later, timeZone }, totals: { calls: 17, succeeded: 14, failed: 3 } }));
+        assert.match(result.guided.reading.rule, /If you chose a reading of words it doesn't name/, "a measure WIRE doesn't name is still said");
         const guard = createCompletionGuard();
         guard.userMessage({ content: words });
         guard.toolResult(JSON.stringify(result.guided), "wire_query");

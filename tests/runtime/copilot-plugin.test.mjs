@@ -6449,9 +6449,9 @@ test("answers say each fact once: requests asked again name their own words and 
         finally { t.mock.timers.reset(); }
     };
     assert.equal(calendarWeeks("2026-12-09").reading.interpretation,
-        "This week so far (Dec 7 to Dec 9) against last week (Nov 30 to Dec 6), UTC; the other reading is the last 7 days (Dec 3 to Dec 9) against the 7 days before (Nov 26 to Dec 2); your calls succeeded less often from Dec 7 to Dec 9. The periods differ in length (7 and 3 days), so compare rates, not counts.");
+        "This week so far (Dec 7 to Dec 9) against last week (Nov 30 to Dec 6), UTC; the other reading is the last 7 days (Dec 3 to Dec 9) against the 7 days before (Nov 26 to Dec 2); the success rate was lower from Dec 7 to Dec 9. The periods differ in length (7 and 3 days), so compare rates, not counts.");
     const sundayWeeks = calendarWeeks("2026-12-13");
-    assert.equal(sundayWeeks.reading.interpretation, "This week so far (Dec 7 to Dec 13) against last week (Nov 30 to Dec 6), UTC; your calls succeeded less often from Dec 7 to Dec 13.",
+    assert.equal(sundayWeeks.reading.interpretation, "This week so far (Dec 7 to Dec 13) against last week (Nov 30 to Dec 6), UTC; the success rate was lower from Dec 7 to Dec 13.",
         "the last 7 days are this week, so no second reading names the same dates");
     assert.deepEqual(sundayWeeks.reading.alternatives, []);
 
@@ -6662,7 +6662,7 @@ test("a comparison's first line names the other reading for every period kind: c
     const read = (a, b, c, d) => guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(a, b), later: side(c, d) }).reading;
     const month = `${today.slice(0, 8)}01`, lastMonth = `${sh(month, -1).slice(0, 8)}01`;
     const calendar = read(lastMonth, sh(month, -1), month, today);
-    assert.match(calendar.interpretation, /^This month so far \(.*\) against last month \(.*\), UTC; the other reading is the last 30 days \(.*\) against the 30 days before \(.*\); your calls succeeded at the same rate in both\./);
+    assert.match(calendar.interpretation, /^This month so far \(.*\) against last month \(.*\), UTC; the other reading is the last 30 days \(.*\) against the 30 days before \(.*\); the success rate was the same in both\./);
     const fell = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(lastMonth, sh(month, -1)), later: { from: month, to: today, totals: { calls: 25, succeeded: 19, failed: 6 } } });
     assert.ok(fell.answerBlock.split("\n")[0].includes(fell.reading.interpretation));
     const thin = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: side(lastMonth, sh(month, -1)), later: { from: month, to: today, totals: { calls: 2, succeeded: 1, failed: 1 } } });
@@ -6673,7 +6673,7 @@ test("a comparison's first line names the other reading for every period kind: c
         baseline: { from: sh(today, -13), to: sh(today, -7), totals: { calls: 9, succeeded: 8, failed: 1 } },
         later: { from: sh(today, -6), to: today, totals: { calls: 4, succeeded: 3, failed: 1 } } });
     assert.match(small.answerBlock, /Call volume dropped 55\.6% \(from 9 to 4 calls\)/);
-    assert.match(fell.reading.interpretation, /; your calls succeeded less often (on|from) [^.]*\./, "the answer to \"did it go better?\" is in the reading line, so nothing comes before it");
+    assert.match(fell.reading.interpretation, /; the success rate was lower (on|from) [^.]*\./, "the answer to \"did it go better?\" is in the reading line, so nothing comes before it");
     assert.match(calendar.alternatives[0].prompt, /^Compare my Work IQ reliability from /, "and offers it as a prompt WIRE can answer");
     assert.match(read(sh(today, -59), sh(today, -30), sh(today, -29), today).interpretation, /^The last 30 days .*; the other reading is the calendar months .* \(last month\) and .* \(this month so far\)[;.]/);
     assert.match(read(sh(today, -179), sh(today, -90), sh(today, -89), today).interpretation, /; the other reading is the calendar quarters /);
