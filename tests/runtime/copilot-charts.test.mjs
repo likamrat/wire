@@ -1048,11 +1048,11 @@ test("each failed call has its own next outcome within the visible period, even 
     const chart = answer => JSON.parse(answer.chartBlock.split("\n")[1]);
     const byRequest = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Of requests with a failed call, how many had the same call tried again?"));
     const byCall = await read(shared, calendarWeek("wire_eval_patterns", { days: 30 }, "Of failed calls within these requests, how many were called again?"));
-    assert.match(byRequest.opening, /100% \(1 of 1 interaction\) with a failed call/);
+    assert.match(byRequest.opening, /^The same tool and operation were called again in 100% \(1 of 1 interaction\) with a failed call.* Nov 16 to Dec 15 \(so far\), Los Angeles time\.$/, "the finding leads its dates");
     assert.match(byRequest.closingSentence, /100% \(1 of 1 interaction\)/);
     assert.deepEqual(chart(byRequest).data.values.map(item => item.n), [100, 100]);
     assert.match(chart(byRequest).field_display_names.n, /interactions with a failed call/);
-    assert.match(byCall.opening, /50% \(1 of 2 failed calls\)/);
+    assert.match(byCall.opening, /^50% \(1 of 2 failed calls\) had a later match[^\n]*\. Nov 16 to Dec 15 \(so far\), Los Angeles time/, "the finding leads its dates");
     assert.equal(byCall.retryLines, undefined);
     assert.equal(byRequest.retryLines, undefined);
     assert.equal(byCall.chartBlock, separate.chartBlock);
@@ -1076,7 +1076,7 @@ test("each failed call has its own next outcome within the visible period, even 
     const rows = [first, second, row("m", 3, "failure", "/calendars"), row("z", 4, "success"),
         row("x", 5, "failure", "/folders", { scenarioId: "b" }), row("y", 6, "failure", "/groups", { scenarioId: "b" })];
     const five = await read(rows);
-    assert.match(five.opening, /^Nov 16 to Dec 15 \(so far\), Los Angeles time.*40% \(2 of 5 failed calls\)/);
+    assert.match(five.opening, /^40% \(2 of 5 failed calls\).*\. Nov 16 to Dec 15 \(so far\), Los Angeles time/);
     assert.match(five.opening, /isn't necessarily the next thing.*deliberate/i);
     assert.doesNotMatch(five.opening + five.retryLines, /attempt worked|came next|retry succeeded/i);
     assert.match(five.closingSentence, /40% \(2 of 5 failed calls\).*40% \(2 of 5\).*50% \(1 of 2\)/);
@@ -1100,6 +1100,13 @@ test("each failed call has its own next outcome within the visible period, even 
         assert.doesNotMatch(mixed.chartBlock, /First later match completed/);
         const only = await read([first, uncertain]);
         assert.match(only.closingSentence, /couldn't tell/);
+        assert.match(only.opening, /^WIRE couldn't tell whether any failed call had a later match\. Nov 16 to Dec 15 \(so far\), Los Angeles time/);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "How often were failed calls tried again?" });
+        guard.toolResult(JSON.stringify(only), "wire_eval_patterns");
+        guard.assistantMessage(only.opening);
+        assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Neither failed call was retried." } })?.modifiedArgs.summary, only.closingSentence,
+            "an unsupported closing still gives way to the finding the reply posted");
         assert.ok(!only.chartBlock);
         assert.doesNotMatch(only.retryLines, /0% \(0 of 1 failed call\)/);
     }
@@ -1179,7 +1186,7 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     const ask = "How often were failed calls repeated?";
     const full = await read(ask);
     const summary = full.split(DATA_MARK)[0].slice(ANSWER_LEAD.length);
-    assert.match(summary, /Dec 9 to Dec 15 \(so far\), Los Angeles time.*at least 66\.7% \(2 of 3 failed calls\)/);
+    assert.match(summary, /^\s*At least 66\.7% \(2 of 3 failed calls\).*Dec 9 to Dec 15 \(so far\), Los Angeles time, workiq-fetch only\./);
     assert.match(summary, /at least 66\.7% \(2 of 3\) a later match completed/i);
     assert.match(summary, /first.*50% \(1 of 2\).*known/i);
     assert.match(summary, /unknown.*33\.3% \(1 of 3\)/i);
