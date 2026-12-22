@@ -1666,6 +1666,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             } });
         return { snapshot, analysis, period };
     }
+    // What limited a short window's own count. The wider read shown beside it can have other gaps, and cards can be hidden or restored in between.
+    const limitsOf = result => ({ ...(result.unreadChats && { unreadChats: true }), ...(result.hidden && { visible: true }) });
     // A short calendar period the user named ("this week" on a Monday, "today") with almost no calls is answered with WIRE's
     // last 7 days in full, as the other reading of their words; `asked` keeps what the named period had, for the reading line.
     async function nearEmpty(input, result, again) {
@@ -1675,8 +1677,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Calls the named period had: WIRE's totals, a split trend's series, or the visible-only daily counts.
         const count = value => value?.totals?.calls ?? value?.visibleOnly?.totals?.calls
             ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.calls ?? 0), 0) : null)
-            ?? value?.visibleOnly?.daily?.reduce((sum, day) => sum + (day.calls ?? 0), 0) ?? 0;
-        if (count(result) > 2) return result;
+            ?? value?.visibleOnly?.daily?.reduce((sum, day) => sum + (day.calls ?? 0), 0) ?? null;
+        if (count(result) === null || count(result) > 2) return result;
         const week = periodFilters({ days: 7 }, { now: now(), timeZone: timeContext().timeZone });
         if (week.from >= named.from && week.to === named.to) return result;
         // The dates go as the period, never inside filters: Trends refuses a filter it doesn't know (422).
@@ -1687,7 +1689,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             ?? (value?.series ? value.series.reduce((sum, series) => sum + (series.points ?? []).reduce((s, point) => s + (point.failed ?? 0), 0), 0) : 0);
         const succeeded = result.totals?.succeeded ?? result.visibleOnly?.totals?.succeeded
             ?? result.series?.reduce((sum, series) => sum + series.points.reduce((n, point) => n + point.succeeded, 0), 0);
-        return { ...wide, asked: { period: named, calls: count(result), failed: failedIn(result), succeeded, wireUrl: result.wireUrl } };
+        return { ...wide, asked: { period: named, calls: count(result), ...limitsOf(result), failed: failedIn(result), succeeded, wireUrl: result.wireUrl } };
     }    // A short default window (the question named no period) with too few matching calls to answer is read again over the last 30 days:
     // the calls a question about results saved to a file needs are those saved to a file, otherwise any calls. `widened` keeps what the
     // short window had, for the reading line.
@@ -1701,7 +1703,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const { from: _from, to: _to, ...filters } = input.filters ?? {};
         const wide = await again({ ...input, from: undefined, to: undefined, days: 30, filters });
         if ((matching(wide) ?? 0) <= had) return result;
-        return { ...wide, widened: { period: result.period, calls: had, unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : failures ? "failed Work IQ tool calls" : "Work IQ tool calls" } };
+        return { ...wide, widened: { period: result.period, calls: had, ...limitsOf(result), unit: input.copilotAsked?.includes("file") ? "calls whose result was saved to a file" : failures ? "failed Work IQ tool calls" : result.layer && result.layer !== "tool" && result.countUnit || "Work IQ tool calls" } };
     }
     // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
@@ -2778,7 +2780,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
                             : { overall, daily }];
                     })),
-                    note: "Each day lists only entries that occurred; a day missing from daily had no activity: 0 for counts and totals, no value for medians and rates.",
+                    note: "Each day lists only entries that occurred; a day missing from daily had none: 0 for counts and totals, no value for medians and rates.",
                     ...(usageBy && chosen.includes("usage") && { usageBy }),
                     ...(chosen.includes("usage") && tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) && { tokens: tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) }),
                     ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context, period) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context, period) }),

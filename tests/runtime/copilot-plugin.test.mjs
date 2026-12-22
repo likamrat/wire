@@ -2126,6 +2126,119 @@ test("interactions hidden in WIRE never reach the agent, and no count lets anyon
     }
 });
 
+test("a filter that matched nothing names what it asked for, and only an unfiltered, fully read, visible period is called empty", async () => {
+    const { buildActivityAnalytics } = await import("../../lib/activity-analytics.mjs");
+    const { validateAnalyticsInput } = await import("../../lib/analytics-input.mjs");
+    const { buildTrends } = await import("../../lib/trends.mjs");
+    const { DATA_MARK, guide, closingOf, toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const call = (id, date, tool, ok = true) => ({ scenarioId: `s-${id}`, sourceSessionId: `chat-${id}`, sourceHost: "copilot-app", chatOrigin: "app", sourceOrigin: "app", workloadKind: "recorded-history",
+        cardVisibilityRef: cardRef(`s-${id}`), toolCalls: [{ toolCallId: `t-${id}`, startEventId: `e-${id}`, tool, startedAt: `${date}T10:00:00Z`, toolSucceeded: ok, reportedOutcome: ok ? "succeeded" : "failed", apiResults: [] }] });
+    const records = [call(1, "2026-01-08", "workiq-fetch"), call(2, "2026-01-06", "workiq-ask", false), call(3, "2026-01-06", "workiq-ask"), call(4, "2026-01-06", "workiq-ask")];
+    const now = "2026-01-09T15:00:00Z";
+    const ask = async (tool, input, { hidden = [], unread, then = hidden, unknown = false } = {}) => {
+        let reads = 0;
+        const historyNote = unread ? { text: "WIRE couldn\u2019t read 1 saved chat at all, so any activity in it is missing here." } : null;
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date(now), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
+            hiddenCards: () => ({ refs: new Set(reads > 1 ? then : hidden), unknown }),
+            fetchImpl: async (url, options) => {
+                const body = JSON.parse(options.body);
+                if (url.endsWith("/api/session")) reads++;
+                if (url.endsWith("/api/session")) return Response.json({ capability: "0".repeat(64) });
+                if (url.endsWith("/api/trends")) { const value = buildTrends({ revision: 1, sessions: [], importCoverage: { roster: [] } }, body, { records, now }); return Response.json({ ...value, coverage: { ...value.coverage, historyNote } }); }
+                return Response.json(url.endsWith("/api/snapshot") ? { revision: 1, scenarios: records, analytics: { ...buildActivityAnalytics(records, validateAnalyticsInput(body)), historyNote } } : {});
+            } });
+        const run = { wire_query: "query", wire_trends: "trends", wire_find_failures: "findFailures", wire_eval_patterns: "evalPatterns" }[tool];
+        const result = await toolResult(tool, input, () => evidence[run](input));
+        return { ...result.guided, sent: result.textResultForLlm };
+    };
+    const busy = { from: "2026-01-08", to: "2026-01-08" }, quiet = { from: "2026-01-05", to: "2026-01-05" };
+    const tools = { tools: ["workiq-ask"] }, tool = "workiq-ask";
+    const paths = scope => [["wire_query", { ...scope, ...(scope === busy && { filters: tools }) }], ["wire_find_failures", { ...scope, ...(scope === busy && { tool }) }],
+        ["wire_trends", { ...scope, ...(scope === busy && { filters: { tool } }) }], ["wire_trends", { ...scope, splitBy: "outcome", ...(scope === busy && { filters: { tool } }) }]];
+    // The finding opens the answer and closes it, in the same words, and appears once.
+    const finds = async (name, input, state, text) => {
+        const answer = await ask(name, input, state);
+        assert.equal(answer.answerBlock.split("\n\n")[0], text, `${name} ${JSON.stringify(input)}`);
+        assert.equal(answer.closingSentence, text.replace(/, so there's nothing.*$/, "."));
+        // What the agent receives, not only WIRE's own copy: the finding once in the answer to post and once as its closing.
+        const [post] = answer.sent.split(DATA_MARK);
+        assert.equal(post.split(text).length, 2, `${name} delivers the finding`);
+        assert.equal(post.split("WIRE recorded").length, 2);
+        if (name === "wire_find_failures") assert.equal(answer.present, undefined, "no directions for explaining failures that aren't there");
+        assert.doesNotMatch(answer.answer + answer.reading.rule, /no Work IQ activity/, "nor do the directions call the period empty");
+        return answer;
+    };
+    for (const [name, input] of paths(busy)) {
+        await finds(name, input, {}, "WIRE recorded no workiq-ask calls on Jan 8.");
+        await finds(name, input, { unread: true }, "WIRE recorded no workiq-ask calls on Jan 8 in the chats it has read.");
+        await finds(name, input, { hidden: [cardRef("s-99")] }, "WIRE recorded no visible workiq-ask calls on Jan 8.");
+    }
+    for (const [name, input] of paths(quiet)) {
+        await finds(name, input, {}, `WIRE recorded no Work IQ activity on Jan 5, so there's nothing to count${name === "wire_find_failures" ? " or explain" : ""} for it.`);
+        await finds(name, input, { unread: true }, "WIRE recorded no Work IQ activity on Jan 5 in the chats it has read.");
+        await finds(name, input, { hidden: [cardRef("s-99")] }, "WIRE recorded no visible Work IQ activity on Jan 5.");
+    }
+    for (const [filters, text, more] of [[{ workloads: ["Teams"] }, "no Work IQ tool calls counted under Teams"], [{ outcomes: ["failure"] }, "no failed Work IQ tool calls"],
+        [{ tools: ["workiq-fetch"], workloads: ["Teams"], outcomes: ["failure"] }, "no failed workiq-fetch calls counted under Teams"], [{ origins: ["app"], ...tools }, "no workiq-ask calls from the Copilot app"],
+        [{ promptAuthors: ["agent"] }, "no Work IQ tool calls for agent-written prompts"], [{ tools: ["workiq-ask", "workiq-retrieve"] }, "no matching Work IQ tool calls"],
+        [{ tools: ["workiq-fetch"], outcomes: ["unknown"] }, "no matching workiq-fetch calls"], [{ tools: [""] }, "no matching Work IQ tool calls"], [{ tools: ["Work IQ tool"] }, "no matching Work IQ tool calls"], [{ projectIds: ["p-1"] }, "no matching Work IQ tool calls"], [{ scope: "all" }, "no Work IQ activity", quiet]])
+        await finds("wire_query", { ...(more ?? busy), filters }, {}, `WIRE recorded ${text} on Jan 8${more ? ", so there's nothing to count for it" : ""}.`.replace("Jan 8", more ? "Jan 5" : "Jan 8"));
+    // When WIRE can't read which cards are hidden, it counts them all as hidden: still only a zero for what's visible.
+    await finds("wire_query", { ...busy, filters: tools }, { unknown: true }, "WIRE recorded no visible workiq-ask calls on Jan 8.");
+    await finds("wire_query", busy, { unknown: true }, "WIRE recorded no visible Work IQ activity on Jan 8.");
+    // A day-by-day list names the filter once, in the reading line above it, for its quiet days and its counts alike.
+    const week = { from: "2026-01-03", to: "2026-01-09" };
+    for (const answer of [await ask("wire_query", { ...week, bucket: "day", filters: tools }), await ask("wire_trends", { ...week, filters: { tool }, measures: ["rhythm"] }),
+        await ask("wire_trends", { ...week, filters: { tool }, splitBy: "outcome", countsAsked: true })]) {
+        assert.match(answer.answerBlock.split("\n")[0], /, workiq-ask only, .*UTC/);
+        assert.equal(answer.answerBlock.split("workiq-ask only").length, 2);
+    }
+    assert.doesNotMatch((await ask("wire_trends", { ...week, measures: ["rhythm"] })).answerBlock, / only,/);
+    assert.doesNotMatch((await ask("wire_trends", { ...week, filters: { author: "user" } }, { hidden: [cardRef("s-99")] })).reading.interpretation, /your own prompts/);
+    const context = await ask("wire_find_failures", { ...busy, tool, relative: true });
+    assert.match(context.partsReading, /^WIRE recorded no Work IQ tool calls, workiq-ask only, Jan 8, UTC\.\nWith so few calls there, here are the last 7 days/);
+    assert.equal(context.closingSentence, "Jan 8: no workiq-ask calls.");
+    const partly = await ask("wire_find_failures", { ...busy, tool, relative: true }, { unread: true });
+    assert.match(partly.partsReading, /^WIRE recorded no Work IQ tool calls in the chats it has read, workiq-ask only, Jan 8, UTC\.\n/);
+    assert.doesNotMatch(partly.present, /This period had/, "the directions don't state the count partsReading gives");
+    assert.equal(partly.closingSentence, "Jan 8: no workiq-ask calls in the chats WIRE has read.");
+    // A near-empty day answered with the last 7 days names the filter beside its zero, and closes on it.
+    for (const [state, limit, visible] of [[{}, "", ""], [{ unread: true }, " in the chats WIRE has read", ""], [{ hidden: [cardRef("s-99")] }, "", "visible "]]) {
+        const near = await ask("wire_query", { ...busy, filters: tools, relative: true }, state);
+        assert.ok(near.sent.includes(`No ${visible}Work IQ tool calls${limit}, workiq-ask only, Jan 8, UTC. The figures below are the last 7 days, for context.`), near.reading.interpretation);
+        assert.equal(near.closingSentence, `Jan 8: no ${visible}workiq-ask calls${limit}.`);
+        assert.match((await ask("wire_trends", { ...busy, filters: { tool }, relative: true }, state)).reading.interpretation, new RegExp(`, workiq-ask only, .* Jan 8: no ${visible}workiq-ask calls${limit}\\. The figures`));
+    }
+    // A card restored between the two reads doesn't lift the first one's limit.
+    const restored = await ask("wire_query", { ...busy, filters: tools, relative: true }, { hidden: [cardRef("s-99")], then: [] });
+    assert.match(restored.reading.interpretation, /^No visible Work IQ tool calls, workiq-ask only, Jan 8/);
+    assert.equal(restored.closingSentence, "Jan 8: no visible workiq-ask calls.");
+    // A filter the scope can't name is named by the zero itself.
+    const elsewhere = { ...(await ask("wire_query", { ...busy, filters: tools, relative: true })), filters: { origins: ["cli-wsl"] } };
+    assert.match(guide("wire_query", { ...busy, relative: true }, elsewhere).reading.interpretation, /^No Work IQ tool calls from Copilot CLI in WSL, Jan 8, UTC\. The figures/);
+    // A total WIRE doesn't have isn't 0: failures still come with their directions, and nothing says there were no calls.
+    const { totals: _totals, ...uncounted } = await (async () => ({ ...(await ask("wire_find_failures", { ...busy, tool, relative: true })) }))();
+    const lost = guide("wire_find_failures", { ...busy, tool, relative: true }, { period: uncounted.period, filters: { tool, service: null }, totals: { calls: null, failed: null }, groups: [], lastSevenDays: uncounted.lastSevenDays });
+    assert.match(lost.partsReading, /^WIRE couldn't count Work IQ tool calls, workiq-ask only, Jan 8, UTC\.\nHere are the last 7 days/);
+    assert.doesNotMatch(lost.present, /This period had/);
+    assert.equal(closingOf("wire_find_failures", lost, { ...busy, tool, relative: true }), "Jan 8: call count unavailable.");
+    // Suggested cases asked for one kind of problem, on a day without the tool's calls.
+    assert.match((await ask("wire_eval_patterns", { ...busy, tool, kind: "timeout" })).answerBlock, /^WIRE recorded no workiq-ask calls on Jan 8, UTC\./);
+    // The wider window's unread chats don't limit the short one, and the short one's do.
+    for (const [short, wide, limit] of [[true, true, " in the chats WIRE has read"], [false, true, ""]]) {
+        const widened = guide("wire_query", { filters: tools }, { filters: tools, period: { from: "2025-12-11", to: "2026-01-09", timeZone: "UTC" }, totals: { calls: 6, succeeded: 6, failed: 0 }, groups: [], ...(wide && { unreadChats: "WIRE couldn't read 1 saved chat." }),
+            widened: { period: { from: "2026-01-03", to: "2026-01-09" }, calls: 0, unit: "Work IQ tool calls", ...(short && { unreadChats: true }) } });
+        assert.ok(widened.reading.interpretation.includes(`Jan 3 to Jan 9, had no workiq-ask calls${limit}, so this reads`), widened.reading.interpretation);
+    }
+    // A short default window that had calls but no returned results says results, never calls.
+    const entries = guide("wire_query", { layer: "reported-api", filters: { tools: ["workiq-fetch"] } }, { layer: "reported-api", countUnit: "reported API result units", filters: { tools: ["workiq-fetch"] },
+        period: { from: "2025-12-11", to: "2026-01-09", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 }, groups: [], widened: { period: { from: "2026-01-03", to: "2026-01-09" }, calls: 0, unit: "reported API result units" } });
+    assert.match(entries.reading.interpretation, /Jan 3 to Jan 9, had no reported API result units from workiq-fetch, so this reads/);
+    assert.match((await ask("wire_eval_patterns", { ...busy, tool })).present, /that WIRE recorded no workiq-ask calls on Jan 8, so there is nothing to build an eval case from/);
+    // Calls that matched are still counted, never called none.
+    assert.match((await ask("wire_query", { from: "2026-01-06", to: "2026-01-06", filters: tools })).closingSentence, /66\.7% \(2 of 3 workiq-ask calls\) succeeded/);
+});
+
 test("the WIRE panel's hidden cards carry over to the agent in later conversations", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-hidden-"));
     try {
