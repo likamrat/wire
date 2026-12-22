@@ -4,28 +4,25 @@
 
 | Field | Use it for |
 |---|---|
-| `baseline.totals`, `later.totals` | Calls, succeeded, failed and no result per period. |
-| `comparison.outcomes.change` | Change in each outcome share, in **percentage points** (`deltaUnit`). |
-| `comparison.outcomes.*.binaryOutcomeCoverage` | How many calls had a recorded success or failure. Below 100%, rates exclude unknown results. Say so. |
-| `comparison.outcomes.overlap` | Calls counted in both periods. Normally 0; a nonzero value means overlapping dates. |
+| `baseline.totals`, `later.totals` | Each side's calls, succeeded, failed, partial and no result recorded. |
+| `comparison.outcomes.change` | Later minus baseline for each outcome share, in **percentage points** (`deltaUnit`), not relative percent. |
+| `comparison.outcomes.*.binaryOutcomeCoverage` | Share with recorded success or failure. When below 100%, explain that partial and unknown outcomes remain in the base for both rates, not in either numerator. |
+| `comparison.outcomes.overlap.sharedCount` | Calls counted in both periods, not the dates requested. |
 | `comparison.matchingCallTiming` | Median call duration per period, with `status`. If the status isn't `comparable`, don't compare timing. |
 | `baseline.topGroups`, `later.topGroups` | The busiest groups per period, with their own success rates. |
 | `*.changeSummary` | Interactions in the period and how many were affected by an issue. |
 | `resultComparison` | Changes in recorded result facts. `status` other than `available` means not comparable. |
 
-Wording:
-
-- "Success rose from 91.1% (113 of 124) to 94.9% (112 of 118), up 3.8 percentage points."
-- Never say "up 4%" for a percentage-point change.
-- When a group appears in only one period, say it was absent, not "dropped to zero", unless WIRE shows zero calls.
+`comparison` and `resultComparison` come with `details: true`. Use the returned dates and reading, including any adjustment WIRE reports. An unlisted group isn't necessarily absent: `topGroups` shows only the busiest groups. Say zero only for a measured zero.
 
 ### Which group got worse (or better) the most
 
-- `wire_compare_periods` groups by service (WIRE's default), so its `topGroups` are services. For a tool, run a fresh `wire_compare` instead: `a` the earlier period, `b` the later one, the same filters, `groupBy: "tool"`. Never answer from groups remembered from earlier in the chat.
-- When `groupChange.status` is `complete`, `largestDecline` (or `largestRise` for "better") is WIRE's pick over every group counted on both sides. Use the prepared finding and chart when available. Plot success rates, not counts. If only one tool, service or operation was comparable, say so, keep each count and base beside its rate in the title and give the period-specific sample warning when supplied. For ties, give every named group's `line`, the number tied (`tied`) and how many more share the change (`moreTied`).
-- Otherwise rank only the groups listed on both sides, by the change in their `successPercent` (later minus earlier, in percentage points, one decimal), never by `calls` or list order. Each list holds only that side's 10 busiest groups, so say "among the groups shown" unless both lists have fewer than 10 groups.
-- Give the change, then both sides' rates with their counts, each side named by its dates: "workiq-fetch dropped 30 percentage points: 100% (10 of 10) Dec 1 to Dec 7, 70% (7 of 10) Dec 8 to Dec 14."
-- A group on one side only has no change to rank. Explain that gap if the user asks about it. Don't list every excluded group or treat a missing rate as zero.
+- `wire_compare_periods` groups by service by default. Use a fresh `wire_compare` with `a` earlier, `b` later, the same filters and `groupBy` set to `tool`, `workload` or `endpoint`. Never reuse groups from chat.
+- Only `groupChange.status: "complete"` supports ranking. Otherwise give the limitation without a ranking or movement chart. Neither side's ten busiest groups can establish the result.
+- WIRE selects `largestDecline` or `largestRise` across all comparable groups using unrounded success rates. Use its prepared finding and chart, not a difference calculated from displayed percentages. Give the change in percentage points (later minus earlier), then both dated rates with counts and bases. Plot rates, not counts.
+- For ties give every named group's `line`, the total tied (`tied`) and how many more (`moreTied`). Preserve the period-specific sample warning. For one comparable group, say so and keep both counts and bases beside the rates in the title, even when the change went the other way.
+- Distinguish no comparable groups from no change in the requested direction. Keep WIRE's finding; don't substitute a winner.
+- A group confirmed on one side only was absent on the other, not down to zero. It has no change to rank. Explain the gap if asked; don't list every excluded group or treat a missing rate as zero.
 
 ## `wire_compare`
 

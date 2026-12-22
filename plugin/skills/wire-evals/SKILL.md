@@ -31,14 +31,13 @@ For frequency alone, post the ready answer with its dated finding, separate outc
 
 For one incident, give the operation and error first, then what happened later in that chat. Say whether the first match completed, failed or has an unknown outcome. A subsequent completion is a separate fact. Keep the step, request and link. Don't turn one observation into percentages unless the user asks for a measure or chart.
 
-For cases, call the tools silently. Pass `details` with the ids of the patterns you'll build cases from (up to 5) for their times, durations, every recorded error, what happened afterwards and evidence links. When `morePatterns` is present, `kind` or `tool` lists the rest; pattern ids stay the same. Don't use other tools' counts for the same calls.
+For cases, `morePatterns` summarizes the remaining patterns. List them with `kind` or `tool`; IDs stay stable. Pass up to 5 selected pattern IDs in `details` for times, durations, every recorded error, later activity and evidence links. Don't substitute another tool's counts.
+
 ## 2. Pick the candidates
 
-In each pattern, `promptAuthors` counts distinct requests. Several calls can belong to one request. Keep its author unknown when the records disagree.
+Count the requested unit. Several failures in one request count separately as calls but once as a request. If both units are mentioned and the intended one is unclear, clarify before giving a rate. `promptAuthors` counts distinct requests per pattern; conflicting authors stay unknown.
 
-Count the unit the user asked about. A request with several failed calls is one request but several failures. If both units are mentioned and it's unclear which to count, clarify before reporting a rate.
-
-Keep the period and filters when the user asks for cases from those results. Change them only when asked. `classes` counts only the selected kinds. A zero outside that filter tells you nothing about other kinds. Distinguish an empty read from a missing result, including when both counts are zero. Keep the dates and any other reading in the opening.
+Keep the results' period and filters unless asked to change them. `classes` counts only selected kinds; a zero outside the filter says nothing. Keep empty reads and missing results separate even when both counts are zero.
 
 For a shortlist with later activity or overlap, rank all candidates first. Use `asked: []` in both reads, then use each case's `afterward` and the selected cases' chart. A new request is not a follow-up within the original request. Count both outcomes together only when the same interaction has a confirmed human follow-up and a later matching completion. Do not use `followUp` or `retry` merely to compare outcomes.
 
@@ -46,7 +45,8 @@ Keep "not confirmed" in summaries and tables. It doesn't mean you never wrote ag
 
 When the person restricts the cases to follow-ups, use `asked: ["followUp"]`. Only confirmed human messages in the same request after the problem count. A whole pattern qualifies only if every request in it meets that condition. When none qualify, give the matching evidence and stop: no unrelated cases, JSON or save offer.
 
-WIRE ranks every pattern by how strongly its counts support a case (`strength` and `why`); `morePatterns` sums up the rest. Build from the strongest and write the result's `ranking` line as written; add nothing else about how the cases were chosen or what they leave out. When the question is about requests the user asked again, give each case only its afterward words ("you wrote again in the same request"), not its share phrase, which would read as a follow-up rate. One case per behaviour worth testing, not one per call. Patterns with the same `recordedAs` on different tools (for example MCP error 1004 on two tools) can share a case when their severity and what happened afterwards match too; patterns recorded differently never do, even when WIRE gives them the same kind, and a case never joins patterns with different severities or outcomes under one rating. Prefer patterns that recur across interactions or chats, block the task, or were followed by the user writing again. A single unexplained call is a weak candidate: say so, or leave it out.
+- **Select by evidence.** WIRE ranks all patterns by the strength of their counts (`strength` and `why`). Start with the strongest. Prefer patterns that recur across interactions or chats, prevent task completion or were followed by the user writing again. Label a single unexplained call weak or omit it.
+- **One case per behaviour, not per call.** Patterns, even across tools, can share a case only if `kind`, `recordedAs`, severity and what happened afterwards all match. The same kind alone isn't enough.
 
 ## 3. Generalize
 
@@ -58,14 +58,19 @@ Prompt text is private. Work from outcome evidence: tool, operation, service, re
 
 If the user declines a save, confirm only that you didn't save this file. Use that same fact in the closing, not a generic acknowledgment. Don't make claims about other files or folder contents.
 
-Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`). Copy the structure, not the example's diagnosis. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Pattern ids stay in tool calls and the JSON: the prose names a pattern by its tool and kind (its `label`), never "P3". Don't label cases as new or already known.
+Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`), not the example's diagnosis. Give every case `status` "suggested" and its own `evidence.patternIds`. Pattern IDs belong only in tool calls and JSON. In prose use the tool and kind (`label`). Don't call cases new or already known.
 
-Lead with the dated finding and share from `opening`, or the save receipt for a saved file. For a ranking, name the selected cases in evidence order. `caseId` identifies a case, not its rank. Keep the same order in the explanations and JSON, without regrouping by class. For a combined case use the first contributing pattern's case ID. After the highlights and chart, give:
+Lead with `opening`'s dated finding, share and any other reading, or the receipt after a save. Copy `ranking` as written, without other selection or omission commentary. Name selected cases in evidence order throughout the list, explanations and JSON. Don't regroup by class. `caseId` identifies a case, not its rank; combined cases use the first contributing pattern's case ID.
 
-1. The suggested cases, each labeled with its `failureClass`, followed by the cases by severity: a chart when there are 4 or more cases whose severities differ (percentage first, plain labels), otherwise `severityLine` when the selected cases match the suggestions. Give each severity's percentage and count out of the suggested cases, not calls or requests. For each: title, intent, generalized prompt template, expected behaviour, pass criteria, the observed failure with the recorded error word for word, dates, severity and WIRE evidence links: one for every interaction the case cites (its pattern's `link` and `alsoLinks`), never only the first. Keep the whole `afterward` statement with that case, including both later messages and tool outcomes. Don't substitute the overall figures.
-2. The whole document as one final `json` block. No questions or offers after it. After a save, that block is the document you saved, with each case's `evidence.patternIds` exactly as the save result's `casePatterns` gives them; cases from different patterns can share an evidence link, so a link never tells you a case's pattern.
+Keep each case's full `afterward` from its own pattern details, both later messages and tool outcomes. Overall figures cover all problem interactions, not an individual case.
 
-Each pattern's `phrase` is its one denominator (its share of that tool's calls in the period); `byKind` phrases are shares of all calls. Every case lists problem calls, so it never has a success rate.
+A pattern's `phrase` gives its share of that tool's calls in the period; `byKind` shares use all calls. Cases list problem calls, never a success rate. For requests the user asked again, give each case only its `afterward` wording, not `phrase`: it isn't a follow-up rate.
+
+After the highlights and chart:
+
+1. Give each suggested case's `failureClass`, title, intent, generalized prompt template, expected behaviour, pass criteria, observed failure with the verbatim error, dates and severity. Link every cited interaction (`link` and all `alsoLinks`).
+2. Show each severity's percentage and count out of suggested cases, not calls or requests. Chart 4 or more cases with differing severities, percentage first with plain labels. Otherwise use `severityLine` when the selection matches the suggestions.
+3. End with the whole document in one `json` block, nothing after it. After saving, give the saved document with each case's `evidence.patternIds` exactly from `casePatterns`. Never infer pattern IDs from links: different patterns can share one.
 
 ## 5. Offer to save
 
@@ -73,8 +78,6 @@ Put the result's `saveOffer` line, word for word, before the final JSON. When th
 **Hidden activity:** never build a case from a hidden interaction.
 
 **Nothing to build from:** when the period has no problem calls (no `overall`), say so with WIRE's count of calls, suggest no cases and offer a longer period. Never invent a case, and add nothing else: no collection check, no general caveats.
-
-**Afterwards, per case:** what happened after a case's failures comes only from that case's own pattern details; the overall figures describe all problem interactions together.
 
 **What WIRE can't judge:** WIRE records outcomes, not answer quality. Use `wire_eval_patterns` and state that limit once. Give the recorded failure, empty and missing result shares as separate leads, not evidence of wrong answers. Offer to review the recorded failures if no follow-up qualifies. Otherwise use the strongest qualifying pattern and its link.
 

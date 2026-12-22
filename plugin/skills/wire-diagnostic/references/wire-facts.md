@@ -21,7 +21,6 @@
 
 ## How to use them
 
-- Restate them before anything else, in the same numbers. Percentages first, counts in parentheses: "73% (8 of 11) of the calls completed".
 - These counts describe recorded calls. A past failure rate doesn't explain the cause or predict whether a failure will recur.
 - Recurrence uses all kept activity, not the user's Analyze filters. Say so if you also count a narrower period.
 - While some activity is hidden, `recurrence`, `laterInChat`, `arguments` and `durations` are `null`, `shown` carries no history sentences or insights, and `historyWithheld` says so. Use only the request's own counts; don't rebuild the history from other tools.

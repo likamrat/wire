@@ -45,9 +45,9 @@ For this check, give the returned `sourceCoverage` finding and any unread-chat w
 For a two-sided comparison, see the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 - Under about 20 calls on either side, say so once, each side percentage first with its count ("66.7% (2 of 3)").
-- Keep WIRE's difference line when supplied and both dated WIRE links. A difference in percentage points describes the recorded calls, not which side is more reliable. When one side had no calls, it has no rate: give the counts and the other side's rate, not a difference or a verdict.
-- For failure rates across two periods, compare failed calls out of all calls on each side. Don't filter to failures or subtract success from 100%: incomplete and unknown outcomes are separate. Keep the same measure in the headline, chart and closing.
-- For a change in ranking, use a fresh `wire_compare` of the same periods and filters with the requested `groupBy`. Use its group change finding and chart instead of the overall comparison. Give both rates and the change for the named groups, including ties. Never rank from the ten listed alone or treat an absent group as zero. See the reference's "Which group got worse (or better) the most".
+- Keep both dated links and WIRE's percentage-point change when supplied, not a reliability verdict. No calls means no rate. Missing counts aren't zero. If either rate is unavailable, give known counts and any measured rate, not a difference.
+- Success and failure rates use all matching calls per side, including partial and unknown outcomes. For failure rates use failed calls; never filter to failures or subtract success from 100%. Keep the same measure in headline, chart and closing.
+- For the largest success-rate drop or rise, use a fresh `wire_compare` with the same periods and filters, requested `groupBy` and `asked: ["largestDecline"]` or `["largestRise"]`. Use the group finding and chart, not overall totals. Keep dated rates, counts, change and ties. Without a complete `groupChange`, report the limitation. Never rank from `topGroups` or treat absence as zero.
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 
 ## Chart the measured comparison

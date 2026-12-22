@@ -23,13 +23,19 @@ Load `wire-visualize` in the same step as this skill, before the first WIRE call
 
 A card without problems belongs to `wire-interaction`.
 
-## 2. State WIRE's facts first
+## 2. Match the answer to the question
 
-If the failure only identifies a record and the user asks for a specific fact, give that fact and the matching evidence link instead of a diagnosis. Keep a returned entry's status separate from the call's own status. A fact about another call is not evidence of what caused this one.
+If the failure only identifies a record and the user asks for a specific fact, give that fact and the matching evidence link instead of a diagnosis. To identify a request, lead with its `request` line.
+
+For a detail about the failures themselves, lead with that detail. Cover every matching call with WIRE's count, each failure's `request` line and evidence link.
+
+In every answer, preserve each supplied `request` line as given: short prompt excerpt, author, model, chat and time. Keep a returned entry's status separate from the call's own status. A fact about another call, including its duration or success with the same operation, isn't evidence of what caused this failure.
+
+Label even a single timestamp with the event it records and WIRE's time zone. `recorded` identifies the card; `asked` is the prompt time. Keep `started` and `ended` with their own call in prose and structured output. Neither establishes the exact failure instant. Never infer missing times from duration or another event.
 
 To place a failure within a request, use `wire_get_interaction` on that failure's interaction with `about: ["failure", "timing"]`. Give the linked prompt offsets when supplied, not the time to the final reply. For support, keep that call's recorded boundaries and time zone with its operation, error and Work IQ request ID. The local card link is for the reader.
 
-Read the `wire-facts` reference (`wire_reference`). To identify a request, lead with its `request` line. To explain one failure, lead with the tool, operation, status, code and recorded reason once. Give any later outcome and the next step, then the supporting request and link. Preserve the request line as given: a short excerpt of the prompt, who wrote it, the model, the chat and when. Don't turn an incident into a period comparison. `failureFacts` on the interaction already holds, per failure:
+Read the `wire-facts` reference (`wire_reference`). `failureFacts` on the interaction already holds, per failure:
 
 - how many of the request's calls completed;
 - the recorded reason: message (verbatim), code, HTTP status, MCP error;
@@ -42,13 +48,13 @@ Read the `wire-facts` reference (`wire_reference`). To identify a request, lead 
 
 History counts (recurrence, later calls, arguments, timing) are absent while some activity is hidden.
 
-These are the facts the card and the calls reader show. Restate them in the same numbers; don't recount them. **Never contradict a recorded fact silently**: if your reading differs, say what you counted and why.
+Use WIRE's numbers without recounting. If your reading differs from a recorded fact, say what you counted and why.
 
 ## 3. Go further only when the question needs it
 
 Stop at WIRE's facts when they answer the question. Call more tools only to test a specific idea, and say why:
 
-- **Same operation elsewhere:** `wire_compare_call` (one call). If the operation usually succeeds, the difference is the item, access, input, size or timing.
+- **Same operation elsewhere:** `wire_compare_call` (one call).
 - **A cluster in time:** `wire_find_failures` with a narrow `from`/`to`.
 - **The request's wording or argument values:** `wire_get_prompt_text`, only when the cause may be in what was asked. WIRE compares argument names, not values. Say why first; Copilot asks the user's permission.
 
@@ -56,11 +62,10 @@ Use the `failure-reasons` reference (`wire_reference`) for what each recorded re
 
 ## 4. Answer
 
-Every answer has these parts, however short it is (the fourth only when present):
+When explaining why a call failed, cover these parts for each failure or group:
 
-1. **What WIRE recorded:** the counted facts, with call numbers, the tool and when. Keep WIRE's time zone. `recorded` identifies the card; `asked` is the prompt time. Keep `started` and `ended` with their own call in prose and any structured output. Neither establishes the exact instant of failure. Even for a single timestamp, label the event it records. Never infer missing times from duration or a different event.
+1. **What WIRE recorded:** lead with the tool, operation, status, code and recorded reason once. Include the counted facts, call numbers and times. For one incident give any later outcome and the next step, then the supporting request and link. Don't turn it into a period comparison.
 2. **What it likely means:** start from WIRE's kind of failure for it (its `kindTitle`, such as "Not delivered to Work IQ") as given; without one, the failure is named by its recorded code or message, never "unrecognized" or "unknown" when WIRE recorded either; never count the failure groups yourself or say failures share a request or day unless the result does, and never read the error text against it (a call that wasn't delivered never reached Work IQ). Anything further is your interpretation, labelled ("Likely…", "My read…"), with the evidence behind it, and alternatives when the evidence fits more than one. Name a cause only as far as the evidence goes: several tools failing within the same minutes is a cluster, not proof of an outage, and a failure kind isn't a reason WIRE recorded.
-Even a question about one detail of one failure (its request ID, say) covers every call that matches it, with its count, and each failure's `request` line (who wrote it, the model and the chat).
 3. **What to do next:** follow the recorded message's advice and conditions. For support, identify the tool, operation, call time, exact error, status, codes and Work IQ request IDs that belong to that failure. Say which requested facts are missing. Keep the WIRE link for the reader: it opens only on their computer. Never tell them to send it to support. Don't promise a retry will work; say what `laterInChat` shows about later calls, if anything.
 4. **WIRE's note:** only when a failure has a `limit`, as part of its next step. No standing section on what WIRE can't tell.
 
@@ -74,7 +79,7 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 
 **Advice after a diagnosis:** Answer the person’s decision, not the whole earlier investigation. For each relevant Work IQ problem, keep the recorded next step and its conditions with the evidence link and any Work IQ request ID. Give the ID as a reference, without promising what support can find. A transport status alone doesn't identify the responding component. Describe the delivery error in a report or title without assigning blame. A retry belongs in the original Copilot chat, not WIRE. A reported access problem and a service error can need different actions. Do not file anything or ask the person to report a WIRE bug.
 
-For a follow-up, even when reusing an earlier result, keep the same call's operation, error, code, Work IQ request ID, link and action with Copilot's plain failure category and stage. Keep alternative explanations open. A returned entry's status is not the call's status. Use start times for sequence, not list positions. A later call to the same tool is not necessarily the same operation. A missing file or result size doesn't explain why nothing was saved; a duration doesn't reveal a timeout setting.
+For follow-up diagnosis or advice, even when reusing an earlier result, keep the same call's operation, error, code, Work IQ request ID, link and action with Copilot's plain failure category and stage. Keep alternative explanations open. Use start times for sequence, not list positions. A later call to the same tool is not necessarily the same operation. A missing file or result size doesn't explain why nothing was saved; a duration doesn't reveal a timeout setting.
 
 **A report to act on:** when the user asks for a report of failures for filing bugs, tickets or evals, also load `wire-reports` and write it in its engineering-report format, ending with the `json` block.
 

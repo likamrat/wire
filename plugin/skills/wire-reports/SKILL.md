@@ -11,10 +11,10 @@ For advice about saving, privacy or a missing confirmation, use the `save-and-co
 
 **Reports with numbers:** Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
 
-Two kinds of report:
+If the intent is unclear, ask which the user wants:
 
-- **A WIRE report** (sections 1–4): a draft in WIRE's Reports page. You choose the interactions; WIRE prepares the report; the user saves it. You can't prepare, save, export or delete a report.
-- **An engineering report in the chat** (section 5): findings written for another agent or a person to act on, such as filing a bug, opening a ticket or adding a Work IQ eval. Use it when the user asks for a report to act on rather than one to keep in WIRE; when it's unclear, ask which they want.
+- **A WIRE draft** (1–4) keeps references to chosen interactions. WIRE prepares the preview; only the user saves the report. You can't prepare, save, export or delete reports.
+- **An engineering report** (5) gives a person or agent findings in chat for bugs, tickets or Work IQ evals. It doesn't change a draft.
 
 **Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. Write it from the WIRE result: its `parts`, facts and phrases as `answer` or `present` lists them, with every link, time and recorded text exactly as given, and any ready block it hands you (`chartBlock`, `shareBlock`, `answerBlock`) pasted as written, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; "most" only past half). Use the result's ready closing sentence (`closingSentence`) when it has one, only in the summary. It's the takeaway Copilot's finish reminder allows, not a recap, and repeats only what the reply says (never a new fact or figure): never empty, "Done.", a sign-off ("All set.", "Link provided.") or a pointer to the reply ("shown above"), never the answer re-listed. When the reply asks the user something, the summary states where things stand ("Waiting for your yes …"), never the question again. The summary is exactly that one sentence, with nothing after it: never the answer, a block or any part of the reply. Check every figure and time before you write and state only the checked value: never your working or a correction of it ("… ? No, …") in the answer. Send the user no message before your first WIRE call or between calls (no "I'll search…" or "I'm checking…", no step of fetching or reading such as "Need page 2", "Reading more" or "Let me fetch the rest" (a result in parts is fetched silently), and no working note such as how you read a date: resolve "last month" or "this week" to dates silently; the reading line inside the answer says it). Text you write in a response that calls a tool reaches the user as a message of its own, so that response has no text at all: never a scoping line such as "Last month = <month>." or "Period: <dates>."; the period goes only into the answer's reading line. Your first visible message is the answer, the separate message before `task_complete`. The one exception is the line of why before reading prompt text or changing a draft, which Copilot asks permission for. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
 
@@ -26,20 +26,20 @@ Use the interactions already found in the conversation, or find them with one ca
 
 If the user hasn't said which interactions or which draft (a new name, or an existing draft from `wire_report_drafts`), ask in one question. Don't ask about formats: the user picks them in WIRE when preparing (see the `report-formats` reference (`wire_reference`) if they ask).
 
-Before calling `wire_edit_report_draft`, say in one line what you'll add and to which draft, so the user knows what Copilot's permission dialog is for. Copilot asks them to approve the change once; "allow for this conversation" covers later edits to the same draft.
+Before `wire_edit_report_draft`, name the draft and what you'll add or remove in one line. Copilot asks for approval; "allow for this conversation" covers later edits to that draft.
 
 ## 3. Build the draft
 
-Call `wire_edit_report_draft` with every chosen `interactionId` in one call. Report what was added and anything in `skipped`, with WIRE's reason.
+Pass all chosen `interactionId` values in one `wire_edit_report_draft` call. Report confirmed changes and each `skipped` reason. If unconfirmed, don't repeat the edit. Have the user check the draft in Reports before another change.
 
 ## 4. Hand over to WIRE
 
 Open `wireView` (`/reports`) in the WIRE canvas in the app, or give the link in the CLI. Then tell the user exactly what to do there; follow the `save-and-consent` reference (`wire_reference`).
 
-Never say a report was created or saved. Say the draft is ready to prepare.
+Say the confirmed draft is ready to prepare, not that a report was created or saved.
 
 ## 5. Engineering report in the chat
 
-Follow the `engineering-report` reference (`wire_reference`): a short summary (for a report "by" model, tool, service or author, that breakdown from `wire_query` with its chart, first), one section per finding, then one `json` block in the `wire.engineering-report` schema as the report's last part. Build it from WIRE results already in the conversation, adding only the calls the findings need (usually `wire_find_failures` for the period). Each finding names its request with the result's `request` line, short prompt excerpt included; ask before including any fuller prompt text. Say plainly that it lives in the chat and nothing was saved in WIRE; for a frozen report the user can save, offer a WIRE draft.
+Follow the `engineering-report` reference (`wire_reference`): summary and requested breakdown with its chart first, one section per finding, then one final `wire.engineering-report` JSON block. Reuse this chat's WIRE results; add only necessary calls. Use each `request` line as given, including its excerpt. Ask before including fuller prompt text. Disclose once that this is chat only and nothing was saved in WIRE. For a frozen report, offer a draft before the JSON. An offer stating both facts is the disclosure.
 
 **Hidden activity:** an interaction the user hid can't go into a draft; WIRE skips it with reason `hidden`. When a result carries `hidden`, draft counts cover visible members only. Say some activity is hidden, without describing it or saying how much, and never suggest restoring it.
