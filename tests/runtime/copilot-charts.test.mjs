@@ -2210,3 +2210,148 @@ test("failed calls by prompt size compare measured interactions on either side o
     assert.match(guided.answerBlock, /100% \(5 of 5 interactions\).*measured/);
     assert.match(guided.closingSentence, /50% \(1 of 2\).*66\.7% \(2 of 3\)/);
 });
+
+// Invented calls through the same projection WIRE serves, so counts, filters and hidden cards behave as they do in WIRE.
+function comparisonStore(records, { hide = [], unknown = false } = {}) {
+    let id = 0;
+    const stored = records.map(({ day, calls: own }) => {
+        const n = ++id;
+        return { scenarioId: `store-${n}`, sourceSessionId: `chat-${n}`, workloadKind: "recorded-history", cardVisibilityRef: `card-${String(n).padStart(32, "0")}`,
+            userPrompt: { text: "Invented request", sourceTimestamp: `${day}T17:00:00Z` },
+            toolCalls: own.map(([tool, ok, entityUrl], k) => ({ tool, toolCallId: `call-${n}-${k}`, startEventId: `start-${n}-${k}`, startedAt: `${day}T17:0${k}:00Z`,
+                durationMs: 1000, toolSucceeded: ok, requestArgs: entityUrl ? { entityUrl } : {} })) };
+    });
+    const refs = new Set(hide.map(n => stored[n].cardVisibilityRef));
+    return createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-20T18:00:00Z"),
+        hiddenCards: () => ({ refs, unknown }), fetchImpl: async (url, { body }) => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (url.endsWith("/api/session/release")) return Response.json({});
+            assert.ok(url.endsWith("/api/snapshot"));
+            return Response.json({ revision: 1, scenarios: stored, analytics: buildActivityAnalytics(stored, JSON.parse(body)) });
+        } });
+}
+const mail = "/me/messages/invented", events = "/me/events/invented";
+async function movementOf(source, a = {}, b = {}, words = "Which tool's success rate fell the most?") {
+    const input = calendarWeek("wire_compare", { a: { ...baseline, ...a }, b: { ...later, ...b }, groupBy: "tool", asked: ["largestDecline"] }, words, source);
+    const result = await toolResult("wire_compare", input, () => source.compareScopes(input));
+    assert.equal(result.resultType, "success");
+    return { text: result.textResultForLlm, ready: result.textResultForLlm.split(DATA_MARK)[0], guided: result.guided };
+}
+
+test("a comparison of tools never says a period lacked a tool whose card is hidden, or hints at what a hidden card holds", async () => {
+    const visible = [{ day: "2026-12-03", calls: [["workiq-ask", true]] }, { day: "2026-12-10", calls: [["workiq-fetch", false, mail]] }];
+    const shared = comparisonStore([...visible, { day: "2026-12-04", calls: [["workiq-fetch", true, mail]] }], { hide: [2] });
+    const other = comparisonStore([...visible, { day: "2026-12-11", calls: [["workiq-search_paths", true], ["workiq-search_paths", true]] }], { hide: [2] });
+    const [first, second] = [await movementOf(shared), await movementOf(other)];
+    assert.equal(first.text, second.text, "the answer can't depend on what a hidden card contains");
+    assert.match(first.guided.closingSentence, /^No tool had calls in both periods \(visible calls only\)\.$/);
+    assert.match(first.ready, /Some activity is hidden in WIRE\. This comparison covers visible calls only\./);
+    assert.doesNotMatch((await movementOf(comparisonStore(visible))).ready, /visible|hidden/i);
+    const measured = comparisonStore([...visible, { day: "2026-12-04", calls: [["workiq-fetch", true, mail]] }, { day: "2026-12-05", calls: [["workiq-ask", true]] }], { hide: [3] });
+    const ranked = await movementOf(measured);
+    assert.match(ranked.guided.closingSentence, /visible calls only/);
+    assert.match(JSON.parse(ranked.guided.chartBlock.split("\n")[1]).chart_spec.subtitle, /visible calls only/i);
+});
+
+test("a comparison whose hide settings can't be read gives no figure, ranking or empty period", async () => {
+    const hidden = { some: true, unchecked: true, note: "WIRE couldn't read which activity is hidden." };
+    const coverage = await toolResult("wire_compare", {}, () => ({ period: { ...baseline, timeZone }, timeZone, hidden, sourceCoverage: { calls: 0, groups: [] }, wireUrl: "http://wire.invalid/analyze?from=2026-12-02&to=2026-12-08" }));
+    assert.match(coverage.guided.answerBlock, /^WIRE couldn't check which activity is hidden, so it can't confirm that these histories cover every call\. Dec 2 to Dec 8, Los Angeles time\./);
+    assert.doesNotMatch(coverage.textResultForLlm, /no visible|"calls":0/);
+    const side = period => ({ period: { ...period, timeZone }, totals: { calls: 0, succeeded: 0, failed: 0 }, topGroups: [], wireUrl: `http://wire.invalid/analyze?from=${period.from}&to=${period.to}` });
+    const both = { a: side(baseline), b: side(later), hidden, groupChange: { status: "complete", compared: 0 } };
+    const periods = { baseline: { ...baseline, ...side(baseline) }, later: { ...later, ...side(later) }, timeZone, hidden, wireUrl: "http://wire.invalid/compare" };
+    for (const [tool, input, result] of [["wire_compare", { movement: "largestDecline" }, both], ["wire_compare", {}, both], ["wire_compare_periods", { successRateAsked: true }, periods]]) {
+        const { textResultForLlm, guided } = await toolResult(tool, input, () => result);
+        assert.match(guided.answerBlock, /^WIRE couldn't check which activity is hidden, so it can't compare these calls\./);
+        assert.equal(guided.closingSentence, "WIRE couldn't check which activity is hidden, so it can't compare these calls.");
+        assert.match(guided.answerBlock, /Dec 2 to Dec 8.*Dec 9 to Dec 15.*Los Angeles time/);
+        assert.doesNotMatch(textResultForLlm, /```chart|no Work IQ|No tool|Too little|"calls":0|compared/);
+    }
+});
+
+const pairOf = filters => ({ a: { label: "A", filters, period: { ...baseline, timeZone }, totals: { calls: 9, succeeded: 8, failed: 1 } },
+    b: { label: "B", filters, period: { ...later, timeZone }, totals: { calls: 9, succeeded: 7, failed: 2 } } });
+
+test("a comparison names the filters both sides share and never credits a tool with a change of filter", async () => {
+    const source = comparisonStore([
+        { day: "2026-12-03", calls: [["workiq-fetch", true, mail], ["workiq-fetch", true, mail], ["workiq-fetch", false, events]] },
+        { day: "2026-12-10", calls: [["workiq-fetch", false, mail], ["workiq-fetch", true, mail], ["workiq-fetch", false, events]] }]);
+    const only = (...workloads) => ({ filters: { workloads } });
+    const mailOnly = await movementOf(source, only("Mail"), only("Mail"));
+    assert.match(mailOnly.guided.closingSentence, /workiq-fetch.*100% \(2 of 2\).*50% \(1 of 2\).*\(Mail only\)/);
+    assert.match(JSON.parse(mailOnly.guided.chartBlock.split("\n")[1]).chart_spec.subtitle, /Mail only/);
+    const none = await movementOf(source, only("Teams"), only("Teams"));
+    assert.match(none.guided.closingSentence, /^No tool had calls in both periods \(Teams only\)\.$/);
+    const crossed = await movementOf(source, only("Mail"), only("Calendar"));
+    assert.doesNotMatch(crossed.ready, /comparable|percentage points|down 100/);
+    assert.match(crossed.ready, /- Mail[^\n]*100% \(2 of 2\) succeeded[^]*- Calendar[^\n]*0% \(0 of 1\) succeeded/);
+    assert.deepEqual([...new Set(JSON.parse(crossed.guided.chartBlock.split("\n")[1]).data.values.map(row => row.k))], ["Mail", "Calendar"], "the screen's service names, not filter keys");
+
+    assert.doesNotMatch(crossed.text, /largestDecline|down 100/, "no ranking in the data behind the answer either");
+
+    const sides = async (a, b) => {
+        const input = { a: { ...later, ...a }, b: { ...later, ...b }, groupBy: "tool" };
+        const { guided } = await toolResult("wire_compare", input, () => source.compareScopes(input));
+        return { ready: guided.answerBlock, subtitle: JSON.parse(guided.chartBlock.split("\n")[1]).chart_spec.subtitle };
+    };
+    const outcomes = await sides({ label: "Fetches", filters: { workloads: ["Mail"], tools: ["workiq-fetch"] } }, { label: "Everything", filters: { workloads: ["Mail"] } });
+    assert.match(outcomes.ready, /Work IQ tool calls[^\n]*Mail only/);
+    assert.match(outcomes.subtitle, /Mail only/);
+    assert.doesNotMatch(outcomes.subtitle, /workiq-fetch only/, "a filter on one side isn't the scope of both");
+    const wider = await sides({ label: "Mail", ...only("Mail", "Calendar") }, { label: "Teams and mail", ...only("Teams", "Mail") });
+    assert.match(wider.ready, /- Mail \(Mail or Calendar\): /, "a label can't name one service when the filter counted two");
+    assert.match(wider.ready, /- Teams and mail: /);
+    const both = await sides({ label: "Mail", days: 7, ...only("Mail", "Calendar") }, { label: "Fetches", filters: { workloads: ["Mail", "Calendar"], tools: ["workiq-fetch"] } });
+    assert.match(both.ready, /- Mail \(Mail or Calendar\): /, "a filter both sides share still counts more than the label says");
+    const inbox = await sides({ label: "Inbox", filters: { workloads: ["Mail", "Calendar"], tools: ["workiq-fetch", "workiq-ask"] } }, { label: "Mail", ...only("Mail") });
+    assert.match(inbox.ready, /- Inbox \(Mail or Calendar; workiq-fetch or workiq-ask\): /, "a label that names none of what was counted gets all of it");
+    const tasks = await sides({ label: "Fetch Tasks", filters: { tools: ["workiq-fetch", "workiq-ask"] } }, { label: "All" });
+    assert.match(tasks.ready, /- Fetch Tasks \(workiq-fetch or workiq-ask\): /, "\"ask\" inside another word names nothing");
+    const unfinished = await toolResult("wire_compare", { movement: "largestDecline" }, () => ({ ...pairOf({ workloads: ["Mail"] }), groupChange: { status: "unavailable" } }));
+    assert.match(unfinished.guided.closingSentence, /can't rank the changes \(Mail only\)\.$/);
+    const weeks = pairOf({ workloads: ["Mail"] });
+    Object.assign(weeks.a, { label: "Last week" });
+    Object.assign(weeks.b, { label: "This week", filters: { workloads: ["Calendar"] } });
+    const crossedWeeks = (await toolResult("wire_compare", {}, () => weeks)).guided;
+    assert.match(crossedWeeks.answerBlock, /- Last week \(Mail\): [^]*- This week \(Calendar\): /, "a time can't stand in for a filter that also changed");
+    weeks.b.totals = { calls: 0, succeeded: 0, failed: 0 };
+    assert.match(JSON.parse((await toolResult("wire_compare", {}, () => weeks)).guided.chartBlock.split("\n")[1]).chart_spec.title, /^No Work IQ tool calls for This week \(Calendar\) to compare$/);
+    const projects = pairOf({});
+    projects.a = { ...projects.a, label: null, filters: { projectIds: ["project-red"] } };
+    projects.b = { ...projects.b, label: null, filters: { projectIds: ["project-blue"] } };
+    assert.match((await toolResult("wire_compare", {}, () => projects)).guided.answerBlock, /- project project-red: [^]*- project project-blue: /, "each rate keeps the project it belongs to");
+    const quiet = pairOf({ workloads: ["Mail"] });
+    quiet.b.totals = { calls: 0, succeeded: 0, failed: 0 };
+    assert.match(JSON.parse((await toolResult("wire_compare", {}, () => quiet)).guided.chartBlock.split("\n")[1]).chart_spec.title, /^No Work IQ tool calls \(Mail only\) for B to compare$/);
+    const stub = async filters => { const { guided } = await toolResult("wire_compare", {}, () => pairOf(filters));
+        return { ready: guided.answerBlock, subtitle: JSON.parse(guided.chartBlock.split("\n")[1]).chart_spec.subtitle }; };
+    assert.match((await stub({ projectIds: ["p", null] })).ready, /selected project or calls with no project recorded only/);
+    const unplaced = await stub({ projectIds: [null], sources: ["github-copilot"] });
+    assert.match(unplaced.ready, /calls with no project recorded/);
+    assert.match(unplaced.subtitle, /GitHub Copilot/);
+});
+
+test("a period comparison's words carry its filters, not only its chart", async () => {
+    const side = (period, calls, succeeded) => ({ ...period, totals: { calls, succeeded, failed: calls - succeeded } });
+    const read = async (filters, before, after, hidden) => (await toolResult("wire_compare_periods", { successRateAsked: true },
+        () => ({ baseline: side(baseline, ...before), later: side(later, ...after), timeZone, filters, ...(hidden && { hidden: { some: true } }) }))).guided;
+    const thin = await read({ workloads: ["Mail"], outcomes: ["failure"] }, [0, 0], [4, 0]);
+    assert.match(thin.answerBlock, /no Work IQ tool calls for Dec 2 to Dec 8 and only 4 Work IQ tool calls for Dec 9 to Dec 15 \(Mail, failed calls only\)/);
+    assert.match(thin.answerBlock, /- Dec 2 to Dec 8: no Work IQ tool calls \(Mail, failed calls only\)/);
+    assert.match(JSON.parse(thin.chartBlock.split("\n")[1]).chart_spec.title, /^No Work IQ tool calls \(Mail, failed calls only\) for Dec 2 to Dec 8/);
+    const { guided: early } = await toolResult("wire_compare_periods", {}, () => ({ baseline: side(baseline, 6, 5), later: side(later, 8, 7), timeZone, filters: { tools: ["workiq-ask"] },
+        asked: { period: later, calls: 0, baseline } }));
+    assert.match(early.answerBlock, /This week so far [^\n]* had no Work IQ tool calls \(workiq-ask only\), too few to compare/);
+    const rated = await read({ promptAuthors: ["agent"], workloads: ["Mail", "Calendar"] }, [10, 9], [10, 7]);
+    assert.match(rated.answerBlock, /Dec 2 to Dec 8 against Dec 9 to Dec 15, Mail or Calendar, Agent prompts only, Los Angeles time/);
+    assert.match(rated.closingSentence, /Mail or Calendar, Agent prompts only/);
+    assert.match(JSON.parse(rated.chartBlock.split("\n")[1]).chart_spec.subtitle, /Mail or Calendar, Agent prompts only/);
+    const chosen = await read({ workloads: ["Mail"], outcomes: ["failure"] }, [10, 0], [12, 0]);
+    assert.equal(chosen.closingSentence, "Work IQ tool calls (Mail, failed calls only): 10 for Dec 2 to Dec 8 and 12 for Dec 9 to Dec 15.");
+    const failures = (await toolResult("wire_compare_periods", { failureRateAsked: true },
+        () => ({ baseline: side(baseline, 10, 9), later: side(later, 10, 7), timeZone, filters: { workloads: ["Mail"] } }))).guided;
+    assert.match(failures.closingSentence, /^Failure rate in the later period \(Mail only\): 20 percentage points higher/);
+    assert.match((await read({}, [10, 9], [10, 7], true)).answerBlock, /Some activity is hidden in WIRE\. This comparison covers visible calls only\./);
+    assert.doesNotMatch((await read({}, [10, 9], [10, 7])).answerBlock, / only\b|hidden/);
+});

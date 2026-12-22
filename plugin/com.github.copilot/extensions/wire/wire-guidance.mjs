@@ -285,12 +285,63 @@ const NO_CAUSE = "Say what differs between the sides, not why: WIRE doesn't meas
     + "say so once, in one sentence (\"This shows the difference, not its cause.\"), and no other sentence about causes. End with `nextBlock` as written.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. " + SAMPLE + NO_CAUSE;
 const NOT_QUALITY = "This shows how the Work IQ calls ended, not whether the answers were right.";
+// What a comparison counts besides its dates, in the screen's words, one phrase per kind of filter. Filters both sides share are its
+// scope; the others name the sides, so a change of filter never reads as a change in a tool or a period.
+const FILTER_NAMES = {
+    workloads: { Unknown: "Unidentified service", Copilot: "Asked Copilot" }, tools: {}, endpoints: {}, models: {},
+    outcomes: { success: "completed calls", failure: "failed calls", partial: "partial results", unknown: "calls without a recorded result", transport: "connection failures", other: "other results" },
+    promptAuthors: { user: "Human prompts", agent: "Agent prompts", unknown: "prompts from an unknown sender" },
+    sources: { "github-copilot": "GitHub Copilot" }, origins: SURFACES, chatStates: { active: "active chats", archived: "archived chats", deleted: "deleted chats" },
+    projectIds: "selected project", sourceSessionIds: "selected chat", scope: { history: "chats WIRE still collects" },
+};
+const filterValues = (filters, key) => (Array.isArray(filters?.[key]) ? filters[key] : [filters?.[key]].filter(value => value != null)).filter(value => key !== "scope" || value === "history");
+const filterPhrase = (filters, key) => {
+    const values = filterValues(filters, key), names = FILTER_NAMES[key];
+    return !values.length ? null : key === "projectIds" && values.includes(null) ? [filterPhrase({ projectIds: values.filter(value => value !== null) }, key), "calls with no project recorded"].filter(Boolean).join(" or ") : typeof names === "string" ? `${names}${values.length === 1 ? "" : "s"}`
+        : values.map(value => names[value] ?? (key === "origins" ? "Unknown history" : value)).join(" or ");
+};
+function comparedFilters(...sides) {
+    const filters = sides.map(side => side?.filters), keys = Object.keys(FILTER_NAMES);
+    const own = keys.filter(key => new Set(filters.map(item => JSON.stringify([...filterValues(item, key)].sort()))).size > 1);
+    const phrases = (item, chosen) => chosen.map(key => filterPhrase(item, key)).filter(Boolean);
+    // Two projects or chats compared are told apart by the IDs that chose them, not both called "selected project".
+    const chosen = (item, key) => typeof FILTER_NAMES[key] === "string" && filterValues(item, key).some(value => value !== null)
+        ? filterValues(item, key).map(value => value === null ? filterPhrase({ [key]: [null] }, key) : `${FILTER_NAMES[key].replace("selected ", "")} ${value}`).join(" or ") : filterPhrase(item, key);
+    return { own, shared: phrases(filters[0], keys.filter(key => !own.includes(key))), sides: filters.map(item => own.map(key => chosen(item, key)).filter(Boolean)) };
+}
+const comparedScope = result => {
+    const parts = [...(result.a && result.b ? comparedFilters(result.a, result.b) : comparedFilters(result)).shared, ...(result.hidden?.some ? ["visible calls"] : [])];
+    return parts.length ? `${parts.join(", ")} only` : "";
+};
+// Calls chosen by their result have no success rate to compare: the counts, with the filter that chose them.
+const comparedCounts = out => {
+    const sides = out.a && out.b ? [out.a, out.b] : [out.baseline, out.later], dates = comparisonDates(...sides), scope = comparedScope(out);
+    return scope && sides.every(side => Number.isSafeInteger(side?.totals?.calls))
+        ? `Work IQ tool calls (${scope}): ${sides.map(side => `${side.totals.calls} for ${side.label ?? dates(side)}`).join(" and ")}` : null;
+};
+const HIDDEN_SCOPE = "Some activity is hidden in WIRE. This comparison covers visible calls only.";
+// Without the hide settings every card is left out, so no count here says anything about the periods.
+function uncheckedComparison(result) {
+    const sides = result.a && result.b ? [result.a, result.b] : result.baseline ? [result.baseline, result.later] : [result, result], dates = comparisonDates(...sides);
+    const finding = `WIRE couldn't check which activity is hidden, so it can't ${result.sourceCoverage ? "confirm that these histories cover every call" : "compare these calls"}.`;
+    const links = [...new Set(sides.map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`))].filter(Boolean);
+    return { responseType: "value", reply: REPLY_FIRST, hidden: result.hidden, finding,
+        answerBlock: [`${finding} ${sentenceCase([...new Set(sides.map(dates))].join(" against "))}, ${timeZoneName(result.timeZone ?? sides[0].period?.timeZone)}.`, ...links].join("\n\n") };
+}
 function namedComparison(result) {
     const sides = [result.a, result.b], dates = comparisonDates(...sides);
-    const filters = sides.map(side => Object.entries(side.filters ?? {}).map(([key, value]) => key === "origins"
-        ? [].concat(value).map(origin => SURFACES[origin] ?? "Unknown history").join(", ")
-        : `${key} ${[].concat(value).join(", ")}`).join("; "));
-    const labels = sides.map((side, i) => side.label || filters[i] || dates(side));
+    const compared = comparedFilters(...sides), filters = compared.sides.map(phrases => phrases.join(", "));
+    // "Mail" or "Inbox" can't name a side that also counted Calendar: the services or tools a label leaves out are added to it. A filter
+    // both sides share is in the scope already, so it's added only to a label that names part of it.
+    // A label that names only a time says nothing about a filter the other side doesn't share, so every such filter is added.
+    const TIME = /^\W*(?:(?:the|last|this|past|previous|next|week|month|quarter|year|day|days|before|after|earlier|later|baseline|selected|today|yesterday|period|side|first|second|then|now|to|and|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|[a-b]|\d+)\b\W*)+$/i;
+    const partial = (side, i) => TIME.test(side.label) && filters[i] || ["workloads", "tools"].map(key => {
+        const words = text => ` ${text.toLowerCase().replace(/^workiq-/, "").match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? ""} `, label = words(side.label);
+        const named = filterValues(side.filters, key).map(value => label.includes(words(value)));
+        return named.length > 1 && !named.every(Boolean) && (compared.own.includes(key) || named.some(Boolean)) && filterPhrase(side.filters, key);
+    }).filter(Boolean).join("; ");
+    const labels = sides.map((side, i) => !side.label ? filters[i] || (compared.own.length ? "All calls" : dates(side))
+        : partial(side, i) ? `${side.label} (${partial(side, i)})` : side.label);
     if (labels[0] === labels[1]) {
         const detail = filters[0] !== filters[1] ? filters.map(value => value || "all calls") : sides.map(dates);
         for (const i of [0, 1]) labels[i] += ` (${detail[0] === detail[1] ? ["first", "second"][i] : detail[i]})`;
@@ -298,10 +349,10 @@ function namedComparison(result) {
     return { ...result, a: { ...result.a, label: labels[0] }, b: { ...result.b, label: labels[1] } };
 }
 // Each compared side in one ready line: how its calls went, percentage first both ways, and its call times when WIRE gives them.
-const sideLine = (name, side, failureFirst = false) => {
+const sideLine = (name, side, failureFirst = false, scope = "") => {
     const t = side?.totals, share = n => `${Math.round(n / t.calls * 1000) / 10}% (${n} of ${t.calls})`;
     if (!Number.isSafeInteger(t?.calls)) return `- ${name}: call count unavailable`;
-    if (!t.calls) return `- ${name}: no Work IQ tool calls`;
+    if (!t.calls) return `- ${name}: no Work IQ tool calls${scope && ` (${scope})`}`;
     const success = Number.isFinite(t.succeeded) ? `${share(t.succeeded)} succeeded` : "success count unknown";
     const failure = Number.isFinite(t.failed) ? `${share(t.failed)} failed` : "failure count unknown";
     const rates = failureFirst ? `${failure}; ${success}` : `${success}; ${failure}`;
@@ -320,13 +371,13 @@ export function rateComparison(baseline, later, key = "succeeded") {
 const SIDES = "Required: write `groupLines` as written, one line per side (its success and failure rates, and its call times when given), ahead of the chart; the chart only supports them.";
 // A side with only a handful of calls can't settle which side did better: the answer says so first and gives no verdict.
 const TOO_FEW = 5;
-const tooFew = sides => {
+const tooFew = (sides, scope = "") => {
     const missing = sides.filter(([, side]) => !Number.isSafeInteger(side?.totals?.calls));
     if (missing.length) return `**Too little data to judge.** The call count is unavailable for ${missing.map(([name]) => name).join(" and ")}.`;
     const thin = sides.filter(([, side]) => side.totals.calls < TOO_FEW);
     if (!thin.length) return null;
     const counted = thin.map(([name, side]) => side?.totals?.calls ? `only ${side.totals.calls} Work IQ tool call${side.totals.calls === 1 ? "" : "s"} for ${name}` : `no Work IQ tool calls for ${name}`);
-    return `**Too little data to judge.** WIRE recorded ${counted.join(" and ")}, so these figures can't show which did better.`;
+    return `**Too little data to judge.** WIRE recorded ${counted.join(" and ")}${scope && ` (${scope})`}, so these figures can't show which did better.`;
 };
 const NO_VERDICT = "Required: one side has too few calls to judge, so the reply opens with `standout` as written and gives no verdict: never yes or no, never better, worse, more or less reliable, "
     + "and no change in points and no sentence about causes, since there's no difference to explain. End with `nextBlock` as written.";
@@ -1085,17 +1136,18 @@ function failureTiming(input, result) {
         present: ["Only the supplied offsets measure time from the linked prompt. A card label can omit seconds. Never infer an absent boundary from duration or the final reply. Keep returned entry status separate from the call's status.",
             cardDetails(input), input.workIqAsked && WORKIQ_SETTINGS].filter(Boolean).join(" ") };
 }
-function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
-    const dates = comparisonDates(a, b);
+function movementAnswer(input, result) {
+    const { a, b, groupBy, groupChange: change } = result;
+    const dates = comparisonDates(a, b), counted = comparedScope(result), within = counted && ` (${counted})`;
     const unit = { tool: "tool", workload: "service", endpoint: "operation" }[groupBy ?? input.groupBy ?? "tool"];
     const single = change?.status === "complete" && change.compared === 1;
     const scope = `${timeZoneName(a.period.timeZone)}.${single ? "" : ` Only ${unit}s with calls in both periods can be compared.`}`;
     const reading = `${dates(a)} against ${dates(b)}, ${scope}`;
     const down = input.movement === "largestDecline";
     const match = change?.[input.movement];
-    const none = change?.status !== "complete" ? "The full breakdown isn't available, so WIRE can't rank the changes."
-        : !change.compared ? `No ${unit} had calls in both periods.` : single ? `Only one ${unit} was comparable; its success rate did not change.`
-        : `No comparable ${unit}'s success rate ${down ? "declined" : "rose"}.`;
+    const none = change?.status !== "complete" ? `The full breakdown isn't available, so WIRE can't rank the changes${within}.`
+        : !change.compared ? `No ${unit} had calls in both periods${within}.` : single ? `Only one ${unit} was comparable${within}; its success rate did not change.`
+        : `No comparable ${unit}'s success rate ${down ? "declined" : "rose"}${within}.`;
     const other = change?.[down ? "largestRise" : "largestDecline"];
     const rank = change?.status === "complete" ? match ?? (change.compared === 1 ? other : null) : null;
     const groups = rank?.groups ?? [];
@@ -1110,15 +1162,15 @@ function movementAnswer(input, { a, b, groupBy, groupChange: change }) {
     const gap = one && `${rank.points < 0 ? "down" : "up"} ${Math.abs(rank.points)} percentage points${match ? "" : down ? " instead of declining" : " instead of rising"}`;
     const measured = one ? `Only one ${unit} was comparable: ${one.label}'s success rate was ${gap}, from ${rate(one.a)} to ${rate(one.b)}${b.openDay ? " so far" : ""}`
         : groups.length ? [tie, ...groups.map(g => g.line)].filter(Boolean).join(" ") : none;
-    const finding = [measured, warning].filter(Boolean).join("; ");
+    const finding = [groups.length ? `${measured.replace(/\.$/, "")}${within}` : measured, warning].filter(Boolean).join("; ");
     const links = [a, b].map(side => side.wireUrl && viewDates(side.wireUrl) && `[Open ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})`).filter(Boolean);
     const title = one ? `Only comparable ${unit}: ${one.label}, ${gap} from ${rate(one.a)} to ${rate(one.b)}`
         : match ? `${rank.tied > 1 ? `${rank.tied} ${unit}s tied` : groups[0].label}: ${Math.abs(rank.points)} percentage points ${down ? "lower" : "higher"}` : none;
-    const subtitle = [reading, warning && sentenceCase(warning)].filter(Boolean).join(" ");
+    const subtitle = [counted && `${sentenceCase(counted)}.`, reading, warning && sentenceCase(warning)].filter(Boolean).join(" ");
     const chart = one ? rateBlock([dates(a), dates(b)], [one.a.successPercent, one.b.successPercent], title, subtitle)
         : groups.length ? groupedBlock(groups.flatMap(g => [a, b].map((side, i) => ({ k: g.label, series: dates(side), n: (i ? g.b : g.a).successPercent }))),
             "Percentage", "Success rate (%)", "Period", title, subtitle, sentenceCase(unit)) : null;
-    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${one || !groups.length || a.openDay || b.openDay ? reading : scope}`, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
+    return { finding, answerBlock: [`${finding.replace(/\.$/, "")}. ${one || !groups.length || a.openDay || b.openDay ? reading : scope}`, result.hidden?.some && HIDDEN_SCOPE, ...links].filter(Boolean).join("\n\n"), chartBlock: chart, noChart: !chart,
         answer: "Give the observed change and both rates as written, not a judgement about reliability or a comparison of overall totals." };
 }
 // The Work IQ plugin lines are Copilot's settings read at WIRE's checks: reading them never probes the configured server.
@@ -1576,7 +1628,8 @@ const guides = {
         const volume = before && after && (y <= x / 2 || y >= x * 2)
             ? `Call volume ${y < x ? "dropped" : "rose"} ` + (perDay ? `from ${comparisonMagnitude(x)} to ${comparisonMagnitude(y)} calls a day.`
                 : `${tenth(Math.abs(after - before) / before * 100)}% (from ${before} to ${after} calls).`) : null;
-        const thin = tooFew([[side(baseline), baseline], [side(later), later]]);
+        const scope = comparedScope(result), filtered = comparedFilters(result).shared.length ? `, ${comparedScope({ filters: result.filters })}` : "";
+        const thin = tooFew([[side(baseline), baseline], [side(later), later]], scope);
         // The answer to "did it go better?" rides in the reading line, so the reply's first line is both: never a verdict line above it.
         const rates = rateComparison(baseline, later);
         const smaller = Math.min(before, after);
@@ -1586,13 +1639,13 @@ const guides = {
         // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
         // An earlier period that overlapped the later one was moved to the days just before it: said once, in the reading line.
         const moved = result.overlap?.asked ? ` ${side(result.overlap.asked)} shares days with ${side(later)}, so the earlier period is the ${lengths[0]} days just before it.` : "";
-        const asked = result.asked ? ` This week so far (${range(result.asked.period)}) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, too few to compare.` : "";
+        const asked = result.asked ? ` This week so far (${range(result.asked.period)}) had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}${scope && ` (${scope})`}, too few to compare.` : "";
         return {
             present: `${thin ? "Keep the sample warning. A measured difference between periods is not a reliability verdict or a cause." : input.failureRateAsked ? "Compare failed calls as a share of all calls. Keep the supplied change when measured." : COMPARISON} ${SIDES}${volume ? " Required: write `standout` as written with the side lines: the change in call volume is part of the answer." : ""}`,
-            groupLines: [baseline, later].map(item => `${sideLine(side(item), item, input.failureRateAsked)}${item.wireUrl && viewDates(item.wireUrl) ? ` · [Open ${side(item)} in WIRE](${item.wireUrl})` : ""}`).join("\n"),
+            groupLines: [baseline, later].map(item => `${sideLine(side(item), item, input.failureRateAsked, scope)}${item.wireUrl && viewDates(item.wireUrl) ? ` · [Open ${side(item)} in WIRE](${item.wireUrl})` : ""}`).join("\n"),
             ...((thin || volume) && { standout: [thin, volume].filter(Boolean).join(" ") }),
             leadWithChange: !thin && (input.failureRateAsked || Boolean(volume)),
-            reading: { interpretation: `${lead}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks && !rateAsked ? [weeks] : [] },
+            reading: { interpretation: `${lead}${filtered}, ${timeZoneName(result.timeZone)}${weeks ? `; the other reading is ${weeks.reading}` : ""}${verdict}.${moved}${asked}${lengths[0] !== lengths[1] && !thin ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}${result.hidden?.some ? ` ${HIDDEN_SCOPE}` : ""}`, alternatives: weeks && !rateAsked ? [weeks] : [] },
             suggestions: take([
                 rateAsked && weeks?.prompt,
                 later?.totals?.failed > 0 && `What failed in Work IQ ${at(later)}?`,
@@ -1602,12 +1655,14 @@ const guides = {
     },
 
     wire_compare(input, result) {
-        if (input.movement && (result.a.period.from !== result.b.period.from || result.a.period.to !== result.b.period.to)) return movementAnswer(input, result);
+        // Ranked by tool only when the dates are all that changed; otherwise each side is named by its own filter.
+        if (input.movement && !comparedFilters(result.a, result.b).own.length && (result.a.period.from !== result.b.period.from || result.a.period.to !== result.b.period.to)) return movementAnswer(input, result);
         const { a, b } = result;
+        const scope = comparedScope(result), filtered = comparedFilters(a, b).shared.length ? `, ${comparedScope({ a, b })}` : "";
         const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
         const tool = worse.filters?.tools?.[0];
         const sides = [[a.label, a], [b.label, b]];
-        const thin = tooFew(sides);
+        const thin = tooFew(sides, scope);
         const dates = comparisonDates(a, b);
         const dated = side => side.label.includes(dates(side)) ? side.label : `${side.label} (${dates(side)})`;
         const measurable = [a, b].every(side => side.totals?.calls > 0 && Number.isFinite(side.totals.succeeded));
@@ -1616,15 +1671,16 @@ const guides = {
         return {
             noChart: !measurable && !counts,
             ...(counts && { chartBlock: block({ rows: sides.map(([k, side]) => ({ k, n: side.totals.calls })), category: "Group",
-                measure: "Work IQ tool calls", order: sides.map(([k]) => k), stacked: false, title: "Not enough data to compare success rates",
-                subtitle: `Work IQ tool calls, ${dates(a)}${dates(a) !== dates(b) ? ` and ${dates(b)}` : ""}, ${timeZoneName(a.period.timeZone)}` }) }),
+                measure: "Work IQ tool calls", order: sides.map(([k]) => k), stacked: false, title: (scope || comparedFilters(a, b).own.length) && sides.some(([, side]) => !side.totals.calls) ? `No Work IQ tool calls${scope && ` (${scope})`} for ${sides.filter(([, side]) => !side.totals.calls).map(([name]) => name).join(" or ")} to compare` : "Not enough data to compare success rates",
+                subtitle: `Work IQ tool calls${scope && `, ${scope}`}, ${dates(a)}${dates(a) !== dates(b) ? ` and ${dates(b)}` : ""}, ${timeZoneName(a.period.timeZone)}` }) }),
             present: !measurable ? "No difference or verdict is available. Give only the recorded counts and any measured rate, with both links." : `${thin ? a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length
                 ? "Lead with the sample limit. Give the observed percentage-point difference, not a verdict about the authors." : NO_VERDICT : COMPARISON} ${SIDES}`,
-            groupLines: sides.map(([label, side]) => `${sideLine(label, side)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
+            groupLines: sides.map(([label, side]) => `${sideLine(label, side, false, scope)}${typeof side.wireUrl === "string" && viewDates(side.wireUrl) ? ` · [Open ${label}, ${viewDates(side.wireUrl)} in WIRE](${side.wireUrl})` : ""}`).join("\n"),
             ...(thin && { standout: thin }),
-            reading: { interpretation: !thin && measurable && dates(a) === dates(b)
-                ? `Work IQ tool calls, ${dates(a)}, ${timeZoneName(a.period.timeZone)}.`
-                : `${dated(a)} against ${dated(b)}, counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}.`,
+            reading: { interpretation: (!thin && measurable && dates(a) === dates(b)
+                ? `Work IQ tool calls${filtered}, ${dates(a)}, ${timeZoneName(a.period.timeZone)}.`
+                : `${dated(a)} against ${dated(b)}, counted in Work IQ tool calls${filtered}, ${timeZoneName(a.period.timeZone)}.`)
+                + (result.hidden?.some ? ` ${HIDDEN_SCOPE}` : ""),
                 alternatives: [] },
             suggestions: sides.some(([, side]) => side.filters?.promptAuthors?.length) ? [] : take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
@@ -2419,8 +2475,8 @@ export function closingOf(tool, out, input = {}) {
             ?? (breakdown && !input.failedAsked && input.about !== "timing" && input.splitAsked !== false ? lead(breakdown) : p.overall ? lead(p.overall) : null),
         wire_trends: () => out.splitBy !== "outcome" && (input.splitMeasure === null || input.splitMeasure?.endsWith("Rate")) ? NONE
             : out.finding ?? tokenTotal ?? changed ?? (overall ? lead(`${overall}${lowest && !input.failedAsked ? `; lowest ${lowest}` : ""}`) : null),
-        wire_compare: () => out.finding ?? thin ?? p.change ?? null,
-        wire_compare_periods: () => thin ?? out.finding ?? p.change ?? null,
+        wire_compare: () => out.finding ?? thin ?? p.change ?? comparedCounts(out),
+        wire_compare_periods: () => thin ?? out.finding ?? p.change ?? comparedCounts(out),
         wire_eval_patterns: () => out.finding ?? NONE,
         wire_get_interaction: () => out.opening === FAILURE_CLOCK ? FAILURE_CLOCK : input.failureOffsetAsked && out.finding ? out.finding : input.tokensAsked && !input.usageDetailsAsked && out.tokenLines ? out.tokenLines.split("\n")[0] : input.elapsedAsked ? elapsedLine(out.responseTiming)
             : input.compareRequestSettings && input.workIqAsked && !input.sdkAsked ? NONE
@@ -3023,7 +3079,7 @@ const chartBlocks = {
     wire_compare_periods(input, result) {
         const { baseline, later, timeZone } = result;
         if (![baseline, later].every(side => Number.isSafeInteger(side?.totals?.calls)) || !(baseline.totals.calls || later.totals.calls)) return null;
-        const names = [baseline, later].map(comparisonDates(baseline, later));
+        const names = [baseline, later].map(comparisonDates(baseline, later)), scope = comparedScope(result) && `, ${comparedScope(result)}`;
         const empty = [baseline, later].findIndex(side => !side.totals.calls);
         const key = input.failureRateAsked ? "failed" : "succeeded";
         const rates = rateComparison(baseline, later, key);
@@ -3031,16 +3087,17 @@ const chartBlocks = {
         const { first: x, second: y, points } = rates ?? {};
         const change = Math.min(baseline.totals.calls, later.totals.calls) < TOO_FEW ? ""
             : points === 0 ? ", no change" : `, ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`;
-        const title = empty >= 0 ? `No Work IQ tool calls for ${names[empty]} to compare` :
+        const title = empty >= 0 ? `No Work IQ tool calls${comparedScope(result) && ` (${comparedScope(result)})`} for ${names[empty]} to compare` :
             `${input.failureRateAsked ? "Failure" : "Success"} rate: ${x}% (${baseline.totals[key]} of ${baseline.totals.calls}) earlier, ${y}% (${later.totals[key]} of ${later.totals.calls}) later${change}`;
-        if (rates && input.failureRateAsked) return rateBlock(names, [x, y], title, `Failed Work IQ tool calls as a share of all calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}`, "Period", "Failure rate (%)");
+        if (rates && input.failureRateAsked) return rateBlock(names, [x, y], title, `Failed Work IQ tool calls as a share of all calls${scope}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}`, "Period", "Failure rate (%)");
         if (rates && input.successRateAsked)
-            return rateBlock(names, [x, y], title, `Work IQ tool call success rate${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}`);
+            return rateBlock(names, [x, y], title, `Work IQ tool call success rate${scope}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}`);
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
             title,
-            subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
+            subtitle: `Work IQ tool calls${scope}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
-    wire_compare(input, { a, b }) {
+    wire_compare(input, result) {
+        const { a, b } = result, scope = comparedScope(result) && `, ${comparedScope(result)}`;
         if (!a?.totals?.calls || !b?.totals?.calls) return null;
         const dates = comparisonDates(a, b);
         const period = dates(a) === dates(b) ? dates(a) : `${dates(a)} against ${dates(b)}`;
@@ -3048,10 +3105,10 @@ const chartBlocks = {
         const authors = a.filters?.promptAuthors?.length && b.filters?.promptAuthors?.length;
         const title = `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`;
         if (authors || input.successRateAsked)
-            return rateBlock(names, [x, y], title, `Work IQ call success rates, ${period}, ${timeZoneName(a.period.timeZone)}`, authors ? "Prompt author" : "Compared");
+            return rateBlock(names, [x, y], title, `Work IQ call success rates${scope}, ${period}, ${timeZoneName(a.period.timeZone)}`, authors ? "Prompt author" : "Compared");
         return block({ rows: [...outcomeRows(names[0], a.totals), ...outcomeRows(names[1], b.totals)], category: "Compared", measure: "Work IQ tool calls", order: names,
             horizontal: names.some(name => name.length > 12), title,
-            subtitle: `Work IQ tool calls, ${period}, ${timeZoneName(a.period.timeZone)}` });
+            subtitle: `Work IQ tool calls${scope}, ${period}, ${timeZoneName(a.period.timeZone)}` });
     },
     wire_query(input, result) {
         const groups = queryGroups(result);
@@ -3449,6 +3506,7 @@ export function guide(tool, input, result) {
         const answer = incidentAnswer(result, { ...group, limit: group.limit ?? result.kinds?.[group.kind] }, input);
         return { ...answer, parts: [{ line: answer.answerBlock }], answer: "Required: post the one entry in `parts` as its `line`, written whole, as the whole answer." };
     }
+    if (responseType === "value" && result.hidden?.unchecked && (result.sourceCoverage || ["wire_compare", "wire_compare_periods"].includes(tool))) return uncheckedComparison(result);
     if (responseType === "value" && result.sourceCoverage) return coverageAnswer(result);
     if (tool === "wire_get_interaction" && input?.failureAsked && result.failureFacts?.failures?.length === 1) {
         const [entry] = result.failureFacts.failures;
@@ -3460,7 +3518,11 @@ export function guide(tool, input, result) {
         }
     }
     const interval = responseType === "value" && tool === "wire_get_interaction" && input?.failureOffsetAsked && failureTiming(input, result);
-    if (tool === "wire_compare" && result.a && result.b) result = namedComparison(result);
+    if (tool === "wire_compare" && result.a && result.b) {
+        // Under different filters a group's change is the filter's as much as its own: no ranking reaches the answer or its data.
+        if (result.groupChange && comparedFilters(result.a, result.b).own.length) result = { ...result, groupChange: { status: "unavailable", reason: "The two sides use different filters." } };
+        result = namedComparison(result);
+    }
     if (interval || tool === "wire_get_interaction" && responseType === "value" && cardDetails(input ?? {})
         && !Object.keys(input).some(key => key.endsWith("Asked") && input[key] && !["elapsedAsked", "timingAsked", "textSizeAsked", "entriesAsked",
             "requestContextAsked", "completionAsked", "replyAvailabilityAsked", "resultMetadataAsked", "modelDetailsAsked", "usageDetailsAsked",
@@ -3762,8 +3824,9 @@ function rates(result, { successRateAsked, failureRateAsked } = {}) {
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? sideRange(...pair)(side) : ["side a", "side b"][index]));
         const difference = points === 0 ? `no change (${x}% in both)` : `${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} (${y}% against ${x}%)`;
         const measure = failureRateAsked ? "Failure rate" : "Success rate";
-        lines.push(["change", `${measure}, ${second} against ${first}: ${difference}`]);
-        if ((successRateAsked || failureRateAsked) && result.baseline) lines.push(["shortChange", `${measure} in the later period: ${difference}`]);
+        const scope = comparedScope(result);
+        lines.push(["change", `${measure}${scope && ` (${scope})`}, ${second} against ${first}: ${difference}`]);
+        if ((successRateAsked || failureRateAsked) && result.baseline) lines.push(["shortChange", `${measure} in the later period${scope && ` (${scope})`}: ${difference}`]);
     }
     return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. A phrase that ends in its own verb (\"… had a problem\") is a whole clause: it starts its sentence or bullet, never wrapped in a verb of your own. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };
