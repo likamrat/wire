@@ -597,6 +597,10 @@ dated counts before interpreting a change:
 - A period with calls and no recorded failures can have a 0% failure share.
 - A period with no eligible calls has no rate.
 - Missing timing is unavailable, not zero milliseconds.
+- A call can finish and still return an error in its result, such as one item
+  that was refused. Those calls are counted under the bar, apart from failed
+  calls. **A recorded error of any kind**
+  also counts timeouts.
 
 ### Token usage
 
@@ -604,9 +608,10 @@ dated counts before interpreting a change:
 interactions that can carry a token count. It counts whole interactions with
 matching records.
 
-For each period it shows **Metered tokens**, **Metered / eligible** and **Input
-read from cache**, then **Tokens by model**. A period without a measured count
-shows **Not recorded**, not zero, and has no change value.
+For each period it shows **Metered tokens**, **Interactions with token counts**
+(for example, 3 of 4) and **Input read from cache**, then **Tokens by model**. A
+period without a measured count shows **Not recorded**, not zero, and has no
+change value.
 
 **Usage question** regroups the same periods by prompt author, by tools in
 interactions with at least 30,000 or 60,000 tokens, or by model and cache

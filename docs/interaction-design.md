@@ -1208,8 +1208,9 @@ follow the same Baseline and Selected columns.
 - On the change-table view, the call-count action opens the selected period
   first, or the baseline when only it has calls.
 - An empty side has one dated row and no empty bar.
-- Mention returned errors on the period row that contains them, counting each
-  call once. Missing result details don't turn a completed call into a failure.
+- Mention errors returned in results on the period row that contains them,
+  counting each call once. When timeouts or call-level errors add to them, give
+  the count of recorded errors of any kind too. Missing result details don't turn a completed call into a failure.
 - If outcome filtering removed all calls, show its pre-outcome reference count.
   Don't interpret no dated matches as a coverage finding.
 

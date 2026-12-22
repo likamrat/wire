@@ -74,7 +74,9 @@ test("Compare reports returned errors once per call, separately from tool failur
     const records = Array.from({length: 54}, (_, index) => {
         const r = fixture(`returns-${index}`), call = r.toolCalls[0];
         call.startedAt = "2026-03-07T12:00:00Z";
-        if (index < 6) call.apiResults = [{index:0,statusCode:403},{index:1,statusCode:500}];
+        if (index < 5) call.apiResults = [{index:0,statusCode:403},{index:1,statusCode:500}];
+        // Two statuses for one result disagree, but both are errors.
+        if (index === 5) call.resultEvidence = {version:1,source:"sdk-result",contentStatus:"body-excluded",resultCount:null,applicationError:null,statusCode:null,statusConflict:{structured:500,text:403}};
         return r;
     });
     const incomplete = fixture("incomplete"), timeout = fixture("timeout");
@@ -86,12 +88,18 @@ test("Compare reports returned errors once per call, separately from tool failur
         {frontend:"react",records:[...records,incomplete,timeout]});
     await ready(page);
     const notes = page.locator(".compare-outcome-row .comparison-application-results");
-    await expect(notes).toHaveText(["6 calls returned errors."]);
+    await expect(notes).toHaveText(["6 calls returned errors in their results."]);
     await expect(page.locator(".compare-changes tr").filter({hasText:"Failed tool calls"}).locator("td").first()).toHaveText("0");
     await dates(page, ["2026-03-07","2026-03-07"], ["2026-03-09","2026-03-09"]);
-    await expect(notes).toHaveText(["6 calls returned errors.","1 call had a recorded error. Some result details are missing."]);
+    await expect(notes).toHaveText(["6 calls returned errors in their results.",
+        "1 call had a recorded error of any kind. Some result details are missing."]);
     await page.getByRole("button",{name:"View numbers",exact:true}).click();
-    await expect(page.locator(".compare-inspection").getByRole("table",{name:"Recorded application/API errors"})).toBeVisible();
+    const exact = page.locator(".compare-inspection").getByRole("table",{name:"Recorded application/API errors"});
+    await expect(exact.getByRole("columnheader")).toHaveText(["Source and period","Calls with errors in results","Calls with a recorded error of any kind","Selected calls",
+        "Application results available","Application results unavailable"]);
+    await expect(exact.locator("tbody tr").nth(0).locator("td")).toHaveText(["6","6","54","0","54"]);
+    await expect(exact.locator("tbody tr").nth(1).locator("td")).toHaveText(["0","1","2","0","2"]);
+    await expect(page.locator(".compare-usage").getByRole("row",{name:/^Interactions with token counts/})).toContainText("0 of 54");
 });
 test("Compare keeps period headings, readings and exact-call actions aligned through reflow", async t => {
     const { page, comparisons } = await setup(t, "compare?aFrom=2026-03-07&aTo=2026-03-07&bFrom=2026-03-08&bTo=2026-03-09", { frontend: "react" });
