@@ -125,6 +125,8 @@ export function createChartDownload({ icon, current, save, report }: {
             if (!valid()) return;
             doc.body.append(paper);
             const height = Math.ceil(paper.getBoundingClientRect().height);
+            // The paper fills the rounded-up image; at a fractional height it would paint up to a pixel short.
+            paper.style.height = `${height}px`;
             const scale = Math.min(3, 8192 / width, 8192 / height, Math.sqrt(24_000_000 / (width * height)));
             if (scale < 2) throw Error("This chart is too large for a high-resolution image. Narrow the dates or filters and try again.");
             const canvas = document.createElement("canvas");
@@ -133,7 +135,7 @@ export function createChartDownload({ icon, current, save, report }: {
             paper.remove();
             const image = doc.createElement("img");
             image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
-                `<svg xmlns="${svgNS}" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${markup}</foreignObject></svg>`);
+                `<svg xmlns="${svgNS}" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"><foreignObject width="${width}" height="${height}">${markup}</foreignObject></svg>`);
             await image.decode();
             const context = canvas.getContext("2d");
             if (!context) throw Error("This browser could not create a chart image.");
