@@ -99,7 +99,8 @@ test("normal live-period selection carries the independent result change into re
     const groups = page.getByRole("table", { name: "Recorded application/API errors" });
     for (const [index, count] of [[1, "0"], [2, "1"]]) {
         const row = groups.getByRole("row").nth(index);
-        await expect(row.locator('[data-label="Calls with recorded errors"]')).toHaveText(count);
+        for (const label of ["Calls with errors in results", "Calls with a recorded error of any kind"])
+            await expect(row.locator(`[data-label="${label}"]`)).toHaveText(count);
         await expect(row.locator('[data-label="Selected calls"]')).toHaveText("1");
     }
     await page.keyboard.press("Escape");

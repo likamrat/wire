@@ -183,7 +183,7 @@ test("service context, full interactions and timed calls keep their own populati
     await page.getByRole("button", { name: "Timing", exact: true }).click();
     await expect(page.locator(".compare-interaction-counts > span")).toHaveText(["Baseline: 4 interactions", "Selected: 4 interactions"]);
     await expect(page.locator(".compare-population-note")).toHaveText("Includes other calls in those interactions, even outside these dates or filters.");
-    await expect(page.locator(".compare-observation").locator("..")).toHaveText(/8,000 ms.*\(one timing\)/);
+    await expect(page.locator(".compare-observation").locator("..")).toHaveText(/^8 s.*\(one timing\)/);
     const coverage = page.locator(".compare-timing-coverage");
     assert.ok(await coverage.count() > 0);
     for (const line of await coverage.all()) {
@@ -211,8 +211,8 @@ test("outcome shares, linear counts and timing changes distinguish the two denom
     await page.getByRole("button", { name: "Timing", exact: true }).click();
     const latency = page.locator(".compare-latency tbody tr");
     await expect(latency).toHaveCount(3);
-    await expect(latency.nth(0)).toContainText("−50 ms faster");
-    await expect(latency.nth(1)).toContainText("+4,000 ms (+4 s) slower");
+    await expect(latency.nth(0)).toContainText("50 ms faster");
+    await expect(latency.nth(1)).toContainText("4 s slower");
     await expect(latency.nth(2).locator(".compare-number")).toHaveText(["5 of 6", "2 of 4"]);
     const panel = await showCalls(page, "A");
     const generic = panel.getByRole("row").filter({ has: page.getByRole("link", { name: /workiq-fetch, Recorded fetch scenario,/ }) });
@@ -224,7 +224,7 @@ test("latency keeps a measured zero and withholds single-sample tails", timeout,
     const { page } = await setup(t, "/?result=failure");
     await start(page); await useAnalyze(page);
     await page.getByRole("button", { name: "Timing", exact: true }).click();
-    await expect(page.locator(".compare-latency tbody tr").first().locator(".compare-number")).toHaveText(["0 ms", "3,000 ms (3 s)"]);
+    await expect(page.locator(".compare-latency tbody tr").first().locator(".compare-number")).toHaveText(["0 ms", "3 s"]);
     const tail = page.locator(".compare-latency tbody tr").nth(1);
     await expect(tail.locator(".compare-number")).toHaveText(["Not shown (one timing)", "Not shown (one timing)"]);
     await expect(tail.locator(".compare-better,.compare-worse")).toHaveCount(0);

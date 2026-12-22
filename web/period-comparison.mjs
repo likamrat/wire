@@ -580,8 +580,10 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         return alignOutcomeReadings(readings);
     }
     const signed = value => value === null ? "Not comparable" : `${value > 0 ? "+" : ""}${number(value)}`;
-    const duration = value => assessmentFactories.timing.duration(value);
-    const durationChange = value => assessmentFactories.createReportComparison().formatChange(value, "ms");
+    // One unit per time, as in the call reader: milliseconds below a second, seconds to the recorded millisecond above.
+    const duration = value => value < 1000 ? assessmentFactories.timing.readerDuration(value)
+        : `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 12 }).format(value / 1000)} s`;
+    const durationChange = value => `${value > 0 ? "+" : value < 0 ? "\u2212" : ""}${duration(Math.abs(value))}`;
     const counted = (value, unit) => `${number(value)} ${unit}${value === 1 ? "" : "s"}`;
     const numeric = text => el("span", text, "compare-number");
     const identity = name => el("span", name, "compare-period-name");
@@ -757,11 +759,11 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                         rates.every(rate => rate !== null) ? deltaNode(rates[1] - rates[0], "pp") : "Not comparable"];
                 })));
             if (value.resultComparison?.groups.length) section.append(table("Recorded application/API errors",
-                ["Source and period", "Calls with recorded errors", "Selected calls", "Application results available", "Application results unavailable"],
+                ["Source and period", "Calls with errors in results", "Calls with a recorded error of any kind", "Selected calls", "Application results available", "Application results unavailable"],
                 value.resultComparison.groups.flatMap(group => sides.map(([key], index) => {
                     const fact = group[key], errors = value.periods[key].resultFacts.calls.filter(call => call.source === group.source
-                        && call.observations.some(resultObservationHasError)).length;
-                    return [`${group.source}, ${names[index].label}`, fact ? number(errors) : "Unavailable", fact ? number(fact.calls) : "Unavailable",
+                        && call.observations.some(resultObservationHasError));
+                    return [`${group.source}, ${names[index].label}`, fact ? number(errors.filter(resultHasError).length) : "Unavailable", fact ? number(errors.length) : "Unavailable", fact ? number(fact.calls) : "Unavailable",
                         fact ? number(fact.application.known) : "Unavailable", fact ? number(fact.application.unknown) : "Unavailable"];
                 }))));
             return section;
@@ -862,20 +864,25 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         if (serviceScope) serviceScope.textContent = "Known service matches and missing-service context are counted separately in the results.";
         syncFilters();
     }
+    // An error inside a call's result, apart from the broader measure, which adds timeouts and call-level diagnostics. Two statuses that
+    // disagree count only when both are errors.
+    const bothErrors = ({ reported, diagnostic, structured, text }) => [[reported, diagnostic], [structured, text]].some(pair => pair.every(status => status >= 400 && status <= 599));
+    const settled = item => !item.statusConflict || bothErrors(item.statusConflict);
+    const resultHasError = call => call.observations.some(o =>
+        resultObservationHasError({applicationError:o.applicationError, statusCode:o.statusCode, statusConflict:settled(o) ? o.statusConflict : null,
+            returnedEntries:o.returnedEntries?.filter(settled), errorDetailVersion:o.errorDetailVersion}));
     function resultNote(side, source) {
         const calls = side.resultFacts?.calls.filter(call => call.source === source) ?? [];
         if (!calls.length) return "";
         const errors = calls.filter(call => call.observations.some(resultObservationHasError));
-        // The broader error measure also includes timeouts and call-level diagnostics.
-        const returned = errors.every(call => call.observations.some(o =>
-            resultObservationHasError({applicationError:o.applicationError, statusCode:o.statusCode,
-                returnedEntries:o.returnedEntries?.filter(entry => !entry.statusConflict), errorDetailVersion:o.errorDetailVersion})));
+        const returned = errors.filter(resultHasError).length;
         const incomplete = calls.some(call => call.observations.some(o => o.contentStatus === "partial"
             || o.resultCount !== null && o.retainedResultCount !== null && o.resultCount > o.retainedResultCount));
         const missing = calls.filter(call => call.observations.every(o => !resultObservationHasError(o)
             && o.resultVersion === null && !o.returnedEntries?.length)).length;
-        const note = !errors.length ? "" : returned ? `${counted(errors.length,"call")} returned ${errors.length === 1 ? "an error" : "errors"}.`
-            : `${counted(errors.length,"call")} had ${errors.length === 1 ? "a recorded error" : "recorded errors"}.`;
+        const callCount = count => counted(count,"call").replace(" ","\u00a0");
+        const note = [returned && `${callCount(returned)} returned ${returned === 1 ? "an error in its result" : "errors in their results"}.`,
+            errors.length > returned && `${callCount(errors.length)} had a recorded error of any kind.`].filter(Boolean).join(" ");
         const limit = missing === calls.length ? "No result details recorded."
             : missing || incomplete ? "Some result details are missing." : "";
         return [note, limit].filter(Boolean).join(" ");
@@ -973,7 +980,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 }));
                 cell.append(control);
                 if (index) cell.append(el("p", delta === null ? "Cannot compare" : delta === 0 ? "Unchanged"
-                    : `${durationChange(delta)}\u00a0${delta < 0 ? "faster" : "slower"}`,
+                    : `${duration(Math.abs(delta))}\u00a0${delta < 0 ? "faster" : "slower"}`,
                 "compare-value-detail" + (delta === null || delta === 0 ? "" : delta < 0 ? " compare-better" : " compare-worse")));
                 cells.push(cell);
             }
@@ -1240,7 +1247,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 ["Measure", "Baseline", "Selected", "Change"], [
                     ["Metered tokens", ...periods.map(p => p.total === null ? "Not recorded" : number(p.total)),
                         periods.every(p => p.total !== null) ? signed(b.usage.total-a.usage.total) : "—"],
-                    ["Metered / eligible", ...periods.map(p=>`${p.metered} / ${p.eligible}`), "—"],
+                    ["Interactions with token counts", ...periods.map(p=>`${number(p.metered)} of ${number(p.eligible)}`), "—"],
                     ["Input read from cache", ...periods.map(p=>p.cacheReadShare===null?"Not recorded":`${number(p.cacheReadShare*100)}%`), "—"],
                 ]);
             const models = [...new Set(periods.flatMap(p=>p.models.map(m=>m.model)))];
@@ -1721,6 +1728,7 @@ export const periodComparisonStyles = `
 .period-comparison-table tr>:first-child{padding-left:0;width:34%}
 .period-comparison-table tr>:nth-child(2){width:30%}
 .period-comparison-table tr>:nth-child(3){width:14%}
+.period-comparison-table tr:has(>:nth-child(6))>:nth-child(n){width:16%}
 .period-comparison-table tr>:last-child{padding-right:0}
 .period-comparison-table tr>*+*{border-left:1px solid var(--surface-divider)}
 .compare-measure-detail tr>:first-child{width:16%}

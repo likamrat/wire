@@ -287,13 +287,13 @@ test("Timing separates exact timed calls, zero, missing samples and the full int
         await chooseTheme(page, "light");
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${100 * scale}%`; }, scale);
-        await expect(rows.nth(0).locator(".compare-number")).toHaveText(["100 ms", "3,000 ms (3 s)"]);
-        await expect(rows.nth(1).locator(".compare-number")).toHaveText(["1,000 ms (1 s)", "5,000 ms (5 s)"]);
+        await expect(rows.nth(0).locator(".compare-number")).toHaveText(["100 ms", "3 s"]);
+        await expect(rows.nth(1).locator(".compare-number")).toHaveText(["1 s", "5 s"]);
         await expect(rows.nth(2).locator(".compare-number")).toHaveText(["3 of 4", "2 of 4"]);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     }
     await expect(page.locator(".compare-full-timing")).toContainText("4 of 5 calls");
-    await expect(page.locator(".compare-full-timing")).toContainText("8,000 ms");
+    await expect(page.locator(".compare-full-timing")).toContainText("8 s");
     assert.equal(pair.comparison.matchingCallTiming.median.delta.value, 2900);
     // Review cards, review coverage and verdict disclosures were retired; timing remains.
     // See ai-review-retirement.test.mjs (current facts) and all-interface-retirement.browser.test.mjs.
@@ -486,7 +486,7 @@ test("only a complete analytical Search qualifies an exact action and interactio
     await roster(page, "A", [call(0)]); await roster(page, "B", [call(2)]); await back(page);
     await page.getByRole("button", { name: "Timing", exact: true }).click();
     const rows = page.locator(".compare-latency tbody tr");
-    await expect(rows.nth(0).locator(".compare-number")).toHaveText(["0 ms", "3,000 ms (3 s)"]);
+    await expect(rows.nth(0).locator(".compare-number")).toHaveText(["0 ms", "3 s"]);
     await expect(rows.nth(1).locator(".compare-number")).toHaveText(["Not shown (one timing)", "Not shown (one timing)"]);
     await expect(rows.nth(1)).toContainText("Cannot compare");
     const acceptedReads = pairs().length;
