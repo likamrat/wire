@@ -756,6 +756,33 @@ function queryGroups(result) {
     const groups = result.groups ?? [];
     return result.otherGroup?.calls ? [...groups, { ...result.otherGroup, label: "Other" }] : groups;
 }
+// Asked to break failures down (declared, never read from the words), the answer opens with where they were, then the overall rate: the
+// largest groups by WIRE's own counts. Null keeps the usual opening, whenever the counts can't settle who had the most. A view of failed
+// calls only already opens with its largest group; a selected chat, or failures without a breakdown, is asked how often calls failed.
+const usualOpening = Symbol("open with the overall rate");
+function failureLead(input, result) {
+    const asked = Array.isArray(input?.asked) ? input.asked : [], filters = result.filters ?? {}, listed = key => [].concat(filters[key] ?? []).length;
+    if (result[usualOpening] || !input?.groupBy || !["breakdown", "failures"].every(item => asked.includes(item)) || asked.includes("count") || input.bucket || input.dimension || input.about === "timing"
+        || result.asked || result.widened || outcomesExcludeSuccess(result) || chatScope(result) || listed("tools") === 1 || listed("workloads") === 1 || (result.countUnit ?? "Work IQ tool calls") !== "Work IQ tool calls"
+        || result.visibleOnly && !["tool", "workload"].includes(result.groupBy)) return null;
+    const groups = queryGroups(result) ?? [], totals = (result.visibleOnly ?? result).totals ?? {};
+    const total = totals.failed, bad = group => group.failed;
+    if (!groups.every(group => Number.isSafeInteger(bad(group))) || !total || groups.reduce((sum, group) => sum + bad(group), 0) !== total) return null;
+    // "Other" is every group not listed: one of them could have as many as the largest named here.
+    const other = result.visibleOnly ? null : result.otherGroup, unlisted = group => Boolean(other) && group.label === "Other";
+    const ranked = groups.filter(group => bad(group) && !unlisted(group)).sort((a, b) => bad(b) - bad(a)), top = bad(ranked[0] ?? {});
+    if (!top || groups.some(group => unlisted(group) && bad(group) >= top)) return null;
+    const share = count => `${pct(count, total)}% (${count} of ${total})`, list = items => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+    const where = ["workload", "service"].includes(result.groupBy) ? "in" : "with", among = result.visibleOnly ? " among visible calls" : "";
+    // Up to three are named. More than three level at the top are the first three and how many more, so none passes as the only one.
+    const [first] = ranked, tied = ranked.filter(group => bad(group) === top), names = tied.map(group => group.label), next = ranked.slice(tied.length, Math.max(3, tied.length));
+    const rest = total - [...tied, ...next].reduce((sum, group) => sum + bad(group), 0);
+    const then = list([...next.map(group => `${group.label} ${share(bad(group))}`), ...(rest ? [`the rest ${share(rest)}`] : [])]);
+    if (total === 1) return `The only failure${among} was ${where} ${first.label}.`;
+    if (top === total) return `All failures${among} were ${where} ${first.label}: ${share(total)}.`;
+    if (tied.length > 1) return `The ${then && "most "}failures${among} were ${then ? where : "split equally between"} ${list(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}: ${share(top)} each${then && `, then ${then}`}.`;
+    return `${top * 2 > total ? "Most" : "The most"} failures${among} were ${where} ${first.label}: ${share(top)}, then ${then}.`;
+}
 function mostCalls(input, result) {
     if (!input.groupBy || input.splitAsked === false || !result.totals?.calls || !Array.isArray(result.groups)) return null;
     const [first, second] = result.groups.filter(group => group && Number.isSafeInteger(group.calls) && typeof group.label === "string")
@@ -1411,9 +1438,11 @@ const guides = {
         const leader = !timing && !failuresOnly && !input.bucket && (!input.failedAsked || input.breakdownOnly && !chatScope(result)) && result.groupBy === "tool" && mostCalls(input, result);
         const slowest = timing && timed.length > 1 && timed[0].medianMs > timed[1].medianMs && !other?.calls
             ? `${timed[0].label} had the longest typical time at ${timed[0].typical}.` : null;
+        // In place of the overall rate only: an answer that already opens with a finding (the tool used most, the model asked about) keeps it.
+        const lead = failureLead(input, result);
         const askedLine = slowest || (asked?.calls ? `When ${asked.label} answered: ${pct(asked.succeeded ?? 0, asked.calls)}% (${asked.succeeded ?? 0} of ${asked.calls} Work IQ tool call${asked.calls === 1 ? "" : "s"}) succeeded.` : leader ? `${leader}.` : null);
         return {
-            ...(askedLine && { askedLine }),
+            ...(askedLine && { askedLine }), ...(!askedLine && lead && { failureLead: lead }),
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines + (timed.length
@@ -2372,6 +2401,11 @@ function engineeringReportHeader(result) {
         source: { product: "WIRE", timeZone, period: { from, to }, basis: result.hidden ? "visible activity only" : "all activity" } };
 }
 
+function fitsWhole(tool, input, guided, note) {
+    const sent = forAgent(tool, note ? { ...guided, updateNote: note } : guided, input ?? {});
+    return Buffer.byteLength(answerText(sent) ?? JSON.stringify(sent)) <= RESULT_LIMIT;
+}
+
 function preparedResult(tool, input, guided, note) {
     // A report still to be read: only what the finished one takes from here, so nothing in it stands as an answer or a closing.
     if (guided?.reportFindingsNext) {
@@ -2396,7 +2430,7 @@ function preparedResult(tool, input, guided, note) {
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
 export async function toolResult(tool, input, run, { note = null } = {}) {
     try {
-        const facts = await run();
+        let facts = await run();
         const prepare = data => {
             const out = guide(tool, input, data);
             const closing = closingOf(tool, out, input ?? {});
@@ -2404,10 +2438,15 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         };
         const supplemental = hasCutoffs(tool, input, facts);
         const incomplete = supplemental && queryGroups(facts).some(group => group.typical && !group[cutoffCounts]);
-        const guided = prepare(incomplete ? withoutCutoffs(facts) : facts);
+        let guided = prepare(incomplete ? withoutCutoffs(facts) : facts);
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         // A question waiting for the user's reply carries no other offer that the same reply could accept.
         note = guided?.waiting ? null : typeof note === "function" ? await note() : note;
+        // Opening with where failures were never costs the result anything it would have carried.
+        if (tool === "wire_query" && failureLead(input, facts ?? {}) && !fitsWhole(tool, input, guided, note)) {
+            facts = { ...facts, [usualOpening]: true };
+            guided = prepare(incomplete ? withoutCutoffs(facts) : facts);
+        }
         const result = preparedResult(tool, input, guided, note);
         const over = answer => Buffer.byteLength(answer.textResultForLlm) > RESULT_LIMIT;
         // Failures listed by reason that don't fit beside the rest of a usage answer go back to the form that is cut to fit, when that is shorter.
@@ -3769,9 +3808,9 @@ export function guide(tool, input, result) {
     const leadChange = ((tool === "wire_compare" && !extra.standout) || extra.leadWithChange) && change;
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
-    const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines || (tool === "wire_query" && result.asked)) ? {
+    const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines || extra.failureLead || (tool === "wire_query" && result.asked)) ? {
         // A question about one recorded dimension (fetching again, endings, trims and switches, agents) leads with that dimension's lines.
-        block: [extra.reading?.interpretation, leadChange, extra.askedLine, tool === "wire_query" && !extra.countsOnly && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, !leadChange && change,
+        block: [extra.reading?.interpretation, leadChange, extra.askedLine ?? extra.failureLead, tool === "wire_query" && !extra.countsOnly && say?.phrases?.overall && input?.about !== "timing" ? `Overall, ${failedFirst(input, result) ? `${failedFirst(input, result)}, and ${say.phrases.overall}` : say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, !leadChange && change,
             // A comparison of two groups of calls (authors, tools, models) measures how the calls ended, never whether answers were right.
             tool === "wire_compare" && NOT_QUALITY, tool === "wire_query" && extra.countsOnly && input?.countsAsked && say?.phrases?.overall && `Overall, ${say.phrases.overall}.`,
             extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),

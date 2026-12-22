@@ -1984,6 +1984,61 @@ test("where and version questions name each failure once under its reason; anyth
     assert.match((await query(several(4), { groupBy: "tool" })).text, /Private prompt s0/, "nothing declared keeps the full record");
 });
 
+test("asked to break failures down, the answer opens with where they were and keeps everything else", async () => {
+    const reading = "Work IQ tool calls, Dec 9 to Dec 15, Los Angeles time.";
+    // Each group: its calls, then how many failed.
+    const facts = (groups, change = {}) => { const sum = index => Object.values(groups).reduce((total, group) => total + group[index], 0);
+        return { countUnit: "Work IQ tool calls", groupBy: "workload", period: { ...later, timeZone }, filters: { ...later }, totals: { calls: sum(0), succeeded: sum(0) - sum(1), failed: sum(1), noResultRecorded: 0 },
+            groups: Object.entries(groups).map(([label, [count, failed]]) => ({ label, calls: count, succeeded: count - failed, failed })), wireUrl: "http://wire.invalid/analyze?from=2026-12-09&to=2026-12-15", ...change }; };
+    const answer = async (result, fields = {}, words = "Which were behind my failures?") => { const input = calendarWeek("wire_query", { ...later, groupBy: result.groupBy, asked: ["breakdown", "failures"], ...fields }, words);
+        return (await toolResult("wire_query", input, async () => result)).guided; };
+    const opening = async (...given) => (await answer(...given)).answerBlock.split("\n\n")[0].replace(` ${reading}`, "");
+    const services = { Mail: [25, 3], People: [17, 0], Discovery: [12, 2], Files: [4, 1] };
+    const whole = await answer(facts(services)), [first, overall, list] = whole.answerBlock.split("\n\n");
+    assert.equal(first, `The most failures were in Mail: 50% (3 of 6), then Discovery 33.3% (2 of 6) and Files 16.7% (1 of 6). ${reading}`, "exactly half isn't most of them");
+    assert.match(overall, /^Overall, 10\.3% \(6 of 58 Work IQ tool calls\) failed, and 89\.7%.*Too few calls to judge reliability\.$/);
+    assert.match(list, /^- Mail: .*\n- People: .*0% \(0 of 6\) of the failed calls\n- Discovery: .*\n- Files: /);
+    assert.equal(whole.closingSentence, "Dec 9 to Dec 15: 10.3% (6 of 58 Work IQ tool calls) failed.");
+    for (const [groups, expected] of [
+        [{ Mail: [9, 3], Files: [8, 2] }, "Most failures were in Mail: 60% (3 of 5), then Files 40% (2 of 5)."],
+        [{ Mail: [9, 2], Discovery: [8, 2], Files: [7, 1] }, "The most failures were in Mail and Discovery: 40% (2 of 5) each, then Files 20% (1 of 5)."],
+        [{ Mail: [9, 1], Files: [8, 1], Teams: [3, 0] }, "The failures were split equally between Mail and Files: 50% (1 of 2) each."],
+        [{ "- a: **b**": [9, 1], Files: [8, 1] }, "The failures were split equally between - a: **b** and Files: 50% (1 of 2) each."],
+        [{ Mail: [9, 2], Files: [8, 2], Teams: [7, 2], Tasks: [6, 2], Notes: [5, 2], People: [4, 1] }, "The most failures were in Mail, Files, Teams and 2 more: 18.2% (2 of 11) each, then the rest 9.1% (1 of 11)."],
+        [{ Mail: [10, 3] }, "All failures were in Mail: 100% (3 of 3)."],
+        [{ Mail: [10, 1] }, "The only failure was in Mail."],
+        [{ Mail: [9, 3], Files: [8, 0] }, "All failures were in Mail: 100% (3 of 3)."],
+        [{ Mail: [9, 1], Files: [8, 0] }, "The only failure was in Mail."],
+        [{ Mail: [9, 4], Files: [8, 3], Teams: [7, 1], Tasks: [6, 1], Notes: [5, 1] }, "The most failures were in Mail: 40% (4 of 10), then Files 30% (3 of 10), Teams 10% (1 of 10) and the rest 20% (2 of 10)."],
+        [{ "Unidentified service": [9, 2], Files: [8, 1], "- a: **b**": [7, 1] }, "The most failures were in Unidentified service: 50% (2 of 4), then Files 25% (1 of 4) and - a: **b** 25% (1 of 4)."],
+    ]) assert.equal(await opening(facts(groups)), expected);
+    // One group with no list of its own still gets a ready answer.
+    const single = await answer(facts({ "Model A": [10, 2] }, { groupBy: "model" }));
+    assert.match(single.answerBlock, /^All failures were with Model A: 100% \(2 of 2\)\. Work IQ tool calls by the response model[^\n]*\n\nOverall, 20% \(2 of 10 Work IQ tool calls\) failed, and 80%[^\n]*$/);
+    // An answer that already opens with a finding keeps it, as its closing does.
+    assert.match(await opening(facts({ "workiq-fetch": [20, 1], "workiq-ask": [5, 2] }, { groupBy: "tool" })), /^workiq-fetch had the most calls: /);
+    assert.equal(await opening(facts({ "workiq-fetch": [5, 1], "workiq-ask": [5, 2] }, { groupBy: "tool" })), "Most failures were with workiq-ask: 66.7% (2 of 3), then workiq-fetch 33.3% (1 of 3).");
+    const visible = facts({ Mail: [8, 2], Files: [8, 1] });
+    assert.equal(await opening({ ...visible, hidden: "Some activity is hidden.", groups: [], visibleOnly: { totals: visible.totals, byService: visible.groups, byTool: [] } }), "Most failures among visible calls were in Mail: 66.7% (2 of 3), then Files 33.3% (1 of 3).");
+    // Groups not listed: named together when none of them could have the most, otherwise nothing is claimed.
+    const unlisted = failed => { const result = facts({ Mail: [9, 3], Files: [8, 1] }); return { ...result, totals: { ...result.totals, calls: 27, succeeded: 23 - failed, failed: 4 + failed }, otherGroup: { calls: 10, succeeded: 10 - failed, failed } }; };
+    assert.equal(await opening(unlisted(2)), "The most failures were in Mail: 50% (3 of 6), then Files 16.7% (1 of 6) and the rest 33.3% (2 of 6).");
+    assert.match(await opening(unlisted(3)), /^Overall, /);
+    // Any other question, scope or count that can't settle it keeps the overall rate first.
+    for (const [result, fields] of [[facts(services), { asked: ["breakdown"] }], [facts(services), { asked: ["failures"] }], [facts(services), { asked: ["breakdown", "count", "failures"] }], [facts(services, { filters: { ...later, sourceSessionIds: ["local-id"] } })], [facts(services), { asked: undefined }], [facts(services), { groupBy: undefined }],
+        [facts({ Mail: [9, 0], Files: [8, 0] })], [facts(services, { filters: { ...later, tools: ["workiq-fetch"] } })], [facts(services, { totals: { calls: 58, succeeded: 51, failed: 7, noResultRecorded: 0 } })]])
+        assert.match(await opening(result, fields), /^Overall, /, JSON.stringify(fields));
+    // Near the size limit the usual opening returns before anything else is cut.
+    const seen = new Set();
+    for (let length = 9_000; length < 17_500; length += 100) {
+        const input = calendarWeek("wire_query", { ...later, groupBy: "workload", asked: ["breakdown", "failures"] }, "Which were behind my failures?");
+        const sent = (await toolResult("wire_query", input, async () => facts(services, { caveats: ["x".repeat(length)] }))).textResultForLlm;
+        seen.add(sent.includes("The most failures were in Mail") ? "new" : "usual");
+        if (sent.includes("The most failures were in Mail")) assert.ok(Buffer.byteLength(sent) <= 18_000 && sent.includes("x".repeat(length)));
+    }
+    assert.deepEqual([...seen], ["new", "usual"]);
+});
+
 test("a failure overview with empty rows groups every reason under its tool without losing shared totals", async () => {
     const input = calendarWeek("wire_find_failures", later, "Where do most of my Work IQ failures come from?");
     const result = await toolResult("wire_find_failures", input, () => ({
