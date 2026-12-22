@@ -52,11 +52,11 @@ Use the whole bucket's calls as the base of its success and failure rates, not t
 | app vs CLI, by surface or source | `source` | |
 | two dimensions (services × outcome) | the one to compare across | `filters` for the other, or `splitBy: "outcome"` with `filters.service` |
 
-Leave `bucket` out unless the user names one: WIRE picks it from the period's length (days up to a month, weeks up to half a year, then calendar months) and says in the reading line when a bucket the user named was too fine for the period. Each series has calls, failed calls and interactions per bucket; the busiest eight values come first, then Other. Don't merge series or add them up. Prompt authors and models are measures (`authors`, `models`), not splits.
+Leave `bucket` out unless the user names one. WIRE picks days up to a month, weeks up to half a year, then calendar months. The reading flags a coarser interval. Each series has calls, failed calls and interactions per bucket. Keep every supplied series, including less busy ones with failures and any Other. Don't merge or sum series. Omitted data isn't zero. Prompt authors and models are measures (`authors`, `models`), not splits.
 
 ## Period
 
-- Default: the last 30 days. "This week" is the last 7 days, including today.
+- Default: last 30 days. Bare "this week": `days: 7`; use the returned dates.
 - Today is incomplete (`complete: false`). Say so and don't compare a partial day with full ones.
 - An empty period is a valid answer. If the user expected activity, `wire-collection` explains whether WIRE has it.
 

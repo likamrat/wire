@@ -14,14 +14,11 @@ What `wire_search` matches, and how to read its result.
 |---|---|
 | `query` | The exact text searched. |
 | `state` | `complete`, `partial`, or a transient state such as `stale`. The tool retries a stale search before returning. |
-| `total` | Matches WIRE found. The first ones are listed; `omitted` counts the rest. |
-| `found` | The opening line, as written: how many matches (not calls or requests) and in how many interactions. |
-| `sections[]` | One per category, in order: its `heading` with its count, and its `lines`, one ready line per match with its time, where the text appears, its quote and its link. For messages, the sender belongs to the matched text, not the surrounding request. An unverified sender stays unverified. WIRE marks shortened text with "…". |
+| `total` | Matches WIRE found. One line can represent several matches. |
+| `found` | Opening with the match count and, when supplied, how many are listed or belong to interactions. |
+| `sections[]` | Each category's `heading` counts matches. Its `lines` include the match location, quote, time and link when available. The sender belongs to the matched text, not the surrounding request. An unverified sender stays unverified. "…" marks a cut, even inside a word. |
+| `omitted` | Result lines beyond the listing limit, not a match count. |
+| `sectionsLeftOut`, `linesLeftOut` | Sections or lines left out to fit the result, not items Search couldn't read. |
 | `unsearched` | One line on what Search couldn't read, for example replies it isn't allowed to read. |
 | `hidden` | Present while some activity is hidden in WIRE: hidden activity, saved reports and comparisons were left out. |
 | `note` | What to say when nothing visible matched. |
-
-## Reading rules
-
-- Report `total` as WIRE gave it; don't count matches yourself.
-- Write each section's `heading` and `lines` exactly as given. Never shorten a quote or complete a long word WIRE cut.

@@ -31,8 +31,8 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 
 ## Check every chart you build yourself
 
-- **Time runs left to right, oldest first.** Sort rows by date ascending. Keep one position for every day or week in the period, empty ones at 0, so the timeline isn't squeezed.
-- **Label time by the days it covers.** Use the `label` WIRE's tools give each bucket, unchanged. A week cut off by the period, or one that runs through today, says "(partial)" or "(so far)"; never label it by a Monday outside the period.
+- **Time runs left to right.** Sort rows by date, oldest first. Keep every bucket, even gaps. Plot measured zeros. In a complete series, no calls in a bucket means zero calls but no call rate or median. Leave withheld, omitted or unknown values blank.
+- **Use each bucket's `label` unchanged.** Keep the dates covered and "(partial)" or "(so far)". Never label a week by a Monday outside the period.
 - **Counts, durations and rates start at zero and go up.** Never reverse an axis. Rates are percentages on 0–100 (semantic type `Percentage`). Only a Bump Chart's rank axis puts 1 at the top.
 - **Rankings put the largest first**, then descending, with Other last.
 - **Stack only parts of the same bar:** the outcomes of the same calls. Groups that can overlap (services, operations, models) go side by side, never stacked, and never in a donut.

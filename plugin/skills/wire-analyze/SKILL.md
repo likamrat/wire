@@ -21,9 +21,9 @@ Load `wire-visualize` in the same step as this skill, before the first WIRE call
 
 Translate the question into **one** `wire_query` with WIRE's own filters. Don't call once per value and add results yourself: WIRE de-duplicates calls, and a sum of groups can be wrong.
 
-**Do the compared histories cover all recorded calls?** This check applies immediately after a `wire_compare` where both sides used the same dates and time zone and filtered only by `origins`. Use one unfiltered `wire_query` for tool calls, without a time bucket. Keep the explicit dates unless the user changes the period. Don't drop other requested filters to get this check.
+**Do those histories cover all recorded calls?** Only immediately after `wire_compare` with identical dates and time zone and only `origins` filters on both sides: one unfiltered `wire_query` (`layer: "tool"`, `asked: ["coverage"]`, no `bucket`). Keep explicit dates unless changed; clarify ambiguous periods. Never remove requested filters to qualify.
 
-Use the returned `sourceCoverage` finding and keep any unread-chat warning. Include its `chartBlock` when supplied. If WIRE can't match the full call list to the total, give the dated limitation. Only an explicit empty result means no visible calls. Without a history breakdown, don't infer coverage from equal totals or substitute success rates.
+Give the `sourceCoverage` finding and any unread-chat warning. Separate other histories from unknown ones. If WIRE can't match the full call list to the total, give the dated limitation. Only an explicit empty result means no visible calls. Never infer coverage from equal totals or substitute success rates.
 
 1. Period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
 2. Only the filters the user implied. Vocabulary: the `filters` reference (`wire_reference`).
@@ -58,7 +58,7 @@ If the user wants an explanation, not just numbers, look for what matters: conce
 
 ## Chart the measured result
 
-Every measured breakdown needs a chart. For source coverage, use only the supplied chart; never draw one from a limitation or an empty result. For other measurements, draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), except for a single number or category. Put it in the chat before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page, for opening the panel only: link it with `wireUrl`, never show the path.
+Source coverage: include `chartBlock` when supplied, otherwise no chart. For other measured breakdowns, draw `chart` as given or choose with `wire-visualize` if absent, except for a single number or category. Put charts in chat before any canvas or link. Bullets or the panel alone aren't enough. Percentage first, count in parentheses. Link the filtered Analyze page with `wireUrl`. Use `wireView` only to open the panel; never show its path.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 

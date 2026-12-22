@@ -29,7 +29,7 @@ export function createViewReceipts({ directory = process.env.COPILOT_PLUGIN_DATA
 }
 
 // Which skill fits, in every answer, since this tool is often called before any skill loads.
-const ROUTE = "For a card with problems, or an issue or error, load the wire-diagnostic skill; for one card without problems, wire-interaction; for activity across many cards, wire-analyze.";
+const ROUTE = "Load wire-interaction for clean cards or request facts (a failure as a locator); wire-diagnostic for failure details, diagnosis or problem reviews; wire-analyze across cards.";
 const PAGE_NAMES = { analyze: "Analyze", trends: "Trends", compare: "Compare", reports: "Reports", request: "an interaction's calls", "collection-status": "Collection status" };
 
 export function createCurrentView({ evidence, findWire, hiddenCards = null, now = () => new Date(), receipt = () => {} }) {
@@ -70,8 +70,8 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
             const focused = found.find(card => card.record === current.focused) ?? null;
             const visible = found.filter(card => shown.includes(card.record));
             const withProblems = visible.filter(card => card.problems > 0);
-            const note = focused ? `"This card" is the ${current.record ? "interaction open in the WIRE reader" : "card the user last clicked or focused"}. ${ROUTE} Read it with wire_get_interaction (record) and cover all of its problems together.`
-                : withProblems.length === 1 ? `One card ${where} has problems, so that's the card. ${ROUTE} Read it with wire_get_interaction (record) and cover all of its problems together.`
+            const note = focused ? `"This card" is the ${current.record ? "interaction open in the WIRE reader" : "card the user last clicked or focused"}. ${ROUTE} Use wire_get_interaction (record). In general reviews cover all problems together.`
+                : withProblems.length === 1 ? `One card ${where} has problems, so that's the card. ${ROUTE} Use wire_get_interaction (record). In general reviews cover all problems together.`
                     : withProblems.length > 1 ? `Several cards ${where} have problems. ${ROUTE} Ask the user which one with ask_user, offering exactly these cards as choices (recorded time, problems, tools). Don't ask for a link.`
                         : visible.length ? `No card ${where} has a problem. ${ROUTE} Say so, and offer to look further with wire_find_failures.`
                             : `No cards are on screen. ${ROUTE} Ask which date or tool to look at, then use wire_find_failures.`;

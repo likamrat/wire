@@ -1,26 +1,21 @@
 # Answer patterns for every WIRE skill
 
-How to handle ambiguity, results and follow-ups. WIRE's tools decide the content (`responseType`, `reading`, `suggestions`); this is how to say it.
+Follow WIRE's specific instructions for the result and requested format. Keep supplied blocks intact. A result doesn't grant permission.
 
 ## Response types
 
-Every WIRE tool result carries `responseType`:
+Use `responseType`:
 
 | Type | Meaning | Say |
 |---|---|---|
-| `value` | WIRE answered. | The answer, with its `reading` and `suggestions`. |
-| `clarification` | WIRE has several matching choices (`options`). | Ask once with `ask_user`, offering exactly those options. Don't pick one yourself. |
-| `rejection` | WIRE correctly can't do this (`code`, `alternatives`). | "WIRE can't …; it can …" with the alternatives as prompts for what it can do, never the refused request again. It isn't an error: don't apologize or call it a failure. Stop there: don't work around it with other tools or rebuild it from other results (for example by picking days or filters where one value dominated). |
-| `error` | Something broke, such as WIRE not running. | What broke in one sentence and what the user can do. One retry is fine. |
+| `value` | WIRE answered. | When there's a `reading`, lead with the finding and scope together, including any alternative reading. Use the supplied opening once. |
+| `clarification` | WIRE needs a choice or detail. | Ask once with `ask_user`. Offer exactly the supplied `options` when present. Never choose for the user. |
+| `rejection` | WIRE can't do this. | Follow `next`. Unless it directs another lookup, state the limit and offer only the supplied `alternatives` as prompts, then stop. Don't apologize, call it a failure, repeat the refused request, use other tools to bypass it or reconstruct it from other results. |
+| `error` | Something broke. | Say what broke in one sentence and give the user's next step. Follow the specific recovery instructions. |
 
-## Assume, expose, recover
+If an edit, save or other write may have completed, say it's unconfirmed. Never repeat it. Without a specific recovery step, retry only a failed WIRE read, at most once within the skill's limits and permissions.
 
-When a result has `reading`, give the finding and its scope together on the first line, including any alternative reading. Close with the result's `nextBlock` as written: its heading says what the prompts are, and each other reading says which reading it asks for, so add no sentence of your own about them, for example:
-
-> **You could ask WIRE next:**
-> - "How did my Work IQ problems trend over the last 7 days?" (other reading: interactions with a problem)
-
-Keep this even in a short answer. Offer only the prompts WIRE returned. Every prompt you offer is one WIRE can answer: when part of the question was something WIRE can't give, such as a cost, the prompt asks for what WIRE gave instead (token totals), never the same question for another period.
+Missing registration is different: if the tool couldn't run because it wasn't registered or was withdrawn, retry that tool once after a few seconds. If still unavailable, say so and suggest a new chat. Never substitute another tool or guess.
 
 ## "What did you mean?"
 
@@ -38,8 +33,10 @@ Otherwise, don't ask: assume, expose and recover.
 
 ## Suggested next prompts
 
-For a structured handoff, put any offer before the final JSON block and omit next questions. Otherwise end a `value` answer with its `nextBlock` as written: the other readings and up to three `suggestions`, under a heading that says what they are. Use only WIRE's prompts, not your own; they're answerable by WIRE. Write no lead-in or closing line about them. Leave it out when there is none. Never suggest restoring hidden activity.
+For a structured handoff, put any offer before the final JSON block. Omit suggested questions. Nothing follows the block.
+
+For an ordinary `value` answer, even a short one, include `nextBlock` once as written when supplied, at the end before any required update note. Keep its heading, other readings and up to three `suggestions` without commentary. Don't invent prompts, repeat an unsupported request for another period or suggest restoring hidden activity.
 
 ## Bounded exploration
 
-Start with the one tool that answers the question. At most two more WIRE calls to locate something (an interaction by date, a failing call). If that doesn't find it, stop: say what you tried and offer the closest answer WIRE has as a suggestion.
+Start with the one tool that answers the question. Use at most two more WIRE calls to locate evidence. If still missing, stop and say what you tried. When suggestions apply, offer the closest answer WIRE supports without running it.

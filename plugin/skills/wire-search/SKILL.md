@@ -5,8 +5,6 @@ description: WIRE Search answers "where have I seen <text>?" for the user's reco
 
 # WIRE Search
 
-Report matches as matches, not actions. Never rank dates or chats from a partial list. If something couldn't be searched, qualify a negative result in both the answer and closing. Keep any truncation marks in quoted text.
-
 **No WIRE tools:** if you have no `wire_` tool (none found by a tool search either) and can't hand the question to the WIRE agent (the task tool's `wire:wire` agent), your whole reply is this one line, as written, and nothing else: no other agent is asked, and nothing before or after it says it again in other words. "WIRE's tools aren't loaded in this chat. In the Copilot CLI they need its experimental features: run `copilot config experimental on` (or `/settings experimental on` in a chat), start a new session, and allow WIRE when Copilot asks to launch it. In the Copilot app, reload extensions."
 
 A question about where a setting or feature is in Windows or another app isn't about Work IQ activity: don't search. Answer it directly in a line or two, with no line about WIRE or its Search.
@@ -21,20 +19,20 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 - Matches can quote the user's own text, so Copilot asks permission, and its prompt shows the words searched: call `wire_search` without a message of your own first.
 - One search per wording. If a likely typo gave no match, offer the corrected spelling rather than trying variants unasked.
 
-## 2. Read the result
+## 2. Present the result
 
-- Write the result's `sections` in order: each `heading` as written, even when there's only one, then each of its `lines` whole, exactly as given; follow the result's `present`. Keep the date, time, quote and link intact. WIRE usually shortens text between words, but a single long word can be cut. Keep "…" where WIRE placed it.
-- Reply with the answer itself: the result's `found` line, as written, then the sections. No line about searching first.
-- Keep the sender on each line, including in a handoff. Only a "you sent" label identifies the person's message. A match in Copilot's reply, an agent message or a source label doesn't show the person said it. A partial list cannot establish who sent the other matches.
-- Text Search couldn't read: the result's `unsearched` line, as written, once, after the matches, when there is one.
-- No match: say so plainly. Don't look for it outside WIRE (chat or session history, files, other tools).
+Follow `present` when supplied. No preamble, table or chart.
+
+1. With matches, open with `found` as written. Use WIRE's counts without recounting: matches, not actions, calls, requests or lines. For no visible match, follow `note` and say so plainly. An unavailable search isn't a negative result. Never look outside WIRE.
+2. Give `sections` in order. Copy each `heading` as written, even for one section, then every supplied line in `lines` verbatim. Keep sender, date, time, match location, quote and link together, including in handoffs. Keep "…" exactly where WIRE cut the text, even inside a word.
+3. Preserve omission counts and their units. After the results give `unsearched` once, as written, when present. If anything couldn't be searched, qualify a negative in both reply and closing.
+
+Only "you sent" identifies the user's words, not a Copilot reply, agent message or source label. Leave unverified senders unverified. Never rank dates or chats or infer other senders from a partial list.
 
 ## 3. Follow up with the right skill
 
 - For an interaction match, use the `record` from its own Open in WIRE link with `wire_get_interaction`, not the surrounding chat or another match.
 - For activity in that chat on the request's day, read the bookmark with `about: ["ids", "requestContext"]`. Pass `requestContext.chatDay` unchanged to `wire_query` with the requested measure. If unavailable, say so; never substitute a title, raw session ID, quote time or broader period.
 - A tool or service match has a `wireView`: `wire-analyze` with the same tool or service.
-
-A table of category, title and link is usually enough; skip charts for search results.
 
 **Hidden activity:** when a result carries `hidden`, hidden activity, saved reports and comparisons weren't searched. Say so, without saying what or how much, and never suggest restoring it.
