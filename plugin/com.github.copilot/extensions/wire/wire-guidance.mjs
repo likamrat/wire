@@ -222,7 +222,10 @@ function dimensionLines({ dimension, afterAsked }, result) {
             const gap = unclear?.count && unclear.of ? `For ${pct(unclear.count, unclear.of)}% (${unclear.count} of ${unclear.of}) of all repeats, WIRE can't tell whether the call requested the next page. ` : "";
             return `${gap}These events can overlap. WIRE shows the order, not the reason.`;
         }
-        return result.fetchLines.split("\n").filter(line => line !== `- ${result.fetchPatterns?.meaning}` && !line.startsWith("- After ")).join("\n");
+        const own = result.fetchLines.split("\n").filter(line => line !== `- ${result.fetchPatterns?.meaning}` && !line.startsWith("- After "));
+        // Whether calls were repeats answers the question; what the page information could show qualifies it.
+        const repeats = own.find(line => line.startsWith("- Calls repeating an operation"));
+        return repeats ? [repeats.replace(/[^.]$/, "$&."), ...own.filter(line => line !== repeats)].join("\n") : own.join("\n");
     }
     const lines = String(result.runFactLines ?? "").split("\n").filter(Boolean), want = DIMENSION_LINE[dimension];
     const own = want ? lines.filter(line => want.test(line)) : [];
@@ -640,9 +643,15 @@ const requestedPeriod = (result, input) => {
     const named = input.currentWeek ? `This week so far (${range(period)}; today isn't over yet)` : range(period);
     return `${named}: ${calls ? `${calls} Work IQ tool call${calls === 1 ? "" : "s"}${rate}` : "no Work IQ tool calls"}.`;
 };
-const instead = (result, input = {}) => {
-    if (!result.asked) return "";
-    return ` ${requestedPeriod(result, input)} ${result.asked.calls ? "With so few calls there, the" : "The"} figures below are the last 7 days, for context.`;
+const contextWeek = result => `${result.asked.calls ? "With so few calls there, the" : "The"} figures below are the last 7 days, for context.`;
+const instead = (result, input = {}) => result.asked ? ` ${requestedPeriod(result, input)} ${contextWeek(result)}` : "";
+const askedFirst = (result, input) => {
+    const { calls, succeeded, period } = result.asked, units = result.countUnit ?? "Work IQ tool calls", unit = calls === 1 ? singular(units) : units;
+    const zone = timeZoneName(result.period.timeZone);
+    // Filtered to other outcomes, the count isn't a success rate: name that population first.
+    if (outcomesExcludeSuccess(result)) return `Failed ${units}${scopeOf(input, result)}, ${zone}.${instead(result, input)}`;
+    const finding = !calls ? `No ${units}` : Number.isSafeInteger(succeeded) ? `${pct(succeeded, calls)}% (${succeeded} of ${calls} ${unit}) succeeded` : `${calls} ${unit}`;
+    return `${finding}${scopeOf(input, result)}, ${input.currentWeek ? `this week so far (${range(period)}; today isn't over yet)` : range(period)}, ${zone}. ${contextWeek(result)}`;
 };
 // The calls a question covered, in words a next prompt keeps, so a follow-up stays on the same tool or service: "Work IQ calls to Teams".
 const filtersOf = (input, result) => {
@@ -978,13 +987,13 @@ function failedCallReading(counts, scope) {
     const share = (n, of = failed, unit = "") => `${pct(n, of)}% (${n} of ${of}${unit})`;
     const known = firstCompleted + firstFailed;
     if (matchUnknown === failed) {
-        const finding = `${scope}: WIRE couldn't tell whether any failed call had a later match.`;
+        const unknown = "WIRE couldn't tell whether any failed call had a later match.";
         const detail = "The chat, operation or timing needed to match calls is missing or unclear.";
-        return { finding, detail, opening: `${finding}\n\n${detail}` };
+        return { finding: `${scope}: ${unknown}`, detail, opening: `${unknown} ${scope}.\n\n${detail}` };
     }
     const match = `${matchUnknown ? "at least " : ""}${share(repeated, failed, failed === 1 ? " failed call" : " failed calls")}`;
     const done = `${completionUnknown ? "at least " : ""}${share(completed)}`;
-    const lead = `${scope}: ${match} had a later match for the same tool and operation in that chat${counts.readThrough ? `, in the period or after it through ${label(counts.readThrough)}` : ""}`;
+    const lead = `${match} had a later match for the same tool and operation in that chat${counts.readThrough ? `, in the period or after it through ${label(counts.readThrough)}` : ""}`;
     const eventual = completionUnknown && !completed ? "no later completion was confirmed" : `for ${done} a later match completed`;
     const first = known ? `the first later match completed in ${share(firstCompleted, known)} of the matches with a known first outcome`
         : repeated ? "the first later match's outcome is unknown" : null;
@@ -997,7 +1006,7 @@ function failedCallReading(counts, scope) {
         gaps.length && `**Unknown:** ${gaps.join("; ")}.`,
         repeated && "A repeat isn't necessarily the next thing that happened, or deliberate. Completion doesn't prove the requested item succeeded.",
     ].filter(Boolean).join("\n\n");
-    return { finding: [lead, eventual, first].filter(Boolean).join("; ") + ".", detail, opening: `${lead}; ${eventual}.\n\n${detail}` };
+    return { finding: `${scope}: ${[lead, eventual, first].filter(Boolean).join("; ")}.`, detail, opening: `${sentenceCase(lead)}; ${eventual}. ${scope}.\n\n${detail}` };
 }
 
 // A call in a focused lookup still needs its own evidence, not a second diagnosis of the whole request.
@@ -1180,7 +1189,7 @@ const guides = {
         const datesRead = rolling(input, period, result);
         const open = result.openDay && !datesRead.includes("so far") ? " (so far)" : "";
         const scope = `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`;
-        const noneLine = calls0 && result.totals?.failed === 0 && !answered ? `${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}${scopeOf(input, result)}: 0% (0 of ${calls0} ${result.hidden ? "visible " : ""}Work IQ tool call${calls0 === 1 ? "" : "s"}) failed.`
+        const noneLine = calls0 && result.totals?.failed === 0 && !answered ? `0% (0 of ${calls0} ${result.hidden ? "visible " : ""}Work IQ tool call${calls0 === 1 ? "" : "s"}) failed${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`
             + (week ? ` The last 7 days (${range(week)}): ${week.calls ? (week.failed === 0 ? `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})` : week.failedPhrase ?? "failure count unavailable") : "no Work IQ tool calls"}.` : "") : null;
         if (noneLine) return {
             noneLine,
@@ -1322,7 +1331,7 @@ const guides = {
             ...(timeLines && { timeLines }),
             ...(why && { failureLines: why }), ...(timing ? timeLines && { groupLines: timeLines + (timed.length
                 ? `\nThe slowest 5% figure is the 95th percentile, a threshold, not the measured share of slower calls.${timed.some(group => (group.timedCalls ?? group.calls) === 1) ? " With one timed call, both times equal its duration." : ""}` : "") } : { ...(lines && { groupLines: lines }), ...(standout && { standout }) }),
-            reading: { interpretation: result.asked ? `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${scopeOf(input, result)}, ${timeZoneName(period.timeZone)}.${instead(result, input)} Last 7 days, ${range(period)}:`
+            reading: { interpretation: result.asked ? `${askedFirst(result, input)} Last 7 days, ${range(period)}:`
                 : `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period, result)}.`
                     + (soleTool ? ` Tool: ${soleTool}.` : "")
                     + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
@@ -1929,7 +1938,7 @@ const guides = {
             const outcomes = input.caseAftermath && result.details.length && caseOutcomeChart(result);
             const resolution = input.caseResolutionAsked && "A later matching call that completed in the same chat doesn't prove the original request was resolved; without a confirmed completion, resolution is still unknown.";
             return { ...(scopeLine && { finding: resolution || outcomes?.finding || scopeLine,
-                opening: [resolution, scopeLine, outcomes?.finding, `By evidence strength: ${result.rankedCases}.`].filter(Boolean).join(" ") }),
+                opening: [resolution, outcomes?.finding, `By evidence strength: ${result.rankedCases}.`, scopeLine].filter(Boolean).join(" ") }),
                 ...(outcomes && { chartBlock: outcomes.chartBlock }),
                 present: `${EVAL_ANSWER} Keep the details in evidence order. Use each case's own \`patternIds\` for its JSON. Give the request once at its first link unless already named in the follow-up list. For \`sameRequestAs\`, name that case and time beside the link, not a bare link. Shared requests don't share error details or pattern IDs. Request excerpts stay in chat, never in JSON or saved cases.`
                     + (outcomes ? " Zero means not confirmed, including in tables. It doesn't prove you didn't write again or a call never completed. For distinct confirmed requests within a case, count `both` only once. Missing evidence doesn't prove disjoint groups. Don't assume overlap or add counts across cases." : "") };
@@ -1994,7 +2003,7 @@ const guides = {
             : null;
         if (result.retrySummary && finding) {
             const dates = `${chartRange(result)}, ${timeZoneName(period.timeZone)}${scopeOf(input, result)}`;
-            return { finding, opening: `${dates}. ${finding}`, reading: { interpretation: dates, alternatives: [] }, suggestions: [] };
+            return { finding, opening: `${finding} ${dates}.`, reading: { interpretation: dates, alternatives: [] }, suggestions: [] };
         }
         return {
             ...(finding && { finding }),
@@ -3530,7 +3539,9 @@ export function guide(tool, input, result) {
     // says which reading is which, so neither depends on the agent's own wording. The lead is the answer's whole reading line, in
     // complete sentences, so it reads the same above a list of failures or a report's own summary.
     const week = responseType === "value" && tool === "wire_find_failures" && result.lastSevenDays?.groups?.length ? result.lastSevenDays : null;
-    const weekLead = week && [`${extra.reading?.interpretation ?? ""} WIRE recorded ${result.totals?.calls ? `${result.totals.calls} Work IQ tool call${result.totals.calls === 1 ? "" : "s"} in it: ${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls}) failed` : "no Work IQ tool calls in it"}.`.trim(),
+    const visible = result.hidden ? "visible " : "";
+    const weekFinding = result.totals?.calls ? `${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls} ${visible}Work IQ tool call${result.totals.calls === 1 ? "" : "s"}) failed` : `WIRE recorded no ${visible}Work IQ tool calls`;
+    const weekLead = week && [(extra.reading?.interpretation ?? "Failed Work IQ tool calls.").replace("Failed Work IQ tool calls", () => weekFinding),
         `With so few calls there, here are the last 7 days (${range(week)}) for context: ${week.failedPhrase}.`].join("\n");
     const askedLines = tool === "wire_find_failures" && !week && !laterPage ? askedOf(input, result) : null;
     const reasons = input?.overviewAsked && !laterPage ? reasonsByCount(result.failedByTool ?? []) : [];

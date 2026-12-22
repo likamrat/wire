@@ -458,7 +458,8 @@ export function createCompletionGuard() {
                         : toolName === "wire_update" && result.updated === false && result.to && result.answer && !result.answer.includes("\n") ? [result.answer]
                         : toolName === "wire_query" && result.askedLine && result.reading?.interpretation && closing.endsWith(result.askedLine)
                             ? [result.askedLine, result.reading.interpretation]
-                        : result.finding && closing === result.finding ? [result.finding]
+                        // With no confirmed later match, the opening states this whole finding with its dates after it.
+                        : result.finding && closing === result.finding ? [result.opening && result.afterFailedCalls?.repeated === 0 ? result.opening.split("\n\n")[0] : result.finding]
                         : result.opening && closing === result.opening ? [result.opening] : null;
                 }
             } catch {}

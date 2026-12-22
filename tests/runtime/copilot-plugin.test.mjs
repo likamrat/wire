@@ -1497,7 +1497,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.ok(said.suggestions.includes("Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3.") && !/(on Dec 2 with Dec 3|no recorded result on Dec 3)/.test(said.nextBlock),
             "the next prompts follow the 7 days the failures came from, not the near-empty day");
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
-        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it: 100% \(1 of 1\) failed\.\nWith so few calls there, here are the last 7 days \(Nov 27 to Dec 3\) for context: 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
+        assert.match(said.partsReading, /^100% \(1 of 1 Work IQ tool call\) failed, Dec 3, [^\n]+\nWith so few calls there, here are the last 7 days \(Nov 27 to Dec 3\) for context: 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
             "the lead says which reading is which, in whole sentences that stand above a list or a report alike");
         assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, /\[Open in WIRE\]\(.+\).*\[Open in WIRE\]\(.+\)/.test(JSON.stringify(said.parts[0])), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and each request's link");
@@ -1507,6 +1507,9 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.doesNotMatch(report.answer, /nextBlock/);
         assert.match(closingOf("wire_find_failures", report), /Dec 3: 100% \(1 of 1 Work IQ tool call\) failed/);
         const quietDay = guide("wire_find_failures", {}, { ...today, totals: { calls: 0, failed: 0 }, groups: [] });
+        assert.match(quietDay.partsReading, /^WIRE recorded no Work IQ tool calls, Dec 3, /);
+        const quietTool = guide("wire_find_failures", { tool: "workiq-fetch" }, { ...today, hidden: { some: true }, totals: { calls: 0, failed: 0 }, groups: [] });
+        assert.match(quietTool.partsReading, /^WIRE recorded no visible Work IQ tool calls, workiq-fetch only, Dec 3, /, "no activity is claimed only for the filter and cards read");
         assert.match(closingOf("wire_find_failures", quietDay), /Dec 3: no Work IQ tool calls/i);
         assert.match(said.answer, /never merged, shortened, put in your own words or re-tabulated into a table of your own/, "failure groups are given as their lines, never a table of the model's own");
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
@@ -1520,7 +1523,7 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const short = await toolResult("wire_query", { from: "2026-12-03", to: "2026-12-03" }, () => usage);
         assert.ok(short.guided.answerBlock.startsWith(read.interpretation));
         assert.match(short.guided.closingSentence, /^Dec 3: 1 Work IQ tool call, 0% \(0 of 1\) succeeded/);
-        assert.match(read.interpretation, /^Work IQ tool calls, [^.]+\. Dec 3: 1 Work IQ tool call, 0% \(0 of 1\) succeeded\. With so few calls there, the figures below are the last 7 days, for context\. Last 7 days, Nov 27 to Dec 3:$/, "the period asked comes first, with how its calls went");
+        assert.match(read.interpretation, /^0% \(0 of 1 Work IQ tool call\) succeeded, Dec 3, [^.]+\. With so few calls there, the figures below are the last 7 days, for context\. Last 7 days, Nov 27 to Dec 3:$/, "the period asked comes first, with how its calls went");
         assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
         assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
         // Trends too: a split trend of the near-empty day is answered with the last 7 days, and says so in its reading.
@@ -1534,6 +1537,14 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const quietWeek = await toolResult("wire_query", partial, () => ({ ...usage, asked: { period: monday.thisWeek(), calls: 0, failed: 0 } }));
         assert.match(quietWeek.guided.closingSentence, /This week so far.*today isn't over yet.*no Work IQ tool calls/);
         assert.doesNotMatch(quietWeek.guided.answerBlock, /so few/);
+        const filtered = { ...usage, filters: { ...usage.filters, workloads: ["Teams"] } };
+        assert.match((await toolResult("wire_query", partial, () => ({ ...filtered, asked: { period: monday.thisWeek(), calls: 0, failed: 0 } }))).guided.answerBlock,
+            /^No Work IQ tool calls, Teams only, this week so far \(Dec 7 to Dec 8; today isn't over yet\), [^.]+\. The figures below are the last 7 days, for context\. Last 7 days, Nov 27 to Dec 3:/, "the week's own answer leads, with its filter and dates");
+        const failures = await toolResult("wire_query", partial, () => ({ ...usage, filters: { ...usage.filters, outcomes: ["failure"] }, asked: { period: monday.thisWeek(), calls: 1, succeeded: 0, failed: 1 } }));
+        assert.match(failures.guided.answerBlock, /^Failed Work IQ tool calls, [^.]+\. This week so far .*: 1 Work IQ tool call/, "a filtered population is named before its count");
+        assert.match(failures.guided.closingSentence, /^This week so far .*: 1 Work IQ tool call/, "and the closing stays on the week asked about");
+        const units = guide("wire_query", partial, { ...usage, countUnit: "reported API result units", asked: { period: monday.thisWeek(), calls: 2, succeeded: 1, failed: 1 } });
+        assert.match(units.answerBlock, /^50% \(1 of 2 reported API result units\) succeeded, this week so far/, "returned entries are never counted as calls");
         const link = calendarWeek("wire_query", { days: 7 }, "Share the URL for my activity last week.", monday);
         const linked = await toolResult("wire_query", link, () => ({ ...usage, asked: undefined }));
         assert.match(linked.guided.answerBlock, /^\[Open .* in WIRE\].*[\s\S]*other reading/);
@@ -4358,7 +4369,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         for (const item of selected.details) assert.deepEqual(item.patternIds, [item.id]);
         for (const pick of picks) assert.ok(selected.rankedCases.includes(`${pick.caseId}: ${pick.label}`));
         assert.ok(selected.opening.includes(result.problemLine));
-        assert.ok(selected.opening.includes(selected.rankedCases));
+        assert.ok(selected.opening.startsWith(`By evidence strength: ${selected.rankedCases}. `), "the cases asked for lead; the overall rate and its dates follow");
         assert.ok(selected.opening.includes(selected.closingSentence));
         assert.match(selected.closingSentence, /75% \(6 of 8 Work IQ tool calls\)/);
         assert.doesNotMatch(selected.closingSentence, /C\d+:|P\d+/);
@@ -6071,11 +6082,11 @@ test("answers say each fact once: requests asked again name their own words and 
     // Nothing failed: one ready line, and none of a failure answer's sections to fill.
     const none = guide("wire_find_failures", { from: "2026-12-07", to: "2026-12-11" }, { period: { from: "2026-12-07", to: "2026-12-11", timeZone: "UTC" }, totals: { calls: 1, succeeded: 1, failed: 0 }, groups: [],
         lastSevenDays: { from: "2026-12-05", to: "2026-12-11", calls: 2, failed: 0, failedPhrase: "0% (0 of 2 Work IQ tool calls) failed" } });
-    assert.match(none.noneLine, /^Dec 7 to Dec 11, UTC.*0% \(0 of 1 Work IQ tool call\) failed\. The last 7 days \(Dec 5 to Dec 11\): none failed either, 0% \(0 of 2 Work IQ tool calls\)\./);
+    assert.match(none.noneLine, /^0% \(0 of 1 Work IQ tool call\) failed, Dec 7 to Dec 11, UTC.*\. The last 7 days \(Dec 5 to Dec 11\): none failed either, 0% \(0 of 2 Work IQ tool calls\)\./);
     const counted = { period: { from: "2026-02-12", to: "2026-02-12", timeZone: "UTC" }, filters: { tool: "workiq-fetch" },
         totals: { calls: 3, succeeded: 1, failed: 0, partial: 2 }, groups: [] };
     const dated = guide("wire_find_failures", {}, counted);
-    assert.match(dated.noneLine, /^Feb 12, UTC.*workiq-fetch.*0% \(0 of 3 Work IQ tool calls\) failed/);
+    assert.match(dated.noneLine, /^0% \(0 of 3 Work IQ tool calls\) failed, workiq-fetch only, Feb 12, UTC .*the other reading is/);
     assert.doesNotMatch(dated.noneLine, /all.*succeeded/i);
     assert.equal(guide("wire_find_failures", {}, { ...counted, totals: { calls: 3 } }).noneLine, undefined);
     assert.equal(guide("wire_find_failures", {}, { ...counted, totals: { calls: 0, failed: 0 } }).noneLine, undefined);
@@ -7823,6 +7834,9 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         assert.match(guide("wire_query", { days: 7 }, result).present, /answer with `fetchLines` as written.*"can't tell" is never a loop.*answer with `runFactLines` as written/);
         // A paging question is charted on its repeats, out of the 4 repeated calls, never as the default breakdown by tool.
         const paging = guide("wire_query", { days: 7, dimension: "fetch" }, result), pagingChart = JSON.parse(/```chart\n(.*)\n```/s.exec(paging.chartBlock)[1]);
+        const [asked, pages] = paging.answerBlock.split("\n");
+        assert.match(asked, /^Calls repeating an operation.*: 40% \(4 of 10 Work IQ tool calls\).*fetched again 50% \(2\), can't tell 25% \(1\)\. Work IQ activity, .*UTC/, "paged or fetched again leads, with its dates");
+        assert.match(pages, /^- Page information: .*unreadable/, "what WIRE couldn't read stays right behind it");
         assert.deepEqual([Boolean(paging.fetchLines), paging.copilotFacts, paging.runFacts, paging.runFactLines], [true, undefined, undefined, undefined],
             "a paging answer carries its own evidence only, so the data doesn't outweigh the ready answer");
         assert.deepEqual([pagingChart.field_display_names.n, pagingChart.data.values, paging.shareBlock], ["Share of 4 repeated Work IQ tool calls (%)",
