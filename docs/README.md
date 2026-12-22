@@ -14,6 +14,7 @@ Start with [installation](../README.md), then choose the task you need.
 | Connect local Copilot history for the first time | [Connect local history](user-guide.md#connect-local-history) |
 | Understand recorded activity, token usage or a single call | [Use WIRE](user-guide.md) |
 | Find out why a call failed or has no result | [Failed calls](user-guide.md#failed-calls-and-returned-entries) and [calls without a result](user-guide.md#calls-without-a-result) |
+| Give Work IQ support what it needs to look up a failed call | [Contact Work IQ support](copilot-plugin.md#contact-work-iq-support) |
 | Show or hide chats archived or deleted in Copilot | [Archived and deleted chats](user-guide.md#archived-and-deleted-chats) |
 | Install the WIRE plugin and ask the WIRE agent in GitHub Copilot | [WIRE in GitHub Copilot](copilot-plugin.md) |
 | See how we check an answer against the recorded calls and retest a fix | [How we evaluate the WIRE agent](evaluations.md) |

@@ -327,6 +327,18 @@ test("capture documentation through the normal renderer with isolated light-them
         const failedLabel = page.locator("#outcomeChart").getByText("Tool failed", { exact: true });
         await capture("analyze", { region: [page.locator(".analyze-chart-grid")], pad: 12,
             hover: { target: failedLabel, tooltip: "4 of 20 tool calls" } });
+        // The failure with a Work IQ request ID, for the plugin guide's support steps.
+        await page.locator("#activityList article").filter({ hasText: "mailbox review" }).locator(".card-glance-when").click();
+        await page.locator("#requestContent").getByRole("button", { name: /^Inspect recorded evidence: Call #1 / }).click();
+        const supportCall = page.locator("#requestContent .reader-call-run").first().locator("section").first();
+        await expect(supportCall).toContainText("Recorded start");
+        await expect(page.locator("#requestContent")).toContainText("4f6c2a8e-1b7d-4e3a-9c5f-2d8b6e0a7c13");
+        const supportError = page.locator("#requestContent").getByText("1 returned entry", { exact: true }).first();
+        await supportError.evaluate(n => { const body = n.closest("#contextSidebarBody");
+            body.scrollTo({ top: body.scrollTop + n.getBoundingClientRect().top - body.getBoundingClientRect().top - 72, behavior: "instant" }); });
+        await capture("call-support-details", { region: [supportError, supportCall], pad: 16 });
+        await page.getByRole("button", { name: "Close interaction", exact: true }).click();
+        await expect(page.locator("#contextSidebar")).toBeHidden();
         await page.setViewportSize({ width: 1600, height: 1000 });
         const card = page.locator("#activityList article").filter({ hasText: "jordan@example.invalid" });
         // A plain click on the row opens the reader on its failed call.

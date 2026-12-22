@@ -284,6 +284,13 @@ to the interaction to make sure you're reading about the right prompt.
   started several tool calls, count its tokens once. They're already in
   the model total. The agent gives a tool's own token count only when WIRE
   can verify it, without dividing the model count among the tools.
+- For a period, ask "How did last month's tokens split between input,
+  output and cache?" Input has three parts: **Re-read from cache** is
+  earlier context the model read again, **Written to cache** was stored for
+  later requests to reuse, and **Not cached** is the rest. Together they make
+  up all the input, including repeated reads, so don't compare the total with
+  **Input added** for one prompt. If Copilot didn't record the parts for
+  every counted interaction, WIRE doesn't split the total.
 - Work IQ tools can share one result count. If you see **Linked tool results
   together**, the lines below break down that subtotal. Don't add it again.
   These are counts, not the returned text, file sizes or charges per call.
@@ -301,10 +308,8 @@ With the interaction open, you can also ask:
 
 - "Who sent this prompt and when? Give me the session and request IDs."
   Look for the recorded sender and prompt time for that interaction.
-  For support, give the Copilot session ID and say where the chat started:
-  the app, the Windows CLI or the CLI in WSL. Different sources can share
-  the same ID. The model request ID identifies the model request that
-  started a call. Work IQ may also record its own request ID for the call.
+  To report a failed call, see [Contact Work IQ support](#contact-work-iq-support)
+  for the ID to send.
 - "What was the prompt size and when was it recorded?" WIRE measures
   characters and bytes. For a partial prompt, the figures are minimums.
   The card may show the first timed call or when WIRE saved the
@@ -354,9 +359,16 @@ still collects to narrow the results.
   failure rate by tool, service, operation or chat history. Each rate uses
   that group's calls that week. A week without calls has no rate.
   For the overall success or failure rate, ask for a weekly breakdown
-  of up to 366 days per period, counting both dates. Counts and breakdowns
-  by group use calendar months after 182 days. Check the interval on each
-  chart. A Trends link with just the dates doesn't specify the breakdown.
+  of up to 366 days per period, counting both dates. Longer periods use
+  calendar months. Counts and breakdowns by group use calendar months after
+  182 days. Check the interval on each chart. A Trends link with just the
+  dates doesn't specify the breakdown.
+- **Weekly call counts.** Ask "How many calls did I make each week, by tool?"
+  A week without calls stays on the chart at zero. The busiest week's
+  share uses all calls in the period. Each tool's share within a week uses
+  only that week's calls. For example, a week with 40 of the period's 100
+  calls has 40% of them. If 30 of those 40 used one tool, its share that week
+  is 75%.
 - **Daily counts and rates.** Ask "Was the busiest day also the least
   successful?" Check which dates tie. A day's share of calls uses all calls
   in the period. Its success rate uses just that day's calls. Ask for a
@@ -368,6 +380,16 @@ still collects to narrow the results.
   to files. Older calls with no saved page information fall outside this
   breakdown. An unclassified call doesn't mean there was no next page.
   See [Next page or fetched again](user-guide.md#next-page-or-fetched-again).
+- **Results saved to files.** Ask "Which tools had results saved to a file?"
+  The breakdown by tool counts results, not bytes. A tool with the most
+  saved results may not have the largest ones. Sizes cover only the saved
+  results with a recorded size, so check how many that is. A saved result
+  still counts if its size is missing. If the answer says **at least**,
+  Copilot supplied no file details for some calls, and more results may have
+  gone to files.
+- **History trims and model switches.** Ask how often Copilot trimmed the
+  chat history or switched models. The two shares can use different totals.
+  See [How a request ran](user-guide.md#how-a-request-ran).
 - **Dates.** Check both dates, especially across January 1. "This year"
   runs from January 1 through today. "Last year" means the full previous
   calendar year. For a shorter comparison, ask for "the same dates last
@@ -385,6 +407,11 @@ still collects to narrow the results.
   Each failure leads with its operation, status, recorded reason (or why the
   text is missing) and link, then how the other calls went and what to do
   next. Different errors stay separate even if they share a status.
+- **One service or chat.** Ask "Break down my Teams calls by tool." For one
+  chat, open an interaction from it in the WIRE panel and ask "Break down
+  the calls in this chat that day by tool." Shares then use only that
+  service's or chat's calls. Check that the answer names the service or says
+  **selected chat only**.
 - **When a call failed.** Failure charts use the date each call started.
   In the list, **asked** is the prompt time. **Started** and **ended**
   refer to the tool call, when recorded. None of these times tells you
@@ -396,20 +423,44 @@ still collects to narrow the results.
   started. Version totals count chats whose setup WIRE kept. To check
   a particular failure, look for the version beside its request. The
   version installed today can't fill a gap in an older chat.
+- **Experiment signals.** Ask "How many calls had an experiment signal?"
+  The share uses calls whose Copilot details WIRE kept. Calls without those
+  details are counted separately. A call with no positive signal can still
+  have been part of an experiment. See
+  [What Copilot recorded about a call](user-guide.md#what-copilot-recorded-about-a-call).
 - **Prompt size.** The agent compares complete character counts. An automatic
   continuation has no new message. A prompt WIRE couldn't measure in full
   also stays out of the median. Neither counts as a zero-character message.
   If no prompt was fully measured, there's no median or size ranking.
+  Ask "Did requests with longer prompts have failed calls more often?" to
+  compare prompts above the median length with those at or below it. For each
+  group, you get the share of requests with a failed call. A higher
+  share doesn't mean the length caused the failures.
 - **Effort.** Ask about a prompt's first model request and any changes
   that followed, or which model and effort were linked to each tool call.
   The model that wrote the reply may differ from the one that requested
   the tool. Neither the reply model nor the chat's starting effort fills a
   missing link. Counts by effort cover model requests and can be partial.
-- **Collection.** Ask how many eligible chats WIRE checked and over which
-  dates. The count combines sources. It doesn't tell you which sources WIRE
-  read, even if the app and CLI both show as available. WIRE can check every
-  eligible chat and still read some only in part. Compare the date of the
-  saved check with the current gaps in [Collection status](user-guide.md#collection-status).
+- **Is WIRE collecting?** If it isn't checking on schedule, look for one of
+  these in the answer:
+  - "no Copilot history source is connected yet": choose **Review and
+    connect** in the WIRE panel.
+  - "Collecting only when you choose Refresh in WIRE": automatic checks are
+    off. Collection status calls this **Collection paused**. **Refresh**
+    still checks once.
+  - "All approved history sources are paused": each source is switched off, so
+    **Refresh** doesn't read them either. Turn one back on in **Settings >
+    Sources**.
+- **Chat histories.** Ask "Which Copilot histories did WIRE find, and which are
+  approved?" **Detected, not approved** means WIRE found the history but you
+  haven't let WIRE read it. **Approved, paused** means that source is
+  switched off. **Approved and available** means WIRE can read it, not that
+  it has read every chat.
+- **Chats read in full.** Ask "How many chats did WIRE read in full?" The
+  count comes from your last completed **Refresh** and combines sources. It
+  doesn't tell you which sources WIRE read. WIRE can check every eligible
+  chat and still read some only in part. Compare the date of that check with
+  the current gaps in [Collection status](user-guide.md#collection-status).
 - **Work IQ settings.** The plugin and each server have separate switches
   in Copilot. Ask which were on for the app or CLI, or which plugin version
   and address WIRE recorded for a request. The agent matches each call's
@@ -421,11 +472,13 @@ still collects to narrow the results.
   or which server handled a call. Check the call's outcome in its interaction.
   See [Calls and results](user-guide.md#calls-and-results).
 - **Search.** The agent gives the number of matches, even if it lists
-  only the first few. A match can be in your prompt, an agent's message,
-  Copilot's reply or a label. An unverified sender stays unverified. The
-  time is the interaction's, not necessarily the quoted message's. "…"
-  marks shortened quotes. If some items couldn't be searched, the count
-  covers only the items WIRE could read.
+  only the first few. Each line says where the text appears. **Prompt you
+  sent** and **Follow-up you sent** are your words. **From an agent** and
+  **Copilot reply** aren't. **(sender unverified)** means WIRE can't tell who
+  wrote the message. The time is the interaction's, not necessarily the
+  quoted message's. "…" marks a shortened quote. Choose **Open in WIRE** to
+  read the rest. If some items couldn't be searched, the count covers only
+  the items WIRE could read.
   For an interaction match, ask "How many Work IQ calls failed in that
   chat on the day of that prompt?" WIRE uses the match's **Open in WIRE**
   link to check the original chat and the prompt's date in WIRE's time zone.
@@ -435,6 +488,9 @@ still collects to narrow the results.
   Both use all calls in that period, including partial and unknown outcomes.
   Don't subtract one rate from 100% to get the other. With no calls on one
   side, compare counts only. There's no rate or percentage-point change.
+  WIRE subtracts the rates before rounding them, so the change can differ
+  slightly from the percentages shown. For example, 33.3% (5 of 15) and
+  66.7% (10 of 15) are 33.3 percentage points apart, not 33.4.
   If both sides have measured rates but either has fewer than 5 calls,
   the difference describes those calls, not which side is more reliable.
 - **Timing.** The **Slowest 5%** cutoff is the 95th percentile of the recorded
@@ -452,6 +508,18 @@ still collects to narrow the results.
 
 If WIRE's tools aren't loaded in a chat, the agent says how to turn them on
 instead of answering from chat history.
+
+If a WIRE tool stops because WIRE is busy or slow, check which one it was.
+Copilot's tool details name it, such as "Change a WIRE report draft
+(wire_edit_report_draft) didn't finish."
+
+- **It was reading activity.** Nothing changed. Wait a minute, then ask again.
+  If WIRE turned the request away, first close WIRE tabs and panels you
+  aren't using.
+- **It was changing a report draft.** [Check the draft](#check-an-unconfirmed-draft-edit)
+  before you ask again.
+- **It was saving a deck or eval cases.** Look in `Documents\WIRE decks` or
+  `Documents\WIRE eval cases` first. The file may already be there.
 
 With **WIRE** selected, ask "What can you do?" for the full menu and
 four questions under **Try asking**. A question may name a tool you used
@@ -494,9 +562,22 @@ deck is saved. The copy keeps the same dates and options. Asking again for
 a theme that deck is already saved in gives you that file's location
 instead of another copy.
 
+- The cover shows the dates. "Last week" means the previous Monday through
+  Sunday in WIRE's time zone, and "this week" runs from Monday through today.
+  For seven days ending today, ask for "the last 7 days".
+- **At a glance** compares the success rate with the same number of days
+  just before. If WIRE recorded no calls then, it says so and shows no change.
+- **You wrote again** is the share of interactions with a failed call where
+  you sent another message in the same request. It doesn't count
+  interactions whose only problem was an empty read or a missing result.
+- If WIRE couldn't read some chats in full, **At a glance** says so below
+  the figures. The deck's counts may then be low.
 - It covers what held up, every kind of failure, when failures clustered and
   the weakest services. **The bad** shows each error whole, as WIRE recorded
   it, with its HTTP status and codes; a long one continues on the next card.
+  Other slides shorten a long error and add **(in full on The bad)**. If two
+  different errors start with the same words, look for a reference such as
+  **Error 2 on The bad**, then find **Error 2** on that slide.
 - A later call to the same tool and operation doesn't prove anyone meant
   to retry. A missing completion record doesn't prove the call failed.
 - When the period runs to today, today's bar is drawn open and marked as not
@@ -514,6 +595,34 @@ instead of another copy.
   CLI, the answer gives where it was saved.
 - Asking for slides, a presentation or a PowerPoint gives the same HTML deck,
   which also opens in a browser.
+
+### Contact Work IQ support
+
+If a Work IQ service error keeps happening, give Work IQ support the request
+ID for the call that failed. With the interaction open in the WIRE panel,
+ask the agent "What's the Work IQ request ID for this failed call?" Or find
+it yourself:
+
+1. In **Analyze**, open the interaction. Under **Calls**, open the failed call.
+2. Copy the **Work IQ request ID** shown with the error. Each failed call can
+   have its own.
+3. If there's no request ID, copy **Recorded start** from the call's details.
+   It includes the date, time and time zone.
+4. Add the tool, the operation and the error with its status and code.
+   Remove any names or private details from the error text first.
+
+<img src="images/call-support-details.png" alt="A failed workiq-fetch call to Mail. HTTP 503: ServiceUnavailable is followed by its Work IQ request ID. The call's details show the requested path /me/messages and Recorded start: Nov 23, 2026, 12:00:00 PM GMT+0." width="501">
+
+Don't send the **Open in WIRE** link. It opens only on your computer.
+**Recorded end** is when the call finished, not when the error occurred.
+
+WIRE shows three kinds of ID. Each identifies something different:
+
+| ID | What it identifies |
+| --- | --- |
+| **Work IQ request ID** | The failed call, as Work IQ recorded it. Give this one to Work IQ support. |
+| **Model request ID** | The model request that made the call. |
+| **Copilot session ID** | The chat. Different histories can share an ID, so note whether the chat started in the app, the Windows CLI or the CLI in WSL. |
 
 ## Skills
 
@@ -557,6 +666,23 @@ wrote it. The next saved message isn't necessarily part of the same request.
 If you [hide an interaction](user-guide.md#hide-and-restore-interactions)
 in the WIRE panel, the agent's visible call count can differ from the
 total in Analyze. Hiding a row doesn't change that total.
+
+### Check an unconfirmed draft edit
+
+If you see "WIRE couldn't confirm the report draft change", the edit may
+have gone through. Don't ask for it again yet. If you asked to change several
+interactions, WIRE may have changed only some of them.
+
+1. Open or reload **Reports** and look under **Drafts**. A new draft may
+   already be there. Each draft shows how many interactions it holds.
+2. In **Analyze**, open an interaction you asked to add or remove. The button
+   at the top of the reader reads **In draft** with the draft's name if it's
+   in one, or **Add to report** if it isn't. Repeat for the others.
+3. Ask only for the changes that are missing, or make them with that button.
+   See [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
+
+This checks a draft, not a saved report. If **Save report** wasn't confirmed,
+see [Find a saved report](reporting.md#find-a-saved-report).
 
 ## Remove WIRE
 

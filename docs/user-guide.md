@@ -163,8 +163,14 @@ progress.
   **Show all matching activity** returns to the interactions.
 - Select a model, an author or a segment of a dated bar to see its matching
   interactions.
-- **By chat history** beside **Over time** compares calls recorded in the
-  Copilot app and each Copilot CLI when more than one has activity.
+- To compare calls recorded in the Copilot app and each Copilot CLI, open
+  **Filters** and choose **By chat history** under **View**. The choice appears
+  when more than one history has activity. The **Chat history** chart gives
+  each history's calls and its share of all matching calls. Select a history
+  to see its interactions. **Chat history unknown** counts calls WIRE can't
+  place in a history. You can't select that row, and choosing a history in
+  the **Chat history** filter leaves its calls out. **Over time** brings back
+  the daily chart.
 
 When you read the numbers:
 
@@ -236,7 +242,9 @@ For a request with failed calls, the reader shows:
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
 - For a service error, the next step names Work IQ's request ID, or the time
   the call started when it recorded none. Give it to Work IQ support if the
-  error keeps happening. **Call details** shows the request ID when WIRE has it.
+  error keeps happening. See
+  [Contact Work IQ support](copilot-plugin.md#contact-work-iq-support) for
+  where to find it and what else to send.
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
     completed. WIRE compares start times, even if another call finished
@@ -524,7 +532,8 @@ them beside WIRE's reading, never in its place.
   doesn't name an experiment or tell you whether you were assigned to one
   or took part. **No positive experiment signal reported** can mean the
   service sent no signal. It doesn't rule out an experiment. **Not available**
-  means WIRE has no record of the signal for this call.
+  means WIRE has no record of the signal for this call. To see how many calls
+  had a signal over a period, [ask the WIRE agent](copilot-plugin.md#ask-the-wire-agent).
 
 A missing fact is never zero:
 
@@ -579,6 +588,12 @@ run wasn't read** means there could have been some. The same holds for a list
 of skills that ends **part of this request wasn't read, so there may be more**,
 or earlier loads that end **WIRE didn't read this chat from its start, so
 there may be others**.
+
+For a whole period, ask the WIRE agent "How often did Copilot trim the chat
+history or switch models?" Both shares count only requests WIRE read in full.
+The share with a trim also leaves out requests where WIRE can't tell whether
+Copilot finished summarizing the history, so the two shares can have different
+totals.
 
 On a call's row, **Agent** names the sub-agent that made the call. **Call
 details** names the agent for every call, and for a failed or stopped call
@@ -972,7 +987,14 @@ empty reads and calls with no recorded result.
 
 An empty read completed and returned no items. If no result was recorded,
 WIRE can't tell what came back. You can ask for both counts in one question.
-A list filtered to failures leaves out successful reads, even empty ones.
+To look at the empty reads, choose the answer's **View all calls checked**
+link. It opens Analyze with every call WIRE checked, including successful
+ones. If you asked only about failures, the link reads **View the underlying
+failed calls** and leaves out successful reads, even empty ones.
+
+Severity percentages count the suggested cases, not calls. **High: 50% (2 of
+4 cases)** means two of the four suggestions are rated high. It doesn't
+mean half your calls failed.
 
 For each pattern, WIRE counts each request once by prompt author, even if
 several calls failed. If the records disagree about who wrote the prompt,
@@ -1025,6 +1047,12 @@ That message alone doesn't mean the answer was wrong.
 You can still see matching requests even if no whole pattern qualifies
 for a case. Before saving that selection, WIRE checks that each case
 has a matching pattern.
+
+The same check applies if you ask for cases about one tool, service or kind of
+problem. If a case doesn't match a pattern from that selection, WIRE saves
+nothing. The problem counts at the start of the saved file cover only that
+selection and say so, for example **workiq-ask only**.
+
 See [Use WIRE in GitHub Copilot](copilot-plugin.md).
 
 ## Find saved text
@@ -1214,12 +1242,21 @@ make it go back through old chats to fill in missing details.
   checks. **About Refresh** explains what it reads. To restart automatic
   checks, choose **Resume in Settings**. **Read stored activity** only rereads
   what WIRE already saved.
+- **Last checked** is the most recent completed check, whether it ran on
+  schedule or you chose **Refresh**. WIRE keeps the counts from your last
+  completed **Refresh** separately, so they can be older. To see their date,
+  [ask the WIRE agent](copilot-plugin.md#ask-the-wire-agent) how many chats
+  it read in full.
+- A failed attempt has its own time. If one was recorded, open **Technical
+  details** and look for **Last failed collection check**. **Next completed
+  check** there means collection carried on afterward. It doesn't mean WIRE
+  read every chat.
 - **Collecting on schedule** means automatic checks are on. Look under
   **Chat history** for missing files and chats WIRE could read only in part.
-  The saved check counts chats that were eligible at the time, across all
-  sources. Today's list can contain different chats. Subtracting the counts
-  won't tell you how many chats WIRE missed. A source can be available even
-  if WIRE didn't read it during that check.
+  The counts from your last **Refresh** cover chats that were eligible at the
+  time, across all sources. Today's list can contain different chats.
+  Subtracting the counts won't tell you how many chats WIRE missed. A source
+  can be available even if WIRE didn't read it during that check.
 - **Collection cannot check history** means a check failed; open **Collection
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.

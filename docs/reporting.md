@@ -306,6 +306,12 @@ prompts. **Apply** uses your choices; **Cancel** keeps
 the previous ones. When more than one Copilot history has activity, use
 **Chat history** to choose the app or a CLI. The default is **All chat histories**.
 
+An included interaction can hold later messages from someone else. When you
+choose Human or Agent prompts, the report includes a later message's text only
+if WIRE can confirm that its sender matches your choice. If the sender details
+conflict, the report leaves the text out and shows a line such as **Message 1
+excluded by report author choice**.
+
 If a selected interaction is left out, the picker tells you why. For
 example, **Excluded by prompt author** means the prompt doesn't match your
 author filter. WIRE checks the author first, so an interaction excluded by
@@ -617,10 +623,16 @@ multiplied.
 
 **Prompt size** follows Token usage when either period has prompts. For Human
 and Agent prompts, it shows each period's median size of complete original
-prompts in bytes, how many were measured, and the change in bytes. If either
-period has no measured prompt for that sender, the change is **Not
-comparable**. The line below the table counts prompts excluded from each
-period because WIRE couldn't identify the sender. See the
+prompts in bytes, how many were measured, and the change in bytes.
+
+- **No human prompts** or **No agent prompts** means that period has no
+  prompts from that sender. There's nothing to measure, and the change shows
+  a dash.
+- **Not measured (0 of 3 measured)** means there were three prompts, but WIRE
+  couldn't measure any of them in full. The change is **Not comparable**.
+
+The line below the table counts prompts excluded from each period because WIRE
+couldn't identify the sender. See the
 [interaction in Analyze](user-guide.md#prompt-sender) for the saved reason.
 
 ![Compare's Prompt size, Baseline to Selected. Human: 46 bytes (3 of 3 measured) to 61 bytes (7 of 7), up 15 bytes. Agent: 38 bytes (1 of 1) to 47 bytes (4 of 4), up 9 bytes. WIRE excluded 0 prompts in Baseline and 1 in Selected because it couldn't identify the sender. See the cards in Analyze for details.](images/compare-prompt-size.png)
