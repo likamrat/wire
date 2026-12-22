@@ -53,6 +53,27 @@ test("failure facts count the run, each recorded reason, this request's siblings
     assert.equal(results.failureFacts(run, ["r2"]), null, "a completed call has no failure facts");
 });
 
+test("an unrecognized error recurs only with its own MCP error number", () => {
+    const odd = number => ({ version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null,
+        diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure", message: `MCP error ${number}: Invented trouble` } });
+    const facts = buildFailureFacts([request("one", [call("a", "workiq-ask", "2026-12-01T10:00:00.000Z", 1000, odd(1801))]), request("two", [call("b", "workiq-ask", "2026-12-02T10:00:00.000Z", 1000, odd(1802))])]);
+    for (const id of ["one", "two"]) assert.deepEqual([facts.get(id).failures[0].kind, facts.get(id).failures[0].recurrence.failed], ["unknown", 1]);
+    const generic = number => ({ ...call(`g-${number}`, "workiq-ask", `2026-12-03T10:00:0${number - 1800}.000Z`, 1000, { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "not-supplied", messageSignal: null }),
+        resultEvidence: { version: 1, diagnostic: { version: 1, source: "result-error", status: "recorded", code: "failure", message: `MCP error ${number}: Invented trouble` } } });
+    const apart = buildFailureFacts([request("one", [generic(1801)]), request("two", [generic(1802)])]);
+    for (const id of ["one", "two"]) assert.equal(apart.get(id).failures[0].recurrence.failed, 1);
+    // Nor does one told apart only by the details kept with it; a request ID alone doesn't make it another error.
+    const detailed = (id, second, code, requestId) => call(id, "workiq-ask", `2026-12-05T10:00:0${second}.000Z`, 1000, { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "not-supplied", messageSignal: null,
+        diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure", requestId, details: [{ code }] } });
+    const kept = buildFailureFacts([request("one", [detailed("a", 1, "Conflict", "r-1")]), request("two", [detailed("b", 2, "Duplicate", "r-2")]), request("three", [detailed("c", 3, "Duplicate", "r-3")])]);
+    assert.deepEqual(["one", "two", "three"].map(id => [kept.get(id).failures[0].kind, kept.get(id).failures[0].recurrence.failed]), [["unknown", 1], ["unknown", 2], ["unknown", 2]]);
+    // Nor does one known only by what its entries returned.
+    const returned = (id, statusCode, second) => ({ ...call(id, "workiq-fetch", `2026-12-04T10:00:0${second}.000Z`, 1000, { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "not-supplied", messageSignal: null }),
+        apiResults: [{ index: 0, statusCode }] });
+    const entries = buildFailureFacts([request("one", [returned("a", 409, 1)]), request("two", [returned("b", 412, 2)]), request("three", [returned("c", 412, 3)])]);
+    assert.deepEqual(["one", "two", "three"].map(id => [entries.get(id).failures[0].kind, entries.get(id).failures[0].recurrence.failed]), [["unknown", 1], ["unknown", 2], ["unknown", 2]]);
+});
+
 const serverError = { version: 1, reason: "error-code-recorded", code: "InternalServerError", messageStatus: "text-excluded", messageSignal: null };
 const chat = (id, session, calls) => ({ ...request(id, calls), sourceSessionId: session });
 
