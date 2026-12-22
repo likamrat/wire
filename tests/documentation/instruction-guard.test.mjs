@@ -15,7 +15,7 @@ const reference = ".github/skills/wire-coordination/references/quick-test.md";
 const analyze = "plugin/skills/wire-analyze/SKILL.md";
 const run = (cwd, ...args) => spawnSync(process.execPath, args, { cwd, encoding: "utf8" });
 
-function candidate(t) {
+function candidate(t, reviewer = guard) {
     const root = mkdtempSync(join(tmpdir(), "wire-instructions-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     for (const file of [".github/skills", "plugin", "scripts/check.mjs", "package.json", "package-lock.json"])
@@ -24,13 +24,13 @@ function candidate(t) {
     const write = (name, value) => writeFileSync(join(root, name), value);
     const check = () => run(root, `${scripts}/check-instructions.mjs`);
     const changes = () => {
-        const result = run(root, guard, "--changes");
+        const result = run(root, reviewer, "--changes");
         assert.equal(result.status, 0, result.stderr);
         return JSON.parse(result.stdout);
     };
     const review = rows => {
         write("review.json", JSON.stringify(rows));
-        return run(root, guard, "--review", "review.json");
+        return run(root, reviewer, "--review", "review.json");
     };
     return { root, read, write, check, changes, review };
 }
@@ -186,15 +186,17 @@ test("an accepted trim lowers both budgets even if the published ceilings are un
 });
 
 test("review inventory includes distant edits on both sides and rejects token quotes", t => {
-    const { read, write, changes, review } = candidate(t);
+    const prior = candidate(t);
+    const { write, changes, review } = candidate(t, join(prior.root, scripts, "check-instructions.mjs"));
     const file = ".github/skills/wire-skill-writing/SKILL.md";
-    const text = read(file);
     const old = "Give each rule one home.";
     const replacement = "Link each rule once.";
+    const text = `---\nname: wire-skill-writing\ndescription: Write skills.\nlicense: MIT\n---\n\n## Ownership\n\n${old}\n`;
+    prior.write(file, text);
     write(file, text.replace("license: MIT\n", "").replace(old, replacement));
     const [edit] = changes();
-    assert.match(edit.removed, /^4,\d+$/);
-    assert.match(edit.added, /^\d+$/);
+    assert.equal(edit.removed, "4,9");
+    assert.equal(edit.added, "8");
     const row = {
         ...edit, owner: "Skill writing", replaced: [old, `+${replacement}`],
         winner: "One source governs each rule. Licensing stays unchanged.",
