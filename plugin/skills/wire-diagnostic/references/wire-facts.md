@@ -6,7 +6,7 @@
 |---|---|
 | `calls.total`, `completed`, `failed`, `noResult`, `other` | The request's Work IQ tool calls by recorded outcome. Completion is the tool's runtime outcome, not answer correctness. |
 | `failures[]` | One entry per failed operation and recorded reason. |
-| `failures[].toolCallIds`, `tool`, `operation`, `service` | Which calls, the Work IQ tool, the API path WIRE recorded (`null` if none) and its service. |
+| `failures[].toolCallIds`, `tool`, `operation`, `service` | Which calls, the Work IQ tool, requested path (`null` includes batches; `[endpoint unavailable]` isn't one) and service. |
 | `failures[].message`, `codes`, `status`, `mcpError`, `signal`, `messageStatus` | The recorded reason. Quote `message` verbatim. `messageStatus` says whether text was recorded or left out. |
 | `failures[].kind` | WIRE's family for the recorded reason: `timeout`, `access`, `sign-in`, `unavailable`, `too-large`, `throttled`, `not-found`, `invalid`, `service`, `delivery`, `unknown` (an error WIRE doesn't recognize) or `not-recorded`. |
 | `failures[].durationsMs` | How long each failed call ran. |

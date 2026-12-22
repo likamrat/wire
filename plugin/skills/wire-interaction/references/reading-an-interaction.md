@@ -35,7 +35,7 @@ Only a permitted `wire_get_prompt_text` read gives each message's `sender` and `
 
 - Order calls by recorded start (`started`), not list position. Name each tool and service; give each call's `duration` as supplied.
 - `outcome: success` means the tool call completed. It doesn't mean the answer was relevant or correct.
-- `operation: null` means WIRE recorded no API path for that call. Say so rather than guessing one.
+- `operation: null`: give `requestedPaths` if present; otherwise don't infer a path. `[endpoint unavailable]` isn't one.
 - WIRE doesn't keep what a call returned; say so only when the user asks about its content.
 
 ## Paging and repeated fetches

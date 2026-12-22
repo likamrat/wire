@@ -3686,7 +3686,7 @@ export function guide(tool, input, result) {
                 || input.modelDetailsAsked || input.usageDetailsAsked) && { calls: (result.calls ?? []).map(call => ({
                 tool: call.tool, started: call.started, ...(call.ended && { ended: call.ended }), outcome: call.outcome, durationMs: call.durationMs,
                 ...(input.failureBoundaries && { promptOffsets: call.promptOffsets }),
-                service: call.service, operation: call.operation, httpStatus: call.httpStatus,
+                service: call.service, operation: call.operation, requestedPaths: call.requestedPaths, httpStatus: call.httpStatus,
                 ...(input.completionAsked && { completion: call.completion, endedBy: call.endedBy }),
                 ...(input.modelDetailsAsked && { linkedModel: call.linkedModel, effortUsed: call.effortUsed,
                     responseModel: call.responseModel, responseModelBasis: call.responseModelBasis }),
