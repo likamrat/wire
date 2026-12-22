@@ -245,8 +245,11 @@ function dimensionLines({ dimension, afterAsked }, result) {
     return own.join("\n");
 }
 const EMPTY_READING = "Required: answerBlock opens with what WIRE found for the period, then its reading line: write them as written, in that order, and no reading line of your own.";
-const READY_READING = "Required: answerBlock opens with the finding and reading together, already naming any other reading: use that line once. "
+const READING_ONCE = "Required: answerBlock opens with the finding and reading together, already naming any other reading: use that line once. ";
+const READY_READING = READING_ONCE
     + "If you chose a reading of words it doesn't name (\"lately\" as the last 7 days), add that choice to the end of the reading line, never as a line of its own.";
+// A period comparison's line names its own measure, so the reply adds no meaning of "better".
+const PERIODS_READING = READING_ONCE + "If you chose dates, a layer or a scope the line doesn't name, append that choice to the reading line, never as a separate line.";
 // Attach the scope to the first finding, not below an entire list. Leave chart fences on their own lines.
 export function findingFirst(block, reading) {
     if (typeof block !== "string" || !reading || !block.startsWith(`${reading}\n\n`)) return block;
@@ -1652,9 +1655,12 @@ const guides = {
         // The answer to "did it go better?" rides in the reading line, so the reply's first line is both: never a verdict line above it.
         const rates = rateComparison(baseline, later);
         const smaller = Math.min(before, after);
-        const verdict = input.failureRateAsked || thin || !rates ? "" : rates.points === 0 ? "; your calls succeeded at the same rate in both"
+        // The measure is named, and a count that moved the other way is said, so "better" never reads as "more calls succeeded".
+        // Only a count of tool calls can say how many calls succeeded: another layer counts result entries.
+        const moreSucceeded = (input.layer ?? result.layer ?? "tool") === "tool" ? Math.sign((later?.totals?.succeeded ?? 0) - (baseline?.totals?.succeeded ?? 0)) : 0;
+        const verdict = input.failureRateAsked || thin || !rates ? "" : rates.points === 0 ? "; the success rate was the same in both"
             : volume && !perDay ? `; with ${smaller} calls in the ${before < after ? "earlier" : "later"} period, each success is worth ${tenth(100 / smaller) || "less than 0.1"} percentage points. The gap alone can't establish a change in reliability`
-            : `; your calls succeeded ${rates.points > 0 ? "more" : "less"} often ${at(later)}`;
+            : `; the success rate was ${rates.points > 0 ? "higher" : "lower"} ${at(later)}${moreSucceeded && moreSucceeded === -Math.sign(rates.points) ? `, though ${moreSucceeded > 0 ? "more" : "fewer"} calls succeeded` : ""}`;
         // This week so far had almost no calls, so WIRE compared the last 7 days with the 7 days before: said once, in the reading line.
         // An earlier period that overlapped the later one was moved to the days just before it: said once, in the reading line.
         const moved = result.overlap?.asked ? ` ${side(result.overlap.asked)} shares days with ${side(later)}, so the earlier period is the ${lengths[0]} days just before it.` : "";
@@ -3705,7 +3711,7 @@ export function guide(tool, input, result) {
         ? allFailedLink(result.wireUrl, new URL(result.wireUrl).searchParams.get("result") === "failure" ? "View the underlying failed calls" : "View all calls checked")
         : `[Open ${dates} in WIRE](${result.wireUrl})`;
     const opensWithReading = Boolean(extra.reading?.interpretation) && Boolean([extra.answerBlock, emptyBlock, lined?.block].find(Boolean)?.startsWith(extra.reading.interpretation));
-    const out = { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
+    const out = { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(wireLink && { wireLink }), ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: extra.readingRule ?? (emptyBlock ? EMPTY_READING : week || result.asked ? WEEK_READING : opensWithReading ? tool === "wire_compare_periods" ? PERIODS_READING : READY_READING : READING) } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.noneLine && { noneLine: extra.noneLine }), ...(extra.kindLines && { kindLines: extra.kindLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark, ...(extra.found && { found: extra.found }), ...(extra.sections && { sections: extra.sections }) }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(noChart && !shown && { chart: noChart }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
         ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
             answer: "Required: the reply is answerBlock as written, for that selection and period only; never figures from another period, and no chart." }),
