@@ -176,9 +176,18 @@ const calendarName = (period, named = false) => {
     if (period.from.endsWith("-01") && period.to === monthEnd(period.from)) return ` (${month})`;
     return "";
 };
+// None confirmed isn't none: what WIRE confirmed in the short window, then the calls there it can't answer for.
+function unconfirmed(result, w) {
+    const calls = zeroOf(inWindow(result, w)).replace(/^no /, ""), read = unreadLimit(w, "WIRE"), file = w.unit !== "failed Work IQ tool calls", { count, of } = w.unknown;
+    const kind = `${w.visible ? "visible " : ""}${/\bmatching\b/.test(calls) ? "matching " : ""}call`, seen = w.unreadChats ? " it read" : "";
+    const which = of === 1 ? `the only ${kind}${seen}` : `${count} of the ${of} ${kind}s${seen}`;
+    const unknown = of > 1 && count === of ? `for ${of === 2 ? "either" : "any"} of the ${of} ${kind}s${seen} whether ${file ? "its result was saved" : "it failed"}`
+        : !file ? `whether ${which} failed` : count === 1 ? `whether the result for ${which} was saved` : `whether results for ${which} were saved`;
+    return `WIRE confirmed zero ${file ? `${calls} with results saved to a file` : `failures among ${calls}`}${read}; it can't tell ${unknown}`;
+}
 // A rolling period names the calendar one as its other reading, in the same line.
 const rolling = (input, period, result = null) => {
-    if (result?.widened) { const w = result.widened; return ` (the last 7 days, ${range(w.period)}, had ${w.calls ? `only ${w.calls} ${w.calls === 1 ? singular(w.unit) : w.unit}` : `${zeroOf(inWindow(result, w), w.unit)}${unreadLimit(w, "WIRE")}`}, so this reads the last 30 days)`; }
+    if (result?.widened) { const w = result.widened, days = span(w.period), short = `the last ${days === 1 ? "day" : `${days ?? 7} days`}, ${range(w.period)},`; return ` (${w.unknown ? `in ${short} ${unconfirmed(result, w)}` : `${short} had ${w.calls ? `only ${w.calls} ${w.calls === 1 ? singular(w.unit) : w.unit}` : `${zeroOf(inWindow(result, w), w.unit)}${unreadLimit(w, "WIRE")}`}`}, so this reads the last 30 days)`; }
     if (input.from || input.to) return calendarName(period, input.periodNamed);
     const other = calendarWeek(input, period, () => "");
     return ` ("last ${input.days ?? 7} days" counts today as one of them${other ? `; the other reading is ${other.reading}` : ""})`;

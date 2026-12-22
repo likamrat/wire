@@ -2501,6 +2501,37 @@ test("a filter that matched nothing names what it asked for, and only an unfilte
     assert.match((await ask("wire_query", { from: "2026-01-06", to: "2026-01-06", filters: tools })).closingSentence, /66\.7% \(2 of 3 workiq-ask calls\) succeeded/);
 });
 
+test("a short window read again over 30 days says none only when every call there is known", async () => {
+    const { buildActivityAnalytics } = await import("../../lib/activity-analytics.mjs");
+    const { validateAnalyticsInput } = await import("../../lib/analytics-input.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const call = (id, date, ok, copilotFacts) => ({ scenarioId: `s-${id}`, sourceSessionId: `chat-${id}`, sourceHost: "copilot-app", chatOrigin: "app", sourceOrigin: "app", workloadKind: "recorded-history", cardVisibilityRef: cardRef(`s-${id}`),
+        toolCalls: [{ toolCallId: `t-${id}`, startEventId: `e-${id}`, tool: "workiq-ask", startedAt: `${date}T10:00:00Z`, ...(ok !== null && { toolSucceeded: ok, reportedOutcome: ok ? "succeeded" : "failed" }), apiResults: [], ...(copilotFacts && { copilotFacts }) }] });
+    const shown = { version: 1, status: "recorded", largeResultLimitBytes: 20000 }, silent = { version: 1, status: "not-recorded" }, saved = { ...shown, savedToFile: { originalBytes: 90000 } };
+    const note = async (tool, records, input = {}, hidden = []) => {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-01-09T15:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
+            hiddenCards: () => ({ refs: new Set(hidden.map(cardRef)), unknown: false }),
+            fetchImpl: async (url, options) => Response.json(url.endsWith("/api/session") ? { capability: "0".repeat(64) }
+                : url.endsWith("/api/snapshot") ? { revision: 1, scenarios: records, analytics: buildActivityAnalytics(records, validateAnalyticsInput(JSON.parse(options.body))) } : {}) });
+        const asked = { unnamedPeriod: true, days: 7, ...input };
+        const { guided } = await toolResult(tool, asked, () => evidence[tool === "wire_query" ? "query" : "findFailures"](asked));
+        return / \((in the last|the last) .* last 30 days\)/.exec(guided.reading.interpretation)?.[0];
+    };
+    const day = "2026-01-08", old = call(9, "2025-12-20", false, saved), file = { copilotAsked: ["file"], filters: { tools: ["workiq-ask"] } }, tool = { tool: "workiq-ask" };
+    // Details WIRE never kept and ones Copilot never recorded are both unknown, out of every call in the short window.
+    assert.equal(await note("wire_query", [call(1, day, true), call(2, day, true, silent), call(3, day, true, shown), call(4, day, true, shown), call(5, day, true, shown), old], file),
+        " (in the last 7 days, Jan 3 to Jan 9, WIRE confirmed zero workiq-ask calls with results saved to a file; it can't tell whether results for 2 of the 5 calls were saved, so this reads the last 30 days)");
+    assert.match(await note("wire_query", [call(1, day, true), call(2, day, true, silent), old], file), /; it can't tell for either of the 2 calls whether its result was saved, so this/);
+    assert.equal(await note("wire_query", [call(1, day, true, shown), old], file), " (the last 7 days, Jan 3 to Jan 9, had no workiq-ask calls whose result was saved to a file, so this reads the last 30 days)");
+    // A call without a recorded result can't support "no failed calls". The window is named by the days it covers.
+    assert.equal(await note("wire_find_failures", [call(1, "2026-01-09", null), old], { ...tool, days: 3 }),
+        " (in the last 3 days, Jan 7 to Jan 9, WIRE confirmed zero failures among workiq-ask calls; it can't tell whether the only call failed, so this reads the last 30 days)");
+    assert.equal(await note("wire_find_failures", [call(1, day, null), call(2, day, true), call(8, day, true), old], tool, ["s-8"]),
+        " (in the last 7 days, Jan 3 to Jan 9, WIRE confirmed zero failures among visible workiq-ask calls; it can't tell whether 1 of the 2 visible calls failed, so this reads the last 30 days)");
+    assert.match(await note("wire_find_failures", [call(1, day, null), call(2, day, null), call(3, day, null), old], tool), /; it can't tell for any of the 3 calls whether it failed, so this/);
+    assert.equal(await note("wire_find_failures", [call(1, day, true), old], tool), " (the last 7 days, Jan 3 to Jan 9, had no failed workiq-ask calls, so this reads the last 30 days)");
+});
+
 test("the WIRE panel's hidden cards carry over to the agent in later conversations", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-hidden-"));
     try {
