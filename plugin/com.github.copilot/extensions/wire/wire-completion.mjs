@@ -532,7 +532,7 @@ export function createCompletionGuard() {
                 const confirmed = closing ? proof?.[0] : failureHeadline(String(toolResult?.textResultForLlm ?? ""));
                 handedRate = rate === confirmed ? rate : null;
                 const handoff = handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${answer}\n\n${HANDED_TURN}`;
-                const failureNote = rate ? " Keep the reported failed share exactly. Never infer error-free calls from the remainder. Keep each error verbatim with the request, author, model, chat, and support details. For advice, keep those facts with the conditions for retrying or escalating; don't infer or rule out a bug." : "";
+                const failureNote = rate ? " Keep the failed share exactly. Never infer error-free calls from the remainder. Keep each error verbatim with supplied request, author, model, chat, and support details. For advice, keep those facts with the conditions for retrying or escalating; don't infer or rule out a bug." : "";
                 return { additionalContext: handoff + deliveryNote(answer) + failureNote };
             }
             // Only WIRE's own steps carry WIRE's guidance: any other tool's result (a file edit, a shell command, another plugin's
