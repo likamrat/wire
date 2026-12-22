@@ -7022,7 +7022,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     assert.equal(calendarWeek("wire_get_interaction", {}, "What happened in my last Work IQ request?", {}).endingAsked, undefined);
     // A period with no failures closes on its period and failed share; failures spread over tools name the tool with most; an empty
     // period leads with, and closes on, that finding.
-    assert.equal(closingOf("wire_find_failures", { totals: { failed: 0 }, period, say: { phrases: { failed: "0% (0 of 5 Work IQ tool calls) failed" } }, noneLine: "None failed: 0% (0 of 5 Work IQ tool calls)." }), "Nov 12 to Dec 11: 0% (0 of 5 Work IQ tool calls) failed.");
+    assert.equal(closingOf("wire_find_failures", { totals: { failed: 0 }, period, say: { phrases: { failed: "0% (0 of 5 Work IQ tool calls) failed" } }, noneLine: "0% (0 of 5 visible Work IQ tool calls) failed, Nov 12 to Dec 11, UTC (so far)." }), "0% (0 of 5 visible Work IQ tool calls) failed, Nov 12 to Dec 11, UTC (so far).");
     assert.equal(closingOf("wire_find_failures", { ...failedPhrase, failedByTool: [{ tool: "workiq-fetch", count: 3 }, { tool: "workiq-search", count: 1 }], whereLine: "By tool: workiq-fetch 75% (3 of 4 failed Work IQ tool calls); workiq-search 25% (1 of 4 failed Work IQ tool calls)." }),
         "Nov 12 to Dec 11: 40% (4 of 10 Work IQ tool calls) failed; most from workiq-fetch: 75% (3 of 4) of failures.");
     const quiet = guide("wire_query", { from: "2026-11-30", to: "2026-11-30" }, { period: { from: "2026-11-30", to: "2026-11-30", timeZone: "UTC" }, totals: { calls: 0, succeeded: 0, failed: 0 }, groups: [] });
@@ -7101,6 +7101,79 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
         { label: "GPT-6 Astra", count: 31, eligible: 70, missing: 7 }, { label: "Claude Opus 5.5", count: 0, eligible: 70, missing: 7 }, { label: "GPT-6.1 Sol", count: 24, eligible: 70, missing: 7 }], daily: [] } } });
     assert.equal(models.groupLines, "- GPT-6 Astra: 44.3% (31 of 70 interactions)\n- GPT-6.1 Sol: 34.3% (24 of 70 interactions)\n- Model not recorded: 10% (7 of 70 interactions)");
     assert.match(models.answerBlock, /^WIRE records which model answered each interaction, not how well each one did\. Interactions answered by each model[^\n]+\n\n- GPT-6 Astra/);
+});
+
+test("when nothing failed, the closing is the finding the reply opened with, never a figure the reply didn't give", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const own = "All 18 calls succeeded, in partial records.", unreadChats = "2 of the 3 chats behind these numbers weren't fully read, so these counts may be low.";
+    // Even calls are workiq-fetch to Files, odd ones workiq-ask to Mail.
+    const source = (count, { failed = 0, hidden = [] } = {}) => createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), now: () => new Date("2026-12-15T12:00:00Z"),
+        hiddenCards: () => ({ refs: new Set(hidden.map(cardRef)), unknown: false }),
+        fetchImpl: async (url, init) => { const { filters = {} } = init?.body ? JSON.parse(init.body) : {};
+            const calls = Array.from({ length: count }, (_, i) => ({ scenarioId: `${i}`, sourceSessionId: "c", toolCallId: `t${i}`, tool: i % 2 ? "workiq-ask" : "workiq-fetch", workload: i % 2 ? "Mail" : "Files", endpoint: { path: "/p" }, startedAt: "2026-12-11T10:00:00Z",
+                ...(i < failed ? { outcome: "failure", status: 500, failureReason: "service", failureTitle: "Service error", failureReading: { message: "Busy." } } : { outcome: "success", status: 200 }) }))
+                .filter(call => (!filters.tools || filters.tools.includes(call.tool)) && (!filters.workloads || filters.workloads.includes(call.workload)));
+            const bad = calls.filter(call => call.outcome === "failure").length;
+            return Response.json(url.endsWith("/api/session") ? { capability: CAPABILITY } : url.endsWith("/api/snapshot") ? { revision: 1, analytics: { unit: "Work IQ tool calls", calls, totals: { total: calls.length, success: calls.length - bad, failure: bad, unknown: 0 } },
+                scenarios: calls.map(call => ({ scenarioId: call.scenarioId, sourceSessionId: "c", cardVisibilityRef: cardRef(call.scenarioId), toolCalls: [{ toolCallId: call.toolCallId }], userPrompt: { text: "Find", sourceTimestamp: call.startedAt } })) } : {}); } });
+    const day = { from: "2026-12-11", to: "2026-12-11" };
+    const read = async (count, fields = {}, options, words = "Why did my calls fail?") => { const input = calendarWeek("wire_find_failures", { ...day, asked: ["list"], ...fields }, words);
+        return (await toolResult("wire_find_failures", input, () => source(count, options).findFailures(input))).guided; };
+    // `results`: what the turn's lookups returned; `replies`: what was posted after them.
+    const closed = (results, replies, summary = own) => { const guard = createCompletionGuard(); guard.userMessage({ content: "Why did my calls fail?" });
+        for (const [tool, result] of results) guard.toolResult(JSON.stringify(result), tool);
+        for (const reply of replies) guard.assistantMessage(reply);
+        return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary; };
+    const failures = (...results) => results.map(result => ["wire_find_failures", result]);
+    for (const [count, fields, options, finding] of [
+        [18, {}, {}, "0% (0 of 18 Work IQ tool calls) failed, Dec 11, UTC."],
+        [18, { tool: "workiq-ask" }, {}, "0% (0 of 9 Work IQ tool calls) failed, workiq-ask only, Dec 11, UTC."],
+        [18, { service: "Mail" }, {}, "0% (0 of 9 Work IQ tool calls) failed, Mail only, Dec 11, UTC."],
+        [18, { tool: "workiq-ask", service: "Mail" }, {}, /^0% \(0 of 9 Work IQ tool calls\) failed, (?=.*workiq-ask)(?=.*Mail).*Dec 11, UTC\.$/],
+        [18, {}, { hidden: ["0", "1"] }, "0% (0 of 16 visible Work IQ tool calls) failed, Dec 11, UTC."],
+        [18, { tool: "workiq-ask" }, { hidden: ["0", "1"] }, "0% (0 of 8 visible Work IQ tool calls) failed, workiq-ask only, Dec 11, UTC."],
+        [1, {}, {}, "0% (0 of 1 Work IQ tool call) failed, Dec 11, UTC."],
+        [18, { from: "2026-12-09", to: "2026-12-15" }, {}, "0% (0 of 18 Work IQ tool calls) failed, Dec 9 to Dec 15, UTC (so far)."],
+    ]) {
+        const result = await read(count, fields, options), shown = closed(failures(result), [`**${result.noneLine}**\n\n${result.wireLink}`]);
+        assert.equal(shown, result.noneLine);
+        if (finding instanceof RegExp) assert.match(shown, finding); else assert.equal(shown, finding);
+    }
+    // Nothing recorded: that scope is named, and never as a rate. The reply has to hold the whole first paragraph.
+    for (const [count, fields, options, finding] of [[0, {}, {}, "WIRE recorded no Work IQ activity on Dec 11."], [0, { tool: "workiq-ask" }, {}, "WIRE recorded no workiq-ask calls on Dec 11."],
+        [1, { tool: "workiq-ask" }, {}, "WIRE recorded no workiq-ask calls on Dec 11."], [1, {}, { hidden: ["0"] }, /^WIRE recorded no visible /]]) {
+        const result = await read(count, fields, options), [paragraph] = result.answerBlock.split("\n"), shown = closed(failures(result), [result.answerBlock]);
+        assert.equal(shown, result.closingSentence);
+        if (finding instanceof RegExp) assert.match(shown, finding); else assert.equal(shown, finding);
+        assert.equal(closed(failures(result), [paragraph.slice(0, -8)]), own);
+    }
+    const openDay = await read(0, { from: "2026-12-15", to: "2026-12-15" });
+    assert.equal(closed(failures(openDay), [openDay.answerBlock]), own, "an unfinished day with nothing yet isn't closed as finished");
+    // How many calls failed doesn't answer a question about a setting or the clock: the model's own limit stays.
+    for (const words of ["Which settings were used for my failed calls?", "Which clock timed my failed calls?"]) for (const count of [0, 18]) {
+        const result = await read(count, {}, {}, words), limit = "WIRE didn't record that for these calls.";
+        assert.equal(closed(failures(result), [`${result.answerBlock ?? result.noneLine}\n\n${limit}`], limit), limit, words);
+    }
+    const none = await read(18), line = none.noneLine;
+    // Chats not fully read: the note has to be in the same reply before the closing can leave it out.
+    assert.equal(closed(failures({ ...none, unreadChats }), [`${line}\n\n${unreadChats}`]), line);
+    for (const replies of [[line], [line, unreadChats]]) assert.equal(closed(failures({ ...none, unreadChats }), replies), own);
+    // Missing, reworded, quoted, denied, added to, or only in an earlier message or the WIRE agent's own: the model's closing stays.
+    for (const replies of [["None of them failed."], [line.replace("18", "17")], [`> ${line}`], [`It would be wrong to say "${line}"`], [`${line} That isn't right.`], [`\`\`\`\n${line}\n\`\`\``], [line, "On to the other question."], []])
+        assert.equal(closed(failures(none), replies), own, replies.join(" / "));
+    assert.equal(closed(failures(none), ["None of them failed."], "Done."), line, "an empty closing still takes WIRE's");
+    // Two lookups answer more than one scope, in either order; a reference read or the collection status doesn't.
+    const some = await read(18, {}, { failed: 2 }), quiet = await read(0);
+    for (const first of [some, quiet, none]) assert.equal(closed(failures(first, none), [line]), own);
+    assert.equal(closed([["wire_find_failures", none], ["wire_query", { responseType: "value" }]], [line]), own);
+    assert.equal(closed([["wire_reference", { name: "x" }], ["wire_find_failures", none], ["wire_collection_status", { responseType: "value" }]], [line]), line);
+    // The last 7 days as the other reading make it a two-period answer.
+    assert.equal(closed(failures({ ...none, lastSevenDays: { calls: 4, failed: 0 } }), [line]), own);
+    // Failed calls and other tools close as before.
+    assert.equal(closed(failures(some), [`${some.opening ?? ""}\n${some.whereLine ?? ""}`.trim() || "2 failed."], "Two calls failed on Dec 11."), some.whereLine ? some.closingSentence : "Two calls failed on Dec 11.");
+    assert.equal(closed([["wire_query", quiet]], [quiet.answerBlock]), own);
 });
 
 test("a closing sentence answers the question's own subject: a period's failures, one failure, a request's failure, paging or reasoning, counts per day, a split over time, or none", async () => {

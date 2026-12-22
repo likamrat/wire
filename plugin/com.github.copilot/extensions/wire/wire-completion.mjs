@@ -137,6 +137,8 @@ function measureOf(tool, input) {
 }
 // The labelled closing-sentence line a WIRE result ends with (wire-guidance.mjs CLOSING_MARK).
 const CLOSING = /WIRE's closing sentence for task_complete, not your reply:[ \t]*([^\n]+)/;
+// The message opens with this line, alone on it: a line quoted, denied or added to later in the message isn't its finding.
+const opensWith = (message, line) => { const plain = text => text.replaceAll("**", "").trim(); return plain(message).split("\n")[0].trim() === plain(line); };
 const withoutBlankLines = text => text.replace(/(?:\r?\n[ \t]*){2,}/g, "\n");
 // Compare the producer's entire start/end clause, not two numbers anywhere in a reply.
 function postedInterval(text, { interval, url, closing }) {
@@ -217,7 +219,7 @@ export function followAgent(session, guard) {
 }
 
 export function createCompletionGuard() {
-    let looked = false, pending = null, replies = "", question = "", used = false, selected = false, live = false, handedText = "";
+    let looked = false, lookups = 0, noneProof = null, pending = null, replies = "", latest = "", question = "", used = false, selected = false, live = false, handedText = "";
     // The user's turn as the app delivered it to the model: a message another session sent (a coordinator's follow-up, a relayed
     // quote) arrives with its own words in `content` and a host envelope (<cross_session_message>, <forwarded_user_message…>) in
     // `transformedContent`, after the app's leading time stamp. Such a turn is never the user's own grant of a write.
@@ -315,7 +317,7 @@ export function createCompletionGuard() {
             evalOffer = null;
             answerLog.delete(turn - 2);
             confirmed = [];
-            looked = wireTurn = requirePosted = false; pending = closing = proof = suggestions = selectedFailure = handedRate = windowProof = null; replies = ""; question = String(data?.content ?? ""); handedText = "";
+            looked = wireTurn = requirePosted = false; pending = closing = proof = suggestions = selectedFailure = handedRate = windowProof = noneProof = null; lookups = 0; replies = latest = ""; question = String(data?.content ?? ""); handedText = "";
             unopened.clear();
             const delivered = String(data?.transformedContent ?? "").replace(LEADING_STAMP, "");
             relayed = NOT_TYPED.test(question) ? question : RELAY.test(delivered) ? delivered : null;
@@ -325,6 +327,7 @@ export function createCompletionGuard() {
             if (event?.agentId) { handedText = content.trim(); return; }
             if (windowProof) windowProof.posted = postedInterval(content, windowProof);
             replies += "\n" + content;
+            latest = content;
             pending = null;
         },
         // The JSON a WIRE tool returned to the model; the newest chart or list a result asked for is the one that counts.
@@ -407,7 +410,8 @@ export function createCompletionGuard() {
             if (toolName && !SIDE.has(toolName)) {
                 looked = true;
                 suggestions = null;
-                handedRate = windowProof = null;
+                handedRate = windowProof = noneProof = null;
+                lookups++;
                 if (toolName !== "wire_find_failures") proof = null;
             }
             // The closing sentence WIRE wrote for task_complete: a field of the guided result, or its labelled last line.
@@ -433,11 +437,17 @@ export function createCompletionGuard() {
                     compared = from && to && from === b.period?.from && to === b.period.to && timeZone === b.period.timeZone && sourcesOnly(a) && sourcesOnly(b)
                         ? { turn, scope: { from, to, timeZone, origins: [...new Set([...a.filters.origins, ...b.filters.origins])] } } : null;
                 }
-                if (toolName === "wire_find_failures" && !(result.pages?.page > 1)) proof = null;
+                if (toolName === "wire_find_failures" && result.pages?.page > 1) lookups--;
+                else if (toolName === "wire_find_failures") proof = null;
                 if (typeof result?.closingSentence === "string" && result.closingSentence.trim()) {
                     closing = result.closingSentence.trim();
                     windowProof = toolName === "wire_get_interaction" && result.failureInterval && closing.startsWith(`${result.failureInterval};`)
                         ? { interval: result.failureInterval, url: result.evidenceUrl, closing } : null;
+                    // Nothing failed, or nothing was recorded: the finding opens the answer, with the note on chats not fully read below it.
+                    const none = toolName !== "wire_find_failures" || result.unkeptAsked || result.lastSevenDays || result.asked ? null
+                        : result.noneLine === closing ? closing
+                        : result.totals?.calls === 0 && !result.openDay && result.answerBlock?.startsWith(closing.slice(0, -1)) ? result.answerBlock.split("\n")[0] : null;
+                    noneProof = none && lookups === 1 ? { line: none, limit: result.unreadChats } : null;
                     // Both the denominator and the complete breakdown must actually be in the reply. A group's
                     // share cannot be reassigned to a day, another cause or a different tool in the closing.
                     const rate = result.say?.phrases?.failed;
@@ -557,10 +567,11 @@ export function createCompletionGuard() {
                 ? { modifiedArgs: { ...toolArgs, summary: windowProof.posted } } : undefined;
             const complete = proof?.every(line => replies.includes(line)
                 || line.includes("\n") && withoutBlankLines(replies).includes(withoutBlankLines(line)));
+            const nothing = noneProof && opensWith(latest, noneProof.line) && (!noneProof.limit || latest.includes(noneProof.limit));
             if (!complete && handedRate && failureHeadline(replies) === handedRate)
                 return { modifiedArgs: { ...toolArgs, summary: `${handedRate}.` } };
             if (!closing) return undefined;
-            return complete || (!requirePosted && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
+            return complete || nothing || (!requirePosted && hollow(toolArgs?.summary)) ? { modifiedArgs: { ...toolArgs, summary: closing } } : undefined;
         },
     };
 }

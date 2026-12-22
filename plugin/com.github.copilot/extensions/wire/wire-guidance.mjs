@@ -2379,8 +2379,9 @@ function preparedResult(tool, input, guided, note) {
     }
     const sent = forAgent(tool, guided, input ?? {});
     const result = { textResultForLlm: fitted(sent, { tool, input: input ?? {} }), resultType: "success" };
-    // The whole guided result for the completion check, which isn't sent to the app.
-    Object.defineProperty(result, "guided", { value: guided, enumerable: false });
+    // The whole guided result for the completion check, which isn't sent to the app. A setting or clock question isn't answered by how many
+    // calls failed, so the check is told.
+    Object.defineProperty(result, "guided", { value: tool === "wire_find_failures" && input?.unkeptAsked && guided ? { ...guided, unkeptAsked: true } : guided, enumerable: false });
     return result;
 }
 
@@ -2513,7 +2514,7 @@ export function closingOf(tool, out, input = {}) {
         // A question about a setting or the clock: a failure read holds neither, so no closing sentence of WIRE's answers it. A later page
         // of failure groups adds lines to the first page's answer, whose closing sentence stands.
         wire_find_failures: () => (input.unkeptAsked && !valueLine) || (out.pages?.page ?? 1) > 1 ? NONE : out.partsReading ? lead(out.totals.calls ? `${pct(out.totals.failed, out.totals.calls)}% (${out.totals.failed} of ${out.totals.calls} Work IQ tool call${out.totals.calls === 1 ? "" : "s"}) failed` : Number.isSafeInteger(out.totals.calls) ? readZero(out) : "call count unavailable") : valueLine ?? (oneFailure && out.totals?.failed ? oneFailure : null) ?? (out.totals?.failed && p.failed ? lead(`${p.failed}${most ? `; ${most}` : ""}${main ? `; ${main}` : ""}`)
-            : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
+            : out.noneLine && !out.lastSevenDays ? out.noneLine : out.totals?.failed === 0 && p.failed ? lead(p.failed) : out.noneLine ? clean(String(out.noneLine).split(/(?<=\.)\s/)[0]) : null),
         wire_query: () => input.scopedDeck ? DECK_SCOPE : input.linkOnly ? NONE : out.asked ? requestedPeriod(out, input) : input.dimension ? (asked ? chatScope(out) ? lead(clean(asked)) : clean(asked) : NONE) : (typeof out.finding === "string" ? lead(out.finding) : out.askedLine ? lead(clean(out.askedLine)) : null)
             // Calls per day asked for: the total and the busiest day; how many failed: the failed share. Never only the success rate.
             ?? (input.countsAsked && busiest ? lead(busiest) : null) ?? (out.groupBy === "model" && worst && input.breakdownOnly ? lead(worst) : null)
