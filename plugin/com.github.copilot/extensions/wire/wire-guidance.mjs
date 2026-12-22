@@ -2269,7 +2269,12 @@ export function fitted(sent, { tool, input = {} } = {}) {
         if (copy.details?.length && copy.present?.startsWith(EVAL_ANSWER)) steps.push(() => {
             // Keep the selected evidence before repeating the skill's full case-writing rules.
             copy.present = "Use wire-evals and its case format. Keep each caseId with its own pattern IDs, severity, strength, recorded errors, criteria and links. Never quote prompts in cases or save without consent."
-                + copy.present.slice(EVAL_ANSWER.length);
+                + (copy.details.some(item => item.timing) ? " Copy `timing` whole." : "") + copy.present.slice(EVAL_ANSWER.length);
+            return true;
+        });
+        // A partly timed pattern's phrase is longer than its two times, so the link its ready Markdown link already holds goes first.
+        if (copy.details?.some(item => item.timing)) steps.push(() => {
+            for (const entry of copy.details.flatMap(item => item.evidence ?? [])) if (entry.link && entry.md?.includes(entry.link)) delete entry.link;
             return true;
         });
         steps.push(() => {

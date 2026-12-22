@@ -329,7 +329,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             share: { calls: own.length, of, unit: `${tool} calls`, phrase: phraseOf(own.length, of, `${tool} call`) },
             when: starts.length ? days(day(starts[0]), day(starts.at(-1))) : null,
             first: starts[0] ? local(starts[0]) : null, last: starts.length ? local(starts.at(-1)) : null, lastAt: starts.at(-1) ?? null,
-            ...(durations.length && { typical: duration(median(durations)), longest: duration(Math.max(...durations)) }),
+            ...(durations.length && { timedCalls: durations.length, typical: duration(median(durations)), longest: duration(Math.max(...durations)) }),
             promptAuthors: tally([...authors.values()]),
             mcpErrors: [...new Set(group.map(item => item.mcpError).filter(Boolean))],
             recorded: reasons,
@@ -552,6 +552,12 @@ function askedAgainList(calls, items, analysis, origin) {
 
 const caseId = pattern => `C${pattern.id.slice(1)}`;
 const patternLabel = pattern => `${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`;
+// How long a pattern's calls ran, as a ready phrase: a typical (median) time is never one call's time, and calls without a recorded
+// duration are said, never read as timed.
+const timingOf = ({ calls, timedCalls, typical, longest }) => calls === 1 ? `the call ran ${typical}`
+    : timedCalls === calls ? `its ${calls} calls typically ran ${typical} (the median); the longest ran ${longest}`
+    : timedCalls === 1 ? `Recorded duration for ${phraseOf(1, calls, "call")}: ${typical}`
+    : `Recorded durations for ${phraseOf(timedCalls, calls, "call")}: typically ${typical} (the median); the longest ran ${longest}`;
 // One short row per pattern: enough to choose candidates and quote WIRE's numbers. Empty fields are left out.
 function row(pattern, origin) {
     const view = pattern.evidence[0]?.wireView;
@@ -559,8 +565,7 @@ function row(pattern, origin) {
         id: pattern.id, caseId: caseId(pattern), label: patternLabel(pattern), kind: pattern.kind,
         ...(pattern.operation && { operation: pattern.operation }), ...(pattern.service && { service: pattern.service }),
         ...(pattern.recordedAs && { recordedAs: pattern.recordedAs }), phrase: pattern.share.phrase,
-        // How long its calls ran, as a ready phrase: a typical (median) time is never one call's time.
-        ...(pattern.typical && { timing: pattern.calls > 1 ? `its ${pattern.calls} calls typically ran ${pattern.typical} (the median); the longest ran ${pattern.longest}` : `the call ran ${pattern.typical}` }),
+        ...(pattern.timedCalls && { timing: timingOf(pattern) }),
         ...(pattern.mcpErrors.length && { mcpErrors: pattern.mcpErrors }),
         ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
         ...(requestIdsOf(pattern).length === 1 && { requestId: requestIdsOf(pattern)[0] }), ...(requestIdsOf(pattern).length > 1 && { requestIds: requestIdsOf(pattern) }),
@@ -578,7 +583,8 @@ function row(pattern, origin) {
 }
 // Everything WIRE knows about a pattern, for the few the agent asks about.
 function detail(pattern, origin, caseAftermath) {
-    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered, both, retried: _retried, ...rest } = pattern;
+    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered, both, retried: _retried, timedCalls, ...rest } = pattern;
+    if (timedCalls < pattern.calls) { delete rest.typical; delete rest.longest; rest.timing = timingOf(pattern); }
     const after = caseAftermath && [
         !pattern.followedUp && "No later message from you was confirmed in the same request.",
         pattern.afterward,

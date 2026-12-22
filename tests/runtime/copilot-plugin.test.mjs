@@ -2589,6 +2589,44 @@ test("a short window read again over 30 days says none only when every call ther
     assert.equal(await note("wire_find_failures", [call(1, day, true), old], tool), " (the last 7 days, Jan 3 to Jan 9, had no failed workiq-ask calls, so this reads the last 30 days)");
 });
 
+test("suggested cases say how many calls had a recorded duration, and five requested details still arrive whole", async () => {
+    const { buildActivityAnalytics } = await import("../../lib/activity-analytics.mjs");
+    const { validateAnalyticsInput } = await import("../../lib/analytics-input.mjs");
+    const { resultData, toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const day = "2026-01-06", prompt = text => ({ text, status: "full", authorshipVersion: 4, authorship: { actor: "user", basis: "host-direct-input" } });
+    const failed = (id, tool, durationMs, text = "Invented") => ({ scenarioId: `s-${id}`, sourceSessionId: `chat-${id}`, sourceHost: "copilot-app", chatOrigin: "app", sourceOrigin: "app", workloadKind: "recorded-history",
+        cardVisibilityRef: cardRef(`s-${id}`), interactionBookmark: `interaction-bookmark-v2-${String(id).padStart(32, "0")}`, userPrompt: prompt(text), failureFacts: { failures: [{ toolCallIds: [`t-${id}`], kind: "timeout", mcpError: "1004" }] },
+        toolCalls: [{ toolCallId: `t-${id}`, startEventId: `e-${id}`, tool, startedAt: `${day}T10:00:00Z`, toolSucceeded: false, reportedOutcome: "failed", apiResults: [], ...(durationMs !== null && { durationMs }) }] });
+    const read = async (records, details, note) => {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-01-09T15:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs: new Set(), unknown: false }),
+            fetchImpl: async (url, options) => Response.json(url.endsWith("/api/session") ? { capability: "0".repeat(64) }
+                : url.endsWith("/api/snapshot") ? { revision: 1, scenarios: records, analytics: buildActivityAnalytics(records, validateAnalyticsInput(JSON.parse(options.body))) } : {}) });
+        const input = { from: day, to: day, ...(details && { details }) };
+        return resultData((await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input), { note })).textResultForLlm);
+    };
+    for (const [durations, timing] of [[[12000, null, null], "Recorded duration for 33.3% (1 of 3 calls): 12 s"], [[12000, 20000, null], "Recorded durations for 66.7% (2 of 3 calls): typically 12 s (the median); the longest ran 20 s"],
+        [[12000, 20000, 16000], "its 3 calls typically ran 16 s (the median); the longest ran 20 s"], [[null, null], undefined]]) {
+        const records = durations.map((ms, index) => failed(index + 1, "workiq-ask", ms));
+        assert.equal((await read(records)).patterns[0].timing, timing);
+        const [detail] = (await read(records, ["P1"])).details, whole = durations.every(Number.isFinite);
+        assert.deepEqual([detail.timing, detail.typical, detail.longest], whole ? [undefined, "16 s", "20 s"] : [timing, undefined, undefined]);
+    }
+    // Shorter directions still say to copy the timing whole, whether or not anything else has to go.
+    const long = (await read([12000, null, null].map((ms, index) => failed(index + 1, "workiq-ask", ms)), ["P1"], "x".repeat(8000)));
+    assert.match(long.present, /^Use wire-evals and its case format\. .* Copy `timing` whole\./);
+    assert.ok(long.details[0].evidence.every(entry => entry.link), "the first step was enough");
+    // Partly timed details are longer. Near the size limit they give up a repeated link, never a requested pattern or its evidence.
+    const tools = ["workiq-ask", "workiq-fetch", "workiq-do_action", "workiq-retrieve", "workiq-create_entity"];
+    const { details, detailsLeftOut, present } = await read(tools.flatMap((tool, index) => [12000, 20000, null, null].map((ms, at) => failed(index * 10 + at + 1, tool, ms, "q".repeat(40)))), ["P1", "P2", "P3", "P4", "P5"]);
+    assert.deepEqual([details.map(item => item.id).sort(), detailsLeftOut], [["P1", "P2", "P3", "P4", "P5"], undefined]);
+    assert.match(present, / Copy `timing` whole\./);
+    for (const item of details) {
+        assert.equal(item.timing, "Recorded durations for 50% (2 of 4 calls): typically 12 s (the median); the longest ran 20 s");
+        assert.equal(item.evidence.length, 4);
+        assert.ok(item.evidence.every(entry => /^\[Open in WIRE\]\(http:\/\/wire\.invalid\/request\?record=/.test(entry.md)));
+    }
+});
+
 test("the WIRE panel's hidden cards carry over to the agent in later conversations", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-hidden-"));
     try {
