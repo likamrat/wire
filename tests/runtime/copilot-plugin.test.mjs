@@ -2459,7 +2459,7 @@ test("an eval answer's closing summary is one sentence: a takeaway stays, a poin
         mustContain: ["62.5% (5 of 8 Work IQ tool calls)", "http://127.0.0.1:4000/request?record="] });
     assert.match(result.present, /`saveOffer` line word for word before the final JSON/);
     assert.equal(result.nextBlock, undefined);
-    assert.match(result.present, /with 4 or more cases whose severities differ, a second chart block/);
+    assert.match(result.present, /with 4\+ cases whose severities differ, a second chart block/);
     assert.equal(result.kindLines, "- Timed out: 50% (4 of 8 Work IQ tool calls)\n- Access refused: 12.5% (1 of 8 Work IQ tool calls)", "every kind the chart shows is in words too");
     assert.match(result.present, /write `kindLines` as written: every kind of problem the chart shows/);
     // An eval answer's closing summary follows the general rule: a takeaway stays as written; a pointer or sign-off becomes WIRE's
@@ -4375,6 +4375,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.doesNotMatch(selected.closingSentence, /C\d+:|P\d+/);
         assert.doesNotMatch(selected.present, /grouped by failure class|never as a percentage/i);
         assert.match(selected.present, /each case.*afterward.*whole/i);
+        assert.match(selected.present, /For a shortlist use `rankedCases`.*in order: requested result, the rest of `overall`, chart, case details,/, "the order agrees with the opening: the cases asked for, then what the overall line adds");
         const narrowedOptions = { days: 7, kind: "timeout", details: [ask.id] };
         const only = resultData((await toolResult("wire_eval_patterns", narrowedOptions,
             () => wire.evidence.evalPatterns(narrowedOptions))).textResultForLlm);
