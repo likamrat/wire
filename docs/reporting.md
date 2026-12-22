@@ -540,13 +540,17 @@ Baseline covers the seven days before that. A fresh comparison uses all
 eligible retained activity. Change its starting period in **Settings >
 Compare**.
 
-![Compare shows 0 of 4 calls failed in Baseline and 4 of 16 in Selected. Under What changed, the measure names open both periods. The affected share rose by 33.3 percentage points, with 4 more affected interactions.](images/compare-periods.png)
+![Compare shows 0 of 4 calls failed in Baseline and 4 of 16 in Selected. Under the Selected bar, 3 calls returned errors in their results and 4 had a recorded error of any kind. Under What changed, the measure names open both periods. The affected share rose by 33.3 percentage points, with 4 more affected interactions.](images/compare-periods.png)
 
 In this example, no baseline calls failed and 4 of 16 selected calls did: 0%
 versus 25%, a rise of 25 percentage points. Read each share against its own
 period's calls. **What changed** counts interactions instead: 4 of 12 selected
 interactions had an error or failure, up from 0 of 4. The share rose by
 33.3 percentage points. The count rose by 4 interactions.
+
+The line under the Selected bar describes the same four failed calls. Three
+returned an error in their results, and the fourth timed out. Don't add these
+counts to the failed calls.
 
 ### Choose the periods
 
@@ -604,9 +608,10 @@ dated counts before interpreting a change:
 - A period with no eligible calls has no rate.
 - Missing timing is unavailable, not zero milliseconds.
 - A call can finish and still return an error in its result, such as one item
-  that was refused. Those calls are counted under the bar, apart from failed
-  calls. **A recorded error of any kind**
-  also counts timeouts.
+  that was refused. The line under the bar counts every call with an error in
+  its result, whether the call completed or failed. **A recorded error of any
+  kind** also counts timeouts. In **Outcomes**, **View numbers** lists both
+  counts for each period.
 
 ### Token usage
 

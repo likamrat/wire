@@ -1210,7 +1210,8 @@ follow the same Baseline and Selected columns.
 - An empty side has one dated row and no empty bar.
 - Mention errors returned in results on the period row that contains them,
   counting each call once. When timeouts or call-level errors add to them, give
-  the count of recorded errors of any kind too. Missing result details don't turn a completed call into a failure.
+  the count of recorded errors of any kind too. Missing result details don't
+  turn a completed call into a failure.
 - If outcome filtering removed all calls, show its pre-outcome reference count.
   Don't interpret no dated matches as a coverage finding.
 

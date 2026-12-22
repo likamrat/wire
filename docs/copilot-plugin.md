@@ -493,12 +493,18 @@ still collects to narrow the results.
   66.7% (10 of 15) are 33.3 percentage points apart, not 33.4.
   If both sides have measured rates but either has fewer than 5 calls,
   the difference describes those calls, not which side is more reliable.
+  The answer names any filters it used, such as **Mail, Human prompts only**.
+  If the two sides use different filters, each is named by its own, and WIRE
+  doesn't rank which tool changed most. If you've hidden interactions, the
+  comparison covers visible calls only and says so.
 - **Timing.** The **Slowest 5%** cutoff is the 95th percentile of the recorded
   durations. If the answer shows **faster**, **equal** and **slower**,
   those shares use only the timed calls in each group. WIRE compares
   durations before rounding. For example, if 18 of 20 calls were faster
-  than the cutoff and two took exactly that long, none was slower.
-  If the breakdown is missing, don't assume 5% took longer.
+  than the cutoff and two took exactly that long, none was slower. The answer
+  then calls the cutoff **the longest measured**. A long answer can leave out
+  that label or the whole breakdown. If the breakdown is missing, don't
+  assume 5% took longer.
   With one timed call, both the median and the cutoff equal its duration.
   With none, neither is available.
 - **Cost.** WIRE doesn't record prices, so a cost question gets the period's
