@@ -1,71 +1,68 @@
 ---
 name: wire-report-integrity
-description: Checks WIRE named drafts, report preparation and frozen output. Use for Add to report, selection, disclosure/Save, period-report exports, legacy readers and report-theme isolation.
+description: Check WIRE named drafts, Add to report, selection, preparation, disclosure, Save, period comparisons, frozen exports, legacy readers and report-theme isolation.
 license: MIT
 ---
 
 # WIRE report integrity
 
-Follow the [reporting workflow](../../../docs/reporting.md). For membership
-changes, check the [scope rules](../../../docs/report-contract.md#evidence-and-membership);
-for Save, check [what the user confirmed](../../../docs/report-contract.md#save-authorization).
-
 ## Preserve selection and authority
 
-Trace report choice/selection -> preparation -> optional copy edits -> explicit
-local Save -> verified saved Open. Keeping chat details requires its warning
-choice for that exact save; new receipts must not claim a human text review.
-Preserve historical attested bundles, author/privacy choices, hidden selections
-and return navigation. Current, Selected and All scopes use their canonical
-populations, not pagination or whatever rows the browser has loaded.
+Follow the affected [Reports](../../../docs/reporting.md#open-a-report) entry
+through selection, preview, optional copy edits, explicit local **Save report**
+and **Open saved report**. Preserve author and privacy choices and return navigation.
 
-A named draft is a saved selection, a preview is a frozen working copy and a
-saved report is a set of files. Verify which one the action affects. Deleting
-a draft must leave activity, other drafts and saved files alone. For a
-persistence change, put the same interaction in two drafts, remove it from
-one and reopen both after a process restart. Check identities, not counts.
-New Compare reports start from two retained periods; historical saved comparisons remain
-readable without restoring the command to compare two saved files.
+In Analyze's reader, **Add to report** saves interaction references in a
+named draft, not chat text, a preview or exports. To check persistence,
+put one interaction in two drafts, remove it from one, restart the process
+and reopen both. Check identities, not counts. **Delete draft** leaves
+activity, other drafts and saved files intact.
 
-Bind prepared membership to its authoritative source, selectors and account.
-Empty cohorts still need their source dependency and revocation checks.
-Period replacement changes Dates explicitly while preserving applicable Search,
-group and other selectors. A parent conversation can support the frame without
-becoming measured membership. Keep undated observations explicit.
+For **Activity source**, use the [membership rule](../wire-evidence-semantics/SKILL.md#preserve-the-unit-and-population)
+starting at "Count canonical identities". For exact scope definitions,
+see the [Report scope table](../../../docs/report-contract.md#evidence-and-membership).
+Bind source, account and selectors even for empty groups; check revocation.
+
+**Compare > Create report** freezes two retained periods. Replace **Dates**
+explicitly, preserving applicable Search, group and other selectors. Supporting
+parents don't expand measured cohorts. Keep undated observations explicit.
+Older saved comparisons stay readable without enabling new file-to-file comparisons.
 
 ## Freeze prepared facts and copies
 
-Background collection may continue while an already prepared report stays frozen,
-subject to actual authority/revocation rules. Avoid recapturing a moving live
-population or globally pausing unrelated work to preserve a preview.
-Revalidate the required source and disclosure authority at the existing commit
-boundary. Definite pre-write refusal and uncertain Save need different recovery;
-an uncertain operation uses its original receipt rather than a replay.
+From **Reports > Drafts**, **Prepare preview** freezes membership, facts
+and copies. Later draft edits and background collection don't change them.
+Don't pause unrelated work or recapture live activity. Changed authority
+requires fresh preparation.
+
+Recheck source and disclosure authority at commit. Default masking needs
+no extra confirmation. **Keep chat details** requires the warning choice
+for [that exact save](../../../docs/report-contract.md#save-authorization).
+New receipts attest local Save, not human review. Preserve older attestations.
+Local Save never authorizes publication or disclosure.
+
+Save refused before dispatch creates no files. For uncertain Save, use
+**Check save status** for the original bundle and receipt. Never prepare
+or save again to resolve uncertainty. Missing receipts don't prove rollback;
+failed Open doesn't undo confirmed Save. For unresolved effects follow
+the [first recovery paragraph](../wire-safe-recovery/SKILL.md#recover-uncertainty-instead-of-replaying).
 
 ## Inspect the saved artifact
 
-Read the actual generated formats affected by the change, not only the screen
-preview. Reconcile membership, definitions, titles, scope and facts across
-HTML/PDF/JSON/Markdown where supported. Check document usefulness and relevant
-print/page boundaries without inventing fields or fetching cited content.
+Read actual affected HTML, PDF, JSON and Markdown files, not just previews.
+Reconcile membership, definitions, titles, scope, facts and authority.
+Check usefulness and printed page breaks. Never invent fields or fetch citations.
 
-Preserve prior saved files, manifests, hashes and historical interpretation.
-When a change affects the frozen format or its interpretation, exercise
-[verified Open](../../../docs/report-contract.md#frozen-files-and-saved-reading)
-on disposable data. Write the new facts in JSON alone, open them with the
-proposed fallback, then return to the candidate reader. Check the rendered
-meaning as well as the bytes; a neighboring HTML file can hide an incompatible
-JSON reader. Verify an old file still reads as saved and an altered file is refused.
-Never regenerate old reports from current history to make them
-look current. Screen tokens, typography and icons remain isolated from frozen
-report paint; `screenTokens` is not a report-output replacement.
+For format or interpretation changes, test [verified Open](../../../docs/report-contract.md#verified-open)
+on disposable data. Save new facts as JSON alone: neighboring HTML can hide
+reader incompatibility. Open with the proposed fallback, then the candidate.
+Check rendered meaning and bytes in both. Verify old files read as saved
+and altered files are refused.
 
-Keep verified Open distinct from any explicit unverified-original reading path.
-Missing or altered files retain truthful outcomes, not a successful-looking
-fallback. Saving a local artifact does not authorize publication or disclosure.
+Preserve historical files, manifests, hashes and interpretation. Never rebuild
+from live history. Refuse missing or altered files without silent fallback.
+Keep explicit unverified-original viewing distinct from verified Open.
+Isolate report styling from `screenTokens`, screen typography and icons.
 
-Completion means the affected normal report journey and actual output retain
-their agreed membership, facts and authority, while existing saved bytes stay
-unchanged. Use [evidence semantics](../wire-evidence-semantics/SKILL.md)
-for changed measures and [UX finish](../wire-ux-finish/SKILL.md)
-for affected reading/selection interfaces.
+Use [evidence semantics](../wire-evidence-semantics/SKILL.md) for measures and
+[UX finish](../wire-ux-finish/SKILL.md) for selection and reading.

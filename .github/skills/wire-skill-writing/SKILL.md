@@ -1,6 +1,6 @@
 ---
 name: wire-skill-writing
-description: Write or review WIRE development skills, triggers, references, examples and checks. Check skill, agent and plugin guidance for growth, duplication or conflicts.
+description: Write WIRE development skills and coordinator prompts. Review triggers, examples, references, checks, agent and plugin text for growth, overlap or conflict.
 license: MIT
 ---
 
@@ -8,49 +8,53 @@ license: MIT
 
 ## Ownership
 
-Find the owner in the [skill index](../README.md). Extend that skill.
-Reserve new development skills for distinct recurring tasks. Keep plugin skills
-separate. For reader instructions, use [documentation writing](../wire-docs-writing/SKILL.md).
-Link to the governing product contract in the
-[contributor references](../../../docs/README.md#contributor-references).
+Extend the [owner](../README.md). New skills need distinct recurring tasks.
+Separate plugin skills and [reader docs](../wire-docs-writing/SKILL.md).
+Link the [contract](../../../docs/README.md#contributor-references).
 
-Skills grant no permissions. Keep assignments, model choices, approvals,
-private paths, data and feedback in the private task record, out of skills
-and supporting files.
-
-Privately cite user-imposed testing/scope restrictions; otherwise development may adjust them. Approvals stay user-only.
+Skills grant nothing. Privately record assignments, models, approvals, private
+paths, data and feedback. Cite user-imposed scope and test limits there;
+otherwise development may adjust them. Only the user approves, raises
+[limits](scripts/instruction-limits.mjs) or allows checker exceptions.
 
 ## Decisions
 
-Match neighboring `SKILL.md` frontmatter. Use the folder name for `name`.
-Describe the task and symptoms in `description`. Route nearby tasks elsewhere.
-Update the index.
+Match local frontmatter: folder as `name`, task and symptoms in `description`.
+Redirect nearby tasks; update the index. Keep shared steps in `SKILL.md`;
+link longer `references/` at the decision.
 
 State what must remain true, how to check it and when to stop. For example,
 compare dates and filters before comparing totals. Without matching scopes,
 report differences without calling either total wrong.
 
-Use invented examples that work with different inputs. Leave out test prompt
-code names, rehearsed cases and their expected answers, including in filenames,
-references and checks. Keep common steps in `SKILL.md`. Link longer procedures
-in `references/` at the decision that needs them. Give each rule one home.
+Name prompt owner and outcome. Could literal compliance miss it? Recheck
+related prompts after repeated corrections. Replace conflicts everywhere;
+one owner and home per rule, not one rule per incident. Handoffs hold
+temporary facts. Edits don't change running coordinators.
 
-Replace the losing rule wherever it appears. Only the user can raise
-[limits](scripts/instruction-limits.mjs) or approve checker exceptions.
+Invent reusable examples. Omit test codenames, rehearsed cases and answers
+even from filenames, references and checks.
 
 ## Verification
 
-Try matching and excluded tasks. Follow an unfamiliar example. Check links and run
-the [timeless wording check](../wire-docs-writing/SKILL.md#2-keep-wording-timeless)
-on the whole folder. Test valid and rejected script inputs. Follow the
-[instruction checks](../../../docs/development.md#check-a-change) before integration.
-An independent reader must check every added, removed or shortened rule
-against the agent, standalone skill, result producer and hook using its
-counterexample. Stop on disagreement. Completed fields don't prove agreement.
+Test matches, exclusions, unfamiliar examples, links, valid and rejected
+script inputs and [folder-wide wording](../wire-docs-writing/SKILL.md#2-keep-wording-timeless).
+Others must choose the skill and stop unaided.
 
-For ongoing work, give the coordinator the changed decision, scope and skill
-link. Verify access to that revision. Never replace working instructions
-with an inaccessible link.
+Before integration require [checks](../../../docs/development.md#check-a-change)
+and independent review by another model. Reviewers test each added, removed
+or shortened rule's counterexample against agent, standalone skill, result
+producer and hook. Complete fields don't prove agreement.
 
-**Ready:** another contributor can choose the right skill and tell when to
-stop without seeing the case that prompted it.
+At each nomination and before release compare whitespace word counts with
+the last published tag:
+
+- Assistant agent and skills including references.
+- Instructions code emits on identical paths and inputs, counting repeats.
+- All `.github/skills` Markdown including assets, plus `AGENTS.md`.
+
+Report both counts per group, growth, risks and gaps to the user.
+Local checks don't suffice. Stop on unapproved growth, missing coverage or conflict.
+
+Send the coordinator the changed decision, scope and skill link.
+Verify revision access before replacing instructions.

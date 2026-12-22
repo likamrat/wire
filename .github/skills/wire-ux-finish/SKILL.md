@@ -1,135 +1,113 @@
 ---
 name: wire-ux-finish
-description: Reviews WIRE screens and documentation visuals through the reader's actual journey. Use for control layout, wording, repeated design feedback, hover, motion, focus or return-position changes, and for document diagrams, guide structure and contents lists.
+description: Review WIRE screens, control layout, wording, repeated design feedback, hover, motion, focus and return position. Check documentation visuals, diagrams, guide structure and contents lists.
 license: MIT
 ---
 
 # WIRE UX finish
 
-Make the existing WIRE experience understandable and usable. Technical
-correctness and a polished isolated component do not establish that result.
-
 ## 1. Recover the intent, not just the treatment
 
-Read the original feedback and relevant current sections of
-[design](../../../docs/design.md) and the
-[user guide](../../../docs/user-guide.md). Reuse already recovered decisions.
-For controls, reading order or return behavior, read the affected surface in
-[interaction design](../../../docs/interaction-design.md).
-Inspect supplied reference images when needed; say when they are unavailable.
-Later rejection supersedes an earlier approved mock. Keep private feedback and
-real-data screenshots out of published source.
+Read original feedback and relevant [design](../../../docs/design.md) and
+[user guide](../../../docs/user-guide.md) sections. Reuse confirmed decisions.
+For controls, reading order or return, check the affected
+[interaction](../../../docs/interaction-design.md).
+Inspect needed reference images or report them missing. Later rejection
+overrides earlier mock approval.
 
-State the user's question, useful facts, reading order and each action's effect.
-For interaction reading, the prompt establishes context; tools, services,
-outcomes and supporting details explain what happened.
+Before editing, name what people can't understand or do and where. State
+their question, useful facts, reading order and each action's effect.
+In the reader, the prompt gives context; tools, services, outcomes and
+supporting details explain what happened.
 
-Separate the enduring principle from a proposed treatment. "Make this coherent"
-does not mean copy filter pills into every section. "Reduce noise" does not mean
-hide useful evidence inside more disclosure panels. Deduplicate the same scoped
-fact, not distinct records with equal text or timestamps.
-
-**Ready:** identify the actual comprehension/interaction failure and the affected
-surfaces before changing controls or paint.
+Apply the principle, not the mock everywhere. Consistency doesn't mean
+copying filter pills. Reduce noise by removing repeated facts in the same
+scope, not hiding evidence behind disclosures or merging distinct records
+with identical text or timestamps.
 
 ## 2. Correct the shared cause
 
-Find prior art and the owning shared component/projection. Apply repeated
-feedback across the related cards, reader, Search, filters, Settings or reporting
-surfaces actually affected. Keep unrelated redesign opportunities out of scope.
+Compare a [shipped peer](../../../docs/design.md#one-coherent-workspace)
+in its full screen. Use existing components. Address repeated feedback in
+the shared component or projection across affected cards, reader, Search,
+filters, Settings and reports. Avoid unrelated redesigns. Personal design
+tools are optional unless requested.
 
-- Give primary facts, labels, values, supporting context and actions deliberate
-  hierarchy through alignment, regular typography and purposeful spacing.
-- Use concise, concrete wording. Retain necessary uncertainty and exact evidence
-  without exposing every stored field, repeated heading or engineering recital.
-- For user-facing copy, use `humanizer` when available. Read the
-  label with its heading, neighboring rows and destination. Could someone explain
-  what happened or what to do next without knowing how WIRE stores the data?
-  Put the answer first. If a detail is unknown and it matters to the decision,
-  say what WIRE cannot tell. Keep original diagnostic text available as evidence.
-- Compare the control with a [shipped peer](../../../docs/design.md#one-coherent-workspace)
-  in its full screen. Use the design contract for type, icon and color roles.
-- Share author, service and outcome meaning across surfaces. Labels/icons support
-  color; service identity is not success and missing evidence is not failure.
-- Inspect painted glyphs, baselines, line boxes, padding and hit areas together.
-  Accessible targets need not create oversized paint or phantom blank rows.
-- Put actions beside their task context. Distinct consent, destructive and
-  recovery actions keep their effects and boundaries even when prose is reduced.
-- Preserve screen/report style isolation and the current shared Search behavior.
-
-Use existing WIRE components and observe them in the browser. Personal design
-tools are optional unless the user requests one for this task.
-
-**Ready:** the candidate fixes the shared cause while preserving meaning, exact
-content, accessibility and existing product behavior.
+- Lead with the answer. Read each label beside its heading, neighbors and
+  destination. Can readers explain what happened and what to do next without
+  knowing WIRE's internals? Use `humanizer` when available. Be concise and
+  concrete. State material unknowns and keep original diagnostics available
+  without listing every field or repeating headings.
+- Align labels and values. Use regular type and spacing to distinguish
+  primary facts, context and actions. Follow shared type, icon and color
+  roles. Pair color with labels or icons. Keep author, service and outcome
+  meanings consistent: service isn't success; missing isn't failure.
+- Inspect glyphs, baselines, line boxes, padding and hit areas together.
+  Accessible targets needn't mean oversized paint or empty rows. Check
+  contrast on actual surfaces and keyboard access without shrinking targets.
+- Put controls beside their task. Style by consequence: reviewing deletion
+  isn't confirming it. Keep consent, destruction and recovery distinct.
+  Preserve exact content, behavior, accessibility, shared Search and
+  separation of screen and saved report styles.
 
 ## 3. Operate the affected journey
 
-Use the renderer from the reported entry on the exact candidate. If React
-and standalone markup both implement the changed control, exercise that
-control in both; a shared controller does not prove identical layout or focus.
-Use realistic invented data:
-plural tools/services, long content, missing facts or failures where relevant.
-Follow the affected path into and back out of its contextual surfaces.
-Inspect the composed screen, not only crops or computed style values.
-Use the existing [isolated fixture pattern](../../../docs/development.md#keep-development-data-separate);
-a different port alone does not isolate a store.
+Start at the reported entry on the exact candidate. Inspect the rendered
+page in the browser. Exercise the control in both React and standalone markup
+when both implement it. Shared logic doesn't prove layout or focus.
+Use [isolated fixtures](../../../docs/development.md#disposable-fixtures-and-tests),
+not another port alone. Invent realistic cases with multiple tools and
+services, long text, missing facts or failures. Respect permissions for
+private data, clipboard effects and live operations.
 
-Choose relevant cases, not the Cartesian product of every state:
+Inspect the whole screen through the result and back. Explain what someone
+learns before using controls. Where relevant, follow a visible summary or
+chart value to its exact authorized evidence and back. Distinguish changing
+visibility from changing the measured population.
 
-- Actual hover, pressed, keyboard focus, Copy and menu interactions.
-- Filter/query changes without page bounce, focus loss or stale content.
-- Sidebar entry, reversal, exit and content replacement; applicable reduced
-  motion and the loaded page's real settings, not forced-animation fixtures.
-- Close/Escape, Back/Forward, pagination and meaningful reading-position return.
-- Both themes and relevant narrow/enlarged-text states, including useful empty,
-  loading, error and recovery states.
+Check both themes and relevant narrow or enlarged-text views. Exercise
+applicable cases, not every combination:
 
-A still image cannot prove motion or focus. A green check cannot excuse an
-obviously confusing layout. Fix observed defects with the existing owner and
-retest that scenario; do not commission another review team or broad campaign.
-Respect permission gates for private data, clipboard effects and live operations.
+- Hover, press, selection, keyboard focus, Copy and menus.
+- Filters and queries without page jumps, lost focus or stale results.
+- Sidebar entry, reversal, exit and content replacement under actual page
+  settings, including applicable reduced motion. Don't force animation.
+- Close, Escape, Back, Forward and pagination. Watch focus and scrolling
+  during transitions. Restore reading position only while authorized and
+  still intended. A new scroll during a glide wins.
+- Empty, loading, error and recovery states.
 
-**Ready:** say what someone can learn on first opening the view, before choosing
-controls. Follow one visible summary or chart value to its exact authorized
-evidence and back when that is part of the task. Changing what is visible must
-remain distinguishable from changing the measured population.
+Crops, computed styles and passing tests don't prove usability. Stills
+can't prove motion or focus. Fix defects with the existing owner and retest
+the scenario, not a broader campaign.
 
 ## 4. Documentation visuals
 
-Diagrams and guides follow the same finish standard as screens. Change the
-generator, then inspect the result at reading size in Light, Dark and phone
-width, as GitHub and WIRE's Documentation view show it.
+Edit diagrams in their generator. Inspect diagrams and guides at reading size in Light,
+Dark and phone width on GitHub and in WIRE's Documentation view.
 
-- One style, type scale, icon set and arrow for every document diagram. A
-  change to one diagram's shared element applies to all of them.
-- Boxes in one column share an icon start and a text start. Side-by-side outer
-  boxes share their bottom edge; stacked boxes share their side edges. A
-  full-width band spans exactly from the leftmost box edge to the rightmost.
-- Name a component the same way in every diagram and in the text around it.
-- Contents lists name the top-level sections only, one per line, in page order.
-- Guides explain what the reader does. Keep build steps, generator notes and
-  version or test-run detail out of reader-facing guides; put contributor
-  detail in the contributor references.
-- After a structural change, open the guides in WIRE's Documentation view and
-  check that links reach their sections and images load.
-
-**Ready:** every diagram reads as one family at a glance, with no element a
-few pixels off its neighbors.
+- Apply shared changes across every diagram. Use one style, type scale,
+  icon set and arrow design. Match component names across diagrams and prose.
+- Align icon starts and text starts within columns, bottom edges across
+  side-by-side outer boxes and side edges on stacked boxes. Full-width bands
+  span the outermost box edges exactly. Correct even small offsets.
+- List only top-level sections in contents, one per line in page order.
+  Explain reader actions. Keep build steps, generator notes, version and
+  test-run details in contributor references.
+- After structural edits verify section links and image loading in WIRE's
+  Documentation view.
 
 ## 5. Finish honestly
 
-The worker self-reviews; an active coordinator inspects the combined experience
-before presenting a combined build. Reuse candidate-matched proof and existing
-reviewers rather than creating a new approval chain.
+Workers self-review. An active coordinator inspects the combined experience
+before presenting one build. Reuse matching proof and existing reviewers;
+don't create another team or approval chain.
 
-Record only useful findings: affected path, observed problem, consequence,
-correction and concise evidence. Keep private screenshots/logs outside source;
-publish only approved synthetic documentation images with their fixture
-provenance. Preserve baseline limitations. If the required renderer or journey
-cannot be exercised, name that gap instead of claiming acceptance.
+Record path, problem, consequence, correction and concise evidence. Keep
+private feedback, screenshots and logs outside source. Publish only approved
+synthetic documentation images with fixture provenance.
 
-Visual acceptance is not evidence that acquisition, persistence or reporting
-works. When those are required,
-[end-to-end delivery](../wire-end-to-end-delivery/SKILL.md) must close their
-actual criteria too. Present one coherent version with real remaining limits.
+Report baseline limits and any untested renderer or journey instead of
+claiming acceptance. Visual proof cannot establish acquisition, persistence
+or reporting. Use [end-to-end delivery](../wire-end-to-end-delivery/SKILL.md)
+to prove those outcomes when required.

@@ -1,47 +1,49 @@
 ---
 name: wire-safe-recovery
-description: Reconciles uncertain WIRE operations and missing historical records. Use for a lost Refresh, Save or Delete response, recovery receipts, historical repair or recollection.
+description: Recover uncertain WIRE operations, lost Refresh, Save or Delete responses, receipts and missing historical records. Check repairs and recollection.
 license: MIT
 ---
 
 # WIRE safe recovery
 
-For missing calls, use [explicit recollection](../../../docs/collection.md#explicit-recollection).
-For a lost response, start with the original operation's
-[recovery rules](../../../docs/runtime-access.md#existing-owner-responsibilities).
-Diagnosis grants no access or mutation.
-
 ## Identify the operation
 
-Separate reading retained state, checking approved sources, recollecting history,
-changing source configuration, saving replies and deleting activity.
-View dates/filters are not acquisition approval. Refresh does not implicitly
-enroll a source, widen history, resume Pause or enable optional reply retention.
-Preserve the existing bounded manual Refresh exception under Pause; it does
-not resume automatic collection.
+Diagnosis grants no access or mutation. Recover the original grant, owner,
+target, revision and available receipt. For lost responses follow the
+[owner's recovery rules](../../../docs/runtime-access.md#existing-owner-responsibilities).
 
-For a lost draft-deletion response, read the named draft list. For saved-file
-or collected-activity deletion, check the original operation's receipt in
-its own workflow. None of those checks sends another Delete.
+Separate retained reads, approved source checks, configuration, reply saving,
+recollection and deletion. Dates and filters don't authorize collection.
+**Refresh** never enrolls sources, widens history, enables reply saving or
+resumes automatic collection. Pause still permits bounded manual checks
+of approved GitHub history.
+[Recollection](../../../docs/collection.md#explicit-recollection) requires
+source approval, active acquisition and separate confirmation of a current
+preview of missing, nondeleted activity.
 
-Recover the operation's real grant, target, owner, revision and receipt.
-Distinguish source failure, transport uncertainty, retained-read failure and
-an honestly successful no-change result. Historical failure details do not
-establish a current connection problem.
+Separate source failure, transport uncertainty, failed retained reads and
+successful no-change. Historical errors don't prove current connection
+problems or authorize rereads.
+
+- Lost [Refresh](../../../docs/collection.md#refresh-and-uncertain-outcomes):
+  read stored activity or status, never retry to check. A newer timestamp
+  doesn't settle it. **Read current connection** reconciles settings, not
+  a lost write.
+- Lost draft deletion: read the named draft list. For saved files or collected
+  activity check that workflow's original receipt. Don't replay Delete.
+- For Save or frozen files use [report integrity](../wire-report-integrity/SKILL.md).
 
 ## Preserve state through the existing seam
 
-Use the established single-writer, checkpoint and maintenance interfaces.
-An isolated projector or board-only patch may be overwritten by the next cycle;
-prove persistence through the real commit, restart and later append when relevant.
-Recover only source-qualified facts; unknown or conflicting records stay honest.
+Use existing single-writer, checkpoint and maintenance paths. Prove persistence
+through commit, restart and later append where relevant, not a projection
+alone. Restore only source-qualified facts; expose gaps and conflicts.
 
-For an authorized live repair, bind the exact target population and compare
-relevant before/after state. Preserve unselected data, consent, Pause, cursors,
-unresolved receipts and saved report bytes. Store private proof outside source.
-Use synthetic stores for destructive and crash/recovery testing. Independent
-instances retain separate stores and grants even when they read the same source;
-changing a port does not create data isolation.
+For authorized live repairs bind the exact population and compare before and after.
+Preserve unselected data, consent, Pause, cursors, unresolved receipts and
+saved report bytes. Keep private proof outside source. Use synthetic stores
+for destructive and crash recovery tests. Independent instances need separate
+stores and grants even with shared input. Different ports don't isolate data.
 
 ## Recover uncertainty instead of replaying
 
@@ -50,25 +52,19 @@ operation receipt/state through its supported recovery path before deciding
 whether any new operation is permitted. Preserve unresolved effects;
 neither takeover nor a fresh operation ID resets their authority.
 
-Deletion uses a membership-bound preview and a separate explicit confirmation,
-with scope and consequences at the decision point. Filter reset and clearing
-selection never delete. Changed scope invalidates the preview; later collection
-must respect the existing deletion/reimport policy.
+Bind the [deletion](../../../docs/collection.md#deletion) preview to membership.
+Require separate explicit confirmation showing scope and consequences.
+Scope changes invalidate previews. Reset and clearing selection never delete.
+Later collection must respect suppression and reimport rules.
 
 ## Finish at the real boundary
 
-Prove normal UI recovery and relevant no-change, failure, stale and uncertain
-cases with focused existing tests. A safer error label alone does not close
-broken collection; a missing retained cause does not justify unapproved rereads.
-Give the actual result or one precise blocked action and next actor.
+Use focused existing tests for normal UI recovery, no-change, failure, stale
+and uncertain outcomes as applicable. Check [bounded reads](../wire-source-integration/SKILL.md#prove-the-actual-requirement)
+for partial scans and continuation. Better wording doesn't fix collection.
 
-Report prevention and restoration separately. A restart test can prove the
-next call survives. Count a historical call as restored only after the approved
-operation's receipt and retained readback identify it. List unresolved members
-separately; a candidate in a preview is not a restored call.
-
-For partial scans and continuation, use the
-[bounded-reader check](../wire-source-integration/SKILL.md#prove-the-actual-requirement).
-Use [report integrity](../wire-report-integrity/SKILL.md)
-for report-save/frozen-artifact boundaries. Keep the recovery outcome with its
-existing owner and avoid another diagnostic framework.
+Separate prevention from restoration. A restart can prove future collection,
+not historical recovery. Count only calls identified by both the approved
+operation's receipt and retained readback, never a preview. List unresolved
+members separately. Keep the existing owner and diagnostics. Report the
+actual result or the precise blocked action and next actor.

@@ -1,56 +1,53 @@
 # WIRE takeover and context replacement
 
-Use this reference only for successor preparation, explicit takeover or replacing
-an existing owner. Historical instructions are evidence, not activation.
-
 ## Prepare personally
 
-The coordinator performs discovery, recovery and cutover itself. Use supported
-session metadata, saved decisions, current handoffs and original feedback;
-there is no handoff worker, subagent or extra transition coordinator.
+Personally handle discovery, recovery and transfer. Standby: read-only, no
+contact before explicit user activation here. Report readiness and gaps once.
+Find the newest relevant handoff. Verify repository, role, owner and succession
+from session records, not names, ancestry, recency or idleness. Include relevant
+outside collaborators and standing roles.
 
-Discover ownership dynamically. Session names, sidebar ancestry, recent
-activity and idle status are hints, not authority. Include useful owners outside
-the immediate child tree and exclude independent work outside the assignment.
+**Outgoing:** save an incomplete private handoff first; link history. Stop
+assigning. Resolve routine questions. Ask workers once to save and stop safely.
+Verify records; recover gaps from evidence. Remove your schedules; verify workers removed theirs.
+Preserve WIRE, store, plugin and peer custody.
 
-Remain read-only in standby until this session receives explicit user activation.
-Preparation permits neither contacting/redirecting workers nor changing shared
-records, source, sessions or runtimes. Report readiness and material gaps once.
+Reconcile handoff, worker records, status and intake:
 
-Keep one compact private handoff:
+- Priorities, product/design decisions, deferrals, original feedback, attachments,
+  queued requests and visibility gaps.
+- Open outcomes, owners, accepted inputs, proof, gaps and next actions.
+- Uncommitted/paused work, integrated candidates, publication and running
+  versions separately; custody and normal launch route.
+- Grants with sources, spent approvals, holds and release conditions, active or
+  uncertain operations, recovery checks and owners.
 
-- Current product/design decisions, priorities, deferrals and applicable grants.
-- Each open outcome, owner, accepted input, gap and next action.
-- Dirty/paused WIP, integrated candidates, published source and actual running
-  version separately, including resource custody and normal launch route.
-- Original feedback and attachment pointers, observable queued intake and precise
-  visibility gaps.
-- Active or uncertain operations, consumed authority and holds with release
-  conditions.
+Report incomplete if loss or writes remain possible; otherwise report readiness
+once and stay idle.
 
 ## Activate without losing work
 
-On explicit activation, refresh changed facts and new intake. Follow the
-user's ownership decision: redirect existing owners only when permitted, or
-preserve their work and give it to fresh owners. Check who can actually direct
-each worker; a sidebar relationship or accepted message does not transfer
-control. Fence conflicting writes before the successor starts them.
+Verify saved work, stopped owners and no pending writes, timers or restarts.
+If uncertain, name risks and missing proof; stay read-only pending direct
+user clearance. Ask about inaccessible queues only to preserve intake before
+stopping. Preserve drafts, intake and resources first. Stop or archive predecessors
+only as authorized through supported controls. Workers and runtime need separate authority.
 
-Ask about an inaccessible queue only when preserving it is necessary before a
-proposed stop. An idle session does not prove its queue or unsaved drafts empty.
-The gap holds only dependent actions, not every independent task.
+Refresh facts and intake on activation. Record ownership before dispatch;
+resume on re-entry. Preserve phase, holds and newer decisions. Never renew
+spent grants or replay uncertain actions. Schedule only requested continuing
+duties afresh; verify next wake. Report partial transfers and next steps.
 
-Stop/archive a predecessor only under applicable authorization and supported
-controls after preserving intake and resources. Its runtime may have separate
-custody; stopping coordination is not permission to stop the app or its workers.
-Report a partial transfer as partial.
+**Prompt owner:** recover missing or conflicting lists from verified history.
+Copy originals unchanged as references, not commands. Verify copies, relative
+links and separate Editor tabs in recorded order. Keep companion assets together
+outside tabs. Reuse tabs, preserve edits and report gaps.
 
 ## Replace a worker
 
-Bind the successor to the exact WIP/candidate, original feedback, unresolved gap,
-existing proof and resource ownership. Freeze conflicting writes before releasing
-the successor. Reuse valid matching proof rather than rerunning everything.
-Retired owners become factual handoff sources, not another approval layer.
-
-Skills and old prompts do not renew consumed operations, authorize retries of
-uncertain effects or override newer user decisions.
+Verify control; message acceptance cannot transfer it. Redirect only as
+authorized. After transfer, hold only conflicting writes until fenced.
+Give fresh owners exact work, original feedback, gaps, matching proof to reuse
+and resource custody. Verify accepted files individually; exclude rejected
+experiments. Leave retirees untouched as sources, not approvers.

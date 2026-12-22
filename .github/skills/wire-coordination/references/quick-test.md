@@ -1,58 +1,58 @@
 # Quick test for answer changes
 
-Development compares installed builds. Results never count as official
-grades or prove completion.
+Development compares installed builds. Results aren't official grades,
+approval or proof of completion.
 
 ## Check authority and custody
 
-Under standing instructions no separate approval is needed. A round-only
-hold doesn't pause this check. Stop for a quick-test hold, evals custody
-or uncertain control. No installation, repair or release authority is implied.
-Exclude file writes and consent cases unless separately authorized.
+Standing authorization needs no reapproval. Stop for quick-test holds,
+evals custody or uncertain control, not round-only holds. This grants no
+installation, repair or release. File writes and consent cases require
+separate authority.
 
 ## Keep one private question set
 
 Keep about 30 questions: affected cases, every real miss and working controls,
-each in multiple ordinary phrasings. Zero passes cannot prove preservation.
-Never request or use evals' hidden questions, only reported capabilities
-and problems.
+each in multiple natural phrasings. From evals use reported capabilities and
+problems only. Never request or use hidden questions from evals.
 
-Before each nomination, the [inventory reviewer](nomination.md#review-the-whole-inventory),
-never the fixer, writes and protects a few unseen questions from each weak
-capability's description. Vary decisions, not wording. Cover
-distinct incidents where possible; don't generalize from one. Freeze and
-label questions **repeated** or **new** before testing. Keep labels across
-builds, models and retries. Never reuse exposed questions as unseen.
-If no independent reviewer is available or all questions are exposed,
-leave the comparison unproved. Record the gap, escalate to the coordinator
-and do not nominate.
+Before each nomination the independent [inventory reviewer](nomination.md#review-the-whole-inventory),
+never the fixer, writes and protects several unseen questions per weak
+capability from its description. Vary decisions, not just wording. Cover
+distinct incidents where possible; never generalize from one.
+
+Freeze questions and **repeated** or **new** labels before testing.
+Keep labels across builds, models and retries. Exposed questions never
+qualify as unseen. If either the independent reviewer or unseen questions
+are missing, record the gap, escalate to the coordinator and don't nominate.
 
 ## Compare and decide
 
-Run every question per approved setting before switching and after each
-installed answer change. Match exact prompts, model, effort, setup, scope
-and [frozen rules](eval-rounds.md#grade). Unmatched cases remain unproved.
-Use [clean chats](eval-rounds.md#test-chats). Give each answer two fresh
-independent high-effort graders, one per designated family. Resolve disputes
+Before switching and after each installed answer change run every question
+on both approved settings. Match exact prompt, model, effort, setup, scope
+and frozen rules. Missing or unmatched comparisons remain unproved.
+
+Use [clean chats](eval-rounds.md#test-chats) and two fresh graders per answer
+under the [shared grading rules](eval-rounds.md#grade). Resolve disputes
 from records before counting. Archive finished chats once saved evidence
 reopens independently.
 
-For each model report passes / graded separately for repeated and new
-questions. List gaps and time from fix to result. Compare familiar and
-unseen cases even within a grade. Neither model may lose a pass.
+Per model report passes / graded separately for repeated and new questions.
+Note gaps and time from fix to result. Compare familiar and unseen answers
+even within grades. Neither model may lose a pass. Zero passes cannot prove
+preservation.
 
-- **Repair:** group misses by where records and replies first differ.
-  Fix one cause, not individual questions. Prefer producer code over rules.
-  More unseen answers must get that point right, even if they fail elsewhere.
-  Two attempts maximum.
-- **Cleanup:** require less duplication and less text loaded on affected
-  routes. Preserve meaning, not exact prose. Reject any regression on either
-  model, including new unsupported claims, missing delivery or lost required
-  facts, charts, consent checks or supported endings. A change in meaning
-  requires the repair test.
+- **Repair:** group misses by first difference between records and replies.
+  Fix one cause, preferably in producer code, not individual questions.
+  More unseen answers must get that point right despite failures elsewhere.
+  Allow at most two attempts per cause.
+- **Cleanup:** reduce duplication and text loaded on affected routes. Preserve
+  meaning, not wording. Reject any regression on either model, including
+  unsupported claims, missing delivery or lost required facts, charts,
+  consent checks or supported endings. Changed meaning requires repair testing.
 
-Correct invalid setups. Give the fixer evidence of misses without revealing
-unseen questions. Rerun after authorized correction. At cutoff or the attempt
-limit, stop and return the evidence, gaps and resume conditions to the
-coordinator. Never nominate with known quick-test gaps.
+Correct invalid setups. Give the fixer evidence of misses without revealing unseen
+questions. Rerun after authorized correction. At cutoff or attempt limit,
+stop and give the coordinator evidence, gaps and resume conditions.
+Never nominate with known quick-test gaps.
 Include [every prediction](nomination.md#hand-off-once).

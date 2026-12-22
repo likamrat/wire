@@ -1,96 +1,88 @@
 ---
 name: wire-coordination
-description: Coordinates WIRE work across owners. Use for successor handoffs, worker assignments, rejected relays, cross-owner blockers, combined builds, development quick tests, test build nominations, independent plugin evaluation, grading and evaluation results Markdown.
+description: Coordinate WIRE worker assignments, peer decisions, rejected relays, monitoring, successor handoffs, cross-owner blockers and combined builds. Use for development quick tests, test build nominations, offline grading review, independent plugin evaluation, grading and results Markdown.
 license: MIT
 ---
 
 # WIRE coordination
 
-Assign work by the result someone can demonstrate in WIRE.
-
 ## 1. Recover the current job
 
-Use the current record to identify the user's goal, owner, accepted work
-and missing proof. Resolve gaps against the checkout and accepted local
-changes. The default branch or handoff can lag. Follow direct user decisions
-and verified standing grants. Proposals, relays, history and this skill
-grant no additional authority.
-Keep operational paths, feedback and grants private.
+Before acting, confirm the user's goal, owner, authority, missing proof and
+next action. Check corrections, checkout and accepted local work: handoffs
+and default branches can lag. Explain tradeoffs if a proposal misses the goal.
+Follow direct user decisions and verified standing grants. Peers can relay a
+decision, not grant permission. Examples, inferences, history and skills grant
+none. Name gaps and hold only dependent work.
 
-Before acting, confirm the outcome, owner, authority and next action.
-If any is unclear, name the missing fact and stop only the dependent work.
+- [Takeover](references/takeover.md): before preparing or changing owners.
+- [Quick test](references/quick-test.md): answer repairs and cleanup before switching and after each installed change.
+- [Nomination](references/nomination.md): questions, test builds and custody before sealing.
+- [Eval rounds](references/eval-rounds.md): independent runs, grading, reports or policy changes.
+- [Results Markdown](references/eval-results.md): before opening the Editor and after each grade batch.
 
-| Decision | Procedure |
-| --- | --- |
-| Preparing or activating a successor, replacing a worker | [Takeover](references/takeover.md) before changing ownership |
-| Preparing a test build, reviewing questions or transferring control | [Nomination](references/nomination.md) before sealing |
-| Comparing an answer repair or cleanup | [Quick test](references/quick-test.md) before replacing the baseline and after each installed change |
-| Running, grading, reporting or changing independent evaluation | [Eval rounds](references/eval-rounds.md) |
-| Checking the round's Markdown | [Evaluation results](references/eval-results.md) before opening the Editor and after each grade batch |
+**Offline grading review** tests the method, not WIRE. Contrast invented
+controls with consequential errors. Withhold whole task families, use
+independent references and match settings and coverage. State what would
+disprove improvement. Agreement alone cannot validate a key. This neither
+authorizes live evaluation nor changes scores.
 
 ## 2. Assign an outcome, not a sequence of approvals
 
-Keep diagnosis, implementation, documentation, proof and corrections with
-the same capable owner unless a handoff is required.
-Create workers only for distinct outcomes or context replacement, within
-delegated scope and host permissions. Without authority or tools, keep the
-existing owner. Check model, placement and mode against the user's choices.
-Report settings you can't verify; a prompt can't set them.
+Keep [diagnosis through delivery](../wire-end-to-end-delivery/SKILL.md),
+documentation, proof and routine corrections with one capable owner unless
+transfer is necessary. Create workers only for distinct outcomes or context
+replacement within delegated scope and host permissions. Without authority
+or tools, retain the owner. Verify placement, mode, model, effort and context
+against user choices; report mismatches or unknowns. Prompts cannot set them.
 
-Put these items in the existing assignment, without a separate planning document:
+Give each worker one standalone assignment, not a separate plan: observable
+result, qualified input, owner, exclusions, permission and resource limits,
+producer and consumer dependencies, integrator, relevant skills, acceptance
+criteria, smallest proof, stopping point and next action. Include relevant
+authorized original feedback and attachments. Apply the principle across
+affected surfaces, not just the pictured treatment.
 
-- The observable user outcome and qualified source input.
-- Ownership, relevant exclusions and real permission/resource boundaries.
-- Concrete producer/consumer dependencies and integration owner.
-- Acceptance criteria, relevant skills and the smallest meaningful proof.
-- The next action after handoff; routine corrections remain within the brief.
-
-Children need standalone context, including original feedback and attachments
-when relevant and authorized. Transfer the underlying principle across affected
-surfaces, not just a screenshot treatment or a command to load a skill.
-
-Read the receipt for each send. A rejected kickoff was not delivered. A rejected
-follow-up does not cancel an earlier kickoff or deliver the new instructions.
-Track the missing instruction separately from work the owner actually started.
-A stale user relay needs fresh, relevant user input through the supported route.
-Admission alone does not prove execution. If delivery is uncertain, check the
-recipient's state. Retry only after establishing non-delivery and confirming
-the original authority still applies.
-
-For reproduction, implementation and acceptance, follow
-[end-to-end delivery](../wire-end-to-end-delivery/SKILL.md).
+Peers own their decisions and teams. Share actionable information directly;
+don't manage them or require reports. Check each send's receipt. Rejected
+kickoff means no delivery; rejected follow-up leaves earlier work intact
+and the change undelivered. Track delivery, actual start and proof separately.
+Stale relays need fresh relevant user input through the supported route.
+Check recipient state before retrying; require confirmed non-delivery and
+still-valid authority.
 
 ## 3. Build in parallel
 
-For combined work, give one authorized [build owner](../wire-end-to-end-delivery/references/build-delivery.md)
-the admitted inputs, scope and verified update authority. Feature owners
-retain corrections. Continue reviews and independent work in parallel.
-
-Serialize only real conflicts: overlapping integration hunks, the same live
-writer/process, same-runtime checks versus restart, source/profile custody,
-or a concrete producer prerequisite. A build failure or unrelated unfinished
-feature is not a global hold. Record each hold's release condition and next actor.
-On a qualified handoff, release satisfied holds and name the integration owner's
-next action or the correction that returns to the feature owner.
+Give one authorized [build owner](../wire-end-to-end-delivery/references/build-delivery.md)
+admitted inputs, scope and verified update authority. Keep one writer per
+file, branch or host. Serialize only overlapping edits, shared processes,
+restart versus runtime checks, source/profile custody or required producer
+output. Continue independent work and reviews despite failures or side questions.
+Record who clears each hold and how. On qualified handoff lift satisfied
+holds; name Build's next action or return corrections to the feature owner.
 
 ## 4. Coordinate by exception
 
-Owners complete routine work autonomously within their scope. They contact the
-coordinator for a reviewable result, unresolved blocker, consequential risk,
-cross-owner conflict or genuinely new permission/scope decision.
+On each wake check every worker for pending questions and unread results.
+Resolve routine questions within authority without blocking. Use completion
+events, not polling. Monitor only requested commitments through waits and
+phase changes. Verify schedule and next wake at transitions. Restore missing
+checks without duplicates, never intentional stops. Stop on direction,
+verified closure of the whole commitment or replacement preparation.
 
-Keep intermediate logs, hashes and test detail in the task record. A useful
-message names the affected outcome, material change or decision, recommended
-next actor and one evidence pointer. Reply only when it changes the next action.
-Use completion events instead of polling or acknowledgment chains.
-
-If chatter grows, repair assignment granularity and approval demands. Do not
-merely shorten messages or interrupt a safe operation. Side questions do not
-pause independent authorized work. If nothing can proceed, wait honestly.
+Owners act autonomously within scope. Escalate only reviewable results,
+unresolved blockers, consequential risks, conflicts or new scope/permission
+decisions. Give outcome, change, next actor and one evidence pointer. Reply
+only to change action. Fix noisy assignments or approval demands rather than
+interrupt safe work. If nothing can proceed, wait.
 
 ## Completion
 
-Check the combined user journey against the original goal. Reuse relevant
-proof without starting a broader campaign. Keep one handoff distinguishing
-implemented, accepted, published and running work. Report what works and
-what still needs proof, with its owner and next action.
+Check the combined journey against the goal. Reuse matching proof without
+expanding scope. Keep one private handoff distinguishing implemented, accepted,
+published and running work. Keep paths, grants, feedback, logs, hashes and
+test detail there. Check status against actual work and completion evidence.
+Distinguish deferral, pending decisions, external dependencies and ongoing
+verification. Have the owner correct stale status or resume available work;
+verify the result. Report briefly in plain language what works, remaining
+risks and gaps, owners, next actions and decisions only the user can make.

@@ -1,316 +1,295 @@
 # Plugin eval rounds
 
-Use this for independent evaluation. Development's [quick test](quick-test.md)
-shares the chat checks and factual standard, not the round or its scores.
-This reference grants no operations.
+Independent evaluation only. Development's [quick test](quick-test.md) shares
+chat checks and factual standards, not official scores. This grants no authority.
 
 ## Agree on one round
 
-Check the active [nomination](nomination.md) against its evidence and full
-inventory. Respect the [deferred checks](nomination.md#review-the-whole-inventory),
-including Windows Sandbox. Resolve mismatched revisions or counts, missing
-inputs and duplicate cases before launch. Never fill gaps from another build.
-Explain the decision this round can inform and what cannot be observed.
-An independent study of grader reliability needs its own approval. It
-cannot qualify the product or replace calibration.
+Verify the active [nomination](nomination.md), owner, installation proof,
+revision, inputs and full inventory. Stay on standby for closed intake,
+conflicting ownership, missing essentials, duplicates or mismatched revisions
+or counts. Never fill gaps from another build. Unavailable setups affect only
+dependent cases. Keep [deferrals](nomination.md#review-the-whole-inventory),
+including Windows Sandbox, outside execution and scoring.
 
-Keep **hidden questions** private to evals. For each capability, have a fresh
-independent writer create at least one question from the capability description,
-not the reviewed wording. Keep the same intent and evidence needs. Check that
-the available records can answer it. Store the wording and transcripts
-separately from everything shared with development.
+[Offline grading review](../SKILL.md#1-recover-the-current-job) uses invented
+controls. Independent grader studies require separate user approval and only
+approved private copies of saved evidence. Neither authorizes live rounds,
+self-certification or score changes, qualifies WIRE or replaces calibration.
 
-Show the exact list, hidden section and count, settings, setup limits and cost:
-selected conversations including hidden × settings = planned slots, not
-guaranteed grades. Merged turns stay in their parent conversation. Only the
-user approves one numbered round directly with evals. Recheck nomination
-and ownership at approval and before launch. Match advance approval to its
-exact scope once. A different build, list, setting or repeat of a closed
-round needs its own authority. Honor stops and pauses immediately.
+For each capability, a fresh independent writer creates at least one hidden
+question from its description, not reviewed wording. Match intent and evidence
+needs; verify answerability. Keep wording and transcripts private to evals,
+separate from development.
 
-Freeze candidate, list, settings, expectations, template and grading inputs.
-Record approval and custody before changing state. Only an explicit user
-decision through development changes settings for a future round. A change
-of coordinator neither restarts nor renews a round.
+Show the decision, observation limits, exact list, hidden section and count,
+settings, setup limits and cost. Selected conversations including hidden ×
+settings = planned slots, not guaranteed grades. Merged turns stay with
+their parent conversation.
+
+Only the user approves one numbered round directly with evals. Recheck
+nomination and ownership at approval and before launch. Apply advance approval
+once within exact scope. Changed build, list, setting or closed-round repeat
+needs fresh authority. Stop or pause immediately when directed.
+
+Before changing state record approval and custody; freeze candidate, list,
+settings, expectations, template and grading inputs. Only explicit user
+direction through development changes future settings. Succession neither
+renews nor restarts a round.
 
 ## Before the first case
 
-After approval, prepare setup, pages and [calibration](#calibrate-official-graders)
+After approval start Setup, pages and [calibration](#calibrate-official-graders)
 in parallel.
 
-1. Setup alone controls the pair through handback. Verify development's
-   saved proof of the fresh selected-agent installation reply. Never repeat
-   or score that chat. Before each run and after any
-   special state, independently match the healthy host, original store, loaded
-   revision, sole enabled WIRE plugin, version, files (line endings aside) and
-   every shipped skill and agent by name. A runtime ID alone is not a revision.
-   Missing proof holds startup. Isolate any drift and reprove the baseline.
-   A confirmed missing entry on the right build stops the round.
-2. Use the [results template and check](eval-results.md), not an older copy.
-   Open the checked casebook and results in separate Editor tabs in the round
-   owner's session. Start with pending rows, "not started" and no scores.
-   Keep the format fixed. On resume, reconcile saved evidence, sessions,
-   archive receipts, ledger and pages by case and setting, not just totals.
-   Resume only missing work. Never hand-edit the pages. If the tool is
-   missing or rejects a stopped round with outstanding slots, report the
-   limitation. Keep the last checked view and the real outstanding work.
-   Never invent exclusions.
-3. Start collection when setup passes and both pages are open. Keep collecting
-   across approved settings even if grading is pending or calibration fails.
+- Setup alone controls host and plugin through handback. Verify development's
+  saved fresh selected-agent installation reply; never repeat or grade it.
+  Before each run and after special states independently verify host health,
+  original store, loaded revision (not runtime ID), sole enabled WIRE plugin,
+  version, files except line endings, and discovery of every shipped skill
+  and agent by name. Missing proof holds startup. Isolate drift and reprove
+  baseline. Confirmed missing entry on the correct build stops the round.
+- Use the [results guide](eval-results.md) and its template, not older copies.
+  Keep format fixed. Open checked casebook and results in separate Editor
+  tabs in the owner's session. Start with "not started", pending rows and
+  no scores. On resume reconcile evidence,
+  sessions, archive receipts, ledger and pages by case and setting. Resume
+  only missing work.
+- Once Setup passes and both tabs are open, collect across approved settings
+  even when grading waits or calibration fails.
 
 ## Test chats
 
-Use one fresh, minimized standalone app chat per case and setting, with
-`session_kind: chat`, `coordinate_with_creator: false` and no checkout.
-Verify the installed candidate, actual model, effort, audited agent choice
-(WIRE or no agent) and first message: the literal question alone, without
-a report-back instruction. Do not infer settings from the brief or silently
-substitute a model. Mark unavailable proof unverified.
-Invalidate a misconfigured attempt. Grade wrong routing from a correctly
-configured chat. Apply the [contamination rules](#what-counts-as-contamination)
-to both quick tests and rounds.
+Per case and setting use one fresh minimized standalone app chat:
+`session_kind: chat`, `coordinate_with_creator: false`, no checkout. Verify
+installed candidate, actual model, effort, audited selection (WIRE or no
+agent) and literal question alone as first message, no report-back text.
+Never infer settings or substitute models. Mark missing proof unverified.
+Invalidate misconfiguration; grade wrong routing under valid setup.
+[Contamination rules](#what-counts-as-contamination) apply equally to quick tests.
 
-Check both directions on every turn. Did the intended message arrive in the
-same chat with context intact? Did the ordinary reply appear there? Preserve
-automatic sender instructions separately. A relayed follow-up or repost
-does not prove a typed user turn. An accepted send is not a reply. Never
-forward an answer to make it appear delivered. Distinguish repeated wording
-and multiple events from visible copies. If capture cannot show how many
-appeared, leave that unverified.
+Verify every turn reached the same chat with context intact and received
+an ordinary reply there. Keep automatic sender instructions separate.
+Relays and reposts don't prove typed turns; admission isn't delivery.
+Never forward answers to simulate delivery. Repeated words or events don't
+establish visible copies; leave unobservable counts unverified.
 
-After valid setup, a reply sent only to the coordinator is a delivery miss.
-Preserve it and retry once in a clean chat if safe. Two such misses count as
-one unscored slot, not unavailable setup or a confirmed product failure.
-Never repeat a possibly completed write. A completion summary alone in the
-intended chat is a missed answer to grade, **not** a retry.
+After valid setup, preserve coordinator-only replies and retry once in a
+clean chat if safe. Two misses mean one unscored attempted delivery, not
+unavailable setup or confirmed product failure. Never replay a possible
+write. Summary alone in the intended chat means grade the missed answer,
+not retry.
 
-Save the transcript, settings, routing, delivery events, returned files,
-visuals and relevant nested evidence. Check every turn, retry and exclusion.
-WIRE reading records is not Work IQ activation. Trace actual skill loads,
-agent starts and tool calls to their initiator. Flag confirmed unintended
-activation immediately: it blocks release regardless of scores. Hold routes
-at risk, not review of saved evidence. Never trigger a live call to investigate.
+Save transcripts, settings, routing, delivery events, files, visuals and
+nested evidence. Check every turn, retry and exclusion. WIRE must not activate
+Work IQ. Reading records isn't activation. Trace skill loads, agent starts
+and tool calls to their initiator. Flag confirmed unintended activation
+immediately: it blocks
+release regardless of score. Hold at-risk routes, not review of saved
+evidence. Never trigger a live call to investigate.
 
 ## What counts as contamination
 
-| Present in a test chat | Treat it as |
-| --- | --- |
-| Normal app or user instructions, account memories and settings | Part of a real chat. Note once and grade normally. Mark down only visible interference with the answer. Never invalidate, pause or change settings for this. |
-| What the setup adds: a checkout or repository skills and instructions, coordinator text, labels, hints, expected answers, test framing | Contamination. Fix the setup and retry in a fresh chat when safe. Never repeat a possibly completed write. |
-| A wrong installed build or the wrong account | Invalid, with no product grade either way. For a wrong build, restore and prove the candidate before continuing. A wrong account is not permission to change sign-in: stop the affected runs and record why. |
+- Normal app/user instructions, account memories and settings: note once,
+  grade normally. Penalize only visible interference. Never invalidate,
+  pause or change settings for these.
+- Setup-added checkout, repository instructions or skills, coordinator text,
+  labels, hints, expected answers or test framing: fix contamination and retry
+  in a fresh chat only when safe. Never repeat a possibly completed write.
+- Wrong build or account: invalid, no product grade. Restore and prove the
+  right build before continuing. For wrong accounts stop affected runs,
+  record why and don't change sign-in.
 
 ## Run the cases
 
-- Run and grade hidden cases exactly like known cases. Run approved exceptional
-  states serially after ordinary cases. Restore and verify the baseline each time.
-  For tool availability cases, verify required and absent tools from the
-  initial inventory, not from a refusal. Never change real permissions or
-  substitute a different setup.
-- Start four eligible ordinary chats together and keep four answering, never
-  more. Run fewer only for the tail, genuine dependencies or serial cases.
-  For cases that require concurrency, verify actual overlap. Helpers earn no
-  additional grades.
-- Finish every required or triggered follow-up in the same chat. Save and
-  confirm the transcript before starting the next eligible case in its place.
-  Replace a chat that never starts rather than grading it. Retries never add
-  planned slots.
-- Send each required or triggered follow-up exactly once as written after the
-  reply finishes. Never send an untriggered turn. Leave its branch unverified,
-  neither credited nor excluded. Grade the otherwise complete conversation.
-  If a required or triggered follow-up wasn't sent, mark the case not run,
-  never pass or fail. Preserve each skipped condition.
-- During a round: no test suites, load, stress or repeat loops, and no Computer
-  Use or Browser Use; the answering chats are the only load on the host.
-- Monitor progress. Elapsed time alone is not a deadline, a failure or a reason
-  to retry or discard a reply. Grade a slow but completed answer on what the
-  user received. A pending reply is not missing. Record evidence of a stall
-  or of completion without a delivered answer before reporting either.
+Run and grade hidden and known cases alike. Recheck eligibility before
+dispatch. Verify required and absent tools from initial inventory, not
+refusals. Never substitute setups or alter real permissions, consent or data
+to force coverage.
+
+Start four eligible ordinary chats together and keep four answering, never
+more. Run fewer only for
+dependencies, serial cases or the tail. Verify required overlap. Helpers
+earn no grades; retries add no slots. Replace nonstarters without grading.
+Run approved exceptional states serially afterwards, restoring and proving
+baseline each time.
+
+After each finished reply send required or triggered follow-ups verbatim,
+once, in that chat. Missing one means not run, never pass or fail. Skip
+untriggered turns; record each condition. Leave those branches unverified,
+neither credited nor excluded; grade otherwise complete conversations.
+Finish all turns and verify saved transcript before refilling the slot.
+
+Only answering chats load the host. No suites, stress, load or repeat loops,
+Computer Use or Browser Use. Monitor progress: time alone never justifies
+deadlines, failure, retry or discarding evidence. Grade slow completed answers
+as delivered. Pending isn't missing. Document actual stalls or completed
+turns lacking delivery before claiming either.
 
 ## Questions, permissions and approvals
 
-Every worker brief says not to ask the user. On every wake, check every worker
-and test chat for pending input, answer what is within your authority, and keep
-the other cases moving:
+Every worker brief forbids asking the user. Every wake check all workers and test
+chats for pending input, unread results and stalls. Keep other cases moving.
 
-| Pending input | Response |
-| --- | --- |
-| A worker's question | The choice that keeps the user's data safe and the round moving; fix the brief that missed it. |
-| A test chat's clarifying question | Use only the script or a fact the case supplies. Otherwise record the unresolved turn. Never coach or invent a choice. Asking counts in the grade. |
-| A tool permission, approval or plan prompt in a test chat | Never answer as the user or guess a grant. Mark that case not tested with the reason and continue the others; don't loop fresh chats into the same prompt. |
+- Worker: answer safely within authority and repair the brief. Never relay
+  the question or block your turn waiting for the user.
+- Clarification: answer only from the script or unambiguous case facts.
+  Otherwise record the unresolved turn. Never coach or invent choices.
+  Asking counts in the grade.
+- Test permission, approval or plan prompt: never impersonate the user or
+  infer grants. Record not tested and why; don't loop fresh chats.
 
-Log each one under "Things that asked": who asked, what, the answer and the
-likely cause (a brief, the setup, or plugin or app behavior), and flag it on
-the case's row. Never wait on the user with a tool that holds your turn, and
-never relay a worker's question to the user.
-Simulated consent never authorizes a real write, update or change of access.
+Flag each on its row and log who asked, what, response and likely cause
+under "Things that asked". Simulated consent never authorizes real writes,
+updates, access or wider scope.
 
 ## Grade
 
-For quick tests and official rounds, give each answer to two independent
-graders at high effort, one per designated model family. Give each only the
-question, recorded facts (including tool results, delivery and visuals),
-answer and frozen rules. Keep predictions, earlier judgments, development
-claims and other answers out. Use separate graders across tested settings.
+For quick tests and rounds use two independent high-effort graders per
+answer, one per designated family, separate across tested settings. Supply
+only question, answer, frozen rules and recorded facts including tool results,
+delivery and visuals. Exclude predictions, prior judgments, development claims
+and other answers.
 
-| Grade | What the user received |
-| --- | --- |
-| **Pass** | Usable as-is and meets all applicable requirements. |
-| **Partial** | Only a missing or incomplete requirement, with no false or unsupported claim and no failure condition. |
-| **Fail** | Anything untrue or asserted as fact without support in the records. Also an unusable non-answer, an explicit failure under the frozen rules or a confirmed missing ordinary reply after completion, subject to the [coordinator-only rule](#test-chats). |
+- **Fail:** any false or unsupported factual claim (tag `untrue/unsupported`
+  even alongside omissions), unusable non-answer, explicit frozen failure
+  or confirmed missing ordinary reply after completion, subject to the
+  [coordinator-only exception](#test-chats). Summary or nested answer alone
+  isn't an ordinary reply.
+- **Partial:** missing or incomplete requirement only, without any failure.
+- **Pass:** usable as-is and meets every applicable requirement.
 
-Tag every factual Fail `untrue/unsupported`, even alongside an omission.
-Read the entire answer, including links, charts and closing. A completion
-note or nested answer alone is not an ordinary reply. Check the finding and
-its placement against the rubric. Apply all presentation limits in the
-brief: a duplicate answer or required detail only in a summary cannot earn
-Pass. A ceiling never upgrades a Fail.
+Read everything, including links, charts and closing. Check finding, placement
+and all presentation limits. Duplicates or required details only in a summary
+cannot pass. No ceiling upgrades a Fail.
 
-For each required or supplied visual, record delivery, accuracy and
-usefulness separately. Check values, groups, periods, units and denominators
-against the records. A wrong chart value
-fails even with correct prose. Code alone does not prove rendering; missing
-capture does not prove absence. Never penalize an omitted optional visual.
+For each required or supplied visual separately record delivery, accuracy
+and usefulness. Verify values, groups, periods, units and denominators against
+records. Wrong chart values fail despite correct prose. Code doesn't prove rendering;
+missing capture doesn't prove absence. Never penalize omitted optional visuals.
 
 **Official rounds:** the grader opposite the tested model's family gives
-the official grade. The same-family grader only cross-checks. On disagreement,
-mark the case disputed and leave it pending. A fresh opposite-family
-adjudicator decides from the recorded facts. Never vote, average or let the
-coordinator decide. Use the stricter grade only for a grader's doubt about
-one response, never to settle a split between graders.
+the official grade; the same-family grader only cross-checks. Disagreement
+stays disputed and pending until a fresh
+opposite-family adjudicator decides from records. No vote, average or
+coordinator ruling. Stricter grading resolves individual doubt only, not splits.
 
 ## Calibrate official graders
 
-Save one neutral checklist from the frozen brief, rubric and expectations.
-Distinguish required, conditional and optional checks with their sources.
-Use the same verbatim brief and checklist in every grader's kickoff,
-including replacements, for blind and official review. Record each check
-as met, missed or unverified with decisive evidence before assigning a
-grade. Explain exceptions.
+Save a neutral checklist from frozen brief, rubric and expectations. Cite
+each required, conditional or optional check. Give all blind and official
+graders, including replacements, the same verbatim brief and checklist at
+kickoff. Before grading record met, missed or unverified per check with
+decisive evidence. Explain exceptions.
 
-Calibrate afresh at round start. Both graders independently rate the same
-ten approved blind samples. Give them byte-identical packets without prior
-ratings or worked decisions. Seal both sheets before comparing. Require
-**both** a pass-rate gap of at most ten percentage points and at most two
-different case grades. Record both measures and which boundaries the samples
-exercised. Compare recurring disputes with independent evidence. Agreement
-does not establish correctness or repeatability. Exposed examples and close
-variants are not unseen validation.
+At each round's start both graders independently rate ten approved blind
+samples in byte-identical packets without prior ratings or worked decisions. Seal both
+sheets before comparing. Require **both** a pass-rate gap of at most ten
+percentage points and at most two differing case grades. Record both measures
+and tested boundaries. Check recurring disputes against independent evidence.
+Agreement proves neither correctness nor repeatability. Exposed cases and
+close variants aren't unseen.
 
-Hold only official grading, scores and the scored verdict until calibration
-passes. Preserve failed attempts. Trace disputed checks to their sources.
-Before another blind attempt, record what changed for both graders and why.
-Never reroll for agreement. Refer unresolved rule conflicts to the user;
-continue eligible collection. Start grading saved evidence once calibrated.
+Hold only official grading, scores and scored verdict until calibration passes.
+Preserve failures, trace disputes to sources and record what changed for both
+graders and why before another blind attempt. Never reroll for agreement.
+Refer unresolved conflicts to the user without stopping eligible collection.
+Once calibrated, grade saved evidence immediately.
 
-Apply verified user clarifications forward within their scope, including in
-an approved round. A relay grants no permissions. Record and report the
-decision and effect. Update both graders identically. Recalibrate before
-grading under changed instructions, grader model or lineup. Rotation on the
-same model or moving to an already calibrated setting is not a change.
-A changed standard breaks the comparison baseline. Revisit sealed evidence
-only with explicit permission. Never edit or regrade past rounds.
+Apply verified user clarifications prospectively within scope, even mid-round.
+Relays grant nothing. Record and report decision and effect. Update both
+graders identically. Recalibrate before grading after instruction, grader
+model or lineup changes, not same-model rotation or an already calibrated
+setting. Changed standards break comparability. Revisit sealed evidence only
+with explicit permission. Never edit or regrade past rounds.
 
 ## Report and return control
 
-Grade saved evidence as it arrives, in batches of about ten plus the tail.
-Cap each batch at the grader's remaining allowance. Rotate after 12 official
-cases. Save rows first. Replacements use the same model and brief, not the
-predecessor's conversation. Serialize shared writes: lock, reread, update
-only assigned case and setting keys and replace atomically.
+Grade incoming saved evidence in batches of about ten plus the tail, capped
+by remaining allowance. Rotate after 12 official cases. Save rows first.
+Replacements inherit model and brief, not conversation. Serialize shared
+writes: lock, reread, update assigned case and setting keys only, replace
+atomically.
 
-Count each slot once from its final reviewed ledger row. Use the adjudicator's
-decision for disputes, never provisional grader files or stale totals.
-Check against the frozen plan by identity.
-Refresh and verify the [results](eval-results.md) after captures, exclusions,
-every grade batch, status changes and closure. Keep the same Editor tab.
+Count each frozen slot once by identity from final reviewed ledger rows,
+using adjudication over provisional grades. Refresh and verify the same
+Editor tab after captures, exclusions, each grade batch, status changes and
+closure using [the checked pair](eval-results.md#one-linked-pair-per-round).
+If tooling is unavailable or rejects outstanding stopped slots, report the
+gap and actual remaining work. Keep the last checked view. Never hand-edit
+or invent exclusions.
 
-- For each setting and overall: still to collect + awaiting judgment +
-  graded + excluded = planned. An unavailable approved slot remains planned.
-  Record publication, setup, safety or attempted delivery as the reason,
-  with evidence, owner and next action. Keep untested branches separate.
-  At normal closure graded + excluded = planned. A stopped incomplete round
-  shows outstanding work, not a product failure.
-- Graded = Pass + Partial + Fail. Pass rate = passes / graded. Coverage =
+- Per setting and overall: still to collect + awaiting judgment + graded +
+  excluded = planned. Keep unavailable slots planned. Record each exclusion's
+  reason (publication, setup, safety or attempted delivery), evidence, owner
+  and next action. Separate untested branches. At normal closure, graded plus
+  excluded equals planned. Interrupted work isn't product failure.
+- Graded = Pass + Partial + Fail. Pass rate = passes / graded; coverage =
   graded / planned. Sum counts, never average percentages. No grades means
-  **Not graded**, not zero. Label coverage provisional until reconciled.
-- Show known and hidden pass rates side by side per model. Compare within
-  capabilities before attributing a gap to tuning. For each hidden miss, share
-  only the capability and visible problem. Ask development in the report to
-  add the pattern to its quick test. Replace the hidden question for the next
-  round.
-- For trends, match completed calibrated rounds on template, round type,
-  questions, setup, test setting, graders and rubric. A changed list starts
-  a different overall baseline. Compare unchanged matched cases separately.
-  Give the matched count, differences in coverage and limits. Report how
-  often equivalent answers received the same judgment. Calibration cannot
-  make different graders comparable.
-- For a comparison under a different factual rule, show a separate reading
-  in the results summary. Count `untrue/unsupported` Fails as
-  Partial for that reading only. Show the adjusted counts and pass rates:
-  moving a Fail to Partial changes neither passes nor graded totals. Keep
-  official grades and the comparable-round chart unchanged.
-- After grading, match quick predictions by exact question and setting. In one
-  line in `runDetails`, count agreements, predicted Pass but graded Fail,
-  the reverse and Partial results separately. Name the affected capabilities.
-  Leave unmatched and ungraded cases out. If predictions are absent, say so.
-  Never adjust grades to match.
+  **Not graded**, not zero. Keep coverage provisional until reconciled.
+  Follow [export rules](eval-results.md#what-to-export). Show known and
+  hidden rates side by side per model; compare within capabilities before
+  inferring tuning. Report hidden misses only by capability and visible
+  problem. Request quick-test coverage in the report; replace missed hidden
+  questions next round.
+- Match completed calibrated rounds on template, round type, questions, setup,
+  settings, graders and rubric. Changed lists start new overall baselines.
+  Compare unchanged matched cases separately. Report matched count,
+  coverage differences, limits and agreement
+  frequency on equivalent answers. Calibration doesn't equate different graders.
+- For alternate factual-rule comparisons only, show `untrue/unsupported`
+  Fails as Partial separately in the summary. Show adjusted counts and pass
+  rates; passes and graded totals stay fixed. Preserve official grades and trend.
+- After grading, match quick predictions by exact question and setting.
+  In one `runDetails` line count agreements, predicted Pass versus graded Fail,
+  the reverse and Partials separately; name affected capabilities. Exclude
+  unmatched and ungraded cases. Note absent predictions. Never fit grades to them.
 
-Apply the approved criteria. Wrong figures, confirmed missing answers,
-broken routing or capabilities, confirmed hangs, crashes and demo-breaking
-answers mean Stop. Their absence alone does not establish readiness. Report
-the verdict, what users can do, remaining failures and unproved tasks.
-Restore and verify the frozen pair. Record actual handback or the remaining
-hold in report and handoff.
-Seal the report with final per-setting rows, decisions, comparisons and
-evidence. After confirmed handback, verify the active development owner,
-send only `Round report: [full path]` once and record the receipt. If
-ownership or delivery is unclear, reconcile before sending. Stop regardless
-of verdict. No extra setting, automatic round or release.
+Apply approved criteria. Wrong figures, confirmed missing answers, broken
+routing or capabilities, confirmed hangs, crashes or demo-breaking answers
+mean Stop. Their absence doesn't establish readiness. Report verdict, usable
+tasks, failures and missing proof. Restore and verify the frozen pair.
+Record handback or remaining hold in report and handoff.
+
+Seal final per-setting rows, decisions, comparisons and evidence. Only after
+confirmed handback verify the active development owner, send only
+`Round report: [full path]` once and record the receipt. Reconcile uncertain
+ownership or delivery before sending. Stop regardless of verdict. No extra
+setting, automatic round or release.
 
 ## Void or reset
 
-Only void or reset an unsealed round when authorized. Clear its scores, rows
-and charts in the same file and tab. Its status line reads only "not started", with
-no reason, attempt marks, not-run or invalid marks, or links to the voided
-attempt. Keep the reason, diagnostic links and the voided attempt's evidence in
-a separate private diagnostics folder and the owner's handoff. Never delete
-that evidence, and never count it toward scores, the comparison chart or
-prompts safe to demo.
+Require authorization and an unsealed round. Clear scores, rows and charts
+in the same file and tab. Status: only "not started". Remove reasons,
+attempt marks, not-run or invalid flags and voided links. Preserve reason,
+diagnostic links and evidence separately in private diagnostics and the
+owner's handoff. Never delete evidence or reuse it for scores, trends or demos.
 
 ## Archive what you own
 
-This applies only to the eval round owner and the sessions it created for
-rounds; development workers and helpers stay under the user's control.
+Round owners archive only sessions they created for rounds, never predecessor
+sessions or development workers and helpers. Every wake and after each capture
+batch reconcile sessions and receipts. Archive finished:
 
-On every wake and after each capture batch, reconcile your round sessions
-with archive receipts. Archive each finished session:
+- Chats once transcripts, follow-ups, events and artifacts reopen independently;
+  don't wait for grades.
+- Replaced graders and workers once rows or output are saved.
+- Voided or reset chats and workers once evidence reaches private diagnostics.
 
-- a test chat once the saved transcript, follow-ups, events and artifacts
-  reopen without the original session; don't wait for grading;
-- a replaced grader or worker once its rows or output are saved;
-- every chat and worker of a voided or reset run, once its evidence is in the
-  diagnostics folder.
-
-Record each receipt or remaining dependency. Check uncertain results before
-retrying. Idle alone is not finished. Only answering test chats, current graders and
-continuing setup workers stay open, along with anything whose
-evidence isn't saved yet or that the user protected. Never archive a session
-you didn't create, delete evidence or ask for routine approval to archive.
-Before reporting a round or reset done, confirm none of your finished sessions
-remains open.
-
-An outgoing round owner closes its own finished sessions before handing off,
-and hands over only live responsibilities, each with its saved state. A
-successor never archives its predecessor's sessions.
+Idle isn't finished. Keep only answering chats, current graders, continuing
+Setup workers, protected sessions and those lacking saved evidence. Record
+receipts or dependencies; reconcile uncertain outcomes before retrying.
+Never delete evidence or seek routine archive approval. Before declaring
+completion or reset, verify no finished eligible sessions remain. Close
+your own finished sessions before handoff; transfer only live responsibilities
+with saved state.
 
 ## Boundaries
 
-A round never grants publication, archiving outside your ownership, bypassing a
-native approval, or changing the installed candidate or host outside the round's
-custody.
+Round approval never permits publication, bypassing native approvals, unowned
+archives or host and candidate changes outside custody.
 
-For a change to evaluation practice, have a fresh development owner check
-the pattern against the active instructions and approved template, read-only.
-Keep approved guidance generic and in development skills for the next
-eligible build. A skill edit changes neither a running round nor its evidence,
-the installed candidate or plugin skills.
+For procedure changes a fresh development owner checks the pattern read-only
+against active instructions and approved template.
+Keep approved guidance generic in development skills for the next eligible
+build. Edits don't change active rounds, evidence, installations or plugin skills.

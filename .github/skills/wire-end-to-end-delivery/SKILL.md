@@ -1,96 +1,82 @@
 ---
 name: wire-end-to-end-delivery
-description: Reproduce a WIRE bug, deliver a feature, audit regression coverage, qualify or install a build, prepare an evaluated release or public release notes and What's new, verify a stable update or retire a test channel.
+description: Reproduce WIRE bugs, deliver features, audit coverage, check access, qualify or install builds, prepare evaluated releases, release notes or What's new, verify stable updates or retire test channels.
 license: MIT
 ---
 
 # WIRE end-to-end delivery
 
-Make the smallest change that works through the existing application.
-
 ## 1. Name the success criterion
 
-Confirm the reported entry in [the user guide](../../../docs/user-guide.md)
-and checkout. A handoff may describe an older or unshipped route. Record
-the entry, expected result, proof and permission limits with the task.
-Reuse verified facts. Ask only about gaps that change the decision.
+Verify the reported entry against the checkout and [guide](../../../docs/user-guide.md),
+not just a handoff. Record entry, expected result, proof and permission limits.
+Reuse verified facts; ask only about gaps affecting the decision.
 
 ## 2. Follow the affected path
 
-Trace the screen or request through validation, the producer, stored facts
-and each consumer. Identify missing contracts. Reuse existing code and
-owners rather than building a parallel path.
+Trace the screen or request through validation, producer, stored facts and
+each consumer. Identify missing contracts. Make the smallest change through
+existing code. Consult only affected owners:
 
-Load only the skills whose branches apply:
+- [Collection, adapters, history and accounts](../wire-source-integration/SKILL.md)
+- [Counts, filters, outcomes, authors, services and timing](../wire-evidence-semantics/SKILL.md)
+- [Drafts, report preparation, comparisons, exports and saved reading](../wire-report-integrity/SKILL.md)
+- [Search corpus, matching, highlights, Open and invalidation](../wire-local-search/SKILL.md)
+- [Screen acceptance](../wire-ux-finish/SKILL.md)
 
-| Branch | Skill |
-| --- | --- |
-| Collection, source adapters, native history or account integration | [Source integration](../wire-source-integration/SKILL.md) |
-| Counts, filters, outcomes, authorship, service or timing meaning | [Evidence semantics](../wire-evidence-semantics/SKILL.md) |
-| Draft membership, report preparation, comparison reports, exports or saved reading | [Report integrity](../wire-report-integrity/SKILL.md) |
-| Search corpus, matching, highlights, result opening or invalidation | [Local Search](../wire-local-search/SKILL.md) |
-| Refresh, repair, recollection, deletion or uncertain operations | [Safe recovery](../wire-safe-recovery/SKILL.md) |
-| Screen acceptance | [UX finish](../wire-ux-finish/SKILL.md) |
-| Assignments, custody or nomination | [Coordination](../wire-coordination/SKILL.md) |
-| Answer changes, before replacing the baseline | [Quick test](../wire-coordination/references/quick-test.md) |
+For [access renewal or withdrawal](../../../docs/runtime-access.md#check-an-access-change),
+check admission, clearance and late responses across panels. New access
+cannot authorize old work. Only proven pre-dispatch refusal means not started.
+Use [safe recovery](../wire-safe-recovery/SKILL.md) for Refresh, repair,
+recollection, deletion and uncertain effects. Never replay to resolve uncertainty.
 
-For combining accepted work, qualifying or replacing a build, read
-[build delivery](references/build-delivery.md).
-Before sealing the final evaluation candidate, and for release preparation,
-live verification and cleanup, read [release](references/release.md).
-Documentation and Build must read [release notes](references/release-notes.md)
-before drafting, revising or checking a changelog, GitHub release body or
-What's new. This is a development task, not a plugin capability.
+[Coordinate](../wire-coordination/SKILL.md) assignments, custody and nomination.
+[Quick-test](../wire-coordination/references/quick-test.md) answer changes before
+replacing the baseline. Follow [Build](references/build-delivery.md) for
+composition, qualification and replacement. Read [release](references/release.md)
+before sealing for final evaluation, release preparation, live verification
+or cleanup. Documentation and Build read [release notes](references/release-notes.md)
+before drafting, revising or checking changelogs, GitHub release bodies or
+What's new. This is contributor work, not a plugin capability.
 
 ## 3. Implement and prove the requested behavior
 
-For a bug, use the entry where the failure was reported. Get a check that fails
-on that symptom before the fix and passes on the candidate. For missing or
-incorrect data, follow one invented record from source to store to screen to
-find the first disagreement, including the projection the screen reads. If you
-cannot observe a step, say which one. A fixture can reproduce a defect without
-establishing why an earlier request failed.
+For bugs, reproduce the reported symptom at its entry with a check that
+fails before the fix and passes on the candidate. Call a failure inherited
+only after reproducing it on the baseline with identical input and route.
+For wrong or missing data, trace one invented record through source, store,
+screen projection and display.
+Name the first disagreement and any unobservable step. Reproduction doesn't
+establish historical cause.
 
-Use [Development](../../../docs/development.md#check-a-change) and `package.json`
-for the smallest check covering the change and related regressions. Expand
-only for a dependency, observed failure or acceptance requirement.
+Choose the smallest [check](../../../docs/development.md#check-a-change)
+in `package.json` covering the change and regressions. Expand only for
+dependencies, observed failures or acceptance. Prove normal entry when
+required, not seeded state. Check asynchronous results after the matching
+read: Search Back can restore text before row focus.
 
-When auditing tests, review passing cases too. Before dropping one, name the
-regression it catches and the retained case that would fail for the same reason,
-or show why the behavior is retired or the assertion proves nothing. Before adding
-a case, name the regression the existing tests miss. For an async UI action,
-check the result the user sees after the matching read completes. Search Back,
-for example, can restore the query before the matching row regains focus.
+Audit passing tests too. Add only for a named missed regression. Before
+dropping a test, name its regression and the retained case that fails for
+the same reason, or show the behavior was retired or the assertion proves
+nothing. Move obsolete tests to supported routes without losing coverage.
+For product defects retain assertions and send reproductions to owners.
 
-For documentation or skill links, check exact-case paths, GitHub heading
-anchors and embedded images. When replacing screenshots or explaining a
-changed control, operate that path with invented data in the [documentation
-fixture](../../../docs/development.md#capture-documentation-screenshots). Keep the rest
-of the app out of the test unless it supplies a necessary step.
+Check exact-case documentation and skill links, GitHub anchors and embedded
+images. For screenshots or changed-control explanations, operate only the
+necessary journey with invented [fixture data](../../../docs/development.md#capture-documentation-screenshots).
 
-Use invented records and disposable stores for mutation tests. Register cleanup
-as each fixture acquires a resource so a failed setup or assertion releases
-pending requests and closes its browser and server. Real collection,
-private-data reads, authentication, disclosure and destructive operations retain
-their actual permission gates; this skill supplies none. Prove ordinary product
-entry when that is the acceptance criterion, rather than seeding backend state.
-
-Call a failure inherited only after reproducing it on the baseline with the same
-input and route. If a test opens a retired screen, move it to the supported
-entry and keep the behavior it protected. If it exposes a product defect,
-keep the assertion and send the reproduction to the feature owner. When a
-full suite is required, report the unfiltered run's exit status on the exact
-combined revision. Report focused passes, interrupted runs and separate
-qualification lanes as such.
+Test mutations on invented records in disposable stores. Register cleanup
+at acquisition so failures release pending requests, browser and server.
+This grants no collection, private reads, authentication, disclosure or
+destructive operations.
 
 ## 4. Finish the owned outcome
 
-Check the result, error paths and preserved behavior. Correct defects.
-For authorized delivery, follow [Build's steps](references/build-delivery.md)
-yourself as sole owner or hand the assigned owner the exact input, scope,
-proof, limits and next action. Stop at the authorized stage. A source fix
-can be complete while live acceptance is pending. Leave untested data and
-screen criteria open.
+Verify results, errors and preserved behavior. Fix defects. For required
+full suites report the unfiltered exit status on the exact combined revision.
+Distinguish focused, interrupted and separate qualification runs.
 
-Give the user only the material result: what works, where to use it and any real
-limit or blocker. Keep intermediate logs and hashes in the task record.
+Handle authorized delivery as sole owner or give Build the exact input,
+scope, proof, limits and next action. Stop at the authorized stage. A source
+fix doesn't close untested data, screen or live criteria. Tell users what
+works, where and what remains blocked. Keep logs and hashes in the task record.
