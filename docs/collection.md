@@ -315,9 +315,9 @@ other CLI's.
   checkpoint events, and leaves another source's records, receipts and
   checkpoints byte-identical even when the session IDs match. Choosing every
   source is the usual whole-store deletion. Stores using segmented native
-  retention still allow only whole-store deletion. **Count tokens** reads
-  only the app's token file, so it counts app chats; it refuses a CLI source
-  and says how many CLI interactions it left as read.
+  retention still allow only whole-store deletion. If an earlier token save
+  is unconfirmed, [check its result](#check-a-previous-token-save) without
+  counting again.
 - **Earlier builds.** A configuration with a paused app or a CLI source, or a
   store holding CLI chats, is saved as version 2. Builds without CLI sources
   accept only version 1, so they refuse to start on it instead of reading the
