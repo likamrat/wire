@@ -7355,6 +7355,53 @@ test("when nothing failed, the closing is the finding the reply opened with, nev
     assert.equal(closed([["wire_query", quiet]], [quiet.answerBlock]), own);
 });
 
+test("failed calls by model and Copilot version say how many calls they're out of, only when the same read's counts agree", async () => {
+    const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { summarizeCopilotFacts } = await import("../../web/copilot-facts.mjs");
+    const sum = rows => ({ count: rows.length, total: rows.length, ...Object.fromEntries(["success", "failure", "unknown", "partial", "transport"].map(outcome => [outcome, rows.filter(row => row.outcome === outcome).length])) });
+    // Four of 13 calls failed: one in a chat that started on 0.0.0, three in one on 1.0.80. `change` edits what WIRE serves for each read.
+    const read = async (fields = {}, { change = () => {}, hidden = [], hiddenLater = null, pad = 0, now = "2026-12-15T12:00:00Z" } = {}) => {
+        let reads = 0;
+        const all = Array.from({ length: 13 }, (_, i) => ({ scenarioId: `${i}`, sourceSessionId: i ? "b" : "a", toolCallId: `t${i}`, tool: i === 12 ? "workiq-ask" : "workiq-fetch", workload: "Mail", promptAuthor: "user", endpoint: { path: "/p" }, startedAt: "2026-12-11T10:00:00Z",
+            chatSetup: { kept: true, copilotVersion: i ? "1.0.80" : "0.0.0" }, ...(i < 4 ? { outcome: "failure", status: 500, failureTitle: "Service error", failureReading: { message: `Busy.${"x".repeat(pad)}` } } : { outcome: "success" }) }));
+        const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), now: () => new Date(now), hiddenCards: () => reads > 1 && hiddenLater || { refs: new Set(hidden.map(cardRef)), unknown: false },
+            fetchImpl: async (url, init) => {
+                if (!url.endsWith("/api/snapshot")) return Response.json(url.endsWith("/api/session") ? { capability: CAPABILITY } : {});
+                reads++;
+                const { filters } = JSON.parse(init.body), before = all.filter(row => !filters.tools || filters.tools.includes(row.tool)), rows = before.filter(row => !filters.outcomes || filters.outcomes.includes(row.outcome));
+                const analytics = { unit: "Work IQ tool calls", calls: rows, totals: sum(rows), resultFacet: { scope: "before-outcome", totals: sum(before), rows: before }, responseModels: { models: [], notRecorded: sum(rows) }, copilotFacts: summarizeCopilotFacts(rows) };
+                change(analytics, filters);
+                return Response.json({ revision: 1, analytics, scenarios: all.map(row => ({ scenarioId: row.scenarioId, sourceSessionId: row.sourceSessionId, cardVisibilityRef: cardRef(row.scenarioId), toolCalls: [{ toolCallId: row.toolCallId }], userPrompt: { text: "Find", sourceTimestamp: row.startedAt } })) });
+            } });
+        const input = calendarWeek("wire_query", { from: "2026-12-11", to: "2026-12-11", groupBy: "model", asked: ["version"], ...fields, filters: { outcomes: ["failure"], ...fields.filters } }, "Which model and which Copilot version were behind my failed calls on December 11?");
+        const result = await toolResult("wire_query", input, () => source.query(input));
+        return { text: result.textResultForLlm, answer: result.guided?.answerBlock ?? "", closing: result.guided?.closingSentence, finding: result.guided?.finding };
+    };
+    const shares = "Model not recorded: 100% (4 of 4) of failed calls.", version = "Copilot at chat start: 0.0.0, 1.0.80.", rate = "30.8% (4 of 13 Work IQ tool calls) failed.";
+    const usual = await read({}, { change: analytics => { delete analytics.resultFacet; } }), full = await read();
+    assert.ok(usual.answer.startsWith(`${shares} ${version} `));
+    assert.ok(full.answer.startsWith(`${shares} ${rate} ${version} `));
+    assert.equal(full.text.replace(` ${rate}`, ""), usual.text, "nothing else is added, in the answer or its data");
+    assert.deepEqual([full.closing, full.finding], [usual.closing, usual.finding]);
+    assert.doesNotMatch(full.closing, /30\.8%/);
+    // A later read never supplies the total, and a choice, an open day or a gap in the chats is named.
+    assert.ok((await read({}, { change: (analytics, filters) => { if (!filters.outcomes) analytics.resultFacet.totals.total = analytics.totals.total = 20; } })).answer.includes(` ${rate} `));
+    for (const [fields, options, expected] of [[{ filters: { tools: ["workiq-fetch"] } }, {}, "33.3% (4 of 12 workiq-fetch calls) failed."], [{ filters: { sourceSessionIds: ["a", "b"], promptAuthors: ["user"] } }, {}, "30.8% (4 of 13 Work IQ tool calls in the selected chats for your own prompts) failed."],
+        [{ filters: { workloads: ["Mail"] } }, {}, "30.8% (4 of 13 matching Work IQ tool calls) failed."], [{ filters: { projectIds: [null] } }, {}, "30.8% (4 of 13 matching Work IQ tool calls) failed."], [{}, { now: "2026-12-11T20:00:00Z" }, "So far, 30.8% (4 of 13 Work IQ tool calls) failed."],
+        [{}, { change: analytics => { analytics.historyNote = { text: "1 of 2 chats weren't fully read." }; } }, "30.8% (4 of 13 recorded Work IQ tool calls) failed."]])
+        assert.ok((await read(fields, options)).answer.startsWith(`${shares} ${expected} ${version} `), expected);
+    // Counts that disagree or are missing, hidden activity and other questions say nothing about a total.
+    const facet = edit => ({ change: analytics => edit(analytics.resultFacet) });
+    for (const [fields, options] of [[{}, facet(value => { value.totals.total = 3; })], [{}, facet(value => { value.totals.failure = 5; })], [{}, facet(value => { value.totals = null; })], [{}, facet(value => { value.scope = "after"; })], [{}, { hidden: ["9"] }], [{}, { hiddenLater: { refs: new Set([cardRef("9")]), unknown: false } }], [{}, { hiddenLater: { refs: new Set(), unknown: true } }], [{ layer: "reported-api" }, {}], [{ asked: ["version", "effort"] }, {}], [{ groupBy: "tool" }, {}], [{ bucket: "day" }, {}]])
+        assert.doesNotMatch((await read(fields, options)).text, /\b13\b[^"]{0,60}failed\./, JSON.stringify(fields));
+    // Near the size limit it gives way before anything else does.
+    const kept = new Set();
+    for (let pad = 6_000; pad < 16_000; pad += 250) { const { text } = await read({}, { pad }), said = text.includes(rate); kept.add(said); if (said) assert.ok(Buffer.byteLength(text) <= 18_000); }
+    assert.deepEqual([...kept], [true, false]);
+    assert.equal(resultData(full.text).totals.calls, 4);
+});
+
 test("a closing sentence answers the question's own subject: a period's failures, one failure, a request's failure, paging or reasoning, counts per day, a split over time, or none", async () => {
     const { guide, closingOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const { calendarWeek, fetchLinesOf, runFactLinesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");

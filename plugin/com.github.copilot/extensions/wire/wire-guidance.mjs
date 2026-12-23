@@ -751,6 +751,26 @@ const eachGroup = (result, change) => ({ ...result, groups: result.groups.map(ch
 const withoutCutoffs = result => eachGroup(result, ({ [cutoffCounts]: _counts, ...group }) => group);
 const countsOnly = result => eachGroup(result, group => group[cutoffCounts] ? { ...group, [cutoffCounts]: { ...group[cutoffCounts], brief: true } } : group);
 
+// One call in thousands is still a call: a rounded share never reads as none or all of them.
+function shareOfAll(count, whole) {
+    const rounded = Number(pct(count, whole));
+    return rounded === 0 && count ? "<0.1%" : rounded === 100 && count < whole ? ">99.9%" : `${rounded}%`;
+}
+// Failed calls listed by model: how many calls they're out of, from the same read before its failure filter. Nothing unless every count agrees.
+export const allOutcomes = Symbol("the calls of every outcome behind a failed-calls view");
+function failedOutOf(input, result, reading) {
+    const base = result[allOutcomes], failed = result.totals?.calls, whole = value => Number.isSafeInteger(value) && value > 0;
+    if (!base || (input.layer ?? "tool") !== "tool" || input.bucket || input.dimension || input.about === "timing" || result.hidden || result.asked || result.widened || (result.countUnit ?? "Work IQ tool calls") !== "Work IQ tool calls"
+        || !whole(failed) || result.totals.failed !== failed || !result.groups.every(group => whole(group.calls)) || base.failed !== failed || !whole(base.calls) || base.calls < failed) return null;
+    // Any choice beyond the dates applies to both counts, so it's named: the sentence never claims every call of those days.
+    const chosen = Object.fromEntries(Object.entries(result.filters ?? {}).filter(([key, value]) => !["from", "to", "outcomes"].includes(key) && ![null, undefined, "", false].includes(value))
+        .map(([key, value]) => [key, [value].flat()]).filter(([, values]) => values.length));
+    const { tools, sourceSessionIds: chats, promptAuthors: authors, ...others } = chosen, author = authors?.length === 1 && { user: "your own prompts", agent: "agent-written prompts" }[authors[0]];
+    const named = !Object.keys(others).length && (!tools || tools.length === 1) && (!authors || author);
+    const kind = `${base.gaps ? "recorded " : ""}${named ? `${tools?.[0] ?? "Work IQ tool"} call` : "matching Work IQ tool call"}${base.calls === 1 ? "" : "s"}`
+        + (named && chats ? ` in the selected chat${chats.length === 1 ? "" : "s"}` : "") + (named && author ? ` for ${author}` : "");
+    return `${result.openDay && !reading.includes("so far") ? "So far, " : ""}${shareOfAll(failed, base.calls)} (${failed} of ${base.calls} ${kind}) failed.`;
+}
 // None of the calls failed: how they did go, only when every one is accounted for. A call without a recorded result, or one that got no
 // response, isn't known to have worked, so then it's only that no failure was recorded. "All succeeded" is by the counts, never a rounded share.
 function howTheyWent(totals, hidden) {
@@ -758,9 +778,7 @@ function howTheyWent(totals, hidden) {
     if (failed !== 0 || !Number.isSafeInteger(calls) || calls < 1 || !counts.every(count => Number.isSafeInteger(count) && count >= 0) || counts.reduce((sum, count) => sum + count, 0) !== calls) return null;
     if (succeeded === calls) return `failed; ${calls === 1 ? "it" : `all ${calls}${hidden ? " visible calls" : ""}`} succeeded`;
     const ways = [[succeeded, "succeeded"], [partial, "returned partial results"], [unknown, "had no result recorded"], [transport, "received no response because the connection failed"]].filter(([count]) => count);
-    // One call in thousands is still a call: a rounded share never reads as none or all of them.
-    const share = count => { const rounded = Number(pct(count, calls)); return rounded === 0 ? "<0.1%" : rounded === 100 && count < calls ? ">99.9%" : `${rounded}%`; };
-    const parts = calls === 1 ? [`it ${ways[0][1]}`] : ways.map(([count, words]) => `${share(count)} (${count} of ${calls}) ${words}`);
+    const parts = calls === 1 ? [`it ${ways[0][1]}`] : ways.map(([count, words]) => `${shareOfAll(count, calls)} (${count} of ${calls}) ${words}`);
     return `${unknown || transport ? "had a recorded failure" : "failed"}; ${parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`}`;
 }
 
@@ -1364,7 +1382,9 @@ const guides = {
             const versions = result.copilotFacts?.chats?.copilotVersions ?? [];
             const version = versions.length ? `Copilot at chat start: ${versions.map(item => item.label).join(", ")}.` : "No chat version available.";
             const link = versions.length > 1 && !why?.includes("Copilot at chat start:") ? "These are totals by version, not a mapping from each failed call to its chat version." : null;
-            const block = [model ? `${model}. ${version} ${answer.answerBlock}` : answer.answerBlock, link, why].filter(Boolean).join("\n\n");
+            // The day's failure rate is context for the shares, so it's in the answer but never in its closing.
+            const rate = model && input.copilotAsked.length === 1 && failedOutOf(input, result, answer.reading.interpretation);
+            const block = [model ? `${model}. ${rate ? `${rate} ` : ""}${version} ${answer.answerBlock}` : answer.answerBlock, link, why].filter(Boolean).join("\n\n");
             return { ...answer, answerBlock: block, ...(model && { finding: [model, answer.finding].filter(Boolean).join("; ") }) };
         }
         const period = result.period;
@@ -2467,6 +2487,11 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         if (tool === "wire_query" && failureLead(input, facts ?? {}) && !fitsWhole(tool, input, guided, note)) {
             facts = { ...facts, [usualOpening]: true };
             guided = prepare(incomplete ? withoutCutoffs(facts) : facts);
+        }
+        // Nor does saying how many calls the failed ones are out of.
+        if (tool === "wire_query" && facts?.[allOutcomes] && !fitsWhole(tool, input, guided, note)) {
+            facts = { ...facts, [allOutcomes]: undefined };
+            guided = prepare(facts);
         }
         const result = preparedResult(tool, input, guided, note);
         const over = answer => Buffer.byteLength(answer.textResultForLlm) > RESULT_LIMIT;

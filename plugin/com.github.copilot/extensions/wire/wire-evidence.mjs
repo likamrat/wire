@@ -1,4 +1,4 @@
-import { callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -2058,7 +2058,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 attribution: counted.attribution ?? null,
                 ...(!hiding && copilotAsked?.length === 1 && copilotAsked[0] === "version" && analytics.copilotFacts?.chats
                     && merged.outcomes?.length === 1 && merged.outcomes[0] === "failure"
-                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged, true, { asked, groupBy: "model" }) }),
+                    && { copilotFacts: { chats: analytics.copilotFacts.chats }, ...whyFailed(snapshot, session, hidden, merged, true, { asked, groupBy: "model" }),
+                        // The same read's calls before the failure filter: what these failures are out of. A chat with no failure can have a gap too.
+                        ...(analytics.resultFacet?.scope === "before-outcome" && { [allOutcomes]: { calls: analytics.resultFacet.totals?.total, failed: analytics.resultFacet.totals?.failure,
+                            gaps: Boolean(analytics.historyNote || unreadChats(snapshot, session.origin, analytics.resultFacet.rows ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding })) } }) }),
                 ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding }),
                 ...withheld(hiding),
                 wireView: views.analyze(merged), wireUrl: `${session.origin}${views.analyze(merged)}`,
@@ -2736,7 +2739,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const all = await this.queryPeriod({ ...input, ...(result.period && { from: result.period.from, to: result.period.to, days: undefined }), filters: rest }).catch(() => null);
             const calls = new Map((all?.groups ?? []).map(group => [group.label, group.calls]));
             const perPoint = new Map((all?.timeSeries?.points ?? []).map(point => [point.from, point.calls]));
-            return { ...result, ...(input.groupBy && { groups: result.groups.map(group => calls.has(group.label) ? { ...group, allCalls: calls.get(group.label) } : group) }),
+            // A card hidden since the first read could be in its count of every outcome, so that count is dropped.
+            return { ...result, ...(anyHidden() && { [allOutcomes]: undefined }), ...(input.groupBy && { groups: result.groups.map(group => calls.has(group.label) ? { ...group, allCalls: calls.get(group.label) } : group) }),
                 ...(series && perPoint.size && { timeSeries: { ...result.timeSeries, points: result.timeSeries.points.map(point => perPoint.has(point.from) ? { ...point, allCalls: perPoint.get(point.from) } : point) } }) };
         },
         async trends(input = {}) {
