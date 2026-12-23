@@ -335,11 +335,12 @@ With the interaction open, you can also ask:
   text was omitted.
 - "What did each returned entry report?" Each entry stays with its call
   and has its own service, operation, HTTP status and duration when recorded.
-  A completed call can include an error. Check the affected entry for its
-  error code and message or the reason WIRE left the message out. If the
-  diagnostic and the entry report different codes or statuses, check
-  the label beside each one. If identifying details are hidden in a returned
-  error, the record doesn't say who hid them.
+  One call can return several entries, so check whether a number counts calls
+  or entries. A completed call can include an error. Check the affected
+  entry for its error code and message or the reason WIRE left the message
+  out. If the diagnostic and the entry report different codes or statuses,
+  check the label beside each one. If identifying details are hidden in a
+  returned error, the record doesn't say who hid them.
 
 One call can ask for several paths, so it has no single operation. Ask "Which
 paths did this call ask for?" The answer can list up to five, with a count for
@@ -430,6 +431,8 @@ still collects to narrow the results.
   (or why the text is missing) and link, then how the other calls went and
   what to do next. Ask for the details of each failure to get the full list.
   Different errors stay separate even if they share a status.
+  If an answer says the error text wasn't saved, open the failed call in WIRE
+  and check its returned entries. The message may be there.
 - **One service or chat.** Ask "Break down my Teams calls by tool." For one
   chat, open an interaction from it in the WIRE panel and ask "Break down
   the calls in this chat that day by tool." Shares then use only that
@@ -463,7 +466,9 @@ still collects to narrow the results.
   that followed, or which model and effort were linked to each tool call.
   The model that wrote the reply may differ from the one that requested
   the tool. Neither the reply model nor the chat's starting effort fills a
-  missing link. Counts by effort cover model requests and can be partial.
+  missing link. If an answer gives only the starting effort, check
+  **Effort used** in the call's details. Counts by effort cover model
+  requests and can be partial.
 - **Is WIRE collecting?** If it isn't checking on schedule, look for one of
   these in the answer:
   - "no Copilot history source is connected yet": choose **Review and
@@ -501,7 +506,8 @@ still collects to narrow the results.
   wrote the message. The time is the interaction's, not necessarily the
   quoted message's. "…" marks a shortened quote. Choose **Open in WIRE** to
   read the rest. If some items couldn't be searched, the count covers only
-  the items WIRE could read.
+  the items WIRE could read. "No matches" can also mean the search didn't
+  run, so try the same words in **Search** in WIRE before you rely on it.
   For an interaction match, ask "How many Work IQ calls failed in that
   chat on the day of that prompt?" WIRE uses the match's **Open in WIRE**
   link to check the original chat and the prompt's date in WIRE's time zone.
@@ -638,10 +644,10 @@ ID for the call that failed. With the interaction open in the WIRE panel,
 ask the agent "What's the Work IQ request ID for this failed call?"
 
 The answer can start with the chat's session ID. Send the **Work IQ request
-ID** instead. If several calls have one, use the ID beside the failed call's
-tool and time. If two calls share both, find the ID in WIRE. If the answer
-says no Work IQ request ID was recorded for the failed call, use its start
-time from step 3 below.
+ID** instead. If the answer lists several calls or IDs together, don't pair
+IDs with times by their order. Open the failed call in WIRE and copy its ID
+from there. If the answer says no Work IQ request ID was recorded for the
+failed call, use its start time from step 3 below.
 
 To find these details in WIRE:
 
