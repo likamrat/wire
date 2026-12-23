@@ -728,19 +728,20 @@ the link, its token or any result content.
   call's recorded next-page marker still reads as present.
 
 Analyze reads each request's calls together, in time order. A later call to
-an operation that an earlier call already fetched is one of these:
+an operation that an earlier call already asked for is one of these:
 
 - **Next page**: the earlier result pointed to another page, and the later
   call asked for one after the earlier call finished.
 - **Fetched again**: the same request or page again, or the same operation
-  started over without a page.
+  with different details and no page. The agent's period answers count these
+  apart, as **matching request details** and **different request details**.
 - **Can't tell**: the later call asked for a page, but the earlier page
   information or completion time was missing, the earlier result had no
   next page, or the calls overlapped.
 
-WIRE compares request arguments in memory. For the same request or page,
-**Follows** links to the most recent match. Otherwise it links to the last
-call to the same operation. A history trim must fall between that call's
+WIRE compares request arguments in memory, never the results. For the same
+request or page, **Follows** links to the most recent match. Otherwise it
+links to the last call to the same operation. A history trim must fall between that call's
 completion and the new call's start. A file can belong to a different
 earlier call to the operation. Neither establishes why the call repeated.
 

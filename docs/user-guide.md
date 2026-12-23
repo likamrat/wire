@@ -607,7 +607,7 @@ Copilot loaded a skill.
 ### Next page or fetched again
 
 When a later call in a request goes to an operation an earlier call already
-fetched, its row adds **Follows**: a link to the earlier call, then one of:
+asked for, its row adds **Follows**: a link to the earlier call, then one of:
 
 - **Next page**: the earlier result pointed to another page, and this call
   asked for one after the earlier call finished. WIRE doesn't keep the link,
@@ -618,6 +618,9 @@ fetched, its row adds **Follows**: a link to the earlier call, then one of:
 - **Can't tell**: the earlier call's page information or finish time was
   missing, the result didn't point to another page, or the calls overlapped.
 
+WIRE compares what the calls asked for, not what came back. **Fetched again**
+doesn't mean Copilot got the same data twice.
+
 A second line can say that an earlier result went to a file or that Copilot
 trimmed the chat history between the linked call's end and this call's start.
 A trim while the linked call was still running isn't counted as between them,
@@ -627,6 +630,16 @@ None of these tells you why Copilot asked again.
 **Next page** in **Call details** says whether that call's own result pointed
 to another page. **Next page unknown** means WIRE couldn't read it, for example
 because the result went to a file. It doesn't mean there was none.
+
+For a whole period, ask the WIRE agent "How often did Copilot page through
+results or fetch again?" The answer can sort the repeated calls into:
+
+- **Paging indicated**: the calls marked **Next page** in WIRE.
+- **Matching request details**: **Fetched again** calls that repeated a
+  request or page.
+- **Different request details**: **Fetched again** calls to the same
+  operation with other details, such as another filter.
+- **Can't tell**: the same as in WIRE.
 
 ### Tokens and returned text
 
