@@ -4,6 +4,7 @@
 // detail only for the patterns asked for. Eval cases are written by the agent as generalized scenarios;
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
+import { denial, plain, pointed } from "./wire-entry-errors.mjs";
 import { safeView, views } from "./wire-views.mjs";
 import { callTiming, dayLabel, missingText, periodLabel, repeatReading, spanEnds } from "./wire-guidance.mjs";
 
@@ -53,16 +54,17 @@ const serviceOf = name => !name || name === "Unknown" ? null : name;
 const codesOf = call => (call.failure?.codes ?? [call.failure?.code]).filter(code => code && code !== "failure");
 // What a pattern recorded when WIRE has no reason for it: nothing supplied, or text WIRE didn't keep.
 const NO_REASON = new Set([null, "text-excluded", "sensitive-excluded", "size-excluded", "unsupported-format", "unqualified"].map(missingText));
+const NO_REASON_SAID = Symbol("that WIRE has no reason, as a pattern's criteria say it");
 // What a call's recorded reason is, in words a case can quote as is: the message word for word, or its code with a plain
 // note on the message: none supplied, or why WIRE didn't keep it.
-function recordedText(call) {
+function recordedText(call, calls = []) {
     if (call.failure?.message) return call.failure.message;
     const codes = codesOf(call);
     const parts = [codes.length && `code ${codes.join(", ")}`, call.httpStatus && `HTTP ${call.httpStatus}`,
         // A status only a returned entry recorded, said as that (as WIRE's failure list says it).
         ...(call.failure?.returnedStatuses ?? []).filter(status => status !== call.httpStatus).map(status => `a returned entry with HTTP ${status}`),
         call.failure?.signal && `signal ${call.failure.signal}`].filter(Boolean);
-    return `${parts.length ? `${parts.join(", ")}; ` : ""}${missingText(call.failure?.messageStatus)}`;
+    return `${parts.length ? `${parts.join(", ")}; ` : ""}${denial(missingText(call.failure?.messageStatus), calls)}`;
 }
 
 // The most specific thing WIRE recorded about a failure, in a few words: an MCP error code, an HTTP status (recorded,
@@ -308,12 +310,13 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             all[text] ??= { recorded: text, ...(item.call.failure?.message && { quoted: true }), mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null,
                 ...(item.call.failure?.returnedStatuses?.length && { returnedStatuses: item.call.failure.returnedStatuses }), calls: 0 };
             all[text].calls++;
+            (all[text].own ??= []).push(item.call);
             // Work IQ's request ID for support, when any of these calls recorded one (never said missing when WIRE has it).
             const id = item.call.failure?.requestId;
             if (id && !(all[text].requestIds ??= []).includes(id)) all[text].requestIds.push(id);
             if (all[text].requestIds?.length) all[text].requestId = all[text].requestIds[0];
             return all;
-        }, {})).sort((a, b) => b.calls - a.calls);
+        }, {})).sort((a, b) => b.calls - a.calls).map(({ own, ...reason }) => ({ ...reason, recorded: recordedText(own[0], own) }));
         // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
         const services = Object.entries(tally(own.map(call => call.serviceReading?.label ?? call.service ?? "Unknown"))).sort((a, b) => b[1] - a[1]);
         const outcomes = afterward(own);
@@ -323,7 +326,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             authors.set(call.interactionId, previous && previous !== author ? "unknown" : author);
         }
         return {
-            id: `P${index + 1}`, problemClass, kind, kindLabel: kindLabel(kind), ...(group[0].recordedAs && { recordedAs: group[0].recordedAs }), tool, operation: own[0].operation ?? null,
+            [NO_REASON_SAID]: denial("WIRE has no reason", group.map(item => item.call)), id: `P${index + 1}`, problemClass, kind, kindLabel: kindLabel(kind), ...(group[0].recordedAs && { recordedAs: denial(group[0].recordedAs, group.map(item => item.call)) }), tool, operation: own[0].operation ?? null,
             service: serviceOf(services[0][0]), services: services.map(([name]) => name),
             calls: own.length, interactions: authors.size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
             share: { calls: own.length, of, unit: `${tool} calls`, phrase: phraseOf(own.length, of, `${tool} call`) },
@@ -447,7 +450,7 @@ function breakdownLines(pattern, counts, calls, requests, origin, repeatTimes) {
         const facts = others.length ? statusFacts(reason, pattern) : [];
         // Without a message, WIRE's text is the codes said above plus why no message was kept: only that note is left to say.
         const note = reason.recorded.includes("; ") ? reason.recorded.slice(reason.recorded.lastIndexOf("; ") + 2) : reason.recorded;
-        const text = reason.quoted ? `"${reason.recorded}"` : note !== pattern.recordedAs && !NO_REASON.has(reason.recorded) ? note : null;
+        const text = reason.quoted ? `"${reason.recorded}"` : plain(note) !== plain(pattern.recordedAs) && !NO_REASON.has(plain(reason.recorded)) ? note : null;
         return [facts.join(", "), text].filter(Boolean).join(": ");
     }).filter(Boolean).map(line => `  - ${line}`);
     const unknownFirst = counts.repeated && !counts.firstCompleted && !counts.firstFailed;
@@ -522,8 +525,9 @@ function criteriaNote(pattern) {
         return `Recorded as ${pattern.recordedAs}, not an MCP timeout: pass criteria are about that status (the call completes, or the error names the operation and status), never a time limit. Describe the failure as ${pattern.recordedAs.replace(/ in the message$/, "")} with the message quoted; don't restate its other words (such as a timeout or an unavailable service).`;
     }
     // No reason WIRE has (none supplied, or text it didn't keep): the case can't assume one (no missing permission, no owner to ask).
-    if (NO_REASON.has(pattern.recordedAs)) {
-        return `WIRE has no reason${pattern.recordedAs === "no message recorded" ? "" : ` (${pattern.recordedAs})`}: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
+    const missing = plain(pattern.recordedAs);
+    if (NO_REASON.has(missing)) {
+        return `${pattern[NO_REASON_SAID]}${missing === "no message recorded" ? "" : ` (${pattern.recordedAs})`}: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
     }
     if (pattern.kind === "timeout") return "A timeout code alone doesn't identify which component set the limit. Test for a response without a timeout.";
     return null;
@@ -734,7 +738,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             if (byPattern) return breakdownLines(pattern, callTotals(byPattern.get(pattern.id)), callsByKey, requests, origin, repeatTimes);
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
-            const said = pattern.recorded?.[0]?.recorded, recorded = said && said !== pattern.recordedAs && !NO_REASON.has(said) ? said : null;
+            const said = pattern.recorded?.[0]?.recorded, recorded = said && plain(said) !== plain(pattern.recordedAs) && !NO_REASON.has(plain(said)) ? said : null;
             const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id));
             return `- ${label}: `
                 + (pattern.retried?.unresolved ? pattern.afterward
@@ -907,10 +911,11 @@ export function fillEvidence(document, analysis, { scenarios, hidden, scope }) {
             });
         // A link can point to several failures. Only interaction-only cases use every failure at the link.
         const linkedIds = new Set(linked.map(entry => entry.interactionId).filter(Boolean));
-        const fromWire = [...new Set(found.length ? found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded))
-            : analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call)))];
+        const words = found.length ? found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded))
+            : analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call, [entry.call]));
+        const fromWire = [...new Set(pointed(words))];
         const supplied = item.observedFailure.recorded ?? [];
-        const reworded = supplied.filter(text => !fromWire.includes(text));
+        const reworded = supplied.filter(text => !fromWire.includes(text) && !words.map(plain).includes(text));
         const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;
         return {
             ...item,
@@ -922,7 +927,7 @@ export function fillEvidence(document, analysis, { scenarios, hidden, scope }) {
             evidence: {
                 patternIds: item.evidence.patternIds,
                 patterns: found.map(pattern => ({ id: pattern.id, tool: pattern.tool, operation: pattern.operation, service: pattern.service, kind: pattern.kindLabel,
-                    ...(pattern.recordedAs && { recordedAs: pattern.recordedAs }),
+                    ...(pattern.recordedAs && { recordedAs: pointed(pattern.recordedAs) }),
                     phrase: pattern.share.phrase, calls: pattern.calls, of: pattern.share.of, unit: pattern.share.unit, interactions: pattern.interactions, when: pattern.when,
                     mcpErrors: pattern.mcpErrors })),
                 interactions,

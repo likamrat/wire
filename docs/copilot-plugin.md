@@ -431,8 +431,9 @@ still collects to narrow the results.
   (or why the text is missing) and link, then how the other calls went and
   what to do next. Ask for the details of each failure to get the full list.
   Different errors stay separate even if they share a status.
-  If an answer says the error text wasn't saved, open the failed call in WIRE
-  and check its returned entries. The message may be there.
+  When a failed call has no error text of its own, the answer gives what its
+  returned entries recorded and says the error is theirs. **See entries in
+  WIRE** means the error is on the call's card: open the call to read it.
 - **One service or chat.** Ask "Break down my Teams calls by tool." For one
   chat, open an interaction from it in the WIRE panel and ask "Break down
   the calls in this chat that day by tool." Shares then use only that

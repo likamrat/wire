@@ -1,3 +1,4 @@
+import { denial, entryErrors, pointed, summaryOf } from "./wire-entry-errors.mjs";
 import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
@@ -531,7 +532,7 @@ export function failureDetail(call, row = {}) {
         : [...new Set([failure?.code, diagnostic?.code].filter(code => code && code !== "failure"))];
     return {
         codes,
-        ...(reading?.summary && { summary: reading.summary }),
+        ...(reading?.summary && { summary: summaryOf(reading.summary, [{ failure: entryErrors(call) }]) }),
         ...(reading?.mcpError && { mcpError: reading.mcpError }),
         ...(reading?.requestId && { requestId: reading.requestId }),
         // HTTP statuses the call's returned entries recorded (a batched or wrapped call can complete while an entry returns 403).
@@ -539,6 +540,7 @@ export function failureDetail(call, row = {}) {
         signal: reading ? reading.signalText ?? null : failure?.messageSignal ?? null,
         message: reading ? reading.message ?? null : diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
         messageStatus: reading?.messageStatus ?? diagnostic?.status ?? failure?.messageStatus ?? null,
+        ...entryErrors(call),
         ...(reading && { codeRecorded: reading.codeRecorded === true }),
     };
 }
@@ -1581,7 +1583,7 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
             affected: { tool: group.tool, operation: group.operation, service: joined(members.map(call => call.service)),
                 source: joined(members.map(call => SURFACES[call.source])) },
             ...(group.request && { request: group.request }),
-            recorded: { message: group.message ?? missingText(members[0].failure?.messageStatus), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
+            recorded: { message: group.message ?? denial(missingText(members[0].failure?.messageStatus), members), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
                 mcpError: joined(members.map(call => call.failure?.mcpError)), ...(!perCall && { requestId: ids[0] ?? null }) },
             ...((inMessage || group.returnedStatuses?.length) && { derived: { statusInMessage: inMessage, returnedEntryStatuses: group.returnedStatuses ?? [] } }),
             counts: { failed: group.count, of, unit: `${tool ?? "Work IQ tool"} calls in this period${service ? ` (${service} only)` : ""}` },
@@ -1638,7 +1640,7 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const day = iso => civilDay(new Date(iso), timeZone);
     const days = (first, last) => first === last ? dayLabel(first, years) : spanEnds(first, last, years).join("–");
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, models, requestIds, byModel, each = [], copilot = [], ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
+        .map(({ earliest, models, requestIds, byModel, each = [], copilot = [], ...group }) => ({ ...group, ...(group.noMessage && { noMessage: denial(group.noMessage, group.members) }), ...(group.summary && { summary: summaryOf(group.summary, group.members) }), ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
             // Copilot's own record of the failure, in WIRE's words, beside WIRE's reading: only when every call in the group says the same.
             ...(copilot[0] && copilot.every(text => text === copilot[0]) && { copilotFailure: copilot[0] }),
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
@@ -2444,6 +2446,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const entries = returnedEntries(match?.call, true);
                     if (entries) {
                         incident.entries = entries.text;
+                        // Beside the entries' own errors, only the call's text is missing: that stays said.
+                        if (entries.messageKept && incident.noMessage) incident.noMessage = missingText(call.failure?.messageStatus);
                         if (call.failure?.mcpError) incident.mcpError = call.failure.mcpError;
                     }
                 }
@@ -2685,7 +2689,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // kind), never every tool's calls.
             const within = Object.fromEntries(["tool", "service", "kind"].filter(key => typeof scope?.[key] === "string" && scope[key]).map(key => [key, scope[key]]));
             const document = { ...filled.document, source: { ...filled.document.source, product: "WIRE", timeZone, ...(Object.keys(within).length && { filters: within }), ...(anyHidden() && { basis: "visible activity only" }) } };
-            const charts = evalCharts(document, evalSummary(analysis, within), { timeZoneName: timeZoneName(timeZone) });
+            const charts = evalCharts(document, pointed(evalSummary(analysis, within)), { timeZoneName: timeZoneName(timeZone) });
             // Never overwrites: a second save in the same second gets a numbered name, and its charts share that name.
             let file, written;
             for (let attempt = 1; ; attempt++) {

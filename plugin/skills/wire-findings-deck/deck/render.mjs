@@ -124,13 +124,14 @@ function referenceErrors(groups) {
 }
 const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no error text( or code)? recorded)\.?$/i;
 export const noteOf = group => {
+    if (group.entryNote) return group.entryNote;
     const text = `${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
     return /wasn['’]t saved/i.test(text) ? "Error text wasn’t saved" : /excluded for privacy/i.test(text) ? "Error text excluded for privacy" : "No error text or code recorded";
 };
 // What a record with a code or status says about its missing text, or null when WIRE kept the text.
 export const missingOf = group => {
     const text = `${group.noMessage ?? ""} ${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
-    if (/wasn['’]t saved/i.test(text)) return "Error text wasn’t saved";
+    if (/wasn['’]t saved/i.test(text)) return group.entryNote ?? "Error text wasn’t saved";
     if (/excluded for privacy/i.test(text)) return "Error text excluded for privacy";
     return null;
 };
