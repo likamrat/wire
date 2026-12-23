@@ -1431,6 +1431,36 @@ test("a call that asked for several paths names them, so it never reads as one w
     assert.doesNotMatch(text, /requestedPaths/);
 });
 
+test("a call names its service without the list of item kinds that could be read as what it was for", async t => {
+    const { toolResult, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { SHARED_RULES } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const bad = "https://example.invalid/secret", item = "/drives/invented-drive/items/invented-item";
+    const cases = [
+        ["Mail", "workiq-fetch", ["/me/messages/AAMkInvented1"], null], ["Files", "workiq-fetch", [item], null], ["Files", "workiq-fetch", [item, "/shares/u!INVENTED/driveItem"], null],
+        ["Mail and Calendar", "workiq-fetch", ["/me/messages/AAMkInvented1", "/me/events"], /One call reached Mail and Calendar/],
+        ["Mail and a service WIRE couldn’t identify", "workiq-fetch", ["/me/messages/AAMkInvented1", bad], /a service WIRE couldn’t identify/],
+        ["Recorded target format unsupported", "workiq-fetch", [bad], /cannot identify a service/], ["Service target not recorded", "workiq-fetch", [], /does not include a service target/],
+        ["Platform diagnostics", "workiq-fetch", ["/$batch"], /does not describe each batch operation/], ["Asked Copilot", "workiq-ask", [], /picks its own sources/], ["Discovery", "workiq-search_paths", [], /Preparation only/], ["Search and retrieval", "workiq-retrieve", [], /the tool name alone does not identify/]];
+    const request = "Open the budget spreadsheet Dana shared", calls = cases.map(([, tool, entityUrls], i) => ({ ...recordedCall(`k-${i}`, tool, new Date(Date.UTC(2026, 11, 16, 18, i)).toISOString(), i === 1 ? SERVER_ERROR : null), requestArgs: { entityUrls } }));
+    const records = await reportRecords([["new-1", calls]]);
+    Object.assign(records.at(-1).userPrompt, { text: request });
+    const wire = await recordedWire(t, records), one = { interactionId: "new-1" }, days = { from: "2026-12-15", to: "2026-12-21", details: true };
+    const { textResultForLlm: text } = await toolResult("wire_get_interaction", one, () => wire.getInteraction(one)), read = resultData(text);
+    // Every call before the result is cut to fit one read.
+    const whole = await wire.getInteraction(one);
+    for (const [i, [label, , , description]] of cases.entries()) {
+        const reading = whole.calls.find(call => call.toolCallId === `k-${i}`).serviceReading;
+        assert.equal(reading.label, label);
+        description ? assert.match(reading.description, description, label) : assert.ok(!("description" in reading), `${label}: no list of what the service can hold`);
+    }
+    assert.match(read.request, /^"Open the budget spreadsheet Dana shared" · /, "the request stays as written");
+    const failures = (await toolResult("wire_find_failures", days, () => wire.findFailures(days))).textResultForLlm;
+    assert.match(failures, /Open the budget spreadsheet Dana shared/);
+    assert.match(failures, /\/drives\/\{id\}\/items\/\{id\}/, "the recorded path stays");
+    for (const sent of [text, failures]) assert.doesNotMatch(sent, /SharePoint sites and lists, and spreadsheets|Email messages, folders/);
+    assert.match(SHARED_RULES, /^All WIRE tool answers:[\s\S]*Attribute stated relationships\. Don't infer relationships or targeted item types from prompts or chat titles alone\./m, "every answer gets the rule, with or without the WIRE agent");
+});
+
 test("a report's findings keep each call with its own request, support ID and link, and never borrow another kind's history", async t => {
     const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
     const wire = await recordedWire(t, await reportRecords([

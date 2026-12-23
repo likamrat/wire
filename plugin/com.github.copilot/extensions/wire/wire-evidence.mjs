@@ -551,6 +551,16 @@ function serviceReadingOf(reading) {
     return { label: reading.label, ...(reading.description && { description: reading.description }), ...(reading.nextStep && { nextStep: reading.nextStep }),
         ...(reading.services?.length && { services: reading.services }), ...(reading.reason && { reason: reading.reason }) };
 }
+// One ordinary service, known from the call's own recorded target. Its description lists every kind of item the service has, not the one
+// this call was for, so a call goes without it; groups, and every reading that explains something about the call, keep theirs.
+const ORDINARY = new Set(["Mail", "Calendar", "Files", "Teams", "People", "Tasks", "Notes", "Directory"]);
+function callReadingOf({ serviceReading: reading, serviceAssociation: from }) {
+    const told = serviceReadingOf(reading);
+    if (!told || !ORDINARY.has(reading.category) || reading.reason || reading.services?.length !== 1 || reading.services[0] !== reading.category
+        || from && !(from.layer === "tool" && from.status === "identified" && from.basis === "recorded-target" && !from.gaps?.length)) return told;
+    const { description: _description, ...rest } = told;
+    return rest;
+}
 // A group keyed by a service category shows WIRE's label and keeps the category ID for filters.
 function namedService(group, readings) {
     const reading = readings?.[group.label];
@@ -722,7 +732,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}, repe
         method: row.endpoint?.method ?? null,
         queryFields: row.endpoint?.queryShape ?? [],
         service: serviceOf(row),
-        ...(serviceReadingOf(row.serviceReading) && { serviceReading: serviceReadingOf(row.serviceReading) }),
+        ...(row.serviceReading?.label && { serviceReading: callReadingOf(row) }),
         source: scenario && Object.hasOwn(scenario, "chatOrigin") ? chatOrigin(scenario) : row.sourceOrigin ?? row.sourceId ?? null,
         outcome: row.outcome ?? null,
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
