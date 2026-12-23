@@ -46,6 +46,35 @@ test("page coverage counts a missing result separately from unreadable pages, ab
     assert.equal(summary.repeats.calls.count, 0);
 });
 
+test("a period says whether calls asked for the same thing again or for the same operation with different details", () => {
+    const at = second => `2026-12-16T18:00:${String(second).padStart(2, "0")}.000Z`;
+    const calls = (...urls) => urls.map((url, i) => ({ tool: "workiq-fetch", toolCallId: `c${i}`, startedAt: at(i * 10), completedAt: at(i * 10 + 5), requestArgs: { entityUrls: [].concat(url) },
+        nextPage: { version: 1, status: i ? "absent" : "present" } }));
+    const read = (...urls) => { const readings = fetchPatternReadings({ toolCalls: calls(...urls) }, { historyTrims: () => null });
+        return summarizeFetchPatterns([...readings].map(([toolCallId, fetchPattern]) => ({ toolCallId, scenarioId: "s", fetchPattern }))); };
+    const parts = ({ repeats }) => [repeats.nextPage, repeats.matchingDetails, repeats.differentDetails, repeats.unclear].map(share => share.count);
+    const mail = "/me/messages?$top=50", other = "/me/messages?$select=subject", second = "/me/messages?$top=50&$skip=50";
+    for (const [urls, expected] of [[[mail, mail], [0, 1, 0, 0]], [[mail, other], [0, 0, 1, 0]], [[mail, "/me/messages?$top=50&$filter=isRead eq true"], [0, 0, 1, 0]],
+        [[[mail, "/me/events"], mail], [0, 0, 1, 0]], [[mail, second], [1, 0, 0, 0]], [[mail, second, second], [1, 1, 0, 0]], [[mail, second, "/me/messages?$top=50&$skip=100"], [1, 0, 0, 1]],
+        [[mail, "/me/events"], [0, 0, 0, 0]], [[mail, mail, other, second], [0, 1, 1, 1]]]) {
+        const summary = read(...urls), { repeats } = summary;
+        assert.deepEqual(parts(summary), expected, JSON.stringify(urls));
+        assert.equal(repeats.matchingDetails.count + repeats.differentDetails.count, repeats.fetchedAgain.count);
+        assert.equal(parts(summary).reduce((sum, count) => sum + count, 0), repeats.calls.count, "each repeat is in one part");
+    }
+    const changed = fetchLinesOf(read(mail, other));
+    assert.match(changed, /Of those repeats: paging indicated 0% \(0\), matching request details 0% \(0\), different request details 100% \(1\), can't tell 0% \(0\)/);
+    const many = [...Array.from({ length: 2000 }, () => "same-request"), "changed-request"].map((basis, i) => ({ toolCallId: `m${i}`, scenarioId: "s", fetchPattern: { version: 1, nextPage: { status: "absent" }, repeat: { kind: "fetched-again", basis } } }));
+    assert.match(fetchLinesOf(summarizeFetchPatterns(many)), /matching request details 100% \(2,000\), different request details 0% \(1\)/);
+    for (const text of [changed, fetchLinesOf(read(mail, "/me/events"))]) assert.doesNotMatch(text, /same data|already fetched|it's the next page|undefined/i);
+    // Asked for the next page before the earlier call finished: WIRE can't tell, and its definition doesn't say otherwise.
+    const early = calls(mail, second);
+    early[0].completedAt = at(20);
+    const overlapping = summarizeFetchPatterns([...fetchPatternReadings({ toolCalls: early }, { historyTrims: () => null })].map(([toolCallId, fetchPattern]) => ({ toolCallId, scenarioId: "s", fetchPattern })));
+    assert.deepEqual(parts(overlapping), [0, 0, 0, 1]);
+    assert.match(overlapping.meaning, /Paging indicated means a new page request followed a completed call whose result pointed to another page\. WIRE compares requests, not results\./);
+});
+
 function chat() {
     const now = Date.now() - 600000;
     const event = (id, type, data, offset, parentId) => ({ id, type, timestamp: new Date(now + offset * 1000).toISOString(), data, ...(parentId ? { parentId } : {}) });
@@ -122,6 +151,7 @@ test("collection tells a genuine next page apart from fetching again, and says w
     assert.equal(summary.repeats.calls.text, "66.7% (4)");
     assert.equal(summary.repeats.nextPage.text, "25% (1)");
     assert.equal(summary.repeats.fetchedAgain.text, "50% (2)");
+    assert.deepEqual([summary.repeats.matchingDetails.text, summary.repeats.differentDetails.text], ["50% (2)", "0% (0)"], "both asked for exactly what an earlier call did");
     assert.equal(summary.repeats.unclearMarkerUnavailable.text, "25% (1)");
     assert.equal(summary.afterLargeResult.calls.text, "66.7% (2)");
     assert.equal(summary.nextPage.savedToFile.text, "33.3% (2)");

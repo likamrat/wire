@@ -8400,7 +8400,7 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs, unknown: false }) });
         const result = await evidence.queryPeriod({ days: 7 });
         assert.match(result.fetchLines.split("\n")[0], /25% \(2 of 8\) pointed to another page.*50% \(4 of 8\) had no next page link.*25% \(2 of 8\) had unreadable.*12\.5% \(1 of 8\).*included in unreadable.*20% \(2 of 10/);
-        assert.equal(result.fetchLines.split("\n")[1], "- Calls repeating an operation an earlier call in the same request already fetched: 40% (4 of 10 Work IQ tool calls), in 2 interactions. Of those repeats: the next page 25% (1), fetched again 50% (2), can't tell 25% (1)");
+        assert.equal(result.fetchLines.split("\n")[1], "- Calls repeating an operation an earlier call in the same request asked for: 40% (4 of 10 Work IQ tool calls), in 2 interactions. Of those repeats: the next page 25% (1), fetched again 50% (2), can't tell 25% (1)");
         assert.match(result.fetchLines, /\n- WIRE shows the order|\n- A repeat is a later call/);
         assert.equal(result.runFactLines.split("\n").slice(0, 3).join("\n"), ["- Requests with how they ran kept: 80% (4) of 5; not kept for 20% (1)",
             "- How they ended, of those 4: Finished 75% (3), Interrupted (WIRE's reading of the order of events) 25% (1)",
@@ -8417,6 +8417,47 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
         assert.deepEqual([pagingChart.field_display_names.n, pagingChart.data.values, paging.shareBlock], ["Share of 4 repeated Work IQ tool calls (%)",
             [{ k: "The next page", n: 25 }, { k: "Fetched again", n: 50 }, { k: "Can't tell", n: 25 }], undefined]);
         assert.equal(pagingChart.chart_spec.title, "The next page: 25% (1 of 4) of repeated calls; fetched again 50% (2 of 4); can't tell 25% (1 of 4)");
+        // A WIRE that tells matching from different request details says which, in the reply, the chart and the closing alike.
+        const { toolResult: deliver } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { fetchLinesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        data.analytics.fetchPatterns = { ...fetchPatterns, repeats: { ...fetchPatterns.repeats, matchingDetails: share(0, 4), differentDetails: share(2, 4) } };
+        for (const countAsked of [false, true]) {
+            const wanted = { days: 7, dimension: "fetch", ...(countAsked && { countAsked }) }, { guided, textResultForLlm: text } = await deliver("wire_query", wanted, () => evidence.queryPeriod(wanted));
+            const said = "paging indicated 25% (1), matching request details 0% (0), different request details 50% (2), can't tell 25% (1)", { data: { values }, chart_spec: spec } = JSON.parse(guided.chartBlock.split("\n")[1]);
+            assert.ok(guided.answerBlock.split("\n")[0].includes(`. Of those repeats: ${said}. `));
+            assert.equal(guided.closingSentence, `Calls repeating an operation an earlier call in the same request asked for: 40% (4 of 10 Work IQ tool calls), in 2 interactions; of those repeats: ${said}.`);
+            assert.deepEqual(values, [["Paging indicated", 25, 1], ["Matching request details", 0, 0], ["Different request details", 50, 2], ["Can't tell", 25, 1]].map(([k, share, count]) => ({ k, n: countAsked ? count : share })));
+            assert.equal(spec.title, "Paging indicated: 25% (1 of 4) of repeated calls; matching request details 0% (0 of 4); different request details 50% (2 of 4); can't tell 25% (1 of 4)");
+            assert.doesNotMatch(text, /already fetched: |the next page \d|same data/);
+        }
+        const split = data.analytics.fetchPatterns, days = { days: 7, dimension: "fetch" };
+        // With no page information kept, the parts are still said, without a chart that would read as paging measured.
+        data.analytics.fetchPatterns = { ...split, nextPage: { kept: share(0, 10), notKept: share(10, 10) } };
+        const unkept = (await deliver("wire_query", days, () => evidence.queryPeriod(days))).guided;
+        assert.match(unkept.answerBlock, /different request details 50% \(2\)/);
+        assert.equal(unkept.chartBlock, undefined);
+        data.analytics.fetchPatterns = split;
+        // Too big to send whole, with its lists cut twice: the answer, chart and closing stay, and the lines left out are counted once each.
+        const { resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const cuts = new Set();
+        for (let count = 40; count <= 90; count++) {
+            const tools = Array.from({ length: count }, (_, i) => `invented-tool-${i}-${"x".repeat(30)}`), wanted = { ...days, tools }, big = { ...await evidence.queryPeriod(days), filters: { tools } };
+            big.fetchPatterns.nextPage = { ...split.nextPage, present: share(1, 8), absent: share(1, 8), unavailable: share(3, 8), savedToFile: share(3, 8), noResult: share(1, 8), notKept: share(2, 10) };
+            big.fetchLines = fetchLinesOf(big.fetchPatterns);
+            const all = big.fetchLines.split("\n"), packed = await deliver("wire_query", wanted, async () => big), kept = resultData(packed.textResultForLlm);
+            const bullets = kept.fetchLines.split("\n").filter(line => !/more not listed here/.test(line)), left = all.length - bullets.length;
+            assert.equal(all.length, 5);
+            assert.deepEqual([bullets, kept.fetchLinesLeftOut ?? 0, Number(/^- (\d+) more not listed here/m.exec(kept.fetchLines)?.[1] ?? 0)], [all.slice(0, bullets.length), left, left], "each line is kept whole or counted");
+            const { answerBlock, chartBlock, closingSentence } = packed.guided;
+            for (const text of [answerBlock, chartBlock, closingSentence]) assert.ok(packed.textResultForLlm.includes(JSON.stringify(text).slice(1, -1)) || packed.textResultForLlm.includes(text));
+            cuts.add(left);
+        }
+        assert.ok(cuts.has(0) && cuts.has(3), "sent whole, and cut twice");
+        refs = new Set([cardRef("1")]);
+        const concealed = await deliver("wire_query", { days: 7, dimension: "fetch" }, () => evidence.queryPeriod({ days: 7, dimension: "fetch" }));
+        assert.doesNotMatch(concealed.textResultForLlm, /request details|matchingDetails|differentDetails|paging indicated/i, "nothing about hidden activity's repeats");
+        refs = new Set();
+        data.analytics.fetchPatterns = fetchPatterns;
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const after = guide("wire_query", calendarWeek("wire_query", { days: 7, asked: ["afterLargeResult"] }, "What happened afterward?"), result);
         const afterChart = JSON.parse(after.chartBlock.split("\n")[1]);

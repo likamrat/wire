@@ -2235,6 +2235,8 @@ const EVAL_OTHER_OMITTED = {
 const NEVER_CUT = new Set(["reply", "present", "say", "chart", "answer", "reading", "answerBlock", "listBlock", "chartBlock", "shareBlock", "askedAgainBlock", "parts", "otherParts", "reportFindings", "failuresByReason",
     "nextBlock", "mustContain", "overall", "saveOffer", "ranking", "updateNote", "wireLink", "unreadChats", "evalAnswer", "rule", "tokenLines"]);
 const LEFT_OUT = "Lists ending in a leftOut count are only their first part, so this result fits in one read; ask about a shorter period, one tool or one kind of problem for the rest.";
+// The line a first cut leaves at the end says how many are gone; a second cut removes it without counting it as one of them.
+const MORE_LEFT = /^- \d+ more not listed here\. /;
 function halveLargest(copy) {
     let best = null;
     const shown = text => [copy.answerBlock, copy.listBlock].some(block => typeof block === "string" && block.includes(text));
@@ -2258,7 +2260,7 @@ function halveLargest(copy) {
         holder[`${key}LeftOut`] = before + value.length - keep;
     } else {
         const lines = value.split("\n"), items = lines.map((line, at) => line.startsWith("- ") ? at : -1).filter(at => at >= 0);
-        const cut = items[Math.ceil(items.length / 2)], gone = items.length - Math.ceil(items.length / 2);
+        const cut = items[Math.ceil(items.length / 2)], gone = items.length - Math.ceil(items.length / 2) - (before && MORE_LEFT.test(lines[items.at(-1)]) ? 1 : 0);
         holder[key] = `${lines.slice(0, cut).join("\n")}\n- ${before + gone} more not listed here. Ask about a shorter period or one tool for them.`;
         holder[`${key}LeftOut`] = before + gone;
     }
@@ -3102,10 +3104,11 @@ function askedDimension(tool, input, result) {
         }
         if (!s?.nextPage?.kept?.count) return null;
         if (!whole) return null;
-        const rows = [["The next page", repeats.nextPage], ["Fetched again", repeats.fetchedAgain], ["Can't tell", repeats.unclear]].map(([k, share]) => ({ k, count: share?.count ?? 0 }));
+        const rows = [...(repeats.differentDetails ? [["Paging indicated", repeats.nextPage], ["Matching request details", repeats.matchingDetails], ["Different request details", repeats.differentDetails]]
+            : [["The next page", repeats.nextPage], ["Fetched again", repeats.fetchedAgain]]), ["Can't tell", repeats.unclear]].map(([k, share]) => ({ k, count: share?.count ?? 0 }));
         return bars({ rows, of: whole, category: "What WIRE could tell", unit: "repeated Work IQ tool calls",
             title: rows.map((row, index) => index ? `${row.k.toLowerCase()} ${of(row.count, whole)}` : `${row.k}: ${of(row.count, whole)} of repeated calls`).join("; "),
-            subtitle: `Work IQ tool calls repeating an operation already fetched in the same request${s.nextPage.notKept?.count ? `; page information not kept for ${s.nextPage.notKept.count} calls` : ""}; WIRE shows the order, not the reason` });
+            subtitle: `Work IQ tool calls repeating an operation asked for earlier in the same request${s.nextPage.notKept?.count ? `; page information not kept for ${s.nextPage.notKept.count} calls` : ""}; WIRE shows the order, not the reason` });
     }
     if (!Object.hasOwn(result, "runFacts") && !result.runFactsWithheld) return undefined;
     const s = result.runFacts, kept = s?.kept?.count ?? 0, notKept = s?.notKept?.count ? `; not kept for ${s.notKept.count} requests` : "";

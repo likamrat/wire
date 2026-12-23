@@ -1022,10 +1022,11 @@ export function fetchLinesOf(summary) {
     if (page.savedToFile?.count) parts.push(`${share(page.savedToFile.count)} were saved to files (included in unreadable)`);
     if (page.notKept?.count) parts.push(`page information wasn't kept for ${of(page.notKept, "Work IQ tool calls")}`);
     return [
-        repeats.calls?.count === 0 && `- WIRE can't tell whether a fetch was the next page or fetched the same data again. It linked ${of(repeats.calls, "calls")} to an earlier fetch in the same request.`,
+        repeats.calls?.count === 0 && `- WIRE can't tell whether a fetch was the next page or repeated an earlier request. It linked ${of(repeats.calls, "calls")} to an earlier fetch in the same request.`,
         parts.length && `- Page information: ${parts.join("; ")}.`,
-        repeats.calls?.count && `- Calls repeating an operation an earlier call in the same request already fetched: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
-            + (repeats.calls.count ? `. Of those repeats: the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
+        repeats.calls?.count && `- Calls repeating an operation an earlier call in the same request asked for: ${of(repeats.calls, "Work IQ tool calls")}, in ${repeats.interactions ?? 0} interaction${repeats.interactions === 1 ? "" : "s"}`
+            + (repeats.calls.count ? `. Of those repeats: ${repeats.differentDetails ? `paging indicated ${repeats.nextPage.text}, matching request details ${repeats.matchingDetails.text}, different request details ${repeats.differentDetails.text}`
+                : `the next page ${repeats.nextPage?.text ?? "0% (0)"}, fetched again ${repeats.fetchedAgain?.text ?? "0% (0)"}`}, can't tell ${repeats.unclear?.text ?? "0% (0)"}` : ""),
         large.calls?.of && `- After a large result: ${of(large.calls, "repeats excluding known next pages")}, in ${large.interactions ?? 0} interaction${large.interactions === 1 ? "" : "s"}`
             + (large.unclear ? `; ${large.unclear} may have been next pages` : ""),
         trim.calls?.of && `- After Copilot trimmed the chat history: ${of(trim.calls, "repeats excluding known next pages")}, in ${trim.interactions ?? 0} interaction${trim.interactions === 1 ? "" : "s"}${trim.trimsKept && trim.trimsKept.count < trim.trimsKept.of ? ` (trims kept for ${of(trim.trimsKept, "such repeats")})` : ""}`
