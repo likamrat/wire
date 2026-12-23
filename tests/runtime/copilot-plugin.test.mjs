@@ -6619,7 +6619,11 @@ test("answers say each fact once: requests asked again name their own words and 
         totals: { calls: 3, succeeded: 1, failed: 0, partial: 2 }, groups: [] };
     const dated = guide("wire_find_failures", {}, counted);
     assert.match(dated.noneLine, /^0% \(0 of 3 Work IQ tool calls\) failed, workiq-fetch only, Feb 12, UTC .*the other reading is/);
-    assert.doesNotMatch(dated.noneLine, /all.*succeeded/i);
+    assert.doesNotMatch(dated.noneLine, /all \d+ succeeded/i);
+    // The last 7 days keep only their calls and failures, so nothing is said about how the rest of those went.
+    const complete = { calls: 1, succeeded: 1, failed: 0, partial: 0, noResultRecorded: 0, transport: 0 }, short = guide("wire_find_failures", { from: "2026-12-07", to: "2026-12-11" }, { period: { from: "2026-12-07", to: "2026-12-11", timeZone: "UTC" }, totals: complete, groups: [],
+        lastSevenDays: { from: "2026-12-05", to: "2026-12-11", calls: 2, failed: 0, failedPhrase: "0% (0 of 2 Work IQ tool calls) failed" } });
+    assert.match(short.noneLine, /^0% \(0 of 1 Work IQ tool call\) failed; it succeeded, Dec 7 to Dec 11, UTC.*\. The last 7 days \(Dec 5 to Dec 11\): none failed either, 0% \(0 of 2 Work IQ tool calls\)\./);
     assert.equal(guide("wire_find_failures", {}, { ...counted, totals: { calls: 3 } }).noneLine, undefined);
     assert.equal(guide("wire_find_failures", {}, { ...counted, totals: { calls: 0, failed: 0 } }).noneLine, undefined);
     assert.doesNotMatch(none.present, /when explaining why something failed/, "no failure-diagnosis rules when nothing failed");
@@ -7265,14 +7269,14 @@ test("when nothing failed, the closing is the finding the reply opened with, nev
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const own = "All 18 calls succeeded, in partial records.", unreadChats = "2 of the 3 chats behind these numbers weren't fully read, so these counts may be low.";
     // Even calls are workiq-fetch to Files, odd ones workiq-ask to Mail.
-    const source = (count, { failed = 0, hidden = [] } = {}) => createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), now: () => new Date("2026-12-15T12:00:00Z"),
+    const source = (count, { failed = 0, hidden = [], other = [], counted = {} } = {}) => createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), now: () => new Date("2026-12-15T12:00:00Z"),
         hiddenCards: () => ({ refs: new Set(hidden.map(cardRef)), unknown: false }),
         fetchImpl: async (url, init) => { const { filters = {} } = init?.body ? JSON.parse(init.body) : {};
             const calls = Array.from({ length: count }, (_, i) => ({ scenarioId: `${i}`, sourceSessionId: "c", toolCallId: `t${i}`, tool: i % 2 ? "workiq-ask" : "workiq-fetch", workload: i % 2 ? "Mail" : "Files", endpoint: { path: "/p" }, startedAt: "2026-12-11T10:00:00Z",
-                ...(i < failed ? { outcome: "failure", status: 500, failureReason: "service", failureTitle: "Service error", failureReading: { message: "Busy." } } : { outcome: "success", status: 200 }) }))
+                ...(i < failed ? { outcome: "failure", status: 500, failureReason: "service", failureTitle: "Service error", failureReading: { message: "Busy." } } : { outcome: other[i] ?? "success", status: 200 }) }))
                 .filter(call => (!filters.tools || filters.tools.includes(call.tool)) && (!filters.workloads || filters.workloads.includes(call.workload)));
-            const bad = calls.filter(call => call.outcome === "failure").length;
-            return Response.json(url.endsWith("/api/session") ? { capability: CAPABILITY } : url.endsWith("/api/snapshot") ? { revision: 1, analytics: { unit: "Work IQ tool calls", calls, totals: { total: calls.length, success: calls.length - bad, failure: bad, unknown: 0 } },
+            const totals = Object.fromEntries(["success", "failure", "unknown", "partial", "transport"].map(outcome => [outcome, calls.filter(call => call.outcome === outcome).length]));
+            return Response.json(url.endsWith("/api/session") ? { capability: CAPABILITY } : url.endsWith("/api/snapshot") ? { revision: 1, analytics: { unit: "Work IQ tool calls", calls, ...(counted && { totals: { total: calls.length, ...totals, ...counted } }) },
                 scenarios: calls.map(call => ({ scenarioId: call.scenarioId, sourceSessionId: "c", cardVisibilityRef: cardRef(call.scenarioId), toolCalls: [{ toolCallId: call.toolCallId }], userPrompt: { text: "Find", sourceTimestamp: call.startedAt } })) } : {}); } });
     const day = { from: "2026-12-11", to: "2026-12-11" };
     const read = async (count, fields = {}, options, words = "Why did my calls fail?") => { const input = calendarWeek("wire_find_failures", { ...day, asked: ["list"], ...fields }, words);
@@ -7284,19 +7288,38 @@ test("when nothing failed, the closing is the finding the reply opened with, nev
         return guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary ?? summary; };
     const failures = (...results) => results.map(result => ["wire_find_failures", result]);
     for (const [count, fields, options, finding] of [
-        [18, {}, {}, "0% (0 of 18 Work IQ tool calls) failed, Dec 11, UTC."],
-        [18, { tool: "workiq-ask" }, {}, "0% (0 of 9 Work IQ tool calls) failed, workiq-ask only, Dec 11, UTC."],
-        [18, { service: "Mail" }, {}, "0% (0 of 9 Work IQ tool calls) failed, Mail only, Dec 11, UTC."],
-        [18, { tool: "workiq-ask", service: "Mail" }, {}, /^0% \(0 of 9 Work IQ tool calls\) failed, (?=.*workiq-ask)(?=.*Mail).*Dec 11, UTC\.$/],
-        [18, {}, { hidden: ["0", "1"] }, "0% (0 of 16 visible Work IQ tool calls) failed, Dec 11, UTC."],
-        [18, { tool: "workiq-ask" }, { hidden: ["0", "1"] }, "0% (0 of 8 visible Work IQ tool calls) failed, workiq-ask only, Dec 11, UTC."],
-        [1, {}, {}, "0% (0 of 1 Work IQ tool call) failed, Dec 11, UTC."],
-        [18, { from: "2026-12-09", to: "2026-12-15" }, {}, "0% (0 of 18 Work IQ tool calls) failed, Dec 9 to Dec 15, UTC (so far)."],
+        [18, {}, {}, "0% (0 of 18 Work IQ tool calls) failed; all 18 succeeded, Dec 11, UTC."],
+        [18, { tool: "workiq-ask" }, {}, "0% (0 of 9 Work IQ tool calls) failed; all 9 succeeded, workiq-ask only, Dec 11, UTC."],
+        [18, { service: "Mail" }, {}, "0% (0 of 9 Work IQ tool calls) failed; all 9 succeeded, Mail only, Dec 11, UTC."],
+        [18, { tool: "workiq-ask", service: "Mail" }, {}, /^0% \(0 of 9 Work IQ tool calls\) failed; all 9 succeeded, (?=.*workiq-ask)(?=.*Mail).*Dec 11, UTC\.$/],
+        [18, {}, { hidden: ["0", "1"] }, "0% (0 of 16 visible Work IQ tool calls) failed; all 16 visible calls succeeded, Dec 11, UTC."],
+        [18, { tool: "workiq-ask" }, { hidden: ["0", "1"] }, "0% (0 of 8 visible Work IQ tool calls) failed; all 8 visible calls succeeded, workiq-ask only, Dec 11, UTC."],
+        [1, {}, {}, "0% (0 of 1 Work IQ tool call) failed; it succeeded, Dec 11, UTC."],
+        [18, { from: "2026-12-09", to: "2026-12-15" }, {}, "0% (0 of 18 Work IQ tool calls) failed; all 18 succeeded, Dec 9 to Dec 15, UTC (so far)."],
+        // Not every call is known to have worked: each other result is named, and a missing one is never read as no failure.
+        [10, {}, { other: ["partial", "partial"] }, "0% (0 of 10 Work IQ tool calls) failed; 80% (8 of 10) succeeded and 20% (2 of 10) returned partial results, Dec 11, UTC."],
+        [18, {}, { other: ["unknown"] }, "0% (0 of 18 Work IQ tool calls) had a recorded failure; 94.4% (17 of 18) succeeded and 5.6% (1 of 18) had no result recorded, Dec 11, UTC."],
+        [10, {}, { other: ["partial", "partial", "unknown", "transport"] }, "0% (0 of 10 Work IQ tool calls) had a recorded failure; 60% (6 of 10) succeeded, 20% (2 of 10) returned partial results, 10% (1 of 10) had no result recorded and 10% (1 of 10) received no response because the connection failed, Dec 11, UTC."],
+        [1, {}, { other: ["unknown"] }, "0% (0 of 1 Work IQ tool call) had a recorded failure; it had no result recorded, Dec 11, UTC."],
+        // A rounded share never says none or all when a call is left over.
+        [2500, {}, { other: ["unknown"] }, "0% (0 of 2500 Work IQ tool calls) had a recorded failure; >99.9% (2499 of 2500) succeeded and <0.1% (1 of 2500) had no result recorded, Dec 11, UTC."],
+        [2000, {}, { other: ["partial"] }, "0% (0 of 2000 Work IQ tool calls) failed; >99.9% (1999 of 2000) succeeded and 0.1% (1 of 2000) returned partial results, Dec 11, UTC."],
+        [2500, {}, { other: ["", ...Array(2499).fill("unknown")].map(value => value || undefined) }, "0% (0 of 2500 Work IQ tool calls) had a recorded failure; <0.1% (1 of 2500) succeeded and >99.9% (2499 of 2500) had no result recorded, Dec 11, UTC."],
+        [2, {}, { other: ["unknown"], hidden: ["0"] }, "0% (0 of 1 visible Work IQ tool call) failed; it succeeded, Dec 11, UTC."],
+        // Counts that are missing or don't add up say nothing about the rest, and neither does a question about something else.
+        [18, {}, { counted: { partial: null } }, "0% (0 of 18 Work IQ tool calls) failed, Dec 11, UTC."],
+        [18, {}, { counted: { success: 17 } }, "0% (0 of 18 Work IQ tool calls) failed, Dec 11, UTC."],
+        [18, { asked: ["report"] }, {}, "0% (0 of 18 Work IQ tool calls) failed, Dec 11, UTC."],
+        [18, { asked: ["requestId"] }, {}, "0% (0 of 18 Work IQ tool calls) failed, Dec 11, UTC."],
     ]) {
         const result = await read(count, fields, options), shown = closed(failures(result), [`**${result.noneLine}**\n\n${result.wireLink}`]);
         assert.equal(shown, result.noneLine);
         if (finding instanceof RegExp) assert.match(shown, finding); else assert.equal(shown, finding);
     }
+    // Without any totals the answer still comes back, with no count.
+    const uncounted = await read(18, {}, { counted: null });
+    assert.equal(uncounted.responseType, "value");
+    assert.equal(uncounted.noneLine, undefined);
     // Nothing recorded: that scope is named, and never as a rate. The reply has to hold the whole first paragraph.
     for (const [count, fields, options, finding] of [[0, {}, {}, "WIRE recorded no Work IQ activity on Dec 11."], [0, { tool: "workiq-ask" }, {}, "WIRE recorded no workiq-ask calls on Dec 11."],
         [1, { tool: "workiq-ask" }, {}, "WIRE recorded no workiq-ask calls on Dec 11."], [1, {}, { hidden: ["0"] }, /^WIRE recorded no visible /]]) {

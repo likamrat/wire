@@ -751,6 +751,19 @@ const eachGroup = (result, change) => ({ ...result, groups: result.groups.map(ch
 const withoutCutoffs = result => eachGroup(result, ({ [cutoffCounts]: _counts, ...group }) => group);
 const countsOnly = result => eachGroup(result, group => group[cutoffCounts] ? { ...group, [cutoffCounts]: { ...group[cutoffCounts], brief: true } } : group);
 
+// None of the calls failed: how they did go, only when every one is accounted for. A call without a recorded result, or one that got no
+// response, isn't known to have worked, so then it's only that no failure was recorded. "All succeeded" is by the counts, never a rounded share.
+function howTheyWent(totals, hidden) {
+    const { calls, failed, succeeded, partial, noResultRecorded: unknown, transport } = totals ?? {}, counts = [succeeded, partial, unknown, transport];
+    if (failed !== 0 || !Number.isSafeInteger(calls) || calls < 1 || !counts.every(count => Number.isSafeInteger(count) && count >= 0) || counts.reduce((sum, count) => sum + count, 0) !== calls) return null;
+    if (succeeded === calls) return `failed; ${calls === 1 ? "it" : `all ${calls}${hidden ? " visible calls" : ""}`} succeeded`;
+    const ways = [[succeeded, "succeeded"], [partial, "returned partial results"], [unknown, "had no result recorded"], [transport, "received no response because the connection failed"]].filter(([count]) => count);
+    // One call in thousands is still a call: a rounded share never reads as none or all of them.
+    const share = count => { const rounded = Number(pct(count, calls)); return rounded === 0 ? "<0.1%" : rounded === 100 && count < calls ? ">99.9%" : `${rounded}%`; };
+    const parts = calls === 1 ? [`it ${ways[0][1]}`] : ways.map(([count, words]) => `${share(count)} (${count} of ${calls}) ${words}`);
+    return `${unknown || transport ? "had a recorded failure" : "failed"}; ${parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`}`;
+}
+
 function queryGroups(result) {
     if (result.visibleOnly) return result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool;
     const groups = result.groups ?? [];
@@ -1300,7 +1313,8 @@ const guides = {
         const datesRead = rolling(input, period, result);
         const open = result.openDay && !datesRead.includes("so far") ? " (so far)" : "";
         const scope = `Failed Work IQ tool calls${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`;
-        const noneLine = calls0 && result.totals?.failed === 0 && !answered ? `0% (0 of ${calls0} ${result.hidden ? "visible " : ""}Work IQ tool call${calls0 === 1 ? "" : "s"}) failed${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`
+        const went = input.reportAsked || input.valueAsked || input.unkeptAsked || outcomesExcludeSuccess(result) ? null : howTheyWent(result.totals, Boolean(result.hidden));
+        const noneLine = calls0 && result.totals?.failed === 0 && !answered ? `0% (0 of ${calls0} ${result.hidden ? "visible " : ""}Work IQ tool call${calls0 === 1 ? "" : "s"}) ${went ?? "failed"}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${open}${datesRead}.`
             + (week?.calls ? ` The last 7 days (${range(week)}): ${week.failed === 0 ? `none failed either, 0% (0 of ${week.calls} Work IQ tool call${week.calls === 1 ? "" : "s"})` : week.failedPhrase ?? "failure count unavailable"}.` : "") : null;
         if (noneLine) return {
             noneLine,
