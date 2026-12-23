@@ -1,6 +1,8 @@
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
@@ -1523,7 +1525,7 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         const one = { ...later, failureScope: "one" };
         const period = await toolResult("wire_find_failures", later, () => source.findFailures(later));
         assert.equal(period.resultType, "success");
-        assert.ok(!period.textResultForLlm.includes(message), "a period summary doesn't include individual entry messages");
+        assert.equal(period.textResultForLlm.includes(message), !diagnostic, "a period summary gives an entry's error only when the call has none");
         for (const tool of ["wire_find_failures", "wire_get_interaction"]) {
             const lookup = tool === "wire_find_failures";
             const args = lookup ? { ...later, asked: ["one"] } : { interactionId: "s", about: ["failure"] };
@@ -1575,6 +1577,134 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         assert.match(line, /Call: .*"Sign in again\.".*It returned 5 entries.*HTTP 404.*HTTP 502.*Gateway.*Sign in to Work IQ again.*ref-71/s);
         assert.doesNotMatch(line, /not a confirmed cause|Outside the entry limit/);
     }
+});
+
+// Invented failed calls, through WIRE's own readings to the answer a WIRE tool returns. The call has no error of its own; its returned entries do.
+const failedRead = (n, messages, { path = "/me/messages", prompt = `Invented prompt ${n}`, status = "text-excluded", plain = false } = {}) => ({ prompt, call: { toolCallId: `read-${n}`, tool: "workiq-fetch", requestedApiPath: path, toolSucceeded: false,
+    startedAt: `2026-12-11T10:${String(n).padStart(2, "0")}:00Z`, completedAt: `2026-12-11T10:${String(n).padStart(2, "0")}:03Z`,
+    failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: status },
+    apiResults: messages.map((message, index) => ({ index, ...(!plain && { statusCode: 503, errorCode: "MailboxUnavailable" }), errorDiagnostic: { version: 1, status: message ? "recorded" : "size-excluded", ...(message && { message }), requestId: supportId(n) } })) } });
+const supportId = n => `0000${String(n).padStart(4, "0")}-1111-4222-8333-444455556666`;
+async function wireWith(cards) {
+    const { buildActivityAnalytics, buildRequestActivity } = await import("../../lib/activity-analytics.mjs"), { buildFailureFacts, shownFailureFacts } = await import("../../lib/failure-facts.mjs");
+    const records = cards.map((reads, i) => ({ scenarioId: `card-${i}`, sourceSessionId: "chat", interactionBookmark: `interaction-bookmark-v2-${String(i + 1).padStart(32, "0")}`, cardVisibilityRef: `card-${String(i).padStart(32, "0")}`,
+        userPrompt: { text: reads[0].prompt, sourceTimestamp: "2026-12-11T09:59:00Z", authorship: { actor: "user" } }, toolCalls: reads.map(({ call }) => call) }));
+    const facts = buildFailureFacts(records), rows = buildActivityAnalytics(records, { layer: "tool", filters: { scope: "all", includeMetadata: true } }).rows;
+    const snapshot = { revision: 1, requestActivity: buildRequestActivity(records), analytics: { calls: rows, unit: "Work IQ tool calls", totals: totals(rows.length, 0) },
+        scenarios: records.map(record => { const own = facts.get(record.scenarioId); return { ...record, failureFacts: own && { ...own, shown: shownFailureFacts(own, { timeZone: "UTC", locale: "en-US" }) } }; }) };
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-entry-errors-"));
+    const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-12T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), evalDirectory: () => directory,
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
+    const run = { wire_find_failures: "findFailures", wire_query: "query", wire_get_interaction: "getInteraction", wire_eval_patterns: "evalPatterns" };
+    return { source, close: () => rm(directory, { recursive: true, force: true }), ask: async (tool, input, note = null) => { const result = await toolResult(tool, input, () => source[run[tool]](input), { note });
+        assert.equal(result.resultType, "success"); return { text: result.textResultForLlm, sent: resultData(result.textResultForLlm) }; } };
+}
+const threeDays = { from: "2026-12-10", to: "2026-12-12" };
+
+test("a failure whose returned entry has an error gives that error as the entry's, and never says it wasn't saved", async () => {
+    const wire = await wireWith([[failedRead(1, ["The invented folder is locked. Ask its owner."])]]);
+    try {
+        for (const input of [threeDays, { ...threeDays, details: true }]) {
+            const { text, sent } = await wire.ask("wire_find_failures", input);
+            assert.equal(sent.parts.length, 1);
+            assert.ok(sent.parts[0].line.includes("WIRE's note: The returned entry's error: \"The invented folder is locked. Ask its owner.\" · Tool calls completed"), sent.parts[0].line);
+            assert.doesNotMatch(text, /error text wasn't saved/i);
+        }
+    } finally { await wire.close(); }
+    // WIRE says the text is missing in other words when neither the call nor its entry has a code or status.
+    for (const status of ["text-excluded", "not-supplied", "unqualified"]) {
+        const bare = await wireWith([[failedRead(1, ["The invented folder is locked."], { status, plain: true })]]), two = await wireWith([1, 2].map(n => [failedRead(n, [`Invented item ${n} is locked.`], { status, plain: true, path: n > 1 ? "/me/events" : "/me/messages" })]));
+        try {
+            for (const [tool, input] of [["wire_find_failures", threeDays], ["wire_find_failures", { ...threeDays, reportAsked: true, asked: ["report"] }], ["wire_query", { ...threeDays, groupBy: "tool", asked: ["breakdown", "failures"] }], ["wire_find_failures", { ...threeDays, overviewAsked: true, asked: ["overview"] }], ["wire_eval_patterns", { ...threeDays, details: ["P1"] }]]) {
+                const { text, sent } = await bare.ask(tool, input);
+                assert.doesNotMatch(text, /error text (wasn't saved|isn't available)|didn’t keep its text|sent no message|WIRE has no reason|no message recorded/i, `${status} ${tool}`);
+                // A bug report copies its finding, so the error is there; elsewhere it's in the line. Either way it's said once.
+                if (sent.parts) assert.equal(JSON.stringify([sent.parts, sent.reportFindings]).split("The invented folder is locked.").length, 2);
+                if (sent.reportFindings) assert.equal(sent.reportFindings[0].recorded.message, "The returned entry's error: \"The invented folder is locked.\"");
+                else if (sent.parts) assert.ok(sent.parts[0].line.includes(`"No error code was recorded. The returned entry's error: "The invented folder is locked." Work IQ request ID for support: ${supportId(1)}."`), sent.parts[0].line);
+            }
+            // Listed by reason, WIRE says it twice in one line: the error, then a pointer.
+            const listed = (await two.ask("wire_find_failures", { ...threeDays, overviewAsked: true, asked: ["overview"] })).sent.failuresByReason.join("\n");
+            for (const n of [1, 2]) assert.equal(listed.split(`Invented item ${n} is locked.`).length, 2, listed);
+            assert.doesNotMatch(listed, /error text (wasn't saved|isn't available)|didn’t keep its text|sent no message/i);
+        } finally { await bare.close(); await two.close(); }
+    }
+});
+
+test("one line for several calls gives each returned entry's error with its own call's support ID, never one as if it covered them all", async () => {
+    const locked = "The invented folder is locked.", moved = "The invented folder was moved.", id = supportId;
+    for (const [messages, note] of [
+        [[locked, moved], `WIRE's note: Returned entries' errors: "${moved}" (Work IQ request ID ${id(2)}); "${locked}" (Work IQ request ID ${id(1)}).`],
+        [[locked, null], `WIRE's note: Some returned entries' errors: "${locked}" (Work IQ request ID ${id(1)}).`],
+        [[locked, locked], `WIRE's note: Each call's returned entry has the same error: "${locked}"`],
+    ]) {
+        const wire = await wireWith(messages.map((message, i) => [failedRead(i + 1, [message])]));
+        try {
+            const { sent } = await wire.ask("wire_find_failures", threeDays);
+            assert.equal(sent.parts.length, 1, "the failures stay together, as WIRE groups them");
+            assert.ok(sent.parts[0].line.split("\n").some(line => line.trimStart() === `- ${note}`), `${note}\n${sent.parts[0].line}`);
+        } finally { await wire.close(); }
+    }
+});
+
+test("a full answer points to the entries and keeps every support ID; with room, a long error is shortened and says so", async () => {
+    const long = n => `Invented folder ${n} is locked. ${"Ask its owner to unlock it. ".repeat(17)}`.trim();
+    const full = await wireWith(Array.from({ length: 18 }, (_, n) => [failedRead(n, [long(n)])])), roomy = await wireWith([[failedRead(1, [long(1)])]]);
+    try {
+        const { text, sent } = await full.ask("wire_find_failures", threeDays, "A newer WIRE agent is available. ".repeat(27));
+        assert.ok(Buffer.byteLength(text) <= 18000, `${Buffer.byteLength(text)} bytes`);
+        assert.match(sent.parts[0].line, /WIRE's note: Errors vary; see entries\./);
+        for (let n = 0; n < 18; n++) assert.ok(sent.parts[0].line.includes(supportId(n)), `support ID ${n}`);
+        const { line } = (await roomy.ask("wire_find_failures", threeDays)).sent.parts[0];
+        const quote = /WIRE's note: The returned entry's error: "(Invented folder 1 is locked\. [^"]*)…" \(shortened; full text in WIRE\)/.exec(line)?.[1];
+        assert.ok(quote && Buffer.byteLength(quote) <= 240, line);
+    } finally { await full.close(); await roomy.close(); }
+});
+
+test("asking why one request failed gives each failure's returned entry's error", async () => {
+    const wire = await wireWith([[failedRead(1, ["The invented folder is locked."]),
+        failedRead(3, ["The invented chat was removed."], { path: "/me/chats" }), failedRead(4, ["The invented chat is read-only."], { path: "/me/chats" })]]);
+    try {
+        const { text, sent } = await wire.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true });
+        const lineFor = path => sent.parts.find(part => part.line.includes(path)).line;
+        // One call's entries are already listed beside it, so only the call's own text is said to be missing.
+        assert.ok(lineFor("/me/messages").includes("It returned 1 entry, with its own status, not the call's: HTTP 503, code MailboxUnavailable, \"The invented folder is locked.\""), lineFor("/me/messages"));
+        assert.ok(lineFor("/me/chats").includes(`WIRE's note: Returned entries' errors: "The invented chat was removed." (Work IQ request ID ${supportId(3)}); "The invented chat is read-only." (Work IQ request ID ${supportId(4)})`), lineFor("/me/chats"));
+        assert.doesNotMatch(text.replaceAll("The call's own error text wasn't saved", ""), /error text wasn't saved|didn’t keep its text|no message recorded/i);
+    } finally { await wire.close(); }
+});
+
+test("a suggested test case points to the returned entries, and one saved with the old words still checks", async () => {
+    const wire = await wireWith([[failedRead(1, ["The invented folder is locked."])], [failedRead(2, ["The invented folder was moved."])]]);
+    try {
+        const { text, sent: { patterns: [pattern] } } = await wire.ask("wire_eval_patterns", threeDays);
+        assert.equal(pattern.recorded, "a returned entry with HTTP 503; Errors vary; see entries");
+        assert.equal(pattern.id, "P1");
+        assert.doesNotMatch(text, /error text wasn't saved|WIRE has no reason/i);
+        const details = (await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] })).text;
+        assert.doesNotMatch(details, /error text wasn't saved|WIRE has no reason/i);
+        for (const id of [supportId(1), supportId(2)]) assert.ok(details.includes(id));
+        const save = async recorded => { const { file } = await wire.source.saveEvalCases({ userAgreed: true, cases: { source: { period: threeDays }, cases: [{ id: "C1", title: "Reports a locked folder", intentCategory: "read mail", failureClass: "failed-call", severity: "high",
+            scenario: "A mail read fails.", input: { promptTemplate: "Read {folder}", placeholders: { folder: "a locked folder" } }, preconditions: ["A locked folder"], expectedBehavior: ["Says what failed"], passCriteria: [{ check: "Names the failure", grader: "model" }],
+            observedFailure: { mode: "The read failed.", recorded: [recorded] }, evidence: { patternIds: ["P1"] } }] } });
+            return JSON.parse(/```json\n([\s\S]*?)\n```/.exec(await readFile(file, "utf8"))[1]).cases[0].observedFailure; };
+        for (const words of ["a returned entry with HTTP 503; the error text wasn't saved", pattern.recorded]) {
+            const saved = await save(words);
+            assert.deepEqual([saved.recorded, saved.derived.notRecorded], [["a returned entry with HTTP 503; Errors vary; see entries"], undefined], words);
+        }
+        assert.deepEqual((await save("The mailbox was full.")).derived.notRecorded, ["The mailbox was full."]);
+    } finally { await wire.close(); }
+});
+
+test("the same words in a prompt or in the entry's own error stay as they were written", async () => {
+    const prompt = "Why does it say the error text wasn't saved?", message = "The draft is locked, so the error text wasn't saved.";
+    const wire = await wireWith([[failedRead(1, [message], { prompt })]]);
+    try {
+        const { line } = (await wire.ask("wire_find_failures", threeDays)).sent.parts[0];
+        assert.ok(line.includes(`Request: "${prompt}"`), line);
+        assert.ok(line.includes(`WIRE's note: The returned entry's error: "${message}"`), line);
+        assert.equal(line.split("the error text wasn't saved").length, 3);
+    } finally { await wire.close(); }
 });
 
 test("one why question leads with the operation and recorded reason, not the period's failure rate", async () => {

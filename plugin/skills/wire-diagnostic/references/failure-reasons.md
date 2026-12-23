@@ -13,6 +13,6 @@ Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `fa
 | "took too long to respond", MCP error 1004, timeout | Work IQ didn't answer in time. | Retry later or narrow the request. Check whether it clusters in time or affects several tools. |
 | "could not be completed. Contact support" | Work IQ reported a service-side failure without detail. | Contact support with the tool, operation, time, error and any recorded Work IQ request IDs. Only make this conditional on another failure if the message says so. |
 | HTTP 5xx | Server-side failure. | Retry later; note whether other tools failed at the same time. |
-| No message (`messageStatus`: `not-supplied`, `text-excluded`, `sensitive-excluded`, `size-excluded`) | WIRE has no usable reason text. | Say so. Rely on status, tool, operation and timing, and suggest reproducing while WIRE collects. |
+| No message from the call or its returned entries | WIRE has no usable reason text. | Say so. Rely on status, tool, operation and timing, and suggest reproducing while WIRE collects. |
 
 `failure.code` is often the generic `failure`. Don't present it as a cause.

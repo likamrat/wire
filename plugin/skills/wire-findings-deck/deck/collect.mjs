@@ -3,6 +3,7 @@
 // The deck carries no prompt text, chat names, models or request IDs: only tools, operations, services, dates,
 // counts, durations and recorded errors.
 import { kindStep } from "../../../com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { plain, pointerIn } from "../../../com.github.copilot/extensions/wire/wire-entry-errors.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const shiftDay = (day, by) => new Date(Date.parse(`${day}T12:00:00Z`) + by * 86400000).toISOString().slice(0, 10);
@@ -22,16 +23,18 @@ function totalsOf(result) {
 // The recorded error a group carries, as WIRE wrote it; a code WIRE kept without its text says so.
 function recordedOf(group) {
     if (group.message) return group.message;
-    if (group.recorded) return group.recorded;
-    if (group.codes?.length) return `Code ${group.codes.join(", ")}; ${group.noMessage ?? "no message recorded"}.`;
-    return group.summary ?? null;
+    if (group.recorded) return plain(group.recorded);
+    if (group.codes?.length) return `Code ${group.codes.join(", ")}; ${plain(group.noMessage ?? "no message recorded")}.`;
+    return group.summary ? plain(group.summary) : null;
 }
 
 // What a group's calls kept beyond its recorded line: the error text itself when WIRE says which it is (`message`, null for none;
 // WIRE groups calls by their text, so one group is one text), and statuses only a returned entry recorded, never the call's own.
 function retained(group) {
-    return { ...(group.messageRecorded ? { message: group.recorded } : "message" in group && { message: group.message ?? null }), returnedStatuses: group.returnedStatuses ?? [] };
+    return { ...(group.messageRecorded ? { message: group.recorded } : "message" in group && { message: group.message ?? null }), returnedStatuses: group.returnedStatuses ?? [], ...inEntries(group.noMessage, group.recorded, group.summary) };
 }
+// Where the error is when WIRE's words that its text is missing aren't true: in a returned entry.
+const inEntries = (...texts) => { const entryNote = pointerIn(...texts); return entryNote && { entryNote }; };
 
 // A same-day count isn't an identity. Never substitute the first of several possible errors.
 function fullGroup(read, group) {
@@ -189,7 +192,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const failureGroups = groups.map(group => {
         const full = group.messageRecorded || Array.isArray(group.codes) && recordedOf(group) ? group : fullGroup(perTool.get(group.tool), group) ?? group;
         return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", kindTitle: full.kindTitle ?? group.kindTitle ?? null, count: group.count, when: group.when ?? null,
-            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group), noMessage: full.message ? null : full.noMessage ?? null, ...retained(full) };
+            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group), noMessage: full.message || !full.noMessage ? null : plain(full.noMessage), ...retained(full) };
     });
     // A group still without its record (WIRE lists many in brief over a long period) is read again for its own tool and
     // days alone, where it fits in full, so its code or status is never lost.
@@ -203,7 +206,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         const read = ownDays.get(key);
         const full = fullGroup(read, group);
         if (full && Array.isArray(full.codes) && recordedOf(full)) Object.assign(group, { kindTitle: group.kindTitle ?? full.kindTitle ?? null, httpStatus: full.httpStatus ?? null, codes: full.codes,
-            recorded: recordedOf(full), noMessage: full.message ? null : full.noMessage ?? null, ...retained(full) });
+            recorded: recordedOf(full), noMessage: full.message || !full.noMessage ? null : plain(full.noMessage), ...retained(full) });
     }
     // Every problem pattern WIRE found, in WIRE's ranking order, with its severity and strength.
     const ranked = [...(patterns.patterns ?? [])];
@@ -215,7 +218,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const rowOf = new Map(ranked.map(row => [row.id, row]));
     const allPatterns = details.map(item => ({
         id: item.id, kind: item.kind, tool: item.tool, operation: item.operation ?? null, service: item.service ?? null,
-        recordedAs: item.recordedAs ?? null, recorded: item.recorded?.length === 1 ? item.recorded[0].recorded : null,
+        recordedAs: item.recordedAs ? plain(item.recordedAs) : null, recorded: item.recorded?.length === 1 ? plain(item.recorded[0].recorded) : null, ...inEntries(item.recordedAs, ...(item.recorded ?? []).map(reason => reason.recorded)),
         ...(item.recorded?.length > 1 && { mixedErrors: true }), calls: item.calls, phrase: item.share?.phrase ?? null, when: item.when ?? null,
         severity: item.severity ?? rowOf.get(item.id)?.severity ?? null, severityWhy: item.severityWhy ?? rowOf.get(item.id)?.severityWhy ?? null,
         strength: item.strength ?? rowOf.get(item.id)?.strength ?? null, afterward: item.afterward ?? null,
@@ -229,7 +232,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         if (matches.length !== 1 || matches[0].mixedErrors) continue;
         const same = matches[0];
         const said = /the error text (wasn['’]t saved|was excluded for privacy)/i.exec(`${same?.recorded ?? ""} ${same?.recordedAs ?? ""}`);
-        if (said) group.noMessage = said[0];
+        if (said) Object.assign(group, { noMessage: said[0] }, same.entryNote && { entryNote: same.entryNote });
     }
 
     // Failed calls on every day of the period, oldest first, days without activity at 0.

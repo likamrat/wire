@@ -1,0 +1,100 @@
+// A failed call can have no error text of its own while one of its returned entries has one. WIRE's words for the missing text are then
+// false. Each place WIRE writes them for such a call gets a mark instead, with exactly the same length, spaces and punctuation, so the
+// answer is grouped, sized and cut as it would have been. Once it's final, each mark becomes the entry's error or a pointer to it.
+const ENTRY_ERRORS = Symbol("what a failed call's returned entries recorded");
+// How WIRE's own summary of a call says it, after this opening.
+const NO_CODE = "No error code was recorded. ";
+const SUMMARY = ["The source sent an error message, but WIRE didn’t keep its text.", "The source sent no message either; it only marked the call as failed."];
+const DENIALS = [...SUMMARY, "the error text wasn't saved", "the error text isn't available", "WIRE has no reason", "no message recorded"];
+const DEL = "\x7f", CODE = "qxzvjk", DIGITS = 8, KEPT = 100000;
+// A mark keeps the words' first letter (a sentence may capitalize it) and writes its number in the others, between two DELs.
+const each = (text, write) => { const last = text.match(/[A-Za-z]/g).length - 1; let at = -1;
+    return text.replace(/[^A-Za-z]/g, write.other ?? (sign => sign)).replace(/[A-Za-z]/g, letter => ++at === 0 ? write.first(letter) : at === 1 || at === last ? DEL : write.digit(at - 2)); };
+const MARK = new RegExp(DENIALS.map(text => each(text, { first: () => "[A-Za-z]", digit: () => `[${CODE}]`, other: sign => `\\${sign}` })).join("|"), "g");
+const codeOf = mark => mark.slice(1).replace(new RegExp(`[^${CODE}]`, "g"), "").slice(0, DIGITS);
+const marks = new Map();
+let made = 0;
+
+// Follows a redacted message's closing quote.
+const HIDDEN = "\u0000 (identifying details hidden; who hid them isn't recorded)";
+const permitted = entry => { const error = entry?.errorDiagnostic, message = typeof error?.message === "string" ? error.message.trim() : "";
+    return error?.version === 1 && ["recorded", "redacted"].includes(error.status) && message && message.toLowerCase() !== "failure" ? [`${message}${error.status === "redacted" ? HIDDEN : ""}`] : []; };
+/** What a failed call's returned entries recorded, to carry on its `failure`. */
+export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)] } : {}; };
+
+/** WIRE's words that these calls' error text is missing: as they are, or marked when a returned entry of one of them has a permitted error. */
+export function denial(text, calls) {
+    if (!DENIALS.includes(text) || !calls.some(call => call?.failure?.[ENTRY_ERRORS])) return text;
+    const code = Array.from({ length: DIGITS }, (_, at) => CODE[Math.floor(made / CODE.length ** at) % CODE.length]).join("");
+    made++;
+    marks.set(code, { text, calls });
+    if (marks.size > KEPT) marks.delete(marks.keys().next().value);
+    return each(text, { first: letter => letter, digit: at => code[at] ?? CODE[0] });
+}
+
+/** The text with WIRE's own words back in place of every mark, for a comparison. */
+export const plain = text => String(text ?? "").replace(MARK, mark => mark[0] + (marks.get(codeOf(mark))?.text ?? mark).slice(1));
+/** The text up to its first mark, for a check that the finished line has it. */
+export const beforeMark = text => text.split(new RegExp(MARK.source))[0];
+/** WIRE's summary of a call or a group of them, its denial marked. */
+export function summaryOf(summary, calls) {
+    const words = plain(summary), said = SUMMARY.find(text => words.startsWith(NO_CODE + text));
+    return said ? NO_CODE + denial(said, calls) + words.slice(NO_CODE.length + said.length) : summary;
+}
+/** One text for several that WIRE writes alike, its mark covering all their calls. */
+export function together(texts) {
+    const marked = texts.find(text => text !== plain(text));
+    return !marked || texts.length === 1 ? texts[0] : marked.replace(MARK, mark => mark[0] + denial(marks.get(codeOf(mark)).text, texts.flatMap(text => { const found = text.match(MARK); return found ? marks.get(codeOf(found[0])).calls : [{}]; })).slice(1));
+}
+
+const quoted = said => { const [message, hidden = ""] = said.split("\u0000"); if (Buffer.byteLength(message) <= 240) return `"${message}"${hidden}`;
+    let short = message.slice(0, 236); while (Buffer.byteLength(short) > 236) short = short.slice(0, -1);
+    return `"${short.replace(/\s+\S*$/, "")}…" (shortened; full text in WIRE)${hidden}`; };
+// What to say in place of the denial. Several calls share a quote only when every one recorded it; otherwise each error comes with its own
+// call's support ID or start, and with neither to tell them apart there's no quote, only the pointer.
+function said({ text, calls }) {
+    const short = text.length < 24;
+    const whole = calls.map(call => (call.failure?.[ENTRY_ERRORS] ?? []).join("\n")), errors = calls.map(call => (call.failure?.[ENTRY_ERRORS] ?? []).map(quoted).join(", ")), known = whole.filter(Boolean);
+    const pointer = short ? "See WIRE entries" : known.length < calls.length ? "Some: see entries" : new Set(known).size > 1 ? "Errors vary; see entries" : "See entries in WIRE";
+    if (calls.length === 1) return { pointer, quote: `The returned ${calls[0].failure[ENTRY_ERRORS].length > 1 ? "entries' errors" : "entry's error"}: ${errors[0]}` };
+    if (known.length === calls.length && new Set(known).size === 1) return { pointer, quote: `Each call's returned entry has the same error: ${errors[0]}` };
+    const alone = read => { const values = calls.map(read); return calls.map((_call, at) => values[at] && values.indexOf(values[at]) === values.lastIndexOf(values[at]) ? values[at] : null); };
+    const ids = alone(call => call.failure?.requestId), starts = alone(call => call.started);
+    const names = calls.map((_call, at) => ids[at] ? `Work IQ request ID ${ids[at]}` : starts[at] && `started ${starts[at]}`);
+    return { pointer, quote: errors.some((error, at) => error && !names[at]) || new Set(errors).size < new Set(whole).size ? null
+        : `${known.length < calls.length ? "Some returned" : "Returned"} entries' errors: ${errors.flatMap((error, at) => error ? [`${error} (${names[at]})`] : []).join("; ")}` };
+}
+// The finished text with every mark replaced: by the error in WIRE's own line about the failure, by a pointer in any other copy.
+const settle = (text, quotes, finding = false) => { const told = new Set(); return text.replace(new RegExp(`(${MARK.source})(\\.?)`, "g"), (all, mark, stop, at) => {
+    if (!marks.has(codeOf(mark))) return all;
+    const { quote, pointer } = said(marks.get(codeOf(mark))), line = quotes.has(codeOf(mark)) && (finding || !quotes.report && /(?:^|\n)- [^\n]*(?:\n {2}[^\n]*)*$/.test(text.slice(0, at)));
+    // Once for each failure listed: a second denial in the same item points.
+    const item = `${text.lastIndexOf("\n- ", at)} ${quote}`, again = told.has(item);
+    if (line) told.add(item);
+    return line && quote && !again ? quote + (/[.!?]"$/.test(quote) ? "" : stop) : pointer + stop;
+}); };
+const walk = (value, quotes, finding = false) => typeof value === "string" ? settle(value, quotes, finding) : Array.isArray(value) ? value.map(item => walk(item, quotes))
+    : value && typeof value === "object" ? Reflect.ownKeys(value).reduce((copy, key) => {
+        const name = typeof key === "string" ? settle(key, new Set()) : key;
+        copy[name in copy ? plain(key) : name] = walk(value[key], quotes, quotes.report && (key === "recorded" || finding && key === "message"));
+        return copy;
+    }, {}) : value;
+/** A value for anything but an answer (a saved file, the deck): pointers only. */
+export const pointed = value => walk(value, new Set());
+/** The pointer for the first mark in these texts, if any. */
+export const pointerIn = (...texts) => { const mark = texts.join("\n").match(MARK)?.[0]; return mark ? pointed(mark) : null; };
+/** One tool result with its marks settled, in the text the agent reads and in the copy the completion check reads. Failures get their
+ * errors in the order they're listed, while the whole text still fits. */
+export function settled(result, [from, end], limit) {
+    const { textResultForLlm: text, guided } = result, start = text.indexOf("{", from);
+    if (start < 0 || !text.includes(DEL)) return result;
+    const data = JSON.parse(text.slice(start, end)), quotes = Object.assign(new Set(), { report: Boolean(data.reportFindings) }); // A report's finding holds the error, not its line.
+    const write = () => settle(text.slice(0, start), quotes) + JSON.stringify(walk(data, quotes)) + settle(text.slice(end), quotes);
+    if (Buffer.byteLength(text) <= limit) for (const [mark] of text.matchAll(MARK)) {
+        if (quotes.has(codeOf(mark))) continue;
+        quotes.add(codeOf(mark));
+        if (Buffer.byteLength(write()) > limit) quotes.delete(codeOf(mark));
+    }
+    const out = { ...result, textResultForLlm: write() };
+    return guided ? Object.defineProperty(out, "guided", { value: walk(guided, quotes), enumerable: false }) : out;
+}
