@@ -217,6 +217,7 @@ export function createFetchPatterns() {
         const repeats = calls.filter(row => row.fetchPattern.repeat);
         const kind = key => repeats.filter(row => row.fetchPattern.repeat.kind === key);
         const fetchedAgain = kind("fetched-again"), unclear = kind("unclear"), notPaging = [...fetchedAgain, ...unclear];
+        const changed = fetchedAgain.filter(row => row.fetchPattern.repeat.basis === "changed-request").length;
         const interactions = list => new Set(list.map(row => row.scenarioId)).size;
         const afterLarge = notPaging.filter(row => row.fetchPattern.repeat.afterLargeResult);
         const afterTrim = notPaging.filter(row => row.fetchPattern.repeat.afterHistoryTrim);
@@ -231,6 +232,8 @@ export function createFetchPatterns() {
                 savedToFile: share(unavailable.filter(row => row.fetchPattern.nextPage.reason === "saved-to-file").length, known.length) },
             repeats: { calls: share(repeats.length, calls.length), interactions: interactions(repeats),
                 nextPage: share(kind("next-page").length, repeats.length), fetchedAgain: share(fetchedAgain.length, repeats.length),
+                // Fetched again, by what was asked for: the same request or page, or the same operation with different details.
+                matchingDetails: share(fetchedAgain.length - changed, repeats.length), differentDetails: share(changed, repeats.length),
                 unclear: share(unclear.length, repeats.length),
                 unclearMarkerUnavailable: share(unclear.filter(row => row.fetchPattern.repeat.basis === "marker-unavailable").length, repeats.length) },
             afterLargeResult: { calls: share(afterLarge.length, notPaging.length), interactions: interactions(afterLarge),
@@ -241,7 +244,7 @@ export function createFetchPatterns() {
                 trimsPartial: share(trimsRead.filter(row => row.fetchPattern.repeat.historyTrims === "partial").length, notPaging.length),
                 timingUnknown: share(trimUnplaced.filter(row => row.fetchPattern.repeat.historyTrimTiming.reason === "completion-unknown").length, notPaging.length),
                 duringEarlierCall: share(trimUnplaced.filter(row => row.fetchPattern.repeat.historyTrimTiming.reason === "during-earlier-call").length, notPaging.length) },
-            meaning: "A repeat is a later call in the same request to an operation an earlier call already fetched. It's the next page only when the earlier result pointed to another page and the later call asked for it. When the earlier page information isn't available, WIRE says it can't tell. " + words.sequenceOnly,
+            meaning: "A repeat asks for the same operation as an earlier call in its request. Paging indicated means a new page request followed a completed call whose result pointed to another page. WIRE compares requests, not results. " + words.sequenceOnly,
         };
     }
 
