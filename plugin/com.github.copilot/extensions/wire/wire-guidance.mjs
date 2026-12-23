@@ -2473,8 +2473,9 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
     try {
         let facts = await run();
         const prepare = data => {
-            const out = guide(tool, input, data);
-            const closing = closingOf(tool, out, input ?? {});
+            const out = guide(tool, input, data), without = data?.failures?.[reasonLines]?.without;
+            // The closing stays what it is without the services' names, even when it comes from a failure's own line.
+            const closing = closingOf(tool, without ? guide(tool, input, { ...data, failures: { ...data.failures, [reasonLines]: without } }) : out, input ?? {});
             return leading(closing ? { ...out, closingSentence: closing } : out);
         };
         const supplemental = hasCutoffs(tool, input, facts);
@@ -2483,6 +2484,11 @@ export async function toolResult(tool, input, run, { note = null } = {}) {
         // A notice given as a function is read once the result is in: a check still running then has had the lookup's time to finish.
         // A question waiting for the user's reply carries no other offer that the same reply could accept.
         note = guided?.waiting ? null : typeof note === "function" ? await note() : note;
+        // Naming each listed failure's service never costs the result anything it would have carried.
+        if (facts?.failures?.[reasonLines]?.without && !fitsWhole(tool, input, guided, note)) {
+            facts = { ...facts, failures: { ...facts.failures, [reasonLines]: facts.failures[reasonLines].without } };
+            guided = prepare(incomplete ? withoutCutoffs(facts) : facts);
+        }
         // Opening with where failures were never costs the result anything it would have carried.
         if (tool === "wire_query" && failureLead(input, facts ?? {}) && !fitsWhole(tool, input, guided, note)) {
             facts = { ...facts, [usualOpening]: true };
@@ -3463,7 +3469,25 @@ const sharesGiven = (byTool, group) => (byTool ?? []).some((item, _i, all) => it
 // decides, never the wording. The lines are built once, with the calls at hand, and carried on the result; without them the full record stands.
 export const reasonLines = Symbol("failures listed by reason");
 const BY_REASON = { wire_find_failures: ["overview", "errors"], wire_query: ["breakdown", "failures", "version"] };
-export function failuresByReason(tool, input, groups, { room, byTool = [], versionOf = null }) {
+// WIRE's own words for the one category that isn't a service (lib/service-categories.mjs).
+const DISCOVERY = " (finds available API paths, schemas or agents; it does not run the data operation)";
+// The services beside listed failures, in the order they're shown: each failure's own, or once for all when they share one. Calls of one
+// failure that belong to different services keep theirs beside each call. Discovery is explained at its first mention only.
+function serviceLabels(groups, serviceName) {
+    const all = new Set(groups.flatMap(group => group.members.map(call => call.service ?? null)));
+    const plain = id => String(serviceName(id)).replace(/\s+/g, " ").replace(/[\\`*[\]<]/g, "\\$&");
+    // Two categories that read the same can't be told apart by name, so then none is named.
+    if (new Set([...all].map(plain)).size < all.size) return null;
+    let explained = false, shown = false;
+    const full = id => { const note = id === "Discovery" && !explained; explained ||= note; return `${plain(id)}${note ? DISCOVERY : ""}`; };
+    return { plain, full, of: group => {
+        const own = new Set(group.members.map(call => call.service ?? null));
+        if (own.size > 1 || all.size === 1 && shown) return null;
+        shown = true;
+        return `${all.size === 1 && groups.length > 1 ? "all failures here: " : ""}${full([...own][0])}`;
+    }, mixed: group => new Set(group.members.map(call => call.service ?? null)).size > 1 };
+}
+export function failuresByReason(tool, input, groups, { room, byTool = [], versionOf = null, serviceName = null }) {
     const asked = Array.isArray(input?.asked) ? input.asked : [];
     if (input?.details || !asked.some(item => item !== "errors") || !asked.every(item => BY_REASON[tool].includes(item))) return null;
     // One failure has nothing to share. Calls in one group that differ in what was asked about, or in WIRE's note, need the full record.
@@ -3487,16 +3511,18 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
     };
     // Each call keeps its own day and request ID beside its card, so a failure with several calls never leaves them to be matched up.
     // Several calls carry their share unless the list above gives it; an ID the error text already gives for every call isn't repeated.
-    const failureOf = (group, named) => {
+    const failureOf = (group, named, services) => {
+        const mixed = services?.mixed(group);
         const cards = [...Map.groupBy(group.members, call => call.evidenceUrl)], days = new Set(group.members.map(call => call.day)).size > 1;
         const ids = new Set(group.members.map(idOf)), [id] = ids, quoted = ids.size === 1 && id && group.message?.includes(id);
-        const factOf = call => [days && (call.day ?? "start not recorded"), named && !quoted && (idOf(call) ? `Work IQ request ID ${idOf(call)}` : "no Work IQ request ID recorded")].filter(Boolean).join(", ");
-        const beside = cards.map(([, calls]) => [...Map.groupBy(calls, factOf)].map(([fact, own], _i, all) => {
+        const factOf = call => [mixed && services.plain(call.service ?? null), days && (call.day ?? "start not recorded"), named && !quoted && (idOf(call) ? `Work IQ request ID ${idOf(call)}` : "no Work IQ request ID recorded")].filter(Boolean).join(", ");
+        const beside = cards.map(([, calls]) => [...Map.groupBy(calls, factOf)].map(([given, own], _i, all) => {
+            const fact = mixed ? `${services.full(own[0].service ?? null)}${given.slice(services.plain(own[0].service ?? null).length)}` : given;
             const several = own.length > 1 && cards.length + all.length > 2 && `${own.length} calls`;
             return fact && several ? `${fact} (${several})` : fact || several;
         }).filter(Boolean).join(" and "));
         const share = group.count === total || sharesGiven(byTool, group) ? `${group.count} calls` : `${pct(group.count, total)}%, ${group.count} of ${total} failed calls`;
-        return [`**${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${share})` : ""}**`,
+        return [`**${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${share})` : ""}**`, services?.of(group),
             perModel && only(group, call => call.model), perVersion && `Copilot at chat start: ${only(group, versionOf)}`,
             cards.map(([link], i) => `${beside[i] ? `${beside[i]} ` : ""}[Open in WIRE${cards.length > 1 ? ` ${i + 1}` : ""}](${link})`).join(beside.some(Boolean) ? "; " : " ")].filter(Boolean).join(" · ");
     };
@@ -3505,17 +3531,21 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
     // One error whose calls need different steps (a timed-out change and a timed-out read) keeps the full record, never the error twice.
     if (Map.groupBy(groups, group => reasonOf(group)).values().some(own => new Set(own.map(stepOf)).size > 1)) return null;
     const steps = Map.groupBy(groups, stepOf);
-    const lines = [...steps].flatMap(([step, all]) => {
+    const listed = services => [...steps].flatMap(([step, all]) => {
         const reasons = [...Map.groupBy(all, group => reasonOf(group)).values()], others = reasons.length - 1;
         const label = !others ? "What you can do" : `What you can do about this and the ${others === 1 ? "error" : `${others} errors`} above`;
         return reasons.map((own, i) => {
             const named = withIds && own.some(group => group.members.some(idOf)), reason = reasonOf(own[0], withIds && !named);
-            return [...(own.length === 1 ? [`- ${failureOf(own[0], named)} · ${reason}`] : [`- ${reason}`, ...own.map(group => `  - ${failureOf(group, named)}`)]),
+            return [...(own.length === 1 ? [`- ${failureOf(own[0], named, services)} · ${reason}`] : [`- ${reason}`, ...own.map(group => `  - ${failureOf(group, named, services)}`)]),
                 i === others && step && `  - ${label}: ${step}`].filter(Boolean).join("\n");
         });
     });
     // More than one result's worth stays with the pages the full record already has.
-    return Buffer.byteLength(JSON.stringify(lines)) > room ? null : lines;
+    const lines = listed(), fits = given => Buffer.byteLength(JSON.stringify(given)) <= room;
+    if (!fits(lines) || !serviceName) return fits(lines) ? lines : null;
+    // The services are named for every failure or for none, and the lines without them stay at hand for a result that wouldn't fit.
+    const services = serviceLabels(groups, serviceName), named = services && listed(services);
+    return named && fits(named) ? Object.assign(named, { without: lines }) : lines;
 }
 
 // Compact pages send only the finished lines, not a duplicate of each group's data.

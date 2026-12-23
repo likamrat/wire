@@ -2039,6 +2039,62 @@ test("asked to break failures down, the answer opens with where they were and ke
     assert.deepEqual([...seen], ["new", "usual"]);
 });
 
+test("asked which services were behind the failures, each failure listed names its own and Discovery is explained once", async () => {
+    // A failed call: its service, its error, and anything else recorded. Rows come newest first in the answer.
+    const failed = (workload, message, extra = {}) => ({ workload, message, tool: "workiq-fetch", outcome: "failure", ...extra });
+    const read = async (rows, fields = {}, { hidden = [], tool = "wire_query", readings = { Unknown: { label: "Unidentified service" } } } = {}) => {
+        const calls = rows.map(({ message, id, card = null, pad = 0, ...row }, i) => ({ scenarioId: `${card ?? i}`, sourceSessionId: "c", toolCallId: `t${i}`, endpoint: { path: "/plans" }, startedAt: `2026-12-11T10:0${i}:00Z`,
+            ...(row.outcome === "failure" && { failureTitle: "Service error", status: 500, failureReading: { message: message + "x".repeat(pad), status: 500, requestId: id } }), ...row }));
+        const totals = list => ({ total: list.length, success: list.filter(row => row.outcome === "success").length, failure: list.filter(row => row.outcome === "failure").length, unknown: 0 });
+        const source = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), now: () => new Date("2026-12-15T12:00:00Z"),
+            hiddenCards: () => ({ refs: new Set(hidden.map(id => `card-${id.padStart(32, "0")}`)), unknown: false }),
+            fetchImpl: async (url, { body } = {}) => {
+                if (!url.endsWith("/api/snapshot")) return Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : {});
+                const { groupBy = "tool", filters = {} } = JSON.parse(body), key = groupBy === "workload" ? "workload" : "tool", shown = calls.filter(row => (!filters.workloads || filters.workloads.includes(row.workload)) && (!filters.outcomes || filters.outcomes.includes(row.outcome)));
+                return Response.json({ revision: 1, analytics: { unit: "Work IQ tool calls", groupBy, calls: shown, totals: totals(shown), groups: [...new Set(shown.map(row => row[key]))].map(id => { const own = shown.filter(row => row[key] === id); return { id, label: id, count: own.length, ...totals(own) }; }),
+                    serviceReadings: readings },
+                    scenarios: [...new Set(shown.map(row => row.scenarioId))].map(id => ({ scenarioId: id, sourceSessionId: "c", cardVisibilityRef: `card-${id.padStart(32, "0")}`, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, userPrompt: { text: "Find", sourceTimestamp: "2026-12-11T09:59:00Z" },
+                        toolCalls: shown.filter(row => row.scenarioId === id).map(({ toolCallId }) => ({ toolCallId })), failureFacts: { failures: shown.filter(row => row.scenarioId === id && row.outcome === "failure").map(({ toolCallId, tool }) => ({ toolCallIds: [toolCallId], kind: "service", tool, operation: "/plans" })) } })) });
+            } });
+        const input = calendarWeek(tool, { from: "2026-12-11", to: "2026-12-12", ...(tool === "wire_query" && { groupBy: "workload" }), asked: ["breakdown", "failures"], ...fields }, "Which services were behind my failures, and what should I do about each one?", source);
+        const { textResultForLlm: text } = await toolResult(tool, input, () => tool === "wire_query" ? source.query(input) : source.findFailures(input)), list = text.split("**Why calls failed:**")[1]?.split("\n\n")[0] ?? "";
+        // What stands between each failure's name and its error, without the links.
+        return { text, labels: list.split("\n").filter(line => /^ *- \*\*/.test(line) && !line.includes("What you can do")).map(line => line.replace(/^.*?\*\* · /, "").replace(/ · Service error.*$/, "").replace(/\]\([^)]*\)/g, "]")) };
+    };
+    const explained = "Discovery (finds available API paths, schemas or agents; it does not run the data operation)", worked = { workload: "Teams", tool: "workiq-fetch", outcome: "success" };
+    const several = [failed("Mail", "One."), failed("Discovery", "Two."), failed("Discovery", "Three."), failed("Unknown", "Four."), worked];
+    for (const asked of [["breakdown", "failures"], ["failures"]])
+        assert.deepEqual((await read(several, { asked })).labels, ["Unidentified service · [Open in WIRE]", `${explained} · [Open in WIRE]`, "Discovery · [Open in WIRE]", "Mail · [Open in WIRE]"]);
+    // One service is named once, for all of them.
+    assert.deepEqual((await read([failed("Mail", "One."), failed("Mail", "Two."), worked])).labels, ["all failures here: Mail · [Open in WIRE]", "[Open in WIRE]"]);
+    assert.deepEqual((await read([failed("Mail", "One."), failed("Mail", "One."), worked])).labels, ["Mail · [Open in WIRE 1] [Open in WIRE 2]"]);
+    // The same error from two services keeps each service beside its own card and request ID.
+    assert.deepEqual((await read([failed("Mail", "One.", { id: "id-mail" }), failed("Discovery", "One.", { id: "id-find" })])).labels, [`${explained}, Work IQ request ID id-find [Open in WIRE 1]; Mail, Work IQ request ID id-mail [Open in WIRE 2]`]);
+    assert.deepEqual((await read([failed("Mail", "One.", { id: "id-mail", card: 7 }), failed("Files", "One.", { id: "id-files", card: 7 })])).labels, ["Files, Work IQ request ID id-files and Mail, Work IQ request ID id-mail [Open in WIRE]"]);
+    // Two categories that read the same are never merged or taken for each other: then none is named, in either order.
+    const twins = [failed("Mail", "One.", { card: 7 }), failed("Discovery", "One.", { card: 7 })], alike = { readings: { Mail: { label: "Discovery" } } };
+    for (const rows of [twins, twins.toReversed()]) assert.deepEqual((await read(rows, {}, alike)).labels, ["[Open in WIRE]"]);
+    // A closing that comes from a failure's own error text doesn't take in the service.
+    const quota = await read([failed("Mail", "Quota exceeded: 100% (10 of 10) used."), failed("Mail", "Quota exceeded: 100% (10 of 10) used.")], { filters: { outcomes: ["failure"] } });
+    assert.deepEqual(quota.labels, ["Mail · [Open in WIRE 1] [Open in WIRE 2]"]);
+    assert.match(quota.text, /WIRE's closing sentence[^\n]*Quota exceeded: 100% \(10 of 10\) used\.[^\n]*$/);
+    assert.doesNotMatch(quota.text.slice(quota.text.lastIndexOf("WIRE's closing sentence")), /Mail/);
+    // Every other question, view and list stays as it was.
+    for (const [fields, options] of [[{ groupBy: "tool" }], [{ groupBy: undefined }], [{ asked: ["breakdown"] }], [{ asked: ["version", "failures"] }], [{ filters: { workloads: ["Discovery"] } }], [{}, { hidden: ["0"] }], [{ asked: ["overview"] }, { tool: "wire_find_failures" }]]) {
+        const { text, labels } = await read(several, fields, options);
+        assert.doesNotMatch(text, /finds available API paths/, JSON.stringify(fields));
+        assert.ok(labels.every(label => !/^(?:Mail|Discovery|Unidentified service|all failures)/.test(label)), JSON.stringify(labels));
+    }
+    // Near a size limit the names go, all together, before anything else does.
+    const seen = new Set();
+    for (let pad = 0; pad < 1_600; pad += 10) {
+        const { text, labels } = await read(several.map(row => ({ ...row, pad }))), named = labels.filter(label => /^(?:Mail|Discovery|Unidentified)/.test(label)).length;
+        if (!text.includes("What you can do about this and the 3 errors above")) continue;
+        assert.ok([0, 4].includes(named)); seen.add(named);
+    }
+    assert.deepEqual([...seen], [4, 0]);
+});
+
 test("a failure overview with empty rows groups every reason under its tool without losing shared totals", async () => {
     const input = calendarWeek("wire_find_failures", later, "Where do most of my Work IQ failures come from?");
     const result = await toolResult("wire_find_failures", input, () => ({

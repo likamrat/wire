@@ -1803,7 +1803,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // wrote it, the model and the chat), the rest in brief with the same facts, then WIRE's list of them all.
         const own = groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) });
         const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, own, false, versions), data, session.origin, 7, { hiding: anyHidden() });
-        const named = failuresByReason("wire_query", input, withFacts(own, data, session.context.timeZone, yearLong(filters?.from, filters?.to)), { room: 6 * 1024, versionOf: call => setupOf((data.scenarios ?? []).find(item => item.scenarioId === call.interactionId)?.chatSetup)?.version ?? "not recorded" });
+        const named = failuresByReason("wire_query", input, withFacts(own, data, session.context.timeZone, yearLong(filters?.from, filters?.to)), { room: 6 * 1024, ...(input.byService && { serviceName: id => data.analytics?.serviceReadings?.[id]?.label ?? id ?? "service not recorded" }), versionOf: call => setupOf((data.scenarios ?? []).find(item => item.scenarioId === call.interactionId)?.chatSetup)?.version ?? "not recorded" });
         // Smaller groups in brief while they fit (a usage answer stays short); any left are counted with WIRE's link to them all.
         let room = 1024;
         const brief = (otherGroups ?? []).filter(group => (room -= JSON.stringify(group).length + 160) >= 0);
@@ -2819,7 +2819,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                     ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
-                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged, copilotAsked?.includes("version"), { asked: declared })),
+                    ...(about !== "timing" && whyFailed(snapshot, session, hidden, merged, copilotAsked?.includes("version"), { asked: declared,
+                        // Asked which services were behind the failures, each failure listed names its own.
+                        byService: asked === "workload" && (layer ?? "tool") === "tool" && !bucket && [merged.workloads ?? []].flat().length !== 1 && Array.isArray(declared) && declared.includes("failures") && !declared.includes("version") })),
                 };
             });
         },
