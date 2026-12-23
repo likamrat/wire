@@ -384,6 +384,9 @@ still collects to narrow the results.
   already includes results WIRE couldn't check because Copilot saved them
   to files. Older calls with no saved page information fall outside this
   breakdown. An unclassified call doesn't mean there was no next page.
+  Ask how often Copilot fetched again to see repeated calls with **matching
+  request details** apart from those with **different request details**.
+  Matching details don't mean the same data came back.
   See [Next page or fetched again](user-guide.md#next-page-or-fetched-again).
 - **Results saved to files.** Ask "Which tools had results saved to a file?"
   The breakdown by tool counts results, not bytes. A tool with the most
@@ -416,11 +419,13 @@ still collects to narrow the results.
   failed. A busy tool can account for most failures even with a low failure rate.
   A tool that was used but never failed stays listed as an empty row, such as
   **workiq-ask 0% (0 of 4): none of its 6 calls failed**.
-  **0 of 3 calls failed** doesn't mean all three succeeded. Some may have
-  returned partial results. With no calls, there's no failure rate.
+  By itself, **0 of 3 calls failed** doesn't mean all three succeeded. Some may
+  have returned partial results or have no recorded result. Look for how they
+  went, such as **all 3 succeeded**. With no calls, there's no failure rate.
 - **Short and full failure lists.** A short list, such as the answer to "Where
   do my failures come from?", can give each recorded error and next step
-  once. The failures it covers follow, each with its tool, day and link. In a
+  once. The failures it covers follow, each with its tool, day and link. If
+  you ask which services were behind them, the list can name those too. In a
   full list, each failure leads with its operation, status, recorded reason
   (or why the text is missing) and link, then how the other calls went and
   what to do next. Ask for the details of each failure to get the full list.
