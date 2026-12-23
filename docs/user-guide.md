@@ -254,7 +254,8 @@ For a request with failed calls, the reader shows:
     For a group of failures, WIRE measures from the first failed call's
     start: "Called again once after the first of these, failing the same way;
     one other workiq-ask call completed. It started 3 minutes after the
-    first failed call in this group started."
+    first failed call in this group started." If the line says no other call
+    followed, WIRE kept none. There may be calls it didn't read.
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to
@@ -266,8 +267,10 @@ For a request with failed calls, the reader shows:
 - Times in these explanations read to a tenth below 10 seconds, such as
   **0.4 seconds**, and the quickest calls read **under 0.1 seconds**.
 
-If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
-couldn't deliver the call to Work IQ, the reader quotes Copilot instead.
+If WIRE doesn't recognize an error, it keeps Work IQ's words. It counts that
+error as repeated only when another call to the same tool recorded the same
+details, apart from the request ID. If Copilot couldn't deliver the call to
+Work IQ, the reader quotes Copilot instead.
 A transport error such as **HTTP 404 Not Found** doesn't tell you which
 component responded, why, or whether the requested item exists. A 404
 from an item lookup means the service couldn't find the item or path.
@@ -811,13 +814,16 @@ you just restored, and **Results** takes you back to where you were.
   tab, choose **Settings > Analyze > Keep hidden interactions out of view >
   Only in this tab**. It applies to interactions you hide after that.
 - Counts in Analyze, Trends and Compare don't change. The prompt stays out of
-  view, including in Search.
+  view, including in Search. Search can still list a tool or service that
+  only a hidden interaction used.
 - While any interaction is hidden in a tab, saved reports and comparisons stay
   closed there and out of Search, because they could quote it. Drafts keep
   their selection, and files you've saved don't change.
 - If you hide an interaction in the WIRE panel in GitHub Copilot, the
   WIRE agent leaves it out of its failure list across chats. Check the
-  visible call count before comparing the answer with Analyze. Hiding an
+  visible call count before comparing the answer with Analyze. While anything
+  is hidden there, ask for breakdowns by tool or service. One by model,
+  operation or service category can fail or list tools instead. Hiding an
   interaction in a browser tab affects only that browser.
 
 ## Trends

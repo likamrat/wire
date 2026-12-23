@@ -741,9 +741,10 @@ an operation that an earlier call already asked for is one of these:
 
 WIRE compares request arguments in memory, never the results. For the same
 request or page, **Follows** links to the most recent match. Otherwise it
-links to the last call to the same operation. A history trim must fall between that call's
-completion and the new call's start. A file can belong to a different
-earlier call to the operation. Neither establishes why the call repeated.
+links to the last call to the same operation. A history trim must fall
+between that call's completion and the new call's start. A file can belong
+to a different earlier call to the operation. Neither establishes why the
+call repeated.
 
 ### Event reading and committed progress
 
