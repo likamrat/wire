@@ -341,6 +341,11 @@ With the interaction open, you can also ask:
   the label beside each one. If identifying details are hidden in a returned
   error, the record doesn't say who hid them.
 
+One call can ask for several paths, so it has no single operation. Ask "Which
+paths did this call ask for?" The answer can list up to five, with a count for
+any path requested more than once. It counts the rest, and any targets
+without a usable path.
+
 Ask how many entries the tool supplied and how many WIRE kept. If an entry
 has no path, WIRE can use the call's only target, but it can't match batch
 items by position. Requested targets and search sources don't prove which
@@ -402,6 +407,10 @@ still collects to narrow the results.
   that day, so ask again without naming a tool. "In the chats it has read"
   means WIRE couldn't read some chats in full, and calls in them could be
   missing. "Visible" means the answer leaves out interactions you've hidden.
+  If you don't name a period and recent days have too little to answer from,
+  WIRE can read the last 30 days instead and says so. "Confirmed zero" for the
+  recent days isn't the same as none. Check how many calls WIRE says it can't
+  tell for.
 - **Failures.** In **Where they failed**, a tool's share is its portion of
   all failed calls. Its failure rate is the portion of its own calls that
   failed. A busy tool can account for most failures even with a low failure rate.
