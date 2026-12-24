@@ -65,6 +65,9 @@ export function denial(text, calls) {
 
 /** The text with WIRE's own words back in place of every mark, for a comparison. */
 export const plain = text => String(text ?? "").replace(MARK, mark => mark[0] + (marks.get(codeOf(mark))?.text ?? mark).slice(1));
+/** The words that these calls' own text is missing with their returned errors marked, in their place or after why it was left out; null with none. */
+export const errorIn = (missing, calls) => { const was = plain(missing), text = denial(was, calls), mark = denial("no message recorded", calls);
+    return text !== was ? text : mark !== plain(mark) ? `${was}. ${mark}` : null; };
 /** The text up to its first mark, for a check that the finished line has it. */
 export const beforeMark = text => text.split(new RegExp(MARK.source))[0];
 /** WIRE's summary of a call or a group of them, its denial marked. */
@@ -103,6 +106,7 @@ function said({ text, calls }) {
     return { pointer, quote: errors.some((error, at) => error && !names[at]) || new Set(errors).size < new Set(whole).size ? null
         : `${known.length < calls.length ? "Some returned" : "Returned"} entries' errors: ${errors.flatMap((error, at) => error ? [`${error} (${names[at]})`] : []).join("; ")}` };
 }
+export const unsaid = text => (text.match(MARK) ?? []).some(mark => marks.has(codeOf(mark)) && !said(marks.get(codeOf(mark))).quote);
 const messages = calls => calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => parts(error)[0]);
 // The text with these calls' quoted entry errors blanked at the same length: what's left of WIRE's line starts and separators is WIRE's own.
 // The longest go first, as one error can quote another. An error with neither in it can stay.
@@ -174,7 +178,7 @@ export function settled(result, [from, end], limit, cases = false) {
     else if (Buffer.byteLength(text) <= limit) for (const [mark] of text.matchAll(MARK)) {
         if (quotes.has(codeOf(mark))) continue;
         quotes.add(codeOf(mark));
-        if (Buffer.byteLength(write()) > limit) quotes.delete(codeOf(mark));
+        if (limit < Infinity && Buffer.byteLength(write()) > limit) quotes.delete(codeOf(mark));
     }
     const out = { ...result, textResultForLlm: write() };
     return guided ? Object.defineProperty(out, "guided", { value: finish(guided), enumerable: false }) : out;

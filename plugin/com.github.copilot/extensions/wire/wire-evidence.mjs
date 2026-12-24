@@ -1,5 +1,5 @@
-import { denial, entriesInOrder, entryErrors, entryFacts, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, pointed, summaryOf } from "./wire-entry-errors.mjs";
+import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, entryNote, entryNoteOf, failureTotals, failuresByReason, historyOf, holdsErrors, messageStatusOf, missingText, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1527,7 +1527,7 @@ const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 &
 
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
-function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
+function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full } = {}) {
     // Each card's failure facts by the exact call (request and call ID): a call ID another request reuses never borrows its card.
     const ref = (scenarioId, id) => `${scenarioId}\n${id}`;
     const facts = new Map(), cards = new Map();
@@ -1550,17 +1550,19 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
         const history = oneRequest && !hiding ? historyOf(cards.get(key).failureFacts, members.map(call => call.toolCallId)) : null;
         const inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
         const link = single && (members[0].evidenceUrl ?? evidenceUrl(origin, cards.get(key)));
-        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }) };
+        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }), [entryNote]: entryNoteOf(group, members) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
         tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
-        ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(request !== whole && requestId && { requestIdElsewhere: true }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }) }));
+        ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(request !== whole && requestId && { requestIdElsewhere: true }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }), [entryNote]: note,
+        // A group moved off the first page for want of room keeps what its line said there.
+        ...(full + i < moved && { ...(inRequest && { inRequest }), ...(history && { history }) }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
@@ -1594,7 +1596,7 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
             affected: { tool: group.tool, operation: group.operation, service: joined(members.map(call => call.service)),
                 source: joined(members.map(call => SURFACES[call.source])) },
             ...(group.request && { request: group.request }),
-            recorded: { message: group.message ?? denial(missingText(members[0].failure?.messageStatus), members), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
+            recorded: { message: group.message ?? errorIn(missingText(members[0].failure?.messageStatus), members) ?? missingText(members[0].failure?.messageStatus), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
                 mcpError: joined(members.map(call => call.failure?.mcpError)), ...(!perCall && { requestId: ids[0] ?? null }) },
             ...((inMessage || group.returnedStatuses?.length) && { derived: { statusInMessage: inMessage, returnedEntryStatuses: group.returnedStatuses ?? [] } }),
             counts: { failed: group.count, of, unit: `${tool ?? "Work IQ tool"} calls in this period${service ? ` (${service} only)` : ""}` },
@@ -2278,13 +2280,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async findFailures(input = {}) {
             return widened(input, await this.findFailuresPeriod(input), next => this.findFailuresPeriod(next), { failures: true });
         },
-        async findFailuresPeriod(input = {}) {
+        async findFailuresPeriod(input = {}, split = null) { // `split`: the same read again, with its pages already settled.
             const { days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false, overviewAsked = false, reportAsked = false } = input;
             const context = timeContext();
             const instant = now();
             const period = periodFilters({ days, from, to }, { now: instant, timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
-            const snapshot = await read(filters);
+            const snapshot = split?.snapshot ?? await read(filters);
             // One reading of what's hidden decides everything counted from this snapshot.
             const cards = hiddenCards(), hiding = cards.unknown || cards.refs.size > 0, hidden = hiddenIds(snapshot.data, cards);
             const all = calls(snapshot), visible = all.filter(call => !hidden.has(call.interactionId));
@@ -2333,6 +2335,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             for (let full = 6; full >= 3 && weight() > RESULT_BUDGET - firstOverhead; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
             // A report's first page gives up more only when it would be too long to read, as with failures from many requests.
             for (let full = 2; findings && full >= 1 && weight() > 16 * 1024 - firstOverhead; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding });
+            const whole = grouped, moved = grouped.groups.length, full = split?.full ?? moved;
+            if (full < moved) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, { hiding, moved });
             const findingAt = new Map((grouped.otherGroups ?? []).map((group, i) => [group, grouped.groups.length + i]));
             // Each tool's failed calls by WIRE's own failure reason (the card's kind, its words and every code its calls recorded), as the
             // screen's "Why calls failed" groups them: counted over the visible failed calls, in WIRE's words for each group.
@@ -2365,7 +2369,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
             // Listed by reason, every failure fits this one result beside its guidance and that summary, so there are no pages.
-            const named = failuresByReason("wire_find_failures", input, withFacts(own, snapshot.data, context.timeZone, yearLong(period.from, period.to)), { room: RESULT_BUDGET - GUIDANCE_ROOM - 2 * size(failedByTool), byTool: failedByTool });
+            const named = split ? null : failuresByReason("wire_find_failures", input, withFacts(own, snapshot.data, context.timeZone, yearLong(period.from, period.to)), { room: RESULT_BUDGET - GUIDANCE_ROOM - 2 * size(failedByTool), byTool: failedByTool });
             const compact = overviewAsked && !details && !findings && !named && groups.length > 7 ? overviewSizes(grouped, failed.length) : null;
             const lineSize = group => (compact?.brief.get(group) ?? size(group) + 190) + (findings ? findingCost(findingAt.get(group), true) : 0);
             const firstRoom = RESULT_BUDGET - (compact ? GUIDANCE_ROOM + compact.full : GUIDE_FIRST + 2 * size(grouped.groups)) - (details ? 4096 : 0) - whereRoom
@@ -2377,6 +2381,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (!named && lineSize(group) > left && (pages.at(-1).length || pages.length === 1)) { pages.push([]); left = laterRoom; }
                 pages.at(-1).push(group); left -= lineSize(group);
             }
+            if (split?.sizes) { const later = [...grouped.otherGroups ?? []]; pages.splice(0, pages.length, ...split.sizes.map(count => later.splice(0, count))); }
             const pageCount = pages.length, at = Math.min(Math.max(Number.isInteger(page) ? page : 1, 1), pageCount);
             const groupCount = grouped.groups.length + (grouped.otherGroups?.length ?? 0);
             // A first part's chart ranks every group, not only this part's: the busiest seven by tool and reason, the rest as Other.
@@ -2388,7 +2393,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (!grouped.otherGroups.length) delete grouped.otherGroups;
             const room = Math.max(1024, RESULT_BUDGET - 8 * 1024 - (details ? 1024 : 0) - 2 * size(grouped.groups) - (grouped.otherGroups ?? []).reduce((sum, group) => sum + lineSize(group), 0));
             let detail = null;
-            if (details && at === 1) for (let count = Math.min(Math.max(limit, 1), 100); count >= 1; count--) {
+            if (split?.bare) detail = { failures: [], interactions: [] };
+            else if (details && at === 1) for (let count = Math.min(Math.max(limit, 1), 100); count >= 1; count--) {
                 detail = detailFor(count);
                 if (JSON.stringify(detail).length <= room) break;
             }
@@ -2465,7 +2471,19 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             }
             // The last 7 days as the other reading are given in full.
             if (named && !result.lastSevenDays) result[reasonLines] = named;
-            return result;
+            // Each page's finished text has to hold its returned errors: a group that doesn't fit moves on, the same way whichever page is asked for. An answer led by an ID, code or time takes it from page 1, so nothing moves.
+            if (split?.moved) result[movedOn] = split.first;
+            if (split?.sizes || result.lastSevenDays || input.valueAsked || !own.some(group => !group.message && errorIn("", group.members))) return result;
+            if (named) return await holdsErrors(input, result) ? result : this.findFailuresPeriod(input, { snapshot });
+            const next = { snapshot, full, sizes: pages.map(groups => groups.length), first: { groups: whole.groups, otherGroups: pages[0], chartBars: pageCount > 1 ? chartBars : undefined } }, { sizes } = next;
+            for (let i = 0; i < sizes.length; i++) while (!await holdsErrors({ ...input, page: i + 1 }, await this.findFailuresPeriod({ ...input, page: i + 1 }, { ...next, bare: true }))) {
+                if (sizes[i] > (i ? 1 : 0)) sizes[i]--;
+                else if (!i && next.full > 1) next.full--;
+                else break;
+                next.moved ||= !i;
+                sizes[i + 1] = (sizes[i + 1] ?? 0) + 1;
+            }
+            return this.findFailuresPeriod(input, next);
         },
 
         // What each card on screen holds, by its record reference: when it was recorded, its calls and

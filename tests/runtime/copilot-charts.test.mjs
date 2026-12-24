@@ -1685,6 +1685,106 @@ test("a full answer points to the entries and keeps every support ID; with room,
     }
 });
 
+// Every page of a failure list, the last asked for first: each failure's line, with the bug report's own entry for it when that page has one.
+const PATHS = ["messages", "events", "chats", "contacts", "calendars", "drive", "people", "photo", "manager", "todo", "onenote", "insights"].map(name => `/me/${name}`);
+async function everyPage(wire, input, note = null) {
+    const read = page => wire.ask("wire_find_failures", { ...threeDays, ...input, ...(page > 1 && { page }) }, note), first = await read(1), of = first.sent.pages?.of ?? 1, pages = [];
+    for (let page = of; page > 1; page--) pages[page - 1] = await read(page);
+    pages[0] = await read(1);
+    for (const [at, { text, sent }] of pages.entries()) {
+        assert.ok(Buffer.byteLength(text) <= 18000, `page ${at + 1}: ${Buffer.byteLength(text)} bytes`);
+        assert.equal(sent.pages?.next ?? null, at + 1 < of ? at + 2 : null);
+        if (at + 1 < of) assert.match(sent.continueWith, new RegExp(`page ${at + 2}\\b`));
+    }
+    const items = pages.map(({ sent }) => sent.failuresByReason ?? [...(sent.parts ?? []).map(part => part.line), ...(sent.otherParts ?? [])]
+        .map((line, at) => `${line}\n${JSON.stringify(sent.reportFindings?.[at]?.recorded.message ?? "").replaceAll('\\"', '"')}`));
+    return { pages, items, all: items.flat() };
+}
+const LISTS = { plain: {}, list: { asked: ["list"], failureScope: "period" }, errors: { asked: ["errors"], errorsAsked: true }, report: { asked: ["report"], reportAsked: true }, "report without findings": { asked: ["report"] }, overview: { asked: ["overview"], overviewAsked: true } };
+
+test("a long failure list gives each returned entry's error with its own call, on whichever page it falls", async () => {
+    const error = n => `Invented item ${n} is locked.`, words = "Look at every invented record from the last quarter and say what changed. ".repeat(3);
+    const card = (n, path, options) => [failedRead(n, [error(n)], { path, prompt: `${n}. ${words}`, ...options })];
+    // Nine operations, twelve failures. Two calls start in the same displayed second, and one call returned two errors.
+    const cards = [...PATHS.slice(1, 9).map((path, i) => card(i + 1, path)), ...[9, 10, 11, 12].map(n => card(n, PATHS[0]))];
+    cards[4][0].call.startedAt = cards[3][0].call.startedAt; cards[4][0].call.completedAt = cards[3][0].call.completedAt;
+    cards[2][0].call.apiResults.push(...failedRead(3, ["Invented item 3 was also moved."]).call.apiResults.map(entry => ({ ...entry, index: 1 })));
+    const wire = await wireWith(cards);
+    try {
+        for (const [name, asked] of Object.entries(LISTS)) for (const details of [false, true]) {
+            const { items, all, pages } = await everyPage(wire, { ...asked, ...(details && { details, limit: 50 }) }), label = `${name}${details ? " with details" : ""}`;
+            if (!pages[0].sent.failuresByReason) assert.equal(all.length, 9, `${label}: every failure group once`);
+            for (let n = 1; n <= 12; n++) {
+                const own = all.filter(item => item.includes(`"${error(n)}"`));
+                assert.equal(own.length, 1, `${label}: error ${n} on ${items.map(page => page.length)}`);
+                assert.ok(own[0].includes(supportId(n)), `${label}: error ${n} with its own support ID`);
+                if (n > 8) assert.ok(own[0].includes(`"${error(n)}" (Work IQ request ID ${supportId(n)})`), `${label}: ${own[0]}`);
+            }
+            assert.ok(all.some(item => item.includes(`"${error(3)}", "Invented item 3 was also moved."`)), label);
+        }
+    } finally { await wire.close(); }
+});
+
+test("a page without room for its failures' long errors gives up details first, then moves whole failures to the next page", async () => {
+    const error = n => `Invented item ${n} is locked. ${"Ask its owner to unlock it. ".repeat(70)}End ${n}.`, notice = "A newer WIRE agent is available. ".repeat(27);
+    const card = (n, status) => { const read = failedRead(n, [error(n)], { path: PATHS[n % 12] }); read.call.apiResults[0].statusCode = status; return [read]; };
+    // Each failure on its own, then a first group that needs page 1 to itself.
+    for (const cards of [Array.from({ length: 26 }, (_, i) => card(i + 1, 501 + i)), [...Array.from({ length: 11 }, (_, i) => card(12 * (i + 1), 500)), card(1, 501), card(2, 502)]]) {
+        const wire = await wireWith(cards), numbers = cards.map(([read]) => Number(read.call.toolCallId.slice(5)));
+        try {
+            for (const [name, asked] of Object.entries(LISTS).filter(([name]) => ["plain", "report", "overview"].includes(name))) for (const details of [false, true]) {
+                const input = { ...asked, ...(details && { details, limit: 50 }) }, { pages, all, items } = await everyPage(wire, input, notice), label = `${numbers.length} ${name}${details ? " with details" : ""}`;
+                // The split doesn't depend on the update notice, which only the first answer carries.
+                assert.deepEqual((await everyPage(wire, input)).items.map(page => page.length), items.map(page => page.length), label);
+                if (pages[0].sent.pages) assert.equal(all.length, pages[0].sent.pages.groups, label);
+                if (!asked.reportAsked) assert.ok(pages[0].sent.closingSentence.startsWith(`Dec 10 to Dec 12: 100% (${numbers.length} of ${numbers.length} Work IQ tool calls) failed`), `${label}: ${pages[0].sent.closingSentence}`);
+                if (numbers.length === 13 && name === "plain") assert.match(pages[0].sent.chartBlock, /chats · See entries in WIRE.*events · See entries in WIRE/, "a moved failure keeps its bar's name");
+                if (numbers.length === 13 && name === "plain") for (const item of all.slice(1)) assert.match(item, /Tool calls completed in this request: 0% \(0 of 1\)/, "a moved failure keeps the rest of its line");
+                for (const n of numbers) {
+                    const own = all.filter(item => item.includes(`"Invented item ${n} is locked. `));
+                    assert.equal(own.length, 1, `${label}: error ${n} on ${items.map(page => page.length)}`);
+                    assert.match(own[0], new RegExp(`"Invented item ${n} is locked\\. [^"]* … [^"]*End ${n}\\." \\(shortened; full text in WIRE\\)`));
+                    assert.ok(own[0].includes(supportId(n)), label);
+                }
+            }
+        } finally { await wire.close(); }
+    }
+    // The largest group stays first. When its errors can't fit there even without details, it keeps the pointer and the details.
+    const full = await wireWith(Array.from({ length: 16 }, (_, i) => card(12 * (i + 1), 500)));
+    try {
+        const { sent } = (await everyPage(full, { details: true })).pages[0];
+        assert.match(sent.parts[0].line, /WIRE's note: Errors vary; see entries\./);
+        assert.ok(sent.failures.length && !("failuresLeftOut" in sent), "details stay");
+    } finally { await full.close(); }
+});
+
+test("a failure saved as having no message or an excluded one, or merged with one nothing tells it apart from, still gives its returned entry's error", async () => {
+    const error = n => `Invented item ${n} is locked.`, noId = read => { for (const entry of read.call.apiResults) delete entry.errorDiagnostic.requestId; return read; };
+    const together = [1, 2].map(n => [noId(failedRead(n, [error(n)], { path: PATHS[n] }))]);
+    Object.assign(together[1][0].call, { startedAt: together[0][0].call.startedAt, completedAt: together[0][0].call.completedAt });
+    const saved = (length, status, plain) => Array.from({ length }, (_, n) => [failedRead(n + 1, [error(n + 1)], { path: PATHS[n], status, plain })]);
+    for (const cards of [saved(2, "not-supplied"), saved(9, "not-supplied"), saved(9, "sensitive-excluded"), saved(4, "sensitive-excluded", true), saved(9, "size-excluded", true), together]) {
+        const wire = await wireWith(cards);
+        try {
+            for (const [name, asked] of Object.entries(LISTS)) {
+                const { all } = await everyPage(wire, asked);
+                for (let n = 1; n <= cards.length; n++) {
+                    const own = all.filter(item => item.includes(`"${error(n)}"`));
+                    assert.equal(own.length, 1, `${cards.length} ${name}: error ${n}`);
+                    assert.ok(own[0].includes(cards[n - 1][0].call.requestedApiPath), own[0]);
+                }
+            }
+        } finally { await wire.close(); }
+    }
+    // Two calls of one failure, with nothing to tell them apart, keep the pointer: neither error is given to the wrong call.
+    const same = await wireWith(together.map(([read]) => [{ ...read, call: { ...read.call, requestedApiPath: PATHS[0] } }]));
+    try {
+        const { all } = await everyPage(same, {});
+        assert.match(all[0], /WIRE's note: Errors vary; see entries\./);
+        assert.doesNotMatch(all[0], /is locked/);
+    } finally { await same.close(); }
+});
+
 test("asking why one request failed gives each failure's returned entry's error", async () => {
     const wire = await wireWith([[failedRead(1, ["The invented folder is locked."]),
         failedRead(3, ["The invented chat was removed."], { path: "/me/chats" }), failedRead(4, ["The invented chat is read-only."], { path: "/me/chats" })]]);
