@@ -8302,7 +8302,7 @@ test("WIRE's recorded Work IQ plugin version and address reach answers per sourc
                 const finding = interactionId === "3" ? /The Work IQ plugin version is unknown.*Oct 20.*began checking.*Nov 1/ : /Dec 3.*version 3\.1\.0/;
                 assert.match(ready, finding);
                 if (!idsAsked) assert.match(reply.guided.closingSentence, finding);
-                if (idsAsked) assert.match(ready, /workiq-fetch.*12:00:00 PM: failed; .*Work IQ request ID for support: sample-id\n- Copilot session ID: example-session/);
+                if (idsAsked) assert.match(ready, /example-session.*workiq-fetch.*12:00:00 PM.*Work IQ request ID sample-id/s);
                 assert.match(ready, /asked .*11:58 AM/);
                 assert.equal(ready.match(/12:00/g)?.length, 1, ready);
                 if (!idsAsked) assert.match(ready, /workiq-fetch.*\/items.*started.*12:00:00 PM.*HTTP 503/);
@@ -8611,7 +8611,7 @@ test("paging, repeated fetches and how a period's requests ran reach answers as 
 
 test("asked for request or session IDs, a request read gives the IDs Copilot shows for it, each labelled, for that request alone", async () => {
     const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
-    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { supportList, toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const workIqId = "00000000-0000-4000-8000-0000000000aa", session = "00000000-0000-4000-8000-0000000000bb";
     const row = (toolCallId, startedAt, outcome, extra = {}) => ({ scenarioId: "1", sourceSessionId: `cli-wsl.${session}`, toolCallId, startedAt, tool: "workiq-fetch", endpoint: { path: "/f" }, outcome, status: outcome === "success" ? 200 : 500, workload: "Files", sourceOrigin: "cli-wsl", ...extra });
     const scenario = id => ({ scenarioId: id, sourceSessionId: `cli-wsl.${session}`, interactionBookmark: `interaction-bookmark-v2-${id.padStart(32, "0")}`, cardVisibilityRef: cardRef(id), toolCalls: [{ toolCallId: "a1" }, { toolCallId: "a2" }],
@@ -8639,15 +8639,19 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         assert.equal(calendarWeek("wire_get_interaction", {}, "What are the request ID and session ID for this Work IQ call?", evidence).idsAsked, true);
         assert.equal(calendarWeek("wire_get_interaction", {}, "What failed in this request?", evidence).idsAsked, undefined);
         const read = await evidence.getInteraction({ interactionId: "1", idsAsked: true });
-        assert.equal(read.idLines, [`- workiq-fetch, Dec 3, 10:01:00 AM: failed; model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID for support: ${workIqId}`,
+        assert.equal(read.idLines, [`- Copilot session ID: ${session} (the chat containing the recorded request)`,
+            "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
+            `- workiq-fetch, Dec 3, 10:01:00 AM: model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID ${workIqId}`,
+            "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"));
+        const list = [`- workiq-fetch, Dec 3, 10:01:00 AM: failed; model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID for support: ${workIqId}`,
             `- Copilot session ID: ${session} (the chat containing the recorded request, not a request ID)`,
             "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
-            "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"));
+            "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n");
         assert.deepEqual(asked, [{ scenarioId: "1" }], "read for that one interaction");
         const idsResult = await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read);
         const { guided } = idsResult;
         assert.equal(`${guided.opening}.`, guided.closingSentence);
-        assert.ok(idsResult.textResultForLlm.split("\n\n")[1].startsWith(read.idLines));
+        assert.ok(idsResult.textResultForLlm.split("\n\n")[1].startsWith(list));
         assert.match(guided.present, /give `idLines` as written.*Never give a tool call, turn or event ID as a request ID/);
         assert.equal(guided.closingSentence, `workiq-fetch, Dec 3, 10:01:00 AM: failed, Work IQ request ID for support: ${workIqId}; Copilot session ID: ${session} (the chat containing the recorded request, not a request ID).`,
             "asked for the request and session IDs, the closing sentence gives both: the failed call's ID for support, then the session ID");
@@ -8663,7 +8667,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         target.userPrompt.sourceEventId = "visible-prompt";
         const direct = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
         const ready = direct.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length);
-        assert.ok(ready.includes(read.idLines) && ready.includes(target.interactionBookmark));
+        assert.ok(ready.includes(list) && ready.includes(target.interactionBookmark));
         assert.match(ready.trim(), /^Prompt: written by an agent.*asked Dec 3, 9:59 AM.*UTC\n\n- workiq-fetch, Dec 3, 10:01:00 AM: failed; .*\n- Copilot session ID:/);
         assert.equal(ready.split(session).length, 2);
         assert.match(direct.guided.closingSentence, /chat containing the recorded request/);
@@ -8675,14 +8679,14 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         guard.assistantMessage(direct.guided.opening);
         assert.equal(finish(), undefined, "never introduce IDs based only on the sender line");
         assert.equal(finish("Done."), undefined);
-        guard.assistantMessage(read.idLines);
+        guard.assistantMessage(list);
         assert.equal(finish()?.modifiedArgs.summary, direct.guided.closingSentence);
         const { idLinesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.match(idLinesOf({ calls: [] }, [{ tool: "workiq-read" }], null),
             /^- Copilot session ID: not recorded\n- workiq-read: no model request linked to this call; no Work IQ request ID recorded/);
         const unlinkedCalls = read.calls.map(({ failure, ...call }) => ({ ...call, outcome: "success" }));
         const unlinked = await toolResult("wire_get_interaction", options, async () => ({ ...await evidence.getInteraction(options),
-            calls: unlinkedCalls, idLines: idLinesOf({ sessionId: session, calls: [] }, unlinkedCalls, null) }));
+            calls: unlinkedCalls, [supportList]: undefined, idLines: idLinesOf({ sessionId: session, calls: [] }, unlinkedCalls, null) }));
         assert.match(unlinked.guided.answerBlock, /^Prompt:.*no model request linked.*no Work IQ request ID recorded/s);
         assert.equal(unlinked.guided.closingSentence, `Copilot session ID: ${session} (the chat containing the recorded request, not a request ID).`);
         const unlinkedText = unlinked.textResultForLlm.split(DATA_MARK)[0];
@@ -8725,7 +8729,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         // A WIRE without this read: the session ID it already shows, and the model request said to be unavailable, never guessed.
         route = false;
         assert.match((await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines,
-            new RegExp(`\\n- Copilot session ID: ${session} \\(the chat containing the recorded request, not a request ID\\)\\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not available from this WIRE; no Work IQ request ID recorded`));
+            new RegExp(`^- Copilot session ID: ${session} \\(the chat containing the recorded request\\)\\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not available from this WIRE; no Work IQ request ID recorded`));
         // A read that failed this time is said to be unread, never missing from this WIRE.
         busy = true;
         assert.match((await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines,
@@ -8841,20 +8845,17 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
         assert.equal((await evidence.getInteraction({ interactionId: "1" })).experimentLines, undefined);
     } finally { await server.close(); }
 });
-// The answer to "which IDs?" for one request made of these calls, as the tool gives it: [ready answer, guided result].
-async function idAnswer(calls) {
-    const { toolResult, ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+// The answer about one request made of these calls, as the tool gives it: [ready answer, guided result, data the agent reads].
+async function idAnswer(calls, asked = { idsAsked: true }) {
+    const { toolResult, resultData, ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const data = { revision: 1, scenarios: [{ scenarioId: "1", sourceSessionId: "sample-chat", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, toolCalls: calls.map(({ toolCallId }) => ({ toolCallId })), userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" } }],
         analytics: { unit: "Work IQ tool calls", totals: { total: calls.length, success: 0, failure: calls.length, unknown: 0 },
             calls: calls.map(call => ({ scenarioId: "1", sourceSessionId: "sample-chat", endpoint: { path: "/f" }, workload: "Files", sourceOrigin: "app", ...call })) } };
-    const server = await listen((req, res) => { res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(req.url === "/api/session" ? { capability: CAPABILITY } : req.url === "/api/session/release" ? {}
-            : req.url === "/api/interaction/client-ids" ? { version: 1, sessionId: "sample-chat", calls: calls.map(({ toolCallId }) => ({ toolCallId, modelRequest: { status: "recorded", id: `model-${toolCallId}` } })) } : data)); });
-    try {
-        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
-        const options = { interactionId: "1", idsAsked: true }, reply = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
-        return [reply.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim(), reply.guided];
-    } finally { await server.close(); }
+    const ids = { version: 1, sessionId: "sample-chat", calls: calls.map(({ toolCallId }) => ({ toolCallId, modelRequest: { status: "recorded", id: `model-${toolCallId}` } })) };
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://127.0.0.1:4000" }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: CAPABILITY } : url.endsWith("/api/session/release") ? {} : url.endsWith("/api/interaction/client-ids") ? ids : data) });
+    const options = { interactionId: "1", ...asked }, reply = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
+    return [reply.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim(), reply.guided, resultData(reply.textResultForLlm)];
 }
 test("asked for IDs, failed calls come first with their own ID for support, and one line says what to give for a failed call without one", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
@@ -8888,6 +8889,40 @@ test("asked for IDs, failed calls come first with their own ID for support, and 
         guard.assistantMessage(list);
         assert.equal(finish()?.modifiedArgs.summary, `${closing}.`);
     }
+});
+// Failed calls a minute apart, every third with no Work IQ request ID, and the list of their IDs without the longer words about support.
+const manyFailed = count => Array.from({ length: count }, (_, at) => ({ toolCallId: `c${at + 1}`, tool: "workiq-fetch", startedAt: `2026-12-03T10:${String(at + 1).padStart(2, "0")}:00Z`, outcome: "failure", status: 503,
+    failureReading: { message: `Invented failure ${at + 1}.`, ...(at % 3 && { requestId: `00000000-0000-4000-8000-${String(at + 1).padStart(12, "0")}` }) } }));
+const shortList = count => ["- Copilot session ID: sample-chat (the chat containing the recorded request)",
+    ...manyFailed(count).map((_, at) => `- workiq-fetch, Dec 3, 10:${String(at + 1).padStart(2, "0")}:00 AM: model request ID model-c${at + 1} (the model call that started this Work IQ call); ${at % 3 ? `Work IQ request ID 00000000-0000-4000-8000-${String(at + 1).padStart(12, "0")}` : "no Work IQ request ID recorded"}`),
+    "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n");
+test("asked only why a request failed, a result near the size limit keeps every call it had room for", async () => {
+    for (const [count, kept] of [[2, 2], [25, 13]]) {
+        const [, guided, data] = await idAnswer(manyFailed(count), { failureAsked: true });
+        assert.deepEqual([data.calls.length, data.callsLeftOut ?? 0, data.idLinesLeftOut], [kept, count - kept, undefined]);
+        assert.deepEqual([data.idLines, guided.idLines], [shortList(count), shortList(count)]);
+    }
+});
+test("asked for IDs, the longer words about support are used only when they push nothing else out of the result", async () => {
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    // Calls kept without the longer words; with them, 20 failures would keep 5 calls, and 27 would lose half the list itself.
+    for (const [count, asked, kept] of [[20, { idsAsked: true }, 10], [27, { idsAsked: true, failureAsked: true }, 7]]) {
+        const [ready, guided, data] = await idAnswer(manyFailed(count), asked);
+        assert.deepEqual([data.calls.length, data.callsLeftOut, data.idLinesLeftOut], [kept, count - kept, undefined]);
+        assert.ok([ready, data.idLines].some(text => text.includes(shortList(count))));
+        assert.doesNotMatch(JSON.stringify([ready, guided, data]), /for support: |failed, Work IQ|contact Work IQ support/);
+        assert.match(guided.closingSentence, /^Copilot session ID: sample-chat \(the chat containing the recorded request\); workiq-fetch, Dec 3, 10:02:00 AM: Work IQ request ID 00000000-0000-4000-8000-000000000002; /);
+        const guard = createCompletionGuard();
+        guard.userMessage({ content: "Which IDs were recorded?" });
+        guard.toolResult(JSON.stringify(guided), "wire_get_interaction");
+        guard.assistantMessage(shortList(count));
+        assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } })?.modifiedArgs.summary, guided.closingSentence);
+    }
+    // Already cut without them, and nothing more is cut with them.
+    const [ready, guided, data] = await idAnswer(manyFailed(18));
+    assert.deepEqual([data.calls.length, data.callsLeftOut], [9, 9]);
+    assert.match(ready, /^- workiq-fetch, Dec 3, 10:01:00 AM: failed; /);
+    assert.match(guided.closingSentence, /^workiq-fetch, Dec 3, 10:02:00 AM: failed, Work IQ request ID for support: /);
 });
 test("asked for IDs with no failed call, the chat's session ID still comes first and nothing is said about support", async () => {
     const [ready, guided] = await idAnswer([{ toolCallId: "c2", tool: "workiq-list", startedAt: "2026-12-03T10:02:00Z", outcome: "partial", status: 207 },
