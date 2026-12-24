@@ -798,9 +798,12 @@ function cardTime(snapshot, scenario, own, contextAsked = false) {
         const size = scenario.promptSize;
         const chatState = scenario.chatState ?? snapshot.data.analytics?.calls?.find(row => row.scenarioId === scenario.scenarioId)?.chatState;
         const row = snapshot.data.analytics?.calls?.find(item => item.scenarioId === scenario.scenarioId && item.toolCallId === own[0]?.toolCallId);
+        const { author, chat, surface } = requestOf(scenario, row, null, { parts: true });
         clock.requestContext = {
             // Who sent the prompt, as the request line and the reader say it: a question about when or how big it was can also ask who sent it.
-            author: requestOf(scenario, row, null, { parts: true }).author,
+            author,
+            // The chat as the request line says it. The names WIRE stores for a missing or withheld name aren't one.
+            chat: [!/^(?:Copilot )?chat name (?:not recorded|withheld)$/i.test(scenario.sourceSessionName) && chat, surface].filter(Boolean).join(", ") || null,
             promptSize: size ? { state: size.state, characters: size.characters ?? null, bytes: size.bytes ?? null, ...(size.typed === false && { typed: false }) } : null,
             promptRecordedAt: index === 0 ? when : null, cardTimeSource: ["prompt", "first timed call", "capture"][index] ?? null,
             association: scenario.promptAssociation ?? null, chatOrigin: chatOrigin(scenario),

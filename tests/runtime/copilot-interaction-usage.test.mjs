@@ -261,6 +261,40 @@ test("linked call effort, shared model cost and measured tool amounts stay separ
     assert.equal(partial.calls[1].linkedModel, null);
 });
 
+test("asked who sent a request and in which chat, the answer names the chat WIRE recorded and never a placeholder", async t => {
+    const other = fixture("other");
+    other.userPrompt.sourceEventId = "other-prompt";
+    const { context } = await privateFixture(t, [fixture("named"), other]);
+    const snapshot = await currentStatePayload(context);
+    const card = snapshot.scenarios.find(item => item.scenarioId === "named"), hidden = snapshot.scenarios.find(item => item.scenarioId === "other");
+    const read = async (about = ["failure", "requestContext", "modelDetails"], hiddenRefs = []) => {
+        const evidence = cardEvidence(snapshot, hiddenRefs);
+        const input = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { record: card.interactionBookmark, about }), "Who asked for this and in which chat?", evidence);
+        const result = await toolResult("wire_get_interaction", input, () => evidence.getInteraction(input));
+        return { text: result.textResultForLlm, ...resultData(result.textResultForLlm) };
+    };
+    card.sourceSessionName = 'Plan "Cedar"\nlaunch';
+    const named = await read();
+    assert.equal(named.requestContext.chat, '"Plan "Cedar"\nlaunch" chat, Copilot app');
+    assert.match(named.present, /asked which chat, give its chat once, as written/);
+    assert.doesNotMatch(named.text, /SYNTHETIC_PRIVATE/);
+    const why = await read(["reasoning", "requestContext"]);
+    assert.match(why.present, /Post `answerBlock` as written and stop.*Only if asked which chat, add requestContext\.chat/);
+    assert.doesNotMatch((await read(["reasoning"])).present, /which chat, (?:add|give)/);
+    for (const gap of [null, "Chat name not recorded", "Chat name withheld", "Copilot chat name not recorded"]) {
+        card.sourceSessionName = gap;
+        assert.equal((await read()).requestContext.chat, "Copilot app");
+    }
+    card.chatOrigin = null;
+    assert.equal((await read()).requestContext.chat, null);
+    card.sourceSessionName = "Cedar launch";
+    delete card.userPrompt.text;
+    assert.equal((await read()).requestContext.chat, '"Cedar launch" chat', "missing prompt text doesn't withhold the chat");
+    const withheld = await read(undefined, [hidden.cardVisibilityRef]);
+    assert.equal(withheld.requestContext, undefined);
+    assert.doesNotMatch(withheld.text, /Cedar launch/);
+});
+
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {
     const r = fixture("call-window");
     r.userPrompt = { ...r.userPrompt, sourceEventId: "private-prompt-event", sourceTimestamp: "2026-10-01T10:00:01.150Z" };
