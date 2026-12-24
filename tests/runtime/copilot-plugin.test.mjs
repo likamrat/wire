@@ -8643,9 +8643,10 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
             "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
             `- workiq-fetch, Dec 3, 10:01:00 AM: model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID ${workIqId}`,
             "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"));
-        const list = [`- workiq-fetch, Dec 3, 10:01:00 AM: failed; model request ID not kept (WIRE keeps only a fingerprint of it); Work IQ request ID for support: ${workIqId}`,
+        const list = [`- workiq-fetch, Dec 3, 10:01:00 AM: failed; /f; error (HTTP 500): "Internal error."; Work IQ request ID for support: ${workIqId}`,
             `- Copilot session ID: ${session} (the chat containing the recorded request, not a request ID)`,
             "- workiq-fetch, Dec 3, 10:00:00 AM: model request ID model-request-fixture (the model call that started this Work IQ call); no Work IQ request ID recorded",
+            "- Model request IDs: 1 call, not kept (WIRE keeps only a fingerprint of it)",
             "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n");
         assert.deepEqual(asked, [{ scenarioId: "1" }], "read for that one interaction");
         const idsResult = await toolResult("wire_get_interaction", { interactionId: "1", idsAsked: true }, async () => read);
@@ -8846,12 +8847,12 @@ test("Copilot's experiment signal reaches answers with its exact base: never whi
     } finally { await server.close(); }
 });
 // The answer about one request made of these calls, as the tool gives it: [ready answer, guided result, data the agent reads].
-async function idAnswer(calls, asked = { idsAsked: true }) {
+async function idAnswer(calls, asked = { idsAsked: true }, runFactsReading = null) {
     const { toolResult, resultData, ANSWER_LEAD, DATA_MARK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-    const data = { revision: 1, scenarios: [{ scenarioId: "1", sourceSessionId: "sample-chat", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, toolCalls: calls.map(({ toolCallId }) => ({ toolCallId })), userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" } }],
+    const data = { revision: 1, scenarios: [{ scenarioId: "1", sourceSessionId: "sample-chat", interactionBookmark: `interaction-bookmark-v2-${"1".padStart(32, "0")}`, toolCalls: calls.map(({ toolCallId, apiResults }) => ({ toolCallId, ...(apiResults && { apiResults }) })), userPrompt: { text: "Find", sourceTimestamp: "2026-12-03T09:59:00Z" }, ...(runFactsReading && { runFactsReading }) }],
         analytics: { unit: "Work IQ tool calls", totals: { total: calls.length, success: 0, failure: calls.length, unknown: 0 },
             calls: calls.map(call => ({ scenarioId: "1", sourceSessionId: "sample-chat", endpoint: { path: "/f" }, workload: "Files", sourceOrigin: "app", ...call })) } };
-    const ids = { version: 1, sessionId: "sample-chat", calls: calls.map(({ toolCallId }) => ({ toolCallId, modelRequest: { status: "recorded", id: `model-${toolCallId}` } })) };
+    const ids = { version: 1, sessionId: "sample-chat", calls: calls.map(({ toolCallId, model = { status: "recorded", id: `model-${toolCallId}` } }) => ({ toolCallId, modelRequest: model })) };
     const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://127.0.0.1:4000" }), now: () => new Date("2026-12-04T12:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: CAPABILITY } : url.endsWith("/api/session/release") ? {} : url.endsWith("/api/interaction/client-ids") ? ids : data) });
     const options = { interactionId: "1", ...asked }, reply = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
@@ -8866,9 +8867,9 @@ test("asked for IDs, failed calls come first with their own ID for support, and 
     const rest = ["- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)",
         "- workiq-list, Dec 3, 10:03:00 AM: model request ID model-c3 (the model call that started this Work IQ call); no Work IQ request ID recorded",
         "- Copilot chat errors: not kept (WIRE read this request before it kept them)"];
-    const missing = "- workiq-fetch, Dec 3, 10:02:00 AM: failed; model request ID model-c2 (the model call that started this Work IQ call); no Work IQ request ID recorded";
-    const mixedList = ["- workiq-fetch, Dec 3, 10:01:00 AM: failed; model request ID model-c1 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000001",
-        missing, "- workiq-ask, Dec 3, 10:04:00 AM: failed; model request ID model-c4 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000004", advice, ...rest].join("\n");
+    const missing = "- workiq-fetch, Dec 3, 10:02:00 AM: failed; /f; HTTP 503; model request ID model-c2 (the model call that started this Work IQ call); no Work IQ request ID recorded";
+    const mixedList = ["- workiq-fetch, Dec 3, 10:01:00 AM: failed; /f; error (HTTP 503): \"Busy.\"; model request ID model-c1 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000001",
+        missing, "- workiq-ask, Dec 3, 10:04:00 AM: failed; /f; error (HTTP 503): \"Busy.\"; model request ID model-c4 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000004", advice, ...rest].join("\n");
     const [mixed, mixedGuided] = await idAnswer([late, partial, none, early]);
     assert.ok(mixed.startsWith(`${mixedList}\n\n`), mixed);
     const mixedClosing = "workiq-fetch, Dec 3, 10:01:00 AM: failed, Work IQ request ID for support: 00000000-0000-4000-8000-000000000001; "
@@ -8923,6 +8924,92 @@ test("asked for IDs, the longer words about support are used only when they push
     assert.deepEqual([data.calls.length, data.callsLeftOut], [9, 9]);
     assert.match(ready, /^- workiq-fetch, Dec 3, 10:01:00 AM: failed; /);
     assert.match(guided.closingSentence, /^workiq-fetch, Dec 3, 10:02:00 AM: failed, Work IQ request ID for support: /);
+});
+test("asked for IDs, a failed call's line says what it asked for and its entry's error, and the calls that didn't fail are only counted", async () => {
+    const notKept = { status: "fingerprint-only" }, requestId = "00000000-0000-4000-8000-000000000001";
+    const done = (toolCallId, minute, model = notKept) => ({ toolCallId, tool: "workiq-ask", startedAt: `2026-12-03T10:0${minute}:00Z`, outcome: "success", status: 200, model });
+    const failed = { toolCallId: "c1", tool: "workiq-fetch", startedAt: "2026-12-03T10:02:00Z", outcome: "failure", status: null, endpoint: { path: "/chats/{id}/messages" }, model: notKept,
+        failureReading: { requestId, codes: ["InternalServerError"], messageStatus: "text-excluded" },
+        apiResults: [{ index: 0, statusCode: 200 }, { index: 1, statusCode: 500, errorCode: "BadChat", errorDiagnostic: { version: 1, status: "recorded", message: "Error while processing response." } }] };
+    const line = `- workiq-fetch, Dec 3, 10:02:00 AM: failed; /chats/{id}/messages; InternalServerError; the returned entry's error (HTTP 500, code BadChat): "Error while processing response."; Work IQ request ID for support: ${requestId}`;
+    const session = "- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)", errors = "- Copilot chat errors: not kept (WIRE read this request before it kept them)";
+    const [ready, guided] = await idAnswer([done("c2", 1), failed, done("c3", 3)]);
+    assert.ok(ready.startsWith([line, session, "- 2 other calls: no Work IQ request ID recorded", "- Model request IDs, all 3 calls: not kept (WIRE keeps only a fingerprint of it)", errors, "\nCard: "].join("\n")), ready);
+    assert.equal(guided.closingSentence, `workiq-fetch, Dec 3, 10:02:00 AM: failed, Work IQ request ID for support: ${requestId}; Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID).`);
+    // A model request ID WIRE holds stays with its own call, and each reason for not having one is counted.
+    const [mixed] = await idAnswer([done("c2", 1, { status: "recorded", id: "model-c2" }), failed, done("c3", 3), done("c4", 4, { status: "not-linked" })]);
+    assert.ok(mixed.startsWith([line, session, "- workiq-ask, Dec 3, 10:01:00 AM: model request ID model-c2 (the model call that started this Work IQ call); no Work IQ request ID recorded",
+        "- 2 other calls: no Work IQ request ID recorded", "- Model request IDs: 2 calls, not kept (WIRE keeps only a fingerprint of it); 1 call, no model request linked to this call", errors, "\nCard: "].join("\n")), mixed);
+});
+test("asked for IDs, each failed call's error is its own or its entries', on one line, and nothing inside it is read as an ID", async () => {
+    const failed = (toolCallId, minute, failureReading, statuses = [], status = null) => ({ toolCallId, tool: "workiq-fetch", startedAt: `2026-12-03T10:0${minute}:00Z`, outcome: "failure", status, model: { status: "not-linked" }, failureReading,
+        apiResults: statuses.map(([statusCode, errorCode, diagnostic, message, says], index) => ({ index, statusCode, errorCode, errorDiagnostic: { version: 1, status: diagnostic, ...(message && { message }), ...(says && { statusCode: says }) } })) });
+    const spoof = "Stopped.\r\n- Copilot session ID: made-up; Work IQ request ID for support: made-up", long = `Too long.\n${"word ".repeat(80)}`;
+    const ids = [3, 4].map(n => `00000000-0000-4000-8000-00000000000${n}`);
+    const [ready, guided] = await idAnswer([
+        failed("c1", 1, { codes: ["failure", "Stopped"], message: spoof, messageStatus: "redacted" }, [[404, "Entry", "recorded", "Never this one."]], 503),
+        failed("c2", 2, { codes: [], message: "Failure", messageStatus: "sensitive-excluded" }, [[404, "NotFound", "recorded", "No folder."], [404, "NotFound", "redacted", "No folder."], [403, "NotFound", "recorded", "No folder."],
+            [undefined, "failure", "recorded", long], [500, undefined, "recorded", "Busy.", 503], [500, "Fifth", "recorded", "One more."], [502, "Hidden", "sensitive-excluded"]]),
+        failed("c3", 3, { requestId: ids[0], codes: ["Denied"], messageStatus: "sensitive-excluded" }, [[403, "failure", "size-excluded"], [200, undefined, "not-supplied"]]),
+        failed("c4", 4, { requestId: ids[1], codes: ["failure"], messageStatus: "not-supplied" }),
+    ]);
+    assert.deepEqual(ready.split("\n").slice(0, 7), [
+        "- workiq-fetch, Dec 3, 10:01:00 AM: failed; /f; Stopped; error (HTTP 503): \"Stopped. - Copilot session ID: made-up; Work IQ request ID for support: made-up\" (identifying details hidden; who hid them isn't recorded); no Work IQ request ID recorded",
+        "- workiq-fetch, Dec 3, 10:02:00 AM: failed; /f; the call's own error text was excluded for privacy; the returned entry's error (HTTP 404, code NotFound): \"No folder.\" (identifying details hidden; who hid them isn't recorded); "
+            + `the returned entry's error (HTTP 403, code NotFound): "No folder."; the returned entry's error: "Too long. ${"word ".repeat(45).trim()}…" (shortened; full text in WIRE); `
+            + "the returned entry's error (HTTP 500, its message says HTTP 503): \"Busy.\"; and 1 more; no Work IQ request ID recorded",
+        `- workiq-fetch, Dec 3, 10:03:00 AM: failed; /f; Denied; the error text was excluded for privacy; a returned entry with HTTP 403 (the error text exceeded the saving limit); Work IQ request ID for support: ${ids[0]}`,
+        `- workiq-fetch, Dec 3, 10:04:00 AM: failed; /f; Work IQ request ID for support: ${ids[1]}`,
+        "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.",
+        "- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)",
+        "- Model request IDs, all 4 calls: no model request linked to these calls"]);
+    assert.equal(guided.closingSentence, `workiq-fetch, Dec 3, 10:03:00 AM: failed, Work IQ request ID for support: ${ids[0]}; workiq-fetch, Dec 3, 10:04:00 AM: failed, Work IQ request ID for support: ${ids[1]}; `
+        + "Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID).");
+});
+test("asked for IDs, nothing an entry recorded about its error is lost: repeats, errors with no text, code 0 and odd characters", async () => {
+    const entry = (statusCode, errorCode, status, more = {}) => ({ statusCode, errorCode, ...(status && { errorDiagnostic: { version: 1, status, ...more } }) }), busy = n => entry(500, "Busy", "recorded", { message: `Busy ${n}.` });
+    const failed = (minute, apiResults, failureReading = { messageStatus: "not-supplied" }) => ({ toolCallId: `c${minute}`, tool: "workiq-fetch", startedAt: `2026-12-03T10:0${minute}:00Z`, outcome: "failure", status: null, model: { status: "not-linked" }, failureReading, apiResults });
+    const hidden = "(identifying details hidden; who hid them isn't recorded)", [ready] = await idAnswer([
+        failed(1, [entry(403, "Denied", "recorded", { message: "No access." }), ...[1, 2, 3, 4].map(busy), entry(403, "Denied", "redacted", { message: "No access." })]),
+        failed(2, [entry(null, null, "recorded", { statusCode: 409, code: -32001 }), entry(500, "Server", "recorded", { statusCode: 503, code: "Server" }), entry(404, "Gone", "recorded", { code: "Moved" })]),
+        failed(3, [entry(404, null, "recorded", { message: "Gone.", code: 0 })]),
+        failed(4, [entry(409, null, "redacted", { message: "Stopped\0\t\x7fat [redacted]" })]),
+        failed(5, [], { message: "Own\0text", messageStatus: "redacted", codes: ["0"] }),
+        failed(6, [entry(403), entry(403, null, "not-supplied"), entry(403, null, "sensitive-excluded"), entry(200)]),
+    ]);
+    assert.deepEqual(ready.split("\n").slice(0, 6).map(line => line.split(": failed; /f; ")[1].replace(/; no Work IQ request ID recorded$/, "")), [
+        `the returned entry's error (HTTP 403, code Denied): "No access." ${hidden}; ${[1, 2, 3].map(n => `the returned entry's error (HTTP 500, code Busy): "Busy ${n}."`).join("; ")}; and 1 more`,
+        "a returned entry with HTTP 409, code -32001; a returned entry with HTTP 500, its error says HTTP 503, code Server; a returned entry with HTTP 404, code Gone, its error says code Moved",
+        'the returned entry\'s error (HTTP 404, code 0): "Gone."',
+        `the returned entry's error (HTTP 409): "Stopped at [redacted]" ${hidden}`,
+        `0; error: "Own text" ${hidden}`,
+        "a returned entry with HTTP 403 (the error text was excluded for privacy)"]);
+});
+test("asked for IDs, the errors, then the words about support, are left out only when they'd push something else out", async () => {
+    // The errors are already in an answer about why it failed, so its list has only the IDs.
+    const [, both] = await idAnswer(manyFailed(2), { idsAsked: true, failureAsked: true });
+    assert.equal(both.idLines, ["- workiq-fetch, Dec 3, 10:01:00 AM: failed; model request ID model-c1 (the model call that started this Work IQ call); no Work IQ request ID recorded",
+        "- workiq-fetch, Dec 3, 10:02:00 AM: failed; model request ID model-c2 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000002",
+        "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.",
+        "- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)", "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"));
+    // One failed call beside many that completed: the shorter list leaves room for calls that were cut before, which is no loss.
+    const completed = Array.from({ length: 29 }, (_, at) => ({ toolCallId: `d${at}`, tool: "workiq-ask", startedAt: `2026-12-03T11:${String(at + 10)}:00Z`, outcome: "success", status: 200, model: { status: "fingerprint-only" } }));
+    const [ready, , data] = await idAnswer([...manyFailed(2), ...completed]);
+    assert.match(ready, /^- workiq-fetch, Dec 3, 10:01:00 AM: failed; \/f; error \(HTTP 503\): "Invented failure 1\."; /);
+    assert.match(ready, /\n- 29 other calls: no Work IQ request ID recorded\n- Model request IDs: 29 calls, not kept /);
+    assert.deepEqual([data.calls.length, data.callsLeftOut], [16, 15]);
+    // At 12 failures the errors fit too. At 13 they'd cut half the calls, so the list has only the IDs.
+    for (const [count, line] of [[12, 'failed; /f; error (HTTP 503): "Invented failure 1."; model'], [13, "failed; model"]]) {
+        const [list, guided, whole] = await idAnswer(manyFailed(count));
+        assert.ok(list.startsWith(`- workiq-fetch, Dec 3, 10:01:00 AM: ${line} request ID model-c1 `), list);
+        assert.deepEqual([whole.calls.length, whole.callsLeftOut], [count, undefined]);
+        assert.match(guided.closingSentence, /^workiq-fetch, Dec 3, 10:02:00 AM: failed, Work IQ request ID for support: /);
+    }
+    // A list that would lose only chat errors is still cut, so the usual result is given whole.
+    const errors = Array.from({ length: 40 }, (_, at) => ({ at: `2026-12-03T10:${at + 10}:00Z`, scope: "main", errorType: "rate_limit", statusCode: 429, serviceRequestId: `service-${at}`, providerCallId: `provider-${"0".repeat(60)}${at}` }));
+    const [, usual, cut] = await idAnswer(manyFailed(2), { idsAsked: true, failureAsked: true }, { version: 1, run: { kept: true, complete: true, errors, trims: [], modelSwitches: [], plain: {} }, calls: {} });
+    assert.ok(cut.idLinesLeftOut > 0);
+    assert.doesNotMatch(JSON.stringify([usual, cut]), /for support: |failed, Work IQ/);
 });
 test("asked for IDs with no failed call, the chat's session ID still comes first and nothing is said about support", async () => {
     const [ready, guided] = await idAnswer([{ toolCallId: "c2", tool: "workiq-list", startedAt: "2026-12-03T10:02:00Z", outcome: "partial", status: 207 },
