@@ -2433,8 +2433,8 @@ export function fitted(sent, { tool, input = {} } = {}) {
     });
     for (const step of steps) if (step() && fits()) return out;
     for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
-    // Last, a call list the answer already holds whole: saying which calls have no note can take a long one past the limit.
-    if (copy.callLines?.includes("Copilot's note: none in WIRE") && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; fits(); }
+    // Last, a call list the answer already holds whole: naming the chat, or saying which calls have no note, can take a long one past the limit.
+    if ((input.requestContextAsked || copy.callLines?.includes("Copilot's note: none in WIRE")) && copy.callLines && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; fits(); }
     return out;
 }
 

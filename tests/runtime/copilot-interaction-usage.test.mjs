@@ -316,14 +316,14 @@ test("asked what each call was for, a call without Copilot's note says WIRE has 
     }
 });
 
-test("a long request still fits in one read when its calls say WIRE has no note, and loses none of them", async t => {
+test("a long request still fits in one read when the answer names its chat or says WIRE has no note, and loses no call", async t => {
     const r = fixture("long"), call = r.toolCalls[0];
     r.toolCalls = Array.from({ length: 48 }, (_, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:${String(n).padStart(2, "0")}:00Z` }));
     const { context } = await privateFixture(t, [r]);
     const snapshot = await currentStatePayload(context);
-    const read = async calls => {
+    const read = async (calls, about = ["reasoning"]) => {
         snapshot.toolIntentions = { consent: { state: "enabled", on: true, active: true }, calls: { long: calls } };
-        return (await readCard(snapshot)("What did Copilot say each call was for?", { record: snapshot.scenarios[0].interactionBookmark, about: ["reasoning"] })).textResultForLlm;
+        return (await readCard(snapshot)("What did Copilot say each call was for?", { record: snapshot.scenarios[0].interactionBookmark, about })).textResultForLlm;
     };
     const without = await read({}), text = await read({ "call-47": { text: "Read the plan", completeness: "full-record" } });
     assert.ok(Buffer.byteLength(without) <= 18_000);
@@ -332,6 +332,11 @@ test("a long request still fits in one read when its calls say WIRE has no note,
     assert.equal(answer.match(/· Copilot's note: none in WIRE$/gm).length, 47);
     assert.match(answer, /· Copilot's note: "Read the plan"$/m);
     assert.equal(resultData(without).callLines.split("\n").length, 48, "a list without notes stays as it was");
+    snapshot.scenarios[0].sourceSessionName = "Cedar launch ".repeat(100).trim();
+    const chat = await read({}, ["reasoning", "requestContext"]);
+    assert.ok(Buffer.byteLength(chat) <= 18_000, `${Buffer.byteLength(chat)} bytes`);
+    assert.equal(chat.split("\n\n[Open in WIRE]")[0].match(/^- workiq-/gm).length, 48);
+    assert.match(resultData(chat).requestContext.chat, /^"Cedar launch .*" chat, Copilot app$/);
 });
 
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {
