@@ -1727,6 +1727,8 @@ test("a suggested test case gives its returned entries' errors, saves them, and 
 
 test("a test case's reasons count each call once for each error, name four at most, and never merge two that only look alike", async () => {
     const [a, b, c, d, e, f] = "ABCDEF".split("").map(letter => `Invented error ${letter}.`), long = middle => `Invented start. ${"word ".repeat(30)}${middle} ${"word ".repeat(30)}end.`;
+    // The same visible text is one reason, first seen where any copy was, with the note when a copy has it.
+    const gone = "No access to [redacted].", hidden = text => ({ text }), note = " (identifying details hidden; who hid them isn't recorded)";
     for (const [calls, reasons] of [
         [[[a]], `The returned entry's error: "${a}"`],
         [[[a], [a]], `Each call's returned entry has the same error: "${a}"`],
@@ -1734,8 +1736,14 @@ test("a test case's reasons count each call once for each error, name four at mo
         [[[a, b, c, d, e]], `The returned entries' errors: "${a}", "${b}", "${c}", "${d}", and 1 more`],
         [[[a], [b], [c], [d], [e], [f], [f]], `the returned entries' errors: "${f}" (2 calls), "${a}" (1 call), "${b}" (1 call), "${c}" (1 call), and 2 more`],
         [[[long("one")], [long("two")]], "Errors vary; see entries"],
+        [[[long("one")], [hidden(long("two"))]], "Errors vary; see entries"],
+        [[[gone], [hidden(gone)], [a], [b], [c]], `the returned entries' errors: "${gone}"${note} (2 calls), "${a}" (1 call), "${b}" (1 call), "${c}" (1 call)`],
+        [[[gone, a, b, c, d, hidden(gone)]], `The returned entries' errors: "${gone}"${note}, "${a}", "${b}", "${c}", and 1 more`],
+        [[["Read\u0000stopped."], [hidden("Read\u0000stopped.")]], `Each call's returned entry has the same error: "Read stopped."${note}`],
     ]) {
-        const wire = await wireWith(calls.map((messages, i) => [failedRead(i + 1, messages)]));
+        const wire = await wireWith(calls.map((messages, i) => { const read = failedRead(i + 1, messages.map(message => message?.text ?? message));
+            messages.forEach((message, at) => { if (message?.text) read.call.apiResults[at].errorDiagnostic.status = "redacted"; });
+            return [read]; }));
         try {
             const { details } = (await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] })).sent;
             assert.deepEqual(details.map(({ calls: count, recorded }) => [count, recorded.map(row => row.recorded)]), [[calls.length, [`a returned entry with HTTP 503; ${reasons}`]]]);

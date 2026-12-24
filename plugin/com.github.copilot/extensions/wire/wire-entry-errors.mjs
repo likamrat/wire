@@ -29,6 +29,10 @@ export const permitted = entry => { const error = entry?.errorDiagnostic, messag
 /** What a failed call's returned entries recorded, to carry on its `failure`. */
 export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)].filter(error => !said.includes(error + HIDDEN)) } : {}; };
 
+const IN_ORDER = Symbol("the same, every copy in the entries' order");
+/** The same with every copy in the entries' order, for a suggested test case's reasons. */
+export const entriesInOrder = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [IN_ORDER]: said } : {}; };
+
 /** Text with its line breaks and other control characters as spaces, so none of them can end a line or a quote. */
 export const onOneLine = text => typeof text === "string" ? text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : text;
 /** What each returned entry of a failed call recorded about its error, for Work IQ support: its own text, status and code, never another's.
@@ -128,13 +132,19 @@ const walk = (value, quotes, finding = false) => typeof value === "string" ? set
     }, {}) : value;
 /** A value for anything but an answer (the deck, a saved file's other fields): pointers only. */
 export const pointed = value => walk(value, new Set());
-// Each error these calls' entries recorded, once, with how many of the calls recorded it: the most frequent four. Nothing when two would read alike.
+// Each error these calls' entries recorded, once, with how many of the calls recorded it: the most frequent four, then as first seen. The same
+// message with and without the note is one error, with the note. Nothing when two would read alike.
 function reasons(calls = []) {
-    const counts = new Map(), of = count => ` (${count} call${count === 1 ? "" : "s"})`, none = calls.filter(call => !call.failure?.[ENTRY_ERRORS]).length;
-    for (const call of calls) for (const error of call.failure?.[ENTRY_ERRORS] ?? []) counts.set(error, (counts.get(error) ?? 0) + 1);
-    if (!counts.size || new Set([...counts.keys()].map(quoted)).size < counts.size) return null;
-    const one = calls.length === 1, same = counts.size === 1 && !none, more = counts.size - 4;
-    const said = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([error, count]) => quoted(error) + (one || same ? "" : of(count))).join(", ");
+    const found = new Map(), of = count => ` (${count} call${count === 1 ? "" : "s"})`, none = calls.filter(call => !call.failure?.[IN_ORDER]).length;
+    for (const call of calls) for (const error of call.failure?.[IN_ORDER] ?? []) {
+        const noted = error.endsWith(HIDDEN), message = noted ? error.slice(0, -HIDDEN.length) : error;
+        if (!found.has(message)) found.set(message, { quote: quoted(message.replaceAll("\u0000", " ")), note: "", calls: new Set() });
+        if (noted) found.get(message).note = NOTE;
+        found.get(message).calls.add(call);
+    }
+    const errors = [...found.values()], one = calls.length === 1, same = errors.length === 1 && !none, more = errors.length - 4;
+    if (!errors.length || new Set(errors.map(error => error.quote)).size < errors.length) return null;
+    const said = errors.sort((a, b) => b.calls.size - a.calls.size).slice(0, 4).map(({ quote, note, calls }) => quote + note + (one || same ? "" : of(calls.size))).join(", ");
     return `${one ? `The returned ${same ? "entry's error" : "entries' errors"}` : same ? "Each call's returned entry has the same error" : "the returned entries' errors"}: ${said}`
         + `${more > 0 ? `, and ${more} more` : ""}${none ? `; no entry error text in WIRE${of(none)}` : ""}`;
 }
