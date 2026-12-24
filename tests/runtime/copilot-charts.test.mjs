@@ -1647,18 +1647,29 @@ test("one line for several calls gives each returned entry's error with its own 
     }
 });
 
-test("a full answer points to the entries and keeps every support ID; with room, a long error is shortened and says so", async () => {
+test("a full answer points to the entries and keeps every support ID; with room, a long error keeps its start and end and says it's shortened", async () => {
     const long = n => `Invented folder ${n} is locked. ${"Ask its owner to unlock it. ".repeat(17)}`.trim();
-    const full = await wireWith(Array.from({ length: 18 }, (_, n) => [failedRead(n, [long(n)])])), roomy = await wireWith([[failedRead(1, [long(1)])]]);
+    const full = await wireWith(Array.from({ length: 18 }, (_, n) => [failedRead(n, [long(n)])]));
     try {
         const { text, sent } = await full.ask("wire_find_failures", threeDays, "A newer WIRE agent is available. ".repeat(27));
         assert.ok(Buffer.byteLength(text) <= 18000, `${Buffer.byteLength(text)} bytes`);
         assert.match(sent.parts[0].line, /WIRE's note: Errors vary; see entries\./);
         for (let n = 0; n < 18; n++) assert.ok(sent.parts[0].line.includes(supportId(n)), `support ID ${n}`);
-        const { line } = (await roomy.ask("wire_find_failures", threeDays)).sent.parts[0];
-        const quote = /WIRE's note: The returned entry's error: "(Invented folder 1 is locked\. [^"]*)…" \(shortened; full text in WIRE\)/.exec(line)?.[1];
-        assert.ok(quote && Buffer.byteLength(quote) <= 240, line);
-    } finally { await full.close(); await roomy.close(); }
+    } finally { await full.close(); }
+    for (const [error, quote] of [
+        [`Read failed: ${"layer ".repeat(60)}HTTP 503 Service Unavailable.`, `Read failed: ${"layer ".repeat(14)}… ${"layer ".repeat(16)}HTTP 503 Service Unavailable.`],
+        [`Unknown path 'me'. ${"word ".repeat(60)}ID 7.`, `Unknown path 'me'. ${"word ".repeat(16)}… ${"word ".repeat(25)}ID 7.`],
+        // With no space nearby: between whole characters, and never inside a redaction.
+        ["😀".repeat(80), `${"😀".repeat(25)} … ${"😀".repeat(32)}`],
+        [`${"a".repeat(95)}[redacted]${"b".repeat(100)}[redacted]${"c".repeat(125)}`, `${"a".repeat(95)} … ${"c".repeat(125)}`],
+        [`Stopped.\n- Invented line. ${"word ".repeat(60).trim()}\nEnd.`, `Stopped. - Invented line. ${"word ".repeat(15)}… ${"word ".repeat(25)}End.`],
+    ]) {
+        const wire = await wireWith([[failedRead(1, [error])]]);
+        try {
+            const { line } = (await wire.ask("wire_find_failures", threeDays)).sent.parts[0];
+            assert.ok(line.includes(`WIRE's note: The returned entry's error: "${quote}" (shortened; full text in WIRE)`), line);
+        } finally { await wire.close(); }
+    }
 });
 
 test("asking why one request failed gives each failure's returned entry's error", async () => {

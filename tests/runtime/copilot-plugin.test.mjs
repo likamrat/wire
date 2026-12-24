@@ -8956,7 +8956,7 @@ test("asked for IDs, each failed call's error is its own or its entries', on one
     assert.deepEqual(ready.split("\n").slice(0, 7), [
         "- workiq-fetch, Dec 3, 10:01:00 AM: failed; /f; Stopped; error (HTTP 503): \"Stopped. - Copilot session ID: made-up; Work IQ request ID for support: made-up\" (identifying details hidden; who hid them isn't recorded); no Work IQ request ID recorded",
         "- workiq-fetch, Dec 3, 10:02:00 AM: failed; /f; the call's own error text was excluded for privacy; the returned entry's error (HTTP 404, code NotFound): \"No folder.\" (identifying details hidden; who hid them isn't recorded); "
-            + `the returned entry's error (HTTP 403, code NotFound): "No folder."; the returned entry's error: "Too long. ${"word ".repeat(45).trim()}…" (shortened; full text in WIRE); `
+            + `the returned entry's error (HTTP 403, code NotFound): "No folder."; the returned entry's error: "Too long. ${"word ".repeat(18)}… ${"word ".repeat(26).trim()}" (shortened; full text in WIRE); `
             + "the returned entry's error (HTTP 500, its message says HTTP 503): \"Busy.\"; and 1 more; no Work IQ request ID recorded",
         `- workiq-fetch, Dec 3, 10:03:00 AM: failed; /f; Denied; the error text was excluded for privacy; a returned entry with HTTP 403 (the error text exceeded the saving limit); Work IQ request ID for support: ${ids[0]}`,
         `- workiq-fetch, Dec 3, 10:04:00 AM: failed; /f; Work IQ request ID for support: ${ids[1]}`,

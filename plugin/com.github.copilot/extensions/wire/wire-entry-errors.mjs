@@ -69,9 +69,16 @@ export function together(texts) {
     return !marked || texts.length === 1 ? texts[0] : marked.replace(MARK, mark => mark[0] + denial(marks.get(codeOf(mark)).text, texts.flatMap(text => { const found = text.match(MARK); return found ? marks.get(codeOf(found[0])).calls : [{}]; })).slice(1));
 }
 
-export const quoted = said => { const [message, hidden = ""] = said.split("\u0000"); if (Buffer.byteLength(message) <= 240) return `"${message}"${hidden}`;
-    let short = message.slice(0, 236); while (Buffer.byteLength(short) > 236) short = short.slice(0, -1);
-    return `"${short.replace(/\s+\S*$/, "")}…" (shortened; full text in WIRE)${hidden}`; };
+// The first of these characters, up to this many bytes, ending at a space when one is within 40 bytes. "[redacted]" counts as one character.
+const upTo = (characters, room) => { let end = 0;
+    for (let left = room - Buffer.byteLength(characters[0]); left >= 0; left -= Buffer.byteLength(characters[end])) end++;
+    for (let at = end, near = 40; near >= 0; near -= Buffer.byteLength(characters[--at])) if (characters[at] === " ") return characters.slice(0, at);
+    return characters.slice(0, end); };
+/** An error in quotes. A long one keeps its start and its end, as what went wrong can be in either, on one line. */
+export const quoted = said => { const [message, hidden = ""] = said.split("\u0000"), line = Buffer.byteLength(message) > 240 ? onOneLine(message) : message;
+    if (Buffer.byteLength(line) <= 240) return `"${line}"${hidden}`;
+    const characters = line.match(/\[redacted\]|./gsu);
+    return `"${upTo(characters, 100).join("").trim()} … ${upTo(characters.reverse(), 130).reverse().join("").trim()}" (shortened; full text in WIRE)${hidden}`; };
 // What to say in place of the denial. Several calls share a quote only when every one recorded it; otherwise each error comes with its own
 // call's support ID or start, and with neither to tell them apart there's no quote, only the pointer.
 function said({ text, calls }) {
