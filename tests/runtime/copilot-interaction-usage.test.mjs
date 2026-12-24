@@ -341,7 +341,7 @@ test("a long request still fits in one read when the answer names its chat or sa
     assert.match(resultData(chat).requestContext.chat, /^"Cedar launch .*" chat, Copilot app$/);
 });
 
-test("near the size limit, the chat's name gives way before an answer about failures loses a quoted error", async t => {
+test("near the size limit, the chat's name gives way before an answer loses an error, a completed call's returned entries' included", async t => {
     const r = fixture("failures"), call = r.toolCalls[0];
     const errors = [1, 2, 3, 4, 5].map(n => `Folder ${n} is locked${" for the amber team".repeat(3)}${"!".repeat(135)}`);
     r.toolCalls = errors.map((message, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:00:0${n}Z`, toolSucceeded: false,
@@ -363,6 +363,14 @@ test("near the size limit, the chat's name gives way before an answer about fail
     const full = await read(1380);
     assert.equal(full.requestContext.chat, undefined);
     assert.doesNotMatch(full.present, /which chat, give/);
+
+    const partly = fixture("entries"), refused = Array.from({ length: 18 }, (_, n) => `Entry ${n + 1} was refused.`);
+    partly.toolCalls = refused.map((message, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:${n + 10}:00Z`, toolSucceeded: true, failureEvidence: undefined,
+        apiResults: [{ index: 0, statusCode: 200 }, { index: 1, statusCode: 403, errorCode: "FileDenied", evidenceLevel: "intermediary-reported", errorDiagnostic: errorDiagnostic({ message, code: "FileDenied" }, "workiq-error-json") }] }));
+    const entries = await currentStatePayload((await privateFixture(t, [partly])).context);
+    Object.assign(entries.scenarios[0], { sourceSessionName: "Cedar launch", promptAssociation: "" });
+    const listed = (await readCard(entries)("What did each returned entry say?", { record: entries.scenarios[0].interactionBookmark, about: ["requestContext", "entries"] })).textResultForLlm;
+    assert.deepEqual(refused.filter(message => !listed.includes(message)), []);
 });
 
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {

@@ -2433,9 +2433,9 @@ export function fitted(sent, { tool, input = {} } = {}) {
         return true;
     });
     for (const step of steps) if (step() && fits()) return out;
+    // Before any list is cut, a call list the answer already holds whole makes room for the chat's name and the missing notes.
+    if (!input.usualWords && (input.requestContextAsked || copy.callLines?.includes(NO_NOTE)) && copy.callLines && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; if (fits()) return out; }
     for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
-    // Last, a call list the answer already holds whole: naming the chat, or saying which calls have no note, can take a long one past the limit.
-    if (!input.usualWords && (input.requestContextAsked || copy.callLines?.includes(NO_NOTE)) && copy.callLines && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; fits(); }
     return out;
 }
 
@@ -2494,19 +2494,18 @@ function preparedResult(tool, input, guided, note) {
 // One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
 // word for word and what the user can do, instead of a generic error.
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
-// The chat's name and the missing notes give way: the result is built again without them when they newly take it over the limit, change
-// its ready text, or cost it a call that didn't succeed, one of its errors or support ID, or a chat error.
+// The chat's name and the missing notes give way: the result is built again without them, and given so when they newly take it over the
+// limit, change its ready text or cost it anything else it had.
 export async function toolResult(tool, input, run, options) {
     let facts;
     const result = await built(tool, input, async () => facts = await run(), options), chat = facts?.requestContext;
     if (!facts || !input?.requestContextAsked && !result.guided?.callLines?.includes(NO_NOTE)) return result;
     const usual = await built(tool, { ...input, usualWords: true }, async () => ({ ...facts, ...(chat && { requestContext: { ...chat, chat: undefined } }) }), { note: result.guided?.updateNote });
-    const over = ({ textResultForLlm }) => Buffer.byteLength(textResultForLlm) > RESULT_LIMIT, says = ({ textResultForLlm }, words) => [words, JSON.stringify(words).slice(1, -1)].some(form => textResultForLlm.includes(form));
+    const over = ({ textResultForLlm }) => Buffer.byteLength(textResultForLlm) > RESULT_LIMIT;
     const ready = ({ guided: { opening, closingSentence, answerBlock, failureContext, parts } = {} }) => plain(JSON.stringify([opening, closingSentence, answerBlock, failureContext, parts])).replaceAll(` · ${NO_NOTE}`, "");
-    const given = [...(facts.calls ?? []).filter(call => call.outcome !== "success").flatMap(({ toolCallId, started, failure, returnedEntries }) => [toolCallId, started, failure?.requestId,
-        ...[failure?.message, ...(returnedEntries ?? []).map(entry => entry.diagnostic?.message)].filter(Boolean).flatMap(error => [error, `"${error}"`])]),
-        ...(facts.idLines ?? "").split("\n").filter(line => line.startsWith("- Copilot chat error"))].filter(Boolean);
-    return over(result) && !over(usual) || ready(result) !== ready(usual) || given.some(words => says(usual, words) && !says(result, words)) ? usual : result;
+    const all = ({ textResultForLlm }) => { const text = textResultForLlm.replaceAll(` · ${NO_NOTE}`, ""), [from, end] = dataAt(text), { present: _present, ...data } = resultData(text) ?? {}; return [text.slice(0, from), data, text.slice(end)]; }, was = all(usual), now = all(result);
+    if (now[1].callLines === SHOWN) delete was[1].callLines;
+    return over(result) && !over(usual) || ready(result) !== ready(usual) || !keeps(was, now) ? usual : result;
 }
 async function built(tool, input, run, options) {
     const finish = async (read, options) => { const result = await unsettled(tool, input, read, options);
