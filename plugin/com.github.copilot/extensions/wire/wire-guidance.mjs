@@ -1049,8 +1049,13 @@ const RUN_FACTS = "When the user asks how this request ended, who stopped or end
     + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";
 // The heading over each source's Work IQ plugin in a collection status answer about it.
 const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks recorded it:**";
-function requestIds(text) {
+export function requestIds(text) {
     const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
+    // Only failed calls come before the session ID, so their IDs for support lead here too, or that none was recorded.
+    const session = lines.findIndex(line => line.startsWith("Copilot session ID:"));
+    const support = lines.slice(0, Math.max(session, 0)).filter(line => line.includes("; Work IQ request ID for support: "))
+        .map(line => `${line.slice(0, line.indexOf(": "))}: failed, ${line.slice(line.lastIndexOf("; ") + 2)}`);
+    if (session > 0) return [...(support.length ? support : ["No Work IQ request ID was recorded for the failed calls"]), lines[session]].join("; ");
     const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
     return [lines[0], ...withId].filter(Boolean).join("; ");
 }
@@ -2600,7 +2605,7 @@ export function closingOf(tool, out, input = {}) {
         return stop >= 40 ? `${text.slice(0, stop + 1).replace(/;$/, "")} …` : `${text.slice(0, 140).replace(/\s+\S*$/, "").replace(/[\s:;,]+$/, "")}…`; };
     const oneFailure = onlyPart && (input.failureScope !== "period" || input.errorsAsked && !input.reportAsked) && `${onlyPart.head}: ${onlyPart.kindTitle ? `${onlyPart.kindTitle}, ` : ""}${onlyPart.recorded && !NO_TEXT.has(plain(onlyPart.recorded)) ? `recorded "${quoted(onlyPart.recorded)}"` : onlyPart.recorded ?? "no message recorded"}`;
     // A request read asked why it failed closes on what WIRE recorded for its failed calls, each kind once; asked about paging, on each
-    // call's own page and repeat sentences; asked for IDs, on the session ID and every Work IQ request ID it has.
+    // call's own page and repeat sentences; asked for IDs, on those `requestIds` picks from the list.
     const requestCalls = Array.isArray(out.calls) ? out.calls.filter(call => call && typeof call === "object") : [];
     const failedCalls = requestCalls.filter(call => call.outcome === "failure");
     const recordedOf = call => call.failure?.messageStatus === "recorded" && call.failure?.message ? call.failure.message : call.failure?.summary ?? null;

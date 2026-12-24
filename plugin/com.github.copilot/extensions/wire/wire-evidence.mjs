@@ -1077,7 +1077,7 @@ export function runFactLinesOf(summary) {
     ].filter(Boolean).join("\n");
 }
 
-// The IDs Copilot shows for one request, each labelled for what it is, as ready lines: the chat's Copilot session ID, and per Work IQ call
+// The IDs Copilot shows for one request, each labelled for what it is, as ready lines: failed calls, the chat's Copilot session ID, then other calls. Each call has
 // the model request that started it and Work IQ's own request ID. A tool call, turn or event ID is never given as a request ID, and an ID
 // WIRE doesn't have is said plainly, never filled in.
 const MODEL_REQUEST = {
@@ -1101,14 +1101,17 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
             + `${error.scope === "sub-agent" ? ", in a sub-agent" : ""}: Copilot service request ID ${error.serviceRequestId ?? "not recorded"}; provider call ID ${error.providerCallId ?? "not recorded"}`);
     const unlinked = ids && !ids.unread && timed.length && timed.every(call => !call.failure?.requestId
         && (!byCall.has(call.toolCallId) || byCall.get(call.toolCallId)?.status === "not-linked"));
-    const role = unlinked ? "the chat containing the recorded request, not a request ID" : "the chat containing the recorded request";
-    return [`- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`,
-        ...timed.map(call => {
-            const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
-            const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
-            const workIq = call.failure?.requestId ? `Work IQ request ID ${call.failure.requestId}` : "no Work IQ request ID recorded";
-            return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${model}; ${workIq}`;
-        }), ...errors].join("\n");
+    const failed = timed.filter(call => call.outcome === "failure");
+    const role = unlinked || failed.length ? "the chat containing the recorded request, not a request ID" : "the chat containing the recorded request";
+    const line = call => {
+        const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
+        const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
+        const workIq = call.failure?.requestId ? `Work IQ request ID ${failed.includes(call) ? "for support: " : ""}${call.failure.requestId}` : "no Work IQ request ID recorded";
+        return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${failed.includes(call) ? "failed; " : ""}${model}; ${workIq}`;
+    };
+    const advice = "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.";
+    return [...failed.map(line), ...(failed.some(call => !call.failure?.requestId) ? [advice] : []), `- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`,
+        ...timed.filter(call => !failed.includes(call)).map(line), ...errors].join("\n");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
