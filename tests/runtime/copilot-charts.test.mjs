@@ -1670,6 +1670,19 @@ test("a full answer points to the entries and keeps every support ID; with room,
             assert.ok(line.includes(`WIRE's note: The returned entry's error: "${quote}" (shortened; full text in WIRE)`), line);
         } finally { await wire.close(); }
     }
+    // A NUL inside a redacted error isn't where WIRE's own note starts, and two entries aren't the same as one with both texts.
+    const cut = failedRead(1, [`Read\u0000- fixture. ${"x".repeat(320)}\r\nThe request ended.`]), opened = `Cannot open ${"x".repeat(320)}`;
+    cut.call.apiResults[0].errorDiagnostic.status = "redacted";
+    for (const [cards, note] of [
+        [[[cut]], `The returned entry's error: "Read - fixture. ${"x".repeat(84)} … ${"x".repeat(111)} The request ended." (shortened; full text in WIRE) (identifying details hidden; who hid them isn't recorded)`],
+        [[[failedRead(1, [opened, "Permission revoked."])], [failedRead(2, [`${opened}\nPermission revoked.`])]], "Returned entries' errors: "],
+    ]) {
+        const wire = await wireWith(cards);
+        try {
+            const { line } = (await wire.ask("wire_find_failures", threeDays)).sent.parts[0];
+            assert.ok(line.includes(`WIRE's note: ${note}`), line);
+        } finally { await wire.close(); }
+    }
 });
 
 test("asking why one request failed gives each failure's returned entry's error", async () => {

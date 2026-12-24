@@ -17,8 +17,13 @@ const codeOf = mark => mark.slice(1).replace(new RegExp(`[^${CODE}]`, "g"), "").
 const marks = new Map();
 let made = 0;
 
-// Follows a redacted message's closing quote.
-const HIDDEN = "\u0000 (identifying details hidden; who hid them isn't recorded)";
+// Follows a redacted message's closing quote. The mark for it is this run's own, so no message can hold it.
+const NOTE = " (identifying details hidden; who hid them isn't recorded)", HIDDEN = `\u0000${Math.random()}`;
+const isLong = message => Buffer.byteLength(message) > 240;
+// An error's message and its note. One of 240 bytes or less still ends at its first NUL.
+const parts = error => { const noted = error.endsWith(HIDDEN), message = noted ? error.slice(0, -HIDDEN.length) : error;
+    if (isLong(message)) return [message, noted ? NOTE : ""];
+    const [first, rest = ""] = error.split("\u0000"); return [first, `\u0000${rest}` === HIDDEN ? NOTE : rest]; };
 export const permitted = entry => { const error = entry?.errorDiagnostic, message = typeof error?.message === "string" ? error.message.trim() : "";
     return error?.version === 1 && ["recorded", "redacted"].includes(error.status) && message && message.toLowerCase() !== "failure" ? [`${message}${error.status === "redacted" ? HIDDEN : ""}`] : []; };
 /** What a failed call's returned entries recorded, to carry on its `failure`. */
@@ -75,15 +80,16 @@ const upTo = (characters, room) => { let end = 0;
     for (let at = end, near = 40; near >= 0; near -= Buffer.byteLength(characters[--at])) if (characters[at] === " ") return characters.slice(0, at);
     return characters.slice(0, end); };
 /** An error in quotes. A long one keeps its start and its end, as what went wrong can be in either, on one line. */
-export const quoted = said => { const [message, hidden = ""] = said.split("\u0000"), line = Buffer.byteLength(message) > 240 ? onOneLine(message) : message;
-    if (Buffer.byteLength(line) <= 240) return `"${line}"${hidden}`;
+export const quoted = said => { const [message, hidden] = parts(said), line = isLong(message) ? onOneLine(message) : message;
+    if (!isLong(line)) return `"${line}"${hidden}`;
     const characters = line.match(/\[redacted\]|./gsu);
     return `"${upTo(characters, 100).join("").trim()} … ${upTo(characters.reverse(), 130).reverse().join("").trim()}" (shortened; full text in WIRE)${hidden}`; };
 // What to say in place of the denial. Several calls share a quote only when every one recorded it; otherwise each error comes with its own
 // call's support ID or start, and with neither to tell them apart there's no quote, only the pointer.
 function said({ text, calls }) {
     const short = text.length < 24;
-    const whole = calls.map(call => (call.failure?.[ENTRY_ERRORS] ?? []).join("\n")), errors = calls.map(call => (call.failure?.[ENTRY_ERRORS] ?? []).map(quoted).join(", ")), known = whole.filter(Boolean);
+    // Lists with a long error are compared as lists: one error can hold another list's text.
+    const whole = calls.map(call => { const all = call.failure?.[ENTRY_ERRORS] ?? []; return all.some(error => isLong(parts(error)[0])) ? JSON.stringify(all) : all.join("\n"); }), errors = calls.map(call => (call.failure?.[ENTRY_ERRORS] ?? []).map(quoted).join(", ")), known = whole.filter(Boolean);
     const pointer = short ? "See WIRE entries" : known.length < calls.length ? "Some: see entries" : new Set(known).size > 1 ? "Errors vary; see entries" : "See entries in WIRE";
     if (calls.length === 1) return { pointer, quote: `The returned ${calls[0].failure[ENTRY_ERRORS].length > 1 ? "entries' errors" : "entry's error"}: ${errors[0]}` };
     if (known.length === calls.length && new Set(known).size === 1) return { pointer, quote: `Each call's returned entry has the same error: ${errors[0]}` };
@@ -93,7 +99,7 @@ function said({ text, calls }) {
     return { pointer, quote: errors.some((error, at) => error && !names[at]) || new Set(errors).size < new Set(whole).size ? null
         : `${known.length < calls.length ? "Some returned" : "Returned"} entries' errors: ${errors.flatMap((error, at) => error ? [`${error} (${names[at]})`] : []).join("; ")}` };
 }
-const messages = calls => calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => error.split("\u0000")[0]);
+const messages = calls => calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => parts(error)[0]);
 // The text with these calls' quoted entry errors blanked at the same length: what's left of WIRE's line starts and separators is WIRE's own.
 // The longest go first, as one error can quote another. An error with neither in it can stay.
 const outline = text => [...new Set([...text.matchAll(MARK)].flatMap(([mark]) => messages(marks.get(codeOf(mark))?.calls ?? [])))].filter(error => /\n|, not the call's: /.test(error))
