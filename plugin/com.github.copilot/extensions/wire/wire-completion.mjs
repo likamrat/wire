@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isWireAgent } from "./wire-handoff.mjs";
 import { CHOICE_LABEL } from "./wire-suggest.mjs";
-import { ANSWER_LEAD, DATA_MARK, requestedDays, resultData } from "./wire-guidance.mjs";
+import { ANSWER_LEAD, DATA_MARK, requestedDays, requestIds, resultData } from "./wire-guidance.mjs";
 import { TOOL_SETUP } from "./wire-setup-flow.mjs";
 import routesFile from "../../hooks/routes.json" with { type: "json" };
 
@@ -454,7 +454,8 @@ export function createCompletionGuard() {
                     const settings = toolName === "wire_get_interaction" && result.workIq?.finding;
                     const sdk = settings && result.workIq.sdk;
                     const settingsProof = sdk && closing === `${settings.replace(/\.$/, "")}; ${sdk}`;
-                    const identifiers = toolName === "wire_get_interaction" && result.idLines && closing.startsWith("Copilot session ID:");
+                    const identifiers = toolName === "wire_get_interaction" && result.idLines
+                        && (closing.startsWith("Copilot session ID:") || closing === `${requestIds(result.idLines)}.`);
                     requirePosted = Boolean(windowProof || settingsProof || identifiers);
                     const deckPrefix = `Your findings deck for ${result.period?.label}: `;
                     const deckFinding = toolName === "wire_save_findings_deck" && result.saved && result.period?.label && closing.startsWith(deckPrefix)
