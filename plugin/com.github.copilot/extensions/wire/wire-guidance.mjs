@@ -96,8 +96,8 @@ export function supportError({ operation, httpStatus, failure, [returnedFacts]: 
 // The same, as a sentence for a note next to WIRE's summary of the call; nothing when the source supplied no text.
 export const notKeptNote = phrase => phrase && plain(phrase) !== "no message recorded" ? `${phrase[0].toUpperCase()}${phrase.slice(1)}.` : null;
 // The note that gives a failure group's returned errors when its summary doesn't.
-export const entryNote = Symbol("the note that gives its returned entries' errors");
-export const entryNoteOf = ({ message, summary, noMessage }, members) => { const text = !message && summary && plain(summary) === summary && errorIn(noMessage, members); return text ? `${sentenceCase(text)}.` : null; };
+export const entryNote = Symbol("the note that gives its returned entries' errors"), asBefore = Symbol("no room for that note");
+export const entryNoteOf = ({ message, summary, noMessage, [asBefore]: full }, members) => { const text = !full && !message && summary && plain(summary) === summary && errorIn(noMessage, members); return text ? `${sentenceCase(text)}.` : null; };
 // What one call's returned entries recorded, each with its own status: an entry's 404 or message is that entry's, never the
 // call's, and a kept entry message isn't denied by the call's own missing text.
 const ENTRY_CAP = 4;
@@ -2341,7 +2341,7 @@ export function fitted(sent, { tool, input = {} } = {}) {
     if (tool === "wire_find_failures" && sent?.failures && crowded(sent)) for (let calls = sent.failures, kept = calls.length, less = sent; kept && less === sent;) {
         const shown = calls.slice(0, kept = Math.floor(kept / 2));
         less = { ...sent, failures: shown, failuresLeftOut: calls.length - kept, leftOut: LEFT_OUT, interactions: sent.interactions?.filter(item => shown.some(call => call.interactionId === item.interactionId)) };
-        if (!crowded(less) || !kept && sent.lastSevenDays) out = text(sent = less); else less = sent;
+        if (crowded(less)) less = sent; else out = text(sent = less);
     }
     if (input[uncut] || Buffer.byteLength(out) <= RESULT_LIMIT || !sent || typeof sent !== "object") return out;
     const copy = structuredClone(sent);

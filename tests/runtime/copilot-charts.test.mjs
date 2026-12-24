@@ -1727,9 +1727,9 @@ test("a long failure list gives each returned entry's error with its own call, o
 
 test("a page without room for its failures' long errors gives up details first, then moves whole failures to the next page", async () => {
     const error = n => `Invented item ${n} is locked. ${"Ask its owner to unlock it. ".repeat(70)}End ${n}.`, notice = "A newer WIRE agent is available. ".repeat(27);
-    const card = (n, status) => { const read = failedRead(n, [error(n)], { path: PATHS[n % 12] }); read.call.apiResults[0].statusCode = status; return [read]; };
+    const card = (n, status, path = n % 12, options) => { const read = failedRead(n, [error(n)], { path: PATHS[path], ...options }); read.call.apiResults[0].statusCode = status; return [read]; };
     // Each failure on its own, then a first group that needs page 1 to itself.
-    for (const cards of [Array.from({ length: 26 }, (_, i) => card(i + 1, 501 + i)), [...Array.from({ length: 11 }, (_, i) => card(12 * (i + 1), 500)), card(1, 501), card(2, 502)]]) {
+    for (const cards of [Array.from({ length: 26 }, (_, i) => card(i + 1, 501 + i)), [...Array.from({ length: 11 }, (_, i) => card(i + 1, 500, 0)), card(12, 501, 1), card(13, 502, 2)]]) {
         const wire = await wireWith(cards), numbers = cards.map(([read]) => Number(read.call.toolCallId.slice(5)));
         try {
             for (const [name, asked] of Object.entries(LISTS).filter(([name]) => ["plain", "report", "overview"].includes(name))) for (const details of [false, true]) {
@@ -1750,12 +1750,28 @@ test("a page without room for its failures' long errors gives up details first, 
         } finally { await wire.close(); }
     }
     // The largest group stays first. When its errors can't fit there even without details, it keeps the pointer and the details.
-    const full = await wireWith(Array.from({ length: 16 }, (_, i) => card(12 * (i + 1), 500)));
+    const full = await wireWith(Array.from({ length: 16 }, (_, i) => card(i + 1, 500, 0)));
     try {
         const { sent } = (await everyPage(full, { details: true })).pages[0];
         assert.match(sent.parts[0].line, /WIRE's note: Errors vary; see entries\./);
         assert.ok(sent.failures.length && !("failuresLeftOut" in sent), "details stay");
     } finally { await full.close(); }
+    // A group that moves keeps each of its requests: the link, the time and the support ID.
+    const two = await wireWith(Array.from({ length: 17 }, (_, i) => card(i + 1, 500, Number(i > 8))));
+    try {
+        const { all } = await everyPage(two, {});
+        for (let n = 1; n <= 17; n++) for (const fact of [`record=interaction-bookmark-v2-${String(n).padStart(32, "0")}`, `10:${String(n).padStart(2, "0")}:03 AM · Work IQ request ID ${supportId(n)} [Open in WIRE]`, `"Invented item ${n} is locked. `])
+            assert.ok(all[Number(n > 9)].includes(fact), `${n}: ${fact}`);
+    } finally { await two.close(); }
+    // An answer led by a code or time keeps its page, so errors it always gave come first: with no room left, a failure that had no note gets none.
+    const fixed = await wireWith(Array.from({ length: 15 }, (_, i) => card(i + 1, 503, Number(i > 7), { status: i > 7 ? "text-excluded" : "not-supplied" })));
+    try {
+        for (const value of ["code", "time"]) {
+            const { all } = await everyPage(fixed, { asked: ["list", value], valueAsked: [value], failureScope: "period" });
+            assert.doesNotMatch(all[0], /WIRE's note/);
+            for (let n = 9; n <= 15; n++) assert.match(all[1], new RegExp(`End ${n}\\." \\(shortened; full text in WIRE\\) \\(Work IQ request ID ${supportId(n)}\\)`));
+        }
+    } finally { await fixed.close(); }
 });
 
 test("a failure saved as having no message or an excluded one, or merged with one nothing tells it apart from, still gives its returned entry's error", async () => {

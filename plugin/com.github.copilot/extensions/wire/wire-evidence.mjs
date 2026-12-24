@@ -1,5 +1,5 @@
 import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, entryNote, entryNoteOf, failureTotals, failuresByReason, historyOf, holdsErrors, messageStatusOf, missingText, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, entryNote, entryNoteOf, failureTotals, failuresByReason, historyOf, holdsErrors, messageStatusOf, missingText, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1555,7 +1555,7 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note }, i, _all, request = groups[full + i].requestBrief ?? whole) => ({
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note }, i, _all, request = full + i < moved ? whole : groups[full + i].requestBrief ?? whole) => ({
         tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
@@ -1596,7 +1596,7 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
             affected: { tool: group.tool, operation: group.operation, service: joined(members.map(call => call.service)),
                 source: joined(members.map(call => SURFACES[call.source])) },
             ...(group.request && { request: group.request }),
-            recorded: { message: group.message ?? errorIn(missingText(members[0].failure?.messageStatus), members) ?? missingText(members[0].failure?.messageStatus), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
+            recorded: { message: group.message ?? (!group[asBefore] && errorIn(missingText(members[0].failure?.messageStatus), members) || denial(missingText(members[0].failure?.messageStatus), members)), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
                 mcpError: joined(members.map(call => call.failure?.mcpError)), ...(!perCall && { requestId: ids[0] ?? null }) },
             ...((inMessage || group.returnedStatuses?.length) && { derived: { statusInMessage: inMessage, returnedEntryStatuses: group.returnedStatuses ?? [] } }),
             counts: { failed: group.count, of, unit: `${tool ?? "Work IQ tool"} calls in this period${service ? ` (${service} only)` : ""}` },
@@ -2316,7 +2316,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // call) and its link. The largest groups come in full; the rest in brief, as many as fit this result, and the remainder on
             // further pages (`page`), so a busy period never leaves a group bare. Pages are cut the same way on every call.
             const own = groupFailures(failed, context.timeZone, { years: yearLong(period.from, period.to) });
-            const groups = requestsOnce(snapshot, own, overviewAsked && !details && !reportAsked);
+            const listed = list => list.map((group, i) => split?.fresh?.has(i) === false ? { ...group, [asBefore]: true } : group);
+            const groups = listed(requestsOnce(snapshot, own, overviewAsked && !details && !reportAsked)), seen = { snapshot, groups };
             const size = value => Buffer.byteLength(JSON.stringify(value ?? []));
             // A group in brief becomes one ready line: its data plus its step and labels.
             // A group's line adds its heading, share and step to its data.
@@ -2429,14 +2430,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (short && visible.length <= 2 && at === 1) {
                 const week = periodFilters({ days: 7 }, { now: now(), timeZone: context.timeZone });
                 if (week.from < period.from || week.to !== period.to) {
-                    const wide = await read({ ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) });
+                    const wide = seen.wide = split?.wide ?? await read({ ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) });
                     const cardsNow = hiddenCards(), hiddenWide = hiddenIds(wide.data, cardsNow);
                     // A card hidden or restored since the first read would leave the two periods counting different activity.
                     if (hiddenKey(cardsNow) !== hiddenKey(cards)) return this.findFailuresPeriod(input);
                     const wideCalls = calls(wide).filter(call => !hiddenWide.has(call.interactionId));
                     const wideFailed = wideCalls.filter(call => call.outcome === "failure").sort(newestFirst);
                     // The other reading answered in full: each group's recorded error, when, what was asked and its evidence link.
-                    const wideGroups = requestsOnce(wide, groupFailures(wideFailed, context.timeZone));
+                    const wideGroups = listed(requestsOnce(wide, groupFailures(wideFailed, context.timeZone))); if (wideGroups.length) seen.groups = wideGroups;
                     const wideGrouped = kindsOf(wideGroups, wide.data, snapshot.origin, 4, { hiding });
                     const wideFilters = { ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }), outcomes: ["failure"] };
                     result.lastSevenDays = { from: week.from, to: week.to, calls: wideCalls.length, failed: wideFailed.length,
@@ -2471,9 +2472,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             }
             // The last 7 days as the other reading are given in full.
             if (named && !result.lastSevenDays) result[reasonLines] = named;
-            // Each page's finished text has to hold its returned errors: a group that doesn't fit moves on, the same way whichever page is asked for. An answer led by an ID, code or time takes it from page 1, so nothing moves.
+            // Each page's finished text has to hold its returned errors: a group that doesn't fit moves on, the same way whichever page is asked for.
             if (split?.moved) result[movedOn] = split.first;
-            if (split?.sizes || result.lastSevenDays || input.valueAsked || !own.some(group => !group.message && errorIn("", group.members))) return result;
+            if (split?.sizes || split?.fresh || !seen.groups.some(group => !group.message && errorIn("", group.members))) return result;
+            // An answer led by an ID, code or time takes it from page 1, and the last 7 days have no pages, so nothing moves there. What WIRE gave
+            // without the new notes comes first: a failure gets its own only while every error on the page still fits.
+            if (input.valueAsked || result.lastSevenDays) {
+                const holds = async fresh => holdsErrors(input, await this.findFailuresPeriod(input, { ...seen, fresh, bare: true })), all = [...seen.groups.keys()], given = new Set(all);
+                if (!await holds(given)) { given.clear(); for (const index of all) if (!await holds(given.add(index))) given.delete(index); }
+                return this.findFailuresPeriod(input, { ...seen, fresh: given });
+            }
             if (named) return await holdsErrors(input, result) ? result : this.findFailuresPeriod(input, { snapshot });
             const next = { snapshot, full, sizes: pages.map(groups => groups.length), first: { groups: whole.groups, otherGroups: pages[0], chartBars: pageCount > 1 ? chartBars : undefined } }, { sizes } = next;
             for (let i = 0; i < sizes.length; i++) while (!await holdsErrors({ ...input, page: i + 1 }, await this.findFailuresPeriod({ ...input, page: i + 1 }, { ...next, bare: true }))) {
