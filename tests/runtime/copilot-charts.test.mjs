@@ -1647,18 +1647,42 @@ test("one line for several calls gives each returned entry's error with its own 
     }
 });
 
-test("a full answer points to the entries and keeps every support ID; with room, a long error is shortened and says so", async () => {
+test("a full answer points to the entries and keeps every support ID; with room, a long error keeps its start and end and says it's shortened", async () => {
     const long = n => `Invented folder ${n} is locked. ${"Ask its owner to unlock it. ".repeat(17)}`.trim();
-    const full = await wireWith(Array.from({ length: 18 }, (_, n) => [failedRead(n, [long(n)])])), roomy = await wireWith([[failedRead(1, [long(1)])]]);
+    const full = await wireWith(Array.from({ length: 18 }, (_, n) => [failedRead(n, [long(n)])]));
     try {
         const { text, sent } = await full.ask("wire_find_failures", threeDays, "A newer WIRE agent is available. ".repeat(27));
         assert.ok(Buffer.byteLength(text) <= 18000, `${Buffer.byteLength(text)} bytes`);
         assert.match(sent.parts[0].line, /WIRE's note: Errors vary; see entries\./);
         for (let n = 0; n < 18; n++) assert.ok(sent.parts[0].line.includes(supportId(n)), `support ID ${n}`);
-        const { line } = (await roomy.ask("wire_find_failures", threeDays)).sent.parts[0];
-        const quote = /WIRE's note: The returned entry's error: "(Invented folder 1 is locked\. [^"]*)…" \(shortened; full text in WIRE\)/.exec(line)?.[1];
-        assert.ok(quote && Buffer.byteLength(quote) <= 240, line);
-    } finally { await full.close(); await roomy.close(); }
+    } finally { await full.close(); }
+    for (const [error, quote] of [
+        [`Read failed: ${"layer ".repeat(60)}HTTP 503 Service Unavailable.`, `Read failed: ${"layer ".repeat(14)}… ${"layer ".repeat(16)}HTTP 503 Service Unavailable.`],
+        [`Unknown path 'me'. ${"word ".repeat(60)}ID 7.`, `Unknown path 'me'. ${"word ".repeat(16)}… ${"word ".repeat(25)}ID 7.`],
+        // With no space nearby: between whole characters, and never inside a redaction.
+        ["😀".repeat(80), `${"😀".repeat(25)} … ${"😀".repeat(32)}`],
+        [`${"a".repeat(95)}[redacted]${"b".repeat(100)}[redacted]${"c".repeat(125)}`, `${"a".repeat(95)} … ${"c".repeat(125)}`],
+        [`Stopped.\n- Invented line. ${"word ".repeat(60).trim()}\nEnd.`, `Stopped. - Invented line. ${"word ".repeat(15)}… ${"word ".repeat(25)}End.`],
+    ]) {
+        const wire = await wireWith([[failedRead(1, [error])]]);
+        try {
+            const { line } = (await wire.ask("wire_find_failures", threeDays)).sent.parts[0];
+            assert.ok(line.includes(`WIRE's note: The returned entry's error: "${quote}" (shortened; full text in WIRE)`), line);
+        } finally { await wire.close(); }
+    }
+    // A NUL inside a redacted error isn't where WIRE's own note starts, and two entries aren't the same as one with both texts.
+    const cut = failedRead(1, [`Read\u0000- fixture. ${"x".repeat(320)}\r\nThe request ended.`]), opened = `Cannot open ${"x".repeat(320)}`;
+    cut.call.apiResults[0].errorDiagnostic.status = "redacted";
+    for (const [cards, note] of [
+        [[[cut]], `The returned entry's error: "Read - fixture. ${"x".repeat(84)} … ${"x".repeat(111)} The request ended." (shortened; full text in WIRE) (identifying details hidden; who hid them isn't recorded)`],
+        [[[failedRead(1, [opened, "Permission revoked."])], [failedRead(2, [`${opened}\nPermission revoked.`])]], "Returned entries' errors: "],
+    ]) {
+        const wire = await wireWith(cards);
+        try {
+            const { line } = (await wire.ask("wire_find_failures", threeDays)).sent.parts[0];
+            assert.ok(line.includes(`WIRE's note: ${note}`), line);
+        } finally { await wire.close(); }
+    }
 });
 
 test("asking why one request failed gives each failure's returned entry's error", async () => {
@@ -1674,25 +1698,68 @@ test("asking why one request failed gives each failure's returned entry's error"
     } finally { await wire.close(); }
 });
 
-test("a suggested test case points to the returned entries, and one saved with the old words still checks", async () => {
+test("a suggested test case gives its returned entries' errors, saves them, and one saved with the old words still checks", async () => {
     const wire = await wireWith([[failedRead(1, ["The invented folder is locked."])], [failedRead(2, ["The invented folder was moved."])]]);
     try {
         const { text, sent: { patterns: [pattern] } } = await wire.ask("wire_eval_patterns", threeDays);
         assert.equal(pattern.recorded, "a returned entry with HTTP 503; Errors vary; see entries");
         assert.equal(pattern.id, "P1");
         assert.doesNotMatch(text, /error text wasn't saved|WIRE has no reason/i);
-        const details = (await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] })).text;
+        const { text: details, sent: { details: [detail] } } = await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] });
+        const reasons = "a returned entry with HTTP 503; the returned entries' errors: \"The invented folder is locked.\" (1 call), \"The invented folder was moved.\" (1 call)";
+        assert.deepEqual([detail.id, detail.recorded.map(row => row.recorded)], ["P1", [reasons]]);
+        assert.equal(details.split("The invented folder").length, 3, "each reason is in that field only");
         assert.doesNotMatch(details, /error text wasn't saved|WIRE has no reason/i);
         for (const id of [supportId(1), supportId(2)]) assert.ok(details.includes(id));
         const save = async recorded => { const { file } = await wire.source.saveEvalCases({ userAgreed: true, cases: { source: { period: threeDays }, cases: [{ id: "C1", title: "Reports a locked folder", intentCategory: "read mail", failureClass: "failed-call", severity: "high",
             scenario: "A mail read fails.", input: { promptTemplate: "Read {folder}", placeholders: { folder: "a locked folder" } }, preconditions: ["A locked folder"], expectedBehavior: ["Says what failed"], passCriteria: [{ check: "Names the failure", grader: "model" }],
             observedFailure: { mode: "The read failed.", recorded: [recorded] }, evidence: { patternIds: ["P1"] } }] } });
-            return JSON.parse(/```json\n([\s\S]*?)\n```/.exec(await readFile(file, "utf8"))[1]).cases[0].observedFailure; };
-        for (const words of ["a returned entry with HTTP 503; the error text wasn't saved", pattern.recorded]) {
+            const markdown = await readFile(file, "utf8");
+            assert.ok(markdown.includes(`Recorded word for word:\n\n\`\`\`text\n${reasons}\n\`\`\``), markdown);
+            return JSON.parse(/```json\n([\s\S]*?)\n```/.exec(markdown)[1]).cases[0].observedFailure; };
+        for (const words of [reasons, "a returned entry with HTTP 503; the error text wasn't saved", pattern.recorded]) {
             const saved = await save(words);
-            assert.deepEqual([saved.recorded, saved.derived.notRecorded], [["a returned entry with HTTP 503; Errors vary; see entries"], undefined], words);
+            assert.deepEqual([saved.recorded, saved.derived.notRecorded], [[reasons], undefined], words);
         }
         assert.deepEqual((await save("The mailbox was full.")).derived.notRecorded, ["The mailbox was full."]);
+    } finally { await wire.close(); }
+});
+
+test("a test case's reasons count each call once for each error, name four at most, and never merge two that only look alike", async () => {
+    const [a, b, c, d, e, f] = "ABCDEF".split("").map(letter => `Invented error ${letter}.`), long = middle => `Invented start. ${"word ".repeat(30)}${middle} ${"word ".repeat(30)}end.`;
+    // The same visible text is one reason, first seen where any copy was, with the note when a copy has it.
+    const gone = "No access to [redacted].", hidden = text => ({ text }), note = " (identifying details hidden; who hid them isn't recorded)";
+    for (const [calls, reasons] of [
+        [[[a]], `The returned entry's error: "${a}"`],
+        [[[a], [a]], `Each call's returned entry has the same error: "${a}"`],
+        [[[a], [a, b], [b, a, b], [b], [b], [null]], `the returned entries' errors: "${b}" (4 calls), "${a}" (3 calls); no entry error text in WIRE (1 call)`],
+        [[[a, b, c, d, e]], `The returned entries' errors: "${a}", "${b}", "${c}", "${d}", and 1 more`],
+        [[[a], [b], [c], [d], [e], [f], [f]], `the returned entries' errors: "${f}" (2 calls), "${a}" (1 call), "${b}" (1 call), "${c}" (1 call), and 2 more`],
+        [[[long("one")], [long("two")]], "Errors vary; see entries"],
+        [[[long("one")], [hidden(long("two"))]], "Errors vary; see entries"],
+        [[[gone], [hidden(gone)], [a], [b], [c]], `the returned entries' errors: "${gone}"${note} (2 calls), "${a}" (1 call), "${b}" (1 call), "${c}" (1 call)`],
+        [[[gone, a, b, c, d, hidden(gone)]], `The returned entries' errors: "${gone}"${note}, "${a}", "${b}", "${c}", and 1 more`],
+        [[["Read\u0000stopped."], [hidden("Read\u0000stopped.")]], `Each call's returned entry has the same error: "Read stopped."${note}`],
+    ]) {
+        const wire = await wireWith(calls.map((messages, i) => { const read = failedRead(i + 1, messages.map(message => message?.text ?? message));
+            messages.forEach((message, at) => { if (message?.text) read.call.apiResults[at].errorDiagnostic.status = "redacted"; });
+            return [read]; }));
+        try {
+            const { details } = (await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] })).sent;
+            assert.deepEqual(details.map(({ calls: count, recorded }) => [count, recorded.map(row => row.recorded)]), [[calls.length, [`a returned entry with HTTP 503; ${reasons}`]]]);
+        } finally { await wire.close(); }
+    }
+});
+
+test("a test case's reasons are given only while the whole answer fits, and a smaller one after a pattern that didn't fit still is", async () => {
+    const paths = ["chats", "contacts", "drive", "events"], calls = [0, 1, 2, 3], error = (i, n) => i ? `Invented ${paths[i]} error ${n}.` : `Error ${n}. ${"\"word\" ".repeat(60)}`;
+    const wire = await wireWith(paths.flatMap((name, i) => calls.map(n => [failedRead(i * 10 + n, [error(i, n)], { path: `/me/${name}` })])));
+    try {
+        const { text, sent: { details } } = await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1", "P2", "P3", "P4"] }, "A newer WIRE agent is available. ".repeat(27));
+        assert.ok(Buffer.byteLength(text) <= 18000, `${Buffer.byteLength(text)} bytes`);
+        assert.deepEqual(details.map(({ operation, recorded: [{ recorded }] }) => [operation, recorded]), paths.map((name, i) => [`/me/${name}`, `a returned entry with HTTP 503; ${i
+            ? `the returned entries' errors: ${calls.map(n => `"${error(i, n)}" (1 call)`).join(", ")}` : "Errors vary; see entries"}`]));
+        for (const i of paths.keys()) for (const n of calls) assert.ok(text.includes(supportId(i * 10 + n)), `support ID ${i * 10 + n}`);
     } finally { await wire.close(); }
 });
 

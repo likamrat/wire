@@ -1,4 +1,4 @@
-import { denial, entryErrors, entryFacts, pointed, summaryOf } from "./wire-entry-errors.mjs";
+import { denial, entriesInOrder, entryErrors, entryFacts, pointed, summaryOf } from "./wire-entry-errors.mjs";
 import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
@@ -540,7 +540,7 @@ export function failureDetail(call, row = {}) {
         signal: reading ? reading.signalText ?? null : failure?.messageSignal ?? null,
         message: reading ? reading.message ?? null : diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
         messageStatus: reading?.messageStatus ?? diagnostic?.status ?? failure?.messageStatus ?? null,
-        ...entryErrors(call),
+        ...entryErrors(call), ...entriesInOrder(call),
         ...(reading && { codeRecorded: reading.codeRecorded === true }),
     };
 }

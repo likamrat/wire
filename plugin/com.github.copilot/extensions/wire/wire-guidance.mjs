@@ -2491,7 +2491,7 @@ function preparedResult(tool, input, guided, note) {
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
 export async function toolResult(tool, input, run, options) {
     const finish = async (read, options) => { const result = await unsettled(tool, input, read, options);
-        return settled(result, dataAt(result.textResultForLlm), tool === "wire_eval_patterns" ? 0 : RESULT_LIMIT); };
+        return settled(result, dataAt(result.textResultForLlm), RESULT_LIMIT, tool === "wire_eval_patterns"); };
     let facts, lists;
     const result = await finish(async () => {
         facts = await run();
