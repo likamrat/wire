@@ -1049,6 +1049,8 @@ const RUN_FACTS = "When the user asks how this request ended, who stopped or end
     + "An ending marked as WIRE's reading of the order of events is said that way, with no cause.";
 // The heading over each source's Work IQ plugin in a collection status answer about it.
 const WORKIQ_HEAD = "**Work IQ plugin by source, as WIRE's collection checks recorded it:**";
+// A request's ID list with its failed calls first, beside the usual one: used when IDs were asked for and it fits as well.
+export const supportList = Symbol("the ID list with failed calls first");
 export function requestIds(text) {
     const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
     // Only failed calls come before the session ID, so their IDs for support lead here too, or that none was recorded.
@@ -2477,8 +2479,20 @@ function preparedResult(tool, input, guided, note) {
 // word for word and what the user can do, instead of a generic error.
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
 export async function toolResult(tool, input, run, options) {
-    const result = await unsettled(tool, input, run, options);
-    return settled(result, dataAt(result.textResultForLlm), tool === "wire_eval_patterns" ? 0 : RESULT_LIMIT);
+    const finish = async (read, options) => { const result = await unsettled(tool, input, read, options);
+        return settled(result, dataAt(result.textResultForLlm), tool === "wire_eval_patterns" ? 0 : RESULT_LIMIT); };
+    let facts, list;
+    const result = await finish(async () => {
+        facts = await run();
+        if (facts?.[supportList]) ({ [supportList]: list, ...facts } = facts);
+        return facts;
+    }, options);
+    if (!list) return result;
+    // Saying which ID is for support never costs the result anything it would have carried: with each one's ID words set aside, both are the same.
+    const first = await finish(() => ({ ...facts, idLines: list }), { note: result.guided?.updateNote });
+    const rest = (text, ids) => [ids, ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), requestIds(ids)]
+        .flatMap(words => [JSON.stringify(words).slice(1, -1), words]).reduce((left, words) => left.replaceAll(words, "\0"), text);
+    return Buffer.byteLength(first.textResultForLlm) <= RESULT_LIMIT && rest(first.textResultForLlm, list) === rest(result.textResultForLlm, facts.idLines) ? first : result;
 }
 async function unsettled(tool, input, run, { note = null } = {}) {
     try {
