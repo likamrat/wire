@@ -262,9 +262,11 @@ test("linked call effort, shared model cost and measured tool amounts stay separ
 });
 
 test("asked who sent a request and in which chat, the answer names the chat WIRE recorded and never a placeholder", async t => {
-    const other = fixture("other");
+    const asked = fixture("named"), other = fixture("other");
+    Object.assign(asked.toolCalls[0], { toolSucceeded: false, failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded" },
+        apiResults: [{ index: 0, statusCode: 403, evidenceLevel: "intermediary-reported", errorDiagnostic: errorDiagnostic({ message: "The folder is locked." }, "workiq-error-json") }] });
     other.userPrompt.sourceEventId = "other-prompt";
-    const { context } = await privateFixture(t, [fixture("named"), other]);
+    const { context } = await privateFixture(t, [asked, other]);
     const snapshot = await currentStatePayload(context);
     const card = snapshot.scenarios.find(item => item.scenarioId === "named"), hidden = snapshot.scenarios.find(item => item.scenarioId === "other");
     const read = async (about = ["failure", "requestContext", "modelDetails"], hiddenRefs = []) => {
@@ -337,6 +339,30 @@ test("a long request still fits in one read when the answer names its chat or sa
     assert.ok(Buffer.byteLength(chat) <= 18_000, `${Buffer.byteLength(chat)} bytes`);
     assert.equal(chat.split("\n\n[Open in WIRE]")[0].match(/^- workiq-/gm).length, 48);
     assert.match(resultData(chat).requestContext.chat, /^"Cedar launch .*" chat, Copilot app$/);
+});
+
+test("near the size limit, the chat's name gives way before an answer about failures loses a quoted error", async t => {
+    const r = fixture("failures"), call = r.toolCalls[0];
+    const errors = [1, 2, 3, 4, 5].map(n => `Folder ${n} is locked${" for the amber team".repeat(3)}${"!".repeat(135)}`);
+    r.toolCalls = errors.map((message, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:00:0${n}Z`, toolSucceeded: false,
+        failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded" },
+        apiResults: [{ index: 0, statusCode: 403, errorCode: "FileDenied", evidenceLevel: "intermediary-reported",
+            errorDiagnostic: errorDiagnostic({ message, code: "FileDenied" }, "workiq-error-json") }] }));
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    snapshot.scenarios[0].sourceSessionName = "Cedar launch";
+    const read = async length => {
+        snapshot.scenarios[0].promptAssociation = "x".repeat(length);
+        const answer = await readCard(snapshot)("Who asked for this, in which chat, and why did its failed calls fail?",
+            { record: snapshot.scenarios[0].interactionBookmark, about: ["failure", "requestContext", "modelDetails"] });
+        const lines = answer.guided.parts.map(part => part.line).join("\n");
+        for (const error of errors) assert.ok(lines.includes(`"${error}"`) && answer.textResultForLlm.includes(error), `${length}: ${error.slice(0, 18)}`);
+        return resultData(answer.textResultForLlm);
+    };
+    assert.equal((await read(700)).requestContext.chat, '"Cedar launch" chat, Copilot app');
+    const full = await read(1380);
+    assert.equal(full.requestContext.chat, undefined);
+    assert.doesNotMatch(full.present, /which chat, give/);
 });
 
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {
