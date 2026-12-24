@@ -7,9 +7,10 @@ reviewed list, quick test and inputs are verified.
 ## Review the whole inventory
 
 One reviewer covers every question per combined build, alongside installation
-when safe. Start with the user's goal and decision. Reuse reviews only for
-matching behavior, dependencies and criteria. Recheck affected cases and prior
-exclusions; broaden if unsure.
+when safe. Map questions to [promises](../SKILL.md#release-agreement) or
+regression risks. Identify uncovered promises. Reuse reviews only for matching
+behavior, dependencies and criteria. Recheck affected cases and exclusions;
+broaden if unsure.
 
 Check natural wording, capability, risk, required evidence, starting state,
 agent choice, permissions, fair grading and observable delivery.
@@ -27,15 +28,15 @@ List deferred Windows Sandbox checks once, unverified and outside execution,
 scores and completion. Separate stopped-host startup from publication-only
 installation. Don't request or prepare a deferred Sandbox. Never substitute setups.
 
-Show inventory and one recommendation together in the Editor. Apply decisions,
+Show inventory and one recommendation in Editor. Apply decisions,
 flag proposals, reconcile duplicates and omissions, count rows and explain
 costs and limits of narrowing or reordering. Selection doesn't change required
 capabilities, scope or permissions. Resolve build findings before sealing;
 list choices alone needn't delay installation.
 
-For repairs pair the miss with a working neighbor. Name the fact or action
-that must improve, what local checks settle, what needs an installed answer
-and what setup cannot show. A higher grade alone doesn't prove the fix.
+Pair misses with working neighbors. Name what must improve, what local
+checks settle, what requires installation and what remains unobservable.
+Higher grades alone don't prove repairs.
 
 ## Check custody before switching
 
@@ -65,7 +66,7 @@ Record full paths and reopen every input:
 - Installed build number, source and stamped revisions, channel, host and
   plugin locations, proof, limits, changes since publication and omissions
   by Tracker name with reasons.
-- Inventory, proposed conversations, expectations map, setup requirements,
+- Release agreement, inventory, proposed conversations, expectations map, setup requirements,
   [approved template](../assets/round-results-template.md), rubric, grader
   brief, calibration inputs, user decision, exact models, efforts and
   independent grader assignments.
