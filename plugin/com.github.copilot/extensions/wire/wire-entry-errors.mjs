@@ -19,10 +19,16 @@ let made = 0;
 
 // Follows a redacted message's closing quote.
 const HIDDEN = "\u0000 (identifying details hidden; who hid them isn't recorded)";
-const permitted = entry => { const error = entry?.errorDiagnostic, message = typeof error?.message === "string" ? error.message.trim() : "";
+export const permitted = entry => { const error = entry?.errorDiagnostic, message = typeof error?.message === "string" ? error.message.trim() : "";
     return error?.version === 1 && ["recorded", "redacted"].includes(error.status) && message && message.toLowerCase() !== "failure" ? [`${message}${error.status === "redacted" ? HIDDEN : ""}`] : []; };
 /** What a failed call's returned entries recorded, to carry on its `failure`. */
 export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)].filter(error => !said.includes(error + HIDDEN)) } : {}; };
+
+/** What each returned entry of a failed call recorded about its error, for Work IQ support: its own text, status and code, never another's. */
+export const entryFacts = call => (call?.apiResults ?? []).flatMap(entry => { const [text] = permitted(entry), error = text ? entry.errorDiagnostic : null, at = entry?.statusCode, says = error?.statusCode, status = entry?.errorDiagnostic?.status;
+    const code = [entry?.errorCode, error?.code].find(value => value != null && value !== "failure"), from = [at && `HTTP ${at}`, says && says !== at && `its message says HTTP ${says}`, code && `code ${code}`].filter(Boolean).join(", ");
+    return text || code || at >= 400 || /excluded|unsupported|unqualified/.test(status) ? [{ text, from, status }] : [];
+}).filter((fact, at, all) => !all.some((other, to) => other.from === fact.from && (other.text === fact.text && other.status === fact.status ? to < at : fact.text && other.text === fact.text + HIDDEN)));
 
 /** WIRE's words that these calls' error text is missing: as they are, or marked when a returned entry of one of them has a permitted error. */
 export function denial(text, calls) {
@@ -49,7 +55,7 @@ export function together(texts) {
     return !marked || texts.length === 1 ? texts[0] : marked.replace(MARK, mark => mark[0] + denial(marks.get(codeOf(mark)).text, texts.flatMap(text => { const found = text.match(MARK); return found ? marks.get(codeOf(found[0])).calls : [{}]; })).slice(1));
 }
 
-const quoted = said => { const [message, hidden = ""] = said.split("\u0000"); if (Buffer.byteLength(message) <= 240) return `"${message}"${hidden}`;
+export const quoted = said => { const [message, hidden = ""] = said.split("\u0000"); if (Buffer.byteLength(message) <= 240) return `"${message}"${hidden}`;
     let short = message.slice(0, 236); while (Buffer.byteLength(short) > 236) short = short.slice(0, -1);
     return `"${short.replace(/\s+\S*$/, "")}…" (shortened; full text in WIRE)${hidden}`; };
 // What to say in place of the denial. Several calls share a quote only when every one recorded it; otherwise each error comes with its own
@@ -97,6 +103,13 @@ const walk = (value, quotes, finding = false) => typeof value === "string" ? set
 export const pointed = value => walk(value, new Set());
 /** The pointer for the first mark in these texts, if any. */
 export const pointerIn = (...texts) => { const mark = texts.join("\n").match(MARK)?.[0]; return mark ? pointed(mark) : null; };
+/** Whether a finished text still says all another did, where a pointer may have become its quote. `more`: it may go on. */
+export function stillSays(was, now, more) {
+    const pointer = "See WIRE entries|Some: see entries|Errors vary; see entries|See entries in WIRE", gap = new RegExp(`^(?:${pointer}|(?:The |Each call's |Some )?returned entr)`, "i"); let at = 0;
+    return was === now || typeof now === "string" && was.split(new RegExp(`(?:${pointer})\\.?`)).every((part, i) => { const found = now.indexOf(part, at), between = now.slice(at, found);
+        at = found + part.length;
+        return found >= 0 && (i ? gap.test(between) : !between); }) && (more || at === now.length);
+}
 /** One tool result with its marks settled, in the text the agent reads and in the copy the completion check reads. Failures get their
  * errors in the order they're listed, while the whole text still fits. */
 export function settled(result, [from, end], limit) {

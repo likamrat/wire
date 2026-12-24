@@ -1,5 +1,5 @@
-import { denial, entryErrors, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { denial, entryErrors, entryFacts, pointed, summaryOf } from "./wire-entry-errors.mjs";
+import { allOutcomes, callTiming, callTimings, cutoffCounts, dayLabel, failureTotals, failuresByReason, historyOf, messageStatusOf, missingText, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -740,6 +740,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}, repe
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
         failure: row.outcome === "failure" ? failureDetail(call, row) : null,
+        ...(row.outcome === "failure" && call?.apiResults?.length && { [returnedFacts]: entryFacts(call) }),
         // Copilot's own record of the call as WIRE kept it (saved to a file, how full the context was, Copilot's failure type and step),
         // beside WIRE's own reading and never instead of it. null: WIRE didn't keep these for the call; a null field: not recorded, never 0.
         copilotFacts: row.copilotFacts ?? null,
@@ -1079,7 +1080,8 @@ export function runFactLinesOf(summary) {
 
 // The IDs Copilot shows for one request, each labelled for what it is, as ready lines: the chat's Copilot session ID, and per Work IQ call
 // the model request that started it and Work IQ's own request ID. A tool call, turn or event ID is never given as a request ID, and an ID
-// WIRE doesn't have is said plainly, never filled in. `supportFirst`: failed calls come before the session ID, each ID said to be for support.
+// WIRE doesn't have is said plainly, never filled in. `supportFirst`: failed calls come before the session ID,
+// each ID said to be for support, with what failed when `withErrors` is set too. The other calls with no ID are only counted.
 const MODEL_REQUEST = {
     "fingerprint-only": "model request ID not kept (WIRE keeps only a fingerprint of it)",
     "not-confirmed": "no confirmed model request ID (the ID on its usage record isn't on a recorded model response, so it may be another kind of ID)",
@@ -1089,7 +1091,7 @@ const MODEL_REQUEST = {
     unread: "model request ID not read (WIRE couldn't read it just now, so ask again in a moment)",
 };
 const requestErrors = run => (run.errors ?? []).filter(error => error.linkedToPrompt !== false);
-export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso, supportFirst = false) {
+export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso, supportFirst = false, withErrors = false) {
     const sessionId = ids?.sessionId ?? fallbackSession ?? null;
     const byCall = new Map((ids?.calls ?? []).map(entry => [entry.toolCallId, entry.modelRequest]));
     const timed = [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")));
@@ -1103,15 +1105,18 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
         && (!byCall.has(call.toolCallId) || byCall.get(call.toolCallId)?.status === "not-linked"));
     const failed = supportFirst ? timed.filter(call => call.outcome === "failure") : [];
     const role = unlinked || failed.length ? "the chat containing the recorded request, not a request ID" : "the chat containing the recorded request";
-    const line = call => {
-        const request = ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
-        const model = request.status === "recorded" && request.id ? `model request ID ${request.id} (the model call that started this Work IQ call)` : MODEL_REQUEST[request.status] ?? MODEL_REQUEST["not-linked"];
-        const workIq = call.failure?.requestId ? `Work IQ request ID ${failed.includes(call) ? "for support: " : ""}${call.failure.requestId}` : "no Work IQ request ID recorded";
-        return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${failed.includes(call) ? "failed; " : ""}${model}; ${workIq}`;
-    };
+    const requestOf = call => ids?.unread ? { status: "unread" } : ids ? byCall.get(call.toolCallId) ?? { status: "not-linked" } : { status: "unavailable" };
+    const modelId = call => { const { status, id } = requestOf(call); return status === "recorded" && id ? `model request ID ${id} (the model call that started this Work IQ call)` : null; };
+    const noModelId = call => MODEL_REQUEST[requestOf(call).status] ?? MODEL_REQUEST["not-linked"];
+    const line = call => { const failure = failed.includes(call), workIq = call.failure?.requestId ? `Work IQ request ID ${failure ? "for support: " : ""}${call.failure.requestId}` : "no Work IQ request ID recorded";
+        return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${[failure && "failed", failure && withErrors && supportError(call), modelId(call) ?? (!failed.length && noModelId(call)), workIq].filter(Boolean).join("; ")}`; };
     const advice = "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.";
-    return [...failed.map(line), ...(failed.some(call => !call.failure?.requestId) ? [advice] : []), `- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`,
-        ...timed.filter(call => !failed.includes(call)).map(line), ...errors].join("\n");
+    // Beside failed calls, the others with neither ID are counted, and so is each reason for a missing model request ID.
+    const count = (n, what) => `${n} ${what}${n > 1 ? "s" : ""}`, rest = timed.filter(call => !failed.includes(call)), listed = rest.filter(call => !failed.length || modelId(call) || call.failure?.requestId), others = rest.length - listed.length;
+    const reasons = failed.length ? [...Map.groupBy(timed.filter(call => !modelId(call)), noModelId)].map(([text, { length }]) => [length, (length > 1 ? text.replace("this call", "these calls") : text).replace(/^model request ID /, "")]) : [];
+    const models = reasons[0]?.[0] === timed.length ? `${timed.length > 1 ? `s, all ${timed.length} calls` : ""}: ${reasons[0][1]}` : `s: ${reasons.map(([n, text]) => `${count(n, "call")}, ${text}`).join("; ")}`;
+    return [...failed.map(line), failed.some(call => !call.failure?.requestId) && advice, `- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`, ...listed.map(line),
+        others && `- ${count(others, "other call")}: no Work IQ request ID recorded`, reasons.length && `- Model request ID${models}`, ...errors].filter(Boolean).join("\n");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -2549,7 +2554,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const clock = promptVisible ? cardTime(snapshot, scenario, cardCalls, input.requestContextAsked) : { recordedAt: null, recorded: null };
             if (input.idsAsked && clock.requestContext)
                 clock.requestContext.chatDay = chatDayScope(scenario, ids?.sessionId, clock.requestContext, timeZone);
-            const idList = supportFirst => idLinesOf(ids, own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local, supportFirst);
+            const idList = (...form) => idLinesOf(ids, own, /^(?:cli-windows|cli-wsl)\.(.+)$/.exec(scenario.sourceSessionId ?? "")?.[1] ?? scenario.sourceSessionId ?? null, reading?.run, local, ...form);
             const requestCall = selected ? selected.call : own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id };
             return {
                 interactionId: id,
@@ -2583,7 +2588,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // This request's identifiers, read for it alone on every request read, so a question about which chat, request or model call
                 // something belongs to can be answered without naming IDs. Given in the reply only when the question is about them.
                 idLines: idList(false),
-                ...(input.idsAsked && own.some(call => call.outcome === "failure") && { [supportList]: idList(true) }),
+                ...(input.idsAsked && own.some(call => call.outcome === "failure") && { [supportList]: [idList(true, true), idList(true)] }),
                 // Asked about an experiment: each Work IQ call's experiment signal in WIRE's words; a call WIRE read before it kept Copilot's details says so.
                 ...(experimentAsked && own.length && { experimentLines: sharedSignal ? `- For each Work IQ call in this request: ${signalFor(own[0])}` : [...own].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? "")))
                     .map(call => `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${signalFor(call)}`).join("\n") }),

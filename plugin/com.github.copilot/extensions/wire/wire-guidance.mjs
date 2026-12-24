@@ -5,7 +5,7 @@
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
 // - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
-import { beforeMark, denial, plain, settled, summaryOf, together } from "./wire-entry-errors.mjs";
+import { beforeMark, denial, permitted, plain, quoted, settled, stillSays, summaryOf, together } from "./wire-entry-errors.mjs";
 import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -82,6 +82,17 @@ const codesBefore = (item, recorded) => { const text = String(recorded ?? "");
         // A status only a returned entry recorded is said as that, never as the call's own.
         ...(item.returnedStatuses ?? []).filter(status => status !== item.httpStatus && !text.includes(`HTTP ${status}`)).map(status => `a returned entry with HTTP ${status}`)];
     return parts.length ? `${parts.join(", ")}, ` : ""; };
+// A failed call for Work IQ support, on one line: what it asked for, then its own code, status and error, or else its returned entries',
+// each with that entry's status and code. With no text, WIRE's note says why, when it knows; a privacy or size note stays beside an entry's.
+export const returnedFacts = Symbol("what each returned entry of a failed call recorded about its error");
+export function supportError({ operation, httpStatus, failure, [returnedFacts]: entries = [] }) {
+    const { messageStatus: status, message, codes = [] } = failure ?? {}, quote = text => quoted(text.replace(/[\r\n\v\f\x85\u2028\u2029]+/g, " ")), at = httpStatus == null ? "" : `HTTP ${httpStatus}`;
+    const [own] = permitted({ errorDiagnostic: { version: 1, status: status === "redacted" ? status : "recorded", message } }), said = entries.filter(entry => entry.text), shown = said.length ? said : entries;
+    const note = !said.length ? NOT_KEPT[status] : /^(?:sensitive|size|unsupported)/.test(status) && NOT_KEPT[status].replace("the error text", "the call's own error text");
+    return [operation, ...codes.filter(code => code !== "failure"), ...(own ? [`error${at && ` (${at})`}: ${quote(own)}`] : [at, note, ...shown.slice(0, ENTRY_CAP).map(({ text, from, status }) => text
+        ? `the returned entry's error${from && ` (${from})`}: ${quote(text)}` : `a returned entry${from && ` with ${from}`}${NOT_KEPT[status] ? ` (${NOT_KEPT[status]})` : ""}`),
+        shown.length > ENTRY_CAP && `and ${shown.length - ENTRY_CAP} more`])].filter(Boolean).join("; ");
+}
 // The same, as a sentence for a note next to WIRE's summary of the call; nothing when the source supplied no text.
 export const notKeptNote = phrase => phrase && plain(phrase) !== "no message recorded" ? `${phrase[0].toUpperCase()}${phrase.slice(1)}.` : null;
 // What one call's returned entries recorded, each with its own status: an entry's 404 or message is that entry's, never the
@@ -1055,7 +1066,7 @@ export function requestIds(text) {
     const lines = text.split("\n").map(line => line.replace(/^- /, "").trim());
     // Only failed calls come before the session ID, so their IDs for support lead here too, or that none was recorded.
     const session = lines.findIndex(line => line.startsWith("Copilot session ID:"));
-    const support = lines.slice(0, Math.max(session, 0)).filter(line => line.includes("; Work IQ request ID for support: "))
+    const support = lines.slice(0, Math.max(session, 0)).filter(line => /; Work IQ request ID for support: \S+$/.test(line))
         .map(line => `${line.slice(0, line.indexOf(": "))}: failed, ${line.slice(line.lastIndexOf("; ") + 2)}`);
     if (session > 0) return [...(support.length ? support : ["No Work IQ request ID was recorded for the failed calls"]), lines[session]].join("; ");
     const withId = lines.filter(line => /Work IQ request ID [0-9a-f-]{8,}/i.test(line)).map(line => `${line.slice(0, line.indexOf(": "))}: ${/Work IQ request ID [0-9a-f-]+/i.exec(line)[0]}`);
@@ -2481,18 +2492,30 @@ function preparedResult(tool, input, guided, note) {
 export async function toolResult(tool, input, run, options) {
     const finish = async (read, options) => { const result = await unsettled(tool, input, read, options);
         return settled(result, dataAt(result.textResultForLlm), tool === "wire_eval_patterns" ? 0 : RESULT_LIMIT); };
-    let facts, list;
+    let facts, lists;
     const result = await finish(async () => {
         facts = await run();
-        if (facts?.[supportList]) ({ [supportList]: list, ...facts } = facts);
+        if (facts?.[supportList]) ({ [supportList]: lists, ...facts } = facts);
         return facts;
     }, options);
-    if (!list) return result;
-    // Saying which ID is for support never costs the result anything it would have carried: with each one's ID words set aside, both are the same.
-    const first = await finish(() => ({ ...facts, idLines: list }), { note: result.guided?.updateNote });
-    const rest = (text, ids) => [ids, ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), requestIds(ids)]
-        .flatMap(words => [JSON.stringify(words).slice(1, -1), words]).reduce((left, words) => left.replaceAll(words, "\0"), text);
-    return Buffer.byteLength(first.textResultForLlm) <= RESULT_LIMIT && rest(first.textResultForLlm, list) === rest(result.textResultForLlm, facts.idLines) ? first : result;
+    if (!lists) return result;
+    const rest = ({ textResultForLlm }, ids) => { const text = [ids, ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), requestIds(ids)]
+        .flatMap(words => [JSON.stringify(words).slice(1, -1), words]).reduce((left, words) => left.replaceAll(words, "(IDs)"), textResultForLlm);
+    const [from, end] = dataAt(text), { idLines: _ids, ...data } = resultData(text) ?? {}; return [text.slice(0, from), data, text.slice(end)]; };
+    // The errors go with the IDs unless this answer already gives them.
+    for (const list of input?.failureAsked || result.guided?.failureContext ? lists.slice(-1) : lists) {
+        const next = await finish(() => ({ ...facts, idLines: list }), { note: result.guided?.updateNote });
+        if (Buffer.byteLength(next.textResultForLlm) <= RESULT_LIMIT && !resultData(next.textResultForLlm)?.idLinesLeftOut && keeps(rest(result, facts.idLines), rest(next, list))) return next;
+    }
+    return result;
+}
+// Whether everything in one finished result is in another at the same place. What was cut from the first (`cut`) may be longer there.
+function keeps(was, now, cut = false) {
+    if (typeof was === "string") return stillSays(cut ? was.replace(/\n- \d+ more not listed here\. [^\n]*$/, "") : was, now, cut);
+    if (!was || !now || typeof was !== "object" || typeof now !== "object") return was === now;
+    let at = -1;
+    return Array.isArray(was) ? Array.isArray(now) && (cut || was.length === now.length) && was.every(item => (at = now.findIndex((other, to) => to > at && keeps(item, other))) >= 0)
+        : Object.entries(was).every(([key, value]) => /[lL]eftOut$|Omitted$/.test(key) || keeps(value, now[key], Boolean(was[`${key}LeftOut`])));
 }
 async function unsettled(tool, input, run, { note = null } = {}) {
     try {
