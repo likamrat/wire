@@ -8966,6 +8966,25 @@ test("asked for IDs, each failed call's error is its own or its entries', on one
     assert.equal(guided.closingSentence, `workiq-fetch, Dec 3, 10:03:00 AM: failed, Work IQ request ID for support: ${ids[0]}; workiq-fetch, Dec 3, 10:04:00 AM: failed, Work IQ request ID for support: ${ids[1]}; `
         + "Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID).");
 });
+test("asked for IDs, nothing an entry recorded about its error is lost: repeats, errors with no text, code 0 and odd characters", async () => {
+    const entry = (statusCode, errorCode, status, more = {}) => ({ statusCode, errorCode, ...(status && { errorDiagnostic: { version: 1, status, ...more } }) }), busy = n => entry(500, "Busy", "recorded", { message: `Busy ${n}.` });
+    const failed = (minute, apiResults, failureReading = { messageStatus: "not-supplied" }) => ({ toolCallId: `c${minute}`, tool: "workiq-fetch", startedAt: `2026-12-03T10:0${minute}:00Z`, outcome: "failure", status: null, model: { status: "not-linked" }, failureReading, apiResults });
+    const hidden = "(identifying details hidden; who hid them isn't recorded)", [ready] = await idAnswer([
+        failed(1, [entry(403, "Denied", "recorded", { message: "No access." }), ...[1, 2, 3, 4].map(busy), entry(403, "Denied", "redacted", { message: "No access." })]),
+        failed(2, [entry(null, null, "recorded", { statusCode: 409, code: -32001 }), entry(500, "Server", "recorded", { statusCode: 503, code: "Server" }), entry(404, "Gone", "recorded", { code: "Moved" })]),
+        failed(3, [entry(404, null, "recorded", { message: "Gone.", code: 0 })]),
+        failed(4, [entry(409, null, "redacted", { message: "Stopped\0\t\x7fat [redacted]" })]),
+        failed(5, [], { message: "Own\0text", messageStatus: "redacted", codes: ["0"] }),
+        failed(6, [entry(403), entry(403, null, "not-supplied"), entry(403, null, "sensitive-excluded"), entry(200)]),
+    ]);
+    assert.deepEqual(ready.split("\n").slice(0, 6).map(line => line.split(": failed; /f; ")[1].replace(/; no Work IQ request ID recorded$/, "")), [
+        `the returned entry's error (HTTP 403, code Denied): "No access." ${hidden}; ${[1, 2, 3].map(n => `the returned entry's error (HTTP 500, code Busy): "Busy ${n}."`).join("; ")}; and 1 more`,
+        "a returned entry with HTTP 409, code -32001; a returned entry with HTTP 500, its error says HTTP 503, code Server; a returned entry with HTTP 404, code Gone, its error says code Moved",
+        'the returned entry\'s error (HTTP 404, code 0): "Gone."',
+        `the returned entry's error (HTTP 409): "Stopped at [redacted]" ${hidden}`,
+        `0; error: "Own text" ${hidden}`,
+        "a returned entry with HTTP 403 (the error text was excluded for privacy)"]);
+});
 test("asked for IDs, the errors, then the words about support, are left out only when they'd push something else out", async () => {
     // The errors are already in an answer about why it failed, so its list has only the IDs.
     const [, both] = await idAnswer(manyFailed(2), { idsAsked: true, failureAsked: true });

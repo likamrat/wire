@@ -5,7 +5,7 @@
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
 // - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
-import { beforeMark, denial, permitted, plain, quoted, settled, stillSays, summaryOf, together } from "./wire-entry-errors.mjs";
+import { beforeMark, denial, onOneLine, permitted, plain, quoted, settled, stillSays, summaryOf, together } from "./wire-entry-errors.mjs";
 import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,11 +86,11 @@ const codesBefore = (item, recorded) => { const text = String(recorded ?? "");
 // each with that entry's status and code. With no text, WIRE's note says why, when it knows; a privacy or size note stays beside an entry's.
 export const returnedFacts = Symbol("what each returned entry of a failed call recorded about its error");
 export function supportError({ operation, httpStatus, failure, [returnedFacts]: entries = [] }) {
-    const { messageStatus: status, message, codes = [] } = failure ?? {}, quote = text => quoted(text.replace(/[\r\n\v\f\x85\u2028\u2029]+/g, " ")), at = httpStatus == null ? "" : `HTTP ${httpStatus}`;
-    const [own] = permitted({ errorDiagnostic: { version: 1, status: status === "redacted" ? status : "recorded", message } }), said = entries.filter(entry => entry.text), shown = said.length ? said : entries;
+    const { messageStatus: status, message, codes = [] } = failure ?? {}, at = httpStatus == null ? "" : `HTTP ${httpStatus}`;
+    const [own] = permitted({ errorDiagnostic: { version: 1, status: status === "redacted" ? status : "recorded", message: onOneLine(message) } }), said = entries.filter(entry => entry.text), shown = said.length ? said : entries;
     const note = !said.length ? NOT_KEPT[status] : /^(?:sensitive|size|unsupported)/.test(status) && NOT_KEPT[status].replace("the error text", "the call's own error text");
-    return [operation, ...codes.filter(code => code !== "failure"), ...(own ? [`error${at && ` (${at})`}: ${quote(own)}`] : [at, note, ...shown.slice(0, ENTRY_CAP).map(({ text, from, status }) => text
-        ? `the returned entry's error${from && ` (${from})`}: ${quote(text)}` : `a returned entry${from && ` with ${from}`}${NOT_KEPT[status] ? ` (${NOT_KEPT[status]})` : ""}`),
+    return [operation, ...codes.filter(code => code !== "failure"), ...(own ? [`error${at && ` (${at})`}: ${quoted(own)}`] : [at, note, ...shown.slice(0, ENTRY_CAP).map(({ text, from, notes }) => text
+        ? `the returned entry's error${from && ` (${from})`}: ${quoted(text)}` : `a returned entry${from && ` with ${from}`}${notes.size ? ` (${[...notes].map(missingText).join("; ")})` : ""}`),
         shown.length > ENTRY_CAP && `and ${shown.length - ENTRY_CAP} more`])].filter(Boolean).join("; ");
 }
 // The same, as a sentence for a note next to WIRE's summary of the call; nothing when the source supplied no text.

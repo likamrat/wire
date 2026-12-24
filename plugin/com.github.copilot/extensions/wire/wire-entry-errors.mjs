@@ -24,11 +24,25 @@ export const permitted = entry => { const error = entry?.errorDiagnostic, messag
 /** What a failed call's returned entries recorded, to carry on its `failure`. */
 export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)].filter(error => !said.includes(error + HIDDEN)) } : {}; };
 
-/** What each returned entry of a failed call recorded about its error, for Work IQ support: its own text, status and code, never another's. */
-export const entryFacts = call => (call?.apiResults ?? []).flatMap(entry => { const [text] = permitted(entry), error = text ? entry.errorDiagnostic : null, at = entry?.statusCode, says = error?.statusCode, status = entry?.errorDiagnostic?.status;
-    const code = [entry?.errorCode, error?.code].find(value => value != null && value !== "failure"), from = [at && `HTTP ${at}`, says && says !== at && `its message says HTTP ${says}`, code && `code ${code}`].filter(Boolean).join(", ");
-    return text || code || at >= 400 || /excluded|unsupported|unqualified/.test(status) ? [{ text, from, status }] : [];
-}).filter((fact, at, all) => !all.some((other, to) => other.from === fact.from && (other.text === fact.text && other.status === fact.status ? to < at : fact.text && other.text === fact.text + HIDDEN)));
+/** Text with its line breaks and other control characters as spaces, so none of them can end a line or a quote. */
+export const onOneLine = text => typeof text === "string" ? text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : text;
+/** What each returned entry of a failed call recorded about its error, for Work IQ support: its own text, status and code, never another's.
+ * Alike ones are given once, where the first was, with any note that details were hidden or that the text wasn't kept. */
+export function entryFacts(call) {
+    const facts = new Map();
+    for (const entry of call?.apiResults ?? []) {
+        const error = entry?.errorDiagnostic?.version === 1 ? entry.errorDiagnostic : {}, [said] = permitted({ errorDiagnostic: { ...error, message: onOneLine(error.message) } }), text = said?.replace(HIDDEN, "");
+        const at = entry?.statusCode ?? null, status = error.statusCode ?? at, says = `its ${text ? "message" : "error"} says `, note = /excluded|unsupported|unqualified/.test(error.status) && error.status;
+        const codes = [...new Set([entry?.errorCode, error.code].filter(code => code != null && code !== "failure").map(String))];
+        if (!text && !codes.length && !(at >= 400) && error.statusCode == null && !note) continue;
+        const from = [at !== null && `HTTP ${at}`, status !== at && `${text || at !== null ? says : ""}HTTP ${status}`, ...codes.map((code, i) => `${i ? says : ""}code ${code}`)].filter(Boolean).join(", ");
+        const key = JSON.stringify([text, from]), fact = facts.get(key) ?? { text: said, from, notes: new Set() };
+        if (said?.endsWith(HIDDEN)) fact.text = said;
+        if (note) fact.notes.add(note);
+        facts.set(key, fact);
+    }
+    return [...facts.values()];
+}
 
 /** WIRE's words that these calls' error text is missing: as they are, or marked when a returned entry of one of them has a permitted error. */
 export function denial(text, calls) {
