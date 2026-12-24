@@ -295,6 +295,45 @@ test("asked who sent a request and in which chat, the answer names the chat WIRE
     assert.doesNotMatch(withheld.text, /Cedar launch/);
 });
 
+test("asked what each call was for, a call without Copilot's note says WIRE has none, only beside one that has a note", async t => {
+    const r = fixture("notes"), call = r.toolCalls[0];
+    r.toolCalls = [1, 2, 3, 4].map(n => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:00:0${n}Z` }));
+    Object.assign(r.toolCalls[2], { reportedOutcome: "failed", toolSucceeded: false });
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = async (calls, active = true) => {
+        snapshot.toolIntentions = { consent: { state: "enabled", on: true, active }, calls: { notes: calls } };
+        const { guided } = await readCard(snapshot)("What did Copilot say each call in this request was for?", { record: snapshot.scenarios[0].interactionBookmark, about: ["reasoning"] });
+        assert.ok(guided.answerBlock.includes(guided.callLines));
+        return { ...guided, notes: guided.callLines.split("\n").map(line => /Copilot's note: .*$/.exec(line)?.[0] ?? null) };
+    };
+    const kept = { "call-2": { text: "Read the plan", completeness: "bounded-fragment" }, "call-4": { text: "", completeness: "full-record" } };
+    const none = "Copilot's note: none in WIRE";
+    assert.deepEqual((await read(kept)).notes, [none, "Copilot's note: \"Read the plan…\"", none, none]);
+    for (const without of [await read({}), await read(kept, false)]) {
+        assert.deepEqual(without.notes, [null, null, null, null]);
+        assert.match(without.opening, /WIRE has no call description available for this request\.$/);
+    }
+});
+
+test("a long request still fits in one read when its calls say WIRE has no note, and loses none of them", async t => {
+    const r = fixture("long"), call = r.toolCalls[0];
+    r.toolCalls = Array.from({ length: 48 }, (_, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:${String(n).padStart(2, "0")}:00Z` }));
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = async calls => {
+        snapshot.toolIntentions = { consent: { state: "enabled", on: true, active: true }, calls: { long: calls } };
+        return (await readCard(snapshot)("What did Copilot say each call was for?", { record: snapshot.scenarios[0].interactionBookmark, about: ["reasoning"] })).textResultForLlm;
+    };
+    const without = await read({}), text = await read({ "call-47": { text: "Read the plan", completeness: "full-record" } });
+    assert.ok(Buffer.byteLength(without) <= 18_000);
+    assert.ok(Buffer.byteLength(text) <= 18_000, `${Buffer.byteLength(text)} bytes`);
+    const answer = text.split("\n\n**Request:**")[0];
+    assert.equal(answer.match(/· Copilot's note: none in WIRE$/gm).length, 47);
+    assert.match(answer, /· Copilot's note: "Read the plan"$/m);
+    assert.equal(resultData(without).callLines.split("\n").length, 48, "a list without notes stays as it was");
+});
+
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {
     const r = fixture("call-window");
     r.userPrompt = { ...r.userPrompt, sourceEventId: "private-prompt-event", sourceTimestamp: "2026-10-01T10:00:01.150Z" };

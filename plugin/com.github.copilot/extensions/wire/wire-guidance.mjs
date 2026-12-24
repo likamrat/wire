@@ -1075,10 +1075,11 @@ export function requestIds(text) {
 
 function callSequence(calls, includeEntries) {
     const outcomes = { success: "completed", failure: "failed", partial: "partly completed", transport: "Tool connection failed", unknown: "no result recorded" };
+    const noted = calls.some(call => call.copilotIntention);
     return [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))).map(call => {
         const status = call.httpStatus == null ? "no call HTTP status recorded" : `call HTTP ${call.httpStatus}`;
         const title = [call.tool, call.operation, call.outcome === "failure" ? callTiming(call) : call.started ?? "start time unknown", outcomes[call.outcome] ?? "outcome unknown", status, call.duration,
-            call.copilotIntention && `Copilot's note: "${call.copilotIntention}"`].filter(Boolean).join(" · ");
+            noted && `Copilot's note: ${call.copilotIntention ? `"${call.copilotIntention}"` : "none in WIRE"}`].filter(Boolean).join(" · ");
         if (!includeEntries) return `- ${title}`;
         const entries = (call.returnedEntries ?? []).map(entry => {
             const diagnostic = entry.diagnostic;
@@ -2432,6 +2433,8 @@ export function fitted(sent, { tool, input = {} } = {}) {
     });
     for (const step of steps) if (step() && fits()) return out;
     for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
+    // Last, a call list the answer already holds whole: saying which calls have no note can take a long one past the limit.
+    if (copy.callLines?.includes("Copilot's note: none in WIRE") && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; fits(); }
     return out;
 }
 
