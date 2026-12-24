@@ -611,11 +611,13 @@ instead of another copy.
 - If WIRE couldn't read some chats in full, **At a glance** says so below
   the figures. The deck's counts may then be low.
 - It covers what held up, every kind of failure, when failures clustered and
-  the weakest services. **The bad** shows each error whole, as WIRE recorded
-  it, with its HTTP status and codes; a long one continues on the next card.
-  Other slides shorten a long error and add **(in full on The bad)**. If two
-  different errors start with the same words, look for a reference such as
-  **Error 2 on The bad**, then find **Error 2** on that slide.
+  the weakest services. **The bad** shows the calls' own error messages in
+  full, with any recorded HTTP status and codes. Long messages can continue on
+  the next card. If only a returned entry has the error text, look for it in
+  WIRE. Other slides may mark a shortened message **(in full on The bad)** or
+  **(excerpt)**. If two different errors start with the same words, look for a
+  reference such as **Error 2 on The bad**, then find **Error 2** on that
+  slide.
 - A later call to the same tool and operation doesn't prove anyone meant
   to retry. A missing completion record doesn't prove the call failed.
 - When the period runs to today, today's bar is drawn open and marked as not
