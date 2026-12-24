@@ -1,12 +1,13 @@
 # Plugin eval rounds
 
-Independent evaluation only. Development's [quick test](quick-test.md) shares
-chat checks and factual standards, not official scores. This grants no authority.
+Independent evaluation only. [Quick tests](quick-test.md) share chat checks
+and factual standards, not official scores. No authority granted.
 
 ## Agree on one round
 
-Verify the active [nomination](nomination.md), owner, installation proof,
-revision, inputs and full inventory. Stay on standby for closed intake,
+Verify the active [nomination](nomination.md), [release agreement](../SKILL.md#release-agreement),
+owner, installation proof, revision, inputs and full inventory.
+Stay on standby for closed intake,
 conflicting ownership, missing essentials, duplicates or mismatched revisions
 or counts. Never fill gaps from another build. Unavailable setups affect only
 dependent cases. Keep [deferrals](nomination.md#review-the-whole-inventory),
@@ -247,8 +248,9 @@ or invent exclusions.
 
 Apply approved criteria. Wrong figures, confirmed missing answers, broken
 routing or capabilities, confirmed hangs, crashes or demo-breaking answers
-mean Stop. Their absence doesn't establish readiness. Report verdict, usable
-tasks, failures and missing proof. Restore and verify the frozen pair.
+mean Stop. Absence doesn't prove readiness. Report verdict, usable tasks,
+regressions, failures and gaps per promise in `summary` and `runDetails`.
+Restore and verify the frozen pair.
 Record handback or remaining hold in report and handoff.
 
 Seal final per-setting rows, decisions, comparisons and evidence. Only after

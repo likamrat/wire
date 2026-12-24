@@ -29,16 +29,16 @@ starting at "At each nomination".
 At the authorized cut pause repairs, audits and candidate creation. Verify
 other workers saved and stopped. Preserve pending work, evidence, running
 host and fallback. No agent prompts during release.
-Before drafting map each frozen outcome once. Keep evidence,
-update plan and live checks private.
+Before drafting map every frozen outcome and [promise](../../wire-coordination/SKILL.md#release-agreement)
+once. Keep evidence, update plan and live checks private.
 
 - **Answers:** reuse final reviewed rows, decisions, evidence and limits by
   scenario and model. Separate passes, partials, failures, exclusions and
   untested branches; distinguish pass rate from graded coverage. Never infer
   a pass from installation, other builds or related cases.
-- **Screens and Help:** name each change's observable result. Reuse matching
-  proof and shared navigation. Separate accuracy from clarity. Group remaining
-  checks by journey; preserve gaps.
+- **Screens and Help:** show each change's effect. Reuse matching proof and
+  shared navigation. Separate accuracy from clarity. Group checks and gaps
+  by journey.
 
 Build verifies remote `main` and ancestry. Use the evaluated
 [unstamped host parent](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation), never the

@@ -20,8 +20,8 @@ Reconcile handoff, worker records, status and intake:
 - Open outcomes, owners, accepted inputs, proof, gaps and next actions.
 - Uncommitted/paused work, integrated candidates, publication and running
   versions separately; custody and normal launch route.
-- Grants with sources, spent approvals, holds and release conditions, active or
-  uncertain operations, recovery checks and owners.
+- Sourced grants, spent approvals, holds and how they clear,
+  [release agreement](../SKILL.md#release-agreement), active or uncertain operations, recovery checks and owners.
 
 Report incomplete if loss or writes remain possible; otherwise report readiness
 once and stay idle.
@@ -35,7 +35,7 @@ stopping. Preserve drafts, intake and resources first. Stop or archive predecess
 only as authorized through supported controls. Workers and runtime need separate authority.
 
 Refresh facts and intake on activation. Record ownership before dispatch;
-resume on re-entry. Preserve phase, holds and newer decisions. Never renew
+resume on re-entry. Preserve agreement, phase, holds and newer decisions. Never renew
 spent grants or replay uncertain actions. Schedule only requested continuing
 duties afresh; verify next wake. Report partial transfers and next steps.
 

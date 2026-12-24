@@ -8,5 +8,5 @@
 - Use [only invented examples](CONTRIBUTING.md#keep-examples-safe) and [isolated stores with invented fixtures](docs/development.md#disposable-fixtures-and-tests).
 - [Check a screen change](docs/design.md#check-a-screen-change) in both themes. Reuse [design tokens](docs/design.md#palettes-and-tokens); keep screen and report styles separate.
 - [Test what you changed](docs/development.md#check-a-change): `npm run test:files -- <file>`. Show bugs failing before, passing after. Retest later edits. Run any required full suite once, on the final combination. Don't benchmark or repeat passing checks unless asked. For hard-to-reproduce bugs or risky changes, check as much as you need.
-- Do what was asked. List other worthwhile work at the end; leave it alone.
+- Deliver only the requested user outcome. List other work last; leave it alone.
 - [Prepare for review](CONTRIBUTING.md#make-a-change), reporting failures and skips.
