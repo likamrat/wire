@@ -1073,12 +1073,14 @@ export function requestIds(text) {
     return [lines[0], ...withId].filter(Boolean).join("; ");
 }
 
-function callSequence(calls, includeEntries) {
+const NO_NOTE = "Copilot's note: none in WIRE";
+function callSequence(calls, { entriesAsked: includeEntries, usualWords }) {
     const outcomes = { success: "completed", failure: "failed", partial: "partly completed", transport: "Tool connection failed", unknown: "no result recorded" };
+    const noted = !usualWords && calls.some(call => call.copilotIntention);
     return [...calls].sort((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))).map(call => {
         const status = call.httpStatus == null ? "no call HTTP status recorded" : `call HTTP ${call.httpStatus}`;
         const title = [call.tool, call.operation, call.outcome === "failure" ? callTiming(call) : call.started ?? "start time unknown", outcomes[call.outcome] ?? "outcome unknown", status, call.duration,
-            call.copilotIntention && `Copilot's note: "${call.copilotIntention}"`].filter(Boolean).join(" · ");
+            call.copilotIntention ? `Copilot's note: "${call.copilotIntention}"` : noted && NO_NOTE].filter(Boolean).join(" · ");
         if (!includeEntries) return `- ${title}`;
         const entries = (call.returnedEntries ?? []).map(entry => {
             const diagnostic = entry.diagnostic;
@@ -1203,7 +1205,7 @@ const RESULT_FACTS = "Use responseTiming only for elapsed time from the prompt t
 function cardDetails(input) {
     return [
         (input.elapsedAsked || input.textSizeAsked || input.entriesAsked) && RESULT_FACTS,
-        input.requestContextAsked && "Use requestContext for the prompt; its author says who sent it, as written. Partial sizes are lower bounds. Only promptRecordedAt dates the prompt. Keep the card clock and call link separate.",
+        input.requestContextAsked && `Use requestContext for the prompt; its author says who sent it, as written.${input.usualWords ? "" : " If asked which chat, give its chat once, as written."}` + " Partial sizes are lower bounds. Only promptRecordedAt dates the prompt. Keep the card clock and call link separate.",
         input.requestContextAsked && input.idsAsked && "For a same-chat, same-day follow-up, pass requestContext.chatDay unchanged to wire_query, with the requested measure. If absent or null, say the scope can't be verified; never substitute a Copilot session ID, card date or broader search. Don't print filter keys.",
         input.completionAsked && "Separate the call's end, recorded completion event, reported outcome and execution success from how the request ended. A missing reference doesn't prove the call never finished.",
         input.replyAvailabilityAsked && "Use replyAvailability. An elapsed time doesn't prove a saved reply or its timestamp.",
@@ -1240,7 +1242,7 @@ function failureTiming(input, result) {
         ...(input.workIqAsked && { workIq: result.workIq }),
         ...(input.unkeptAsked && { unkept: unkeptLine(input) }),
         ...(input.experimentAsked && { experimentLines: result.experimentLines }),
-        ...(input.reasoningAsked && { reasoningLine: REASONING_LINE, callLines: callSequence(failures, input.entriesAsked) }),
+        ...(input.reasoningAsked && { reasoningLine: REASONING_LINE, callLines: callSequence(failures, input) }),
         reply: "Give opening then failureContext in full, with the action and link. Include every requested detail and label identifiers as given. For support use the recorded call boundaries, time zone and Work IQ request ID, not the local link.",
         present: ["Only the supplied offsets measure time from the linked prompt. A card label can omit seconds. Never infer an absent boundary from duration or the final reply. Keep returned entry status separate from the call's status.",
             cardDetails(input), input.workIqAsked && WORKIQ_SETTINGS].filter(Boolean).join(" ") };
@@ -1852,14 +1854,14 @@ const guides = {
         // Asked for the model's reasoning: a short ready answer, the limit first, then what Copilot did in order and where to see it.
         const skills = input.reasoningAsked && result.runLines?.split("\n").filter(line => /^- Skills /.test(line)).join("\n");
         const reasoningBlock = input.reasoningAsked && !ending && !chatErrors && !ids && [opening,
-            result.calls?.length && `**What Copilot did, in order:**\n${callSequence(result.calls, input.entriesAsked)}`, skills,
+            result.calls?.length && `**What Copilot did, in order:**\n${callSequence(result.calls, input)}`, skills,
             settings, failureContext || [result.request && `**Request:** ${result.request}`, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join(" · ")]
             .filter(Boolean).join("\n\n");
         return {
             focused,
             ...(opening && { opening }),
             ...(failureContext && { failureContext }),
-            ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls, input.entriesAsked) }),
+            ...(input.reasoningAsked && result.calls?.length && { callLines: callSequence(result.calls, input) }),
             ...(reasoningBlock && { answerBlock: reasoningBlock }),
             ...(focused && (ending || chatErrors || ids) && { answerBlock: [promptFirst && card, ending || chatErrors || ids,
                 ending && ids && ids.split("\n").filter(line => !line.startsWith("- Copilot chat error")).join("\n"), !promptFirst && card, settings,
@@ -1881,6 +1883,7 @@ const guides = {
                 result.effortLines && !input.modelDetailsAsked && "Required: the question is about the model or effort a prompt used, so open the reply with `effortLines` as written: its first line is what that prompt itself ran at (\"That prompt used … at High effort\"), and any line after it is a change later in that same prompt. Answer about that prompt only: never lead with or add the chat's starting setting (`setup`), counts of model or tool calls, private reasoning or call descriptions, and never fill a gap a line names from the chat's start, a later call or the model name. Asked about one call's effort, give that call's `effortUsed` as written.",
                 result.previousOf && `This is the visible Work IQ request just before the one read earlier, looked for ${result.previousOf.scope === "same chat" ? "in that request's own chat only" : `across all chats${result.previousOf.sameChat === true ? " (it is in the same chat)" : result.previousOf.sameChat === false ? " (it is in a different chat)" : " (WIRE didn't record whether it is the same chat)"}`}: say so in a few words with its time, then answer the same question about it.`,
                 reasoningBlock ? "Post `answerBlock` as written and stop: it already has the reasoning limit, the calls in order, the skills and the request with its link. Add no other detail, no reading of intent and no second summary."
+                        + (input.requestContextAsked && !input.usualWords ? " Only if asked which chat, add requestContext.chat." : "")
                     : input.reasoningAsked && "Lead with the reasoning limit and any recorded call purpose. Use the relevant steps from `callLines` and skills from `runLines`. Include entry details only if asked, never as the call's status. A missing time cannot establish order. Don't infer intent.",
                 RUN_FACTS].filter(Boolean).join(" "),
             ...(input.reasoningAsked && { reasoningLine: REASONING_LINE }),
@@ -2430,6 +2433,8 @@ export function fitted(sent, { tool, input = {} } = {}) {
         return true;
     });
     for (const step of steps) if (step() && fits()) return out;
+    // Before any list is cut, a call list the answer already holds whole makes room for the chat's name and the missing notes.
+    if (!input.usualWords && (input.requestContextAsked || copy.callLines?.includes(NO_NOTE)) && copy.callLines && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; if (fits()) return out; }
     for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
     return out;
 }
@@ -2489,7 +2494,20 @@ function preparedResult(tool, input, guided, note) {
 // One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
 // word for word and what the user can do, instead of a generic error.
 // `note`: a one-line notice for the user (a newer WIRE agent & skills, say), carried as `updateNote` and closing a ready answer.
+// The chat's name and the missing notes give way: the result is built again without them, and given so when they newly take it over the
+// limit, change its ready text or cost it anything else it had.
 export async function toolResult(tool, input, run, options) {
+    let facts;
+    const result = await built(tool, input, async () => facts = await run(), options), chat = facts?.requestContext;
+    if (!facts || !input?.requestContextAsked && !result.guided?.callLines?.includes(NO_NOTE)) return result;
+    const usual = await built(tool, { ...input, usualWords: true }, async () => ({ ...facts, ...(chat && { requestContext: { ...chat, chat: undefined } }) }), { note: result.guided?.updateNote });
+    const over = ({ textResultForLlm }) => Buffer.byteLength(textResultForLlm) > RESULT_LIMIT;
+    const ready = ({ guided: { opening, closingSentence, answerBlock, failureContext, parts } = {} }) => plain(JSON.stringify([opening, closingSentence, answerBlock, failureContext, parts])).replaceAll(` · ${NO_NOTE}`, "");
+    const all = ({ textResultForLlm }) => { const text = textResultForLlm.replaceAll(` · ${NO_NOTE}`, ""), [from, end] = dataAt(text), { present: _present, ...data } = resultData(text) ?? {}; return [text.slice(0, from), data, text.slice(end)]; }, was = all(usual), now = all(result);
+    if (now[1].callLines === SHOWN) delete was[1].callLines;
+    return over(result) && !over(usual) || ready(result) !== ready(usual) || !keeps(was, now) ? usual : result;
+}
+async function built(tool, input, run, options) {
     const finish = async (read, options) => { const result = await unsettled(tool, input, read, options);
         return settled(result, dataAt(result.textResultForLlm), RESULT_LIMIT, tool === "wire_eval_patterns"); };
     let facts, lists;

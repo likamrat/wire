@@ -261,6 +261,118 @@ test("linked call effort, shared model cost and measured tool amounts stay separ
     assert.equal(partial.calls[1].linkedModel, null);
 });
 
+test("asked who sent a request and in which chat, the answer names the chat WIRE recorded and never a placeholder", async t => {
+    const asked = fixture("named"), other = fixture("other");
+    Object.assign(asked.toolCalls[0], { toolSucceeded: false, failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded" },
+        apiResults: [{ index: 0, statusCode: 403, evidenceLevel: "intermediary-reported", errorDiagnostic: errorDiagnostic({ message: "The folder is locked." }, "workiq-error-json") }] });
+    other.userPrompt.sourceEventId = "other-prompt";
+    const { context } = await privateFixture(t, [asked, other]);
+    const snapshot = await currentStatePayload(context);
+    const card = snapshot.scenarios.find(item => item.scenarioId === "named"), hidden = snapshot.scenarios.find(item => item.scenarioId === "other");
+    const read = async (about = ["failure", "requestContext", "modelDetails"], hiddenRefs = []) => {
+        const evidence = cardEvidence(snapshot, hiddenRefs);
+        const input = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", { record: card.interactionBookmark, about }), "Who asked for this and in which chat?", evidence);
+        const result = await toolResult("wire_get_interaction", input, () => evidence.getInteraction(input));
+        return { text: result.textResultForLlm, ...resultData(result.textResultForLlm) };
+    };
+    card.sourceSessionName = 'Plan "Cedar"\nlaunch';
+    const named = await read();
+    assert.equal(named.requestContext.chat, '"Plan "Cedar"\nlaunch" chat, Copilot app');
+    assert.match(named.present, /asked which chat, give its chat once, as written/);
+    assert.doesNotMatch(named.text, /SYNTHETIC_PRIVATE/);
+    const why = await read(["reasoning", "requestContext"]);
+    assert.match(why.present, /Post `answerBlock` as written and stop.*Only if asked which chat, add requestContext\.chat/);
+    assert.doesNotMatch((await read(["reasoning"])).present, /which chat, (?:add|give)/);
+    for (const gap of [null, "Chat name not recorded", "Chat name withheld", "Copilot chat name not recorded"]) {
+        card.sourceSessionName = gap;
+        assert.equal((await read()).requestContext.chat, "Copilot app");
+    }
+    card.chatOrigin = null;
+    assert.equal((await read()).requestContext.chat, null);
+    card.sourceSessionName = "Cedar launch";
+    delete card.userPrompt.text;
+    assert.equal((await read()).requestContext.chat, '"Cedar launch" chat', "missing prompt text doesn't withhold the chat");
+    const withheld = await read(undefined, [hidden.cardVisibilityRef]);
+    assert.equal(withheld.requestContext, undefined);
+    assert.doesNotMatch(withheld.text, /Cedar launch/);
+});
+
+test("asked what each call was for, a call without Copilot's note says WIRE has none, only beside one that has a note", async t => {
+    const r = fixture("notes"), call = r.toolCalls[0];
+    r.toolCalls = [1, 2, 3, 4].map(n => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:00:0${n}Z` }));
+    Object.assign(r.toolCalls[2], { reportedOutcome: "failed", toolSucceeded: false });
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = async (calls, active = true) => {
+        snapshot.toolIntentions = { consent: { state: "enabled", on: true, active }, calls: { notes: calls } };
+        const { guided } = await readCard(snapshot)("What did Copilot say each call in this request was for?", { record: snapshot.scenarios[0].interactionBookmark, about: ["reasoning"] });
+        assert.ok(guided.answerBlock.includes(guided.callLines));
+        return { ...guided, notes: guided.callLines.split("\n").map(line => /Copilot's note: .*$/.exec(line)?.[0] ?? null) };
+    };
+    const kept = { "call-2": { text: "Read the plan", completeness: "bounded-fragment" }, "call-4": { text: "", completeness: "full-record" } };
+    const none = "Copilot's note: none in WIRE";
+    assert.deepEqual((await read(kept)).notes, [none, "Copilot's note: \"Read the plan…\"", none, none]);
+    for (const without of [await read({}), await read(kept, false)]) {
+        assert.deepEqual(without.notes, [null, null, null, null]);
+        assert.match(without.opening, /WIRE has no call description available for this request\.$/);
+    }
+});
+
+test("a long request still fits in one read when the answer names its chat or says WIRE has no note, and loses no call", async t => {
+    const r = fixture("long"), call = r.toolCalls[0];
+    r.toolCalls = Array.from({ length: 48 }, (_, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:${String(n).padStart(2, "0")}:00Z` }));
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    const read = async (calls, about = ["reasoning"]) => {
+        snapshot.toolIntentions = { consent: { state: "enabled", on: true, active: true }, calls: { long: calls } };
+        return (await readCard(snapshot)("What did Copilot say each call was for?", { record: snapshot.scenarios[0].interactionBookmark, about })).textResultForLlm;
+    };
+    const without = await read({}), text = await read({ "call-47": { text: "Read the plan", completeness: "full-record" } });
+    assert.ok(Buffer.byteLength(without) <= 18_000);
+    assert.ok(Buffer.byteLength(text) <= 18_000, `${Buffer.byteLength(text)} bytes`);
+    const answer = text.split("\n\n**Request:**")[0];
+    assert.equal(answer.match(/· Copilot's note: none in WIRE$/gm).length, 47);
+    assert.match(answer, /· Copilot's note: "Read the plan"$/m);
+    assert.equal(resultData(without).callLines.split("\n").length, 48, "a list without notes stays as it was");
+    snapshot.scenarios[0].sourceSessionName = "Cedar launch ".repeat(100).trim();
+    const chat = await read({}, ["reasoning", "requestContext"]);
+    assert.ok(Buffer.byteLength(chat) <= 18_000, `${Buffer.byteLength(chat)} bytes`);
+    assert.equal(chat.split("\n\n[Open in WIRE]")[0].match(/^- workiq-/gm).length, 48);
+    assert.match(resultData(chat).requestContext.chat, /^"Cedar launch .*" chat, Copilot app$/);
+});
+
+test("near the size limit, the chat's name gives way before an answer loses an error, a completed call's returned entries' included", async t => {
+    const r = fixture("failures"), call = r.toolCalls[0];
+    const errors = [1, 2, 3, 4, 5].map(n => `Folder ${n} is locked${" for the amber team".repeat(3)}${"!".repeat(135)}`);
+    r.toolCalls = errors.map((message, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:00:0${n}Z`, toolSucceeded: false,
+        failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded" },
+        apiResults: [{ index: 0, statusCode: 403, errorCode: "FileDenied", evidenceLevel: "intermediary-reported",
+            errorDiagnostic: errorDiagnostic({ message, code: "FileDenied" }, "workiq-error-json") }] }));
+    const { context } = await privateFixture(t, [r]);
+    const snapshot = await currentStatePayload(context);
+    snapshot.scenarios[0].sourceSessionName = "Cedar launch";
+    const read = async length => {
+        snapshot.scenarios[0].promptAssociation = "x".repeat(length);
+        const answer = await readCard(snapshot)("Who asked for this, in which chat, and why did its failed calls fail?",
+            { record: snapshot.scenarios[0].interactionBookmark, about: ["failure", "requestContext", "modelDetails"] });
+        const lines = answer.guided.parts.map(part => part.line).join("\n");
+        for (const error of errors) assert.ok(lines.includes(`"${error}"`) && answer.textResultForLlm.includes(error), `${length}: ${error.slice(0, 18)}`);
+        return resultData(answer.textResultForLlm);
+    };
+    assert.equal((await read(700)).requestContext.chat, '"Cedar launch" chat, Copilot app');
+    const full = await read(1380);
+    assert.equal(full.requestContext.chat, undefined);
+    assert.doesNotMatch(full.present, /which chat, give/);
+
+    const partly = fixture("entries"), refused = Array.from({ length: 18 }, (_, n) => `Entry ${n + 1} was refused.`);
+    partly.toolCalls = refused.map((message, n) => ({ ...call, toolCallId: `call-${n}`, startEventId: `start-${n}`, startedAt: `2026-10-01T10:${n + 10}:00Z`, toolSucceeded: true, failureEvidence: undefined,
+        apiResults: [{ index: 0, statusCode: 200 }, { index: 1, statusCode: 403, errorCode: "FileDenied", evidenceLevel: "intermediary-reported", errorDiagnostic: errorDiagnostic({ message, code: "FileDenied" }, "workiq-error-json") }] }));
+    const entries = await currentStatePayload((await privateFixture(t, [partly])).context);
+    Object.assign(entries.scenarios[0], { sourceSessionName: "Cedar launch", promptAssociation: "" });
+    const listed = (await readCard(entries)("What did each returned entry say?", { record: entries.scenarios[0].interactionBookmark, about: ["requestContext", "entries"] })).textResultForLlm;
+    assert.deepEqual(refused.filter(message => !listed.includes(message)), []);
+});
+
 test("a failed call's position in a request uses only its linked prompt and recorded boundaries", async t => {
     const r = fixture("call-window");
     r.userPrompt = { ...r.userPrompt, sourceEventId: "private-prompt-event", sourceTimestamp: "2026-10-01T10:00:01.150Z" };
