@@ -3598,7 +3598,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
             const single = result.failureFacts.failures.length === 1;
             const entries = own.length === 1 && count === 1 ? returnedEntries(own[0], single) : null;
             const separate = single && Boolean(entries);
-            const callText = entries?.messageKept && noMessage ? noMessage.replace(/the error text/, "the call's own error text") : noMessage && own.length === count ? denial(noMessage, own) : noMessage;
+            const callText = entries?.messageKept && noMessage ? denial(noMessage.replace(/the error text/, "the call's own error text"), own) : noMessage && own.length === count ? denial(noMessage, own) : noMessage;
             const head = entry.failureBasis === "returned-entry" && result.finding ? [result.finding, ...times.map(sentenceCase)].join(" ")
                 : `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.join(", ")}` : ""}${showTotal ? ` (${count} calls)` : ""}`;
             const recorded = separate ? entry.message ?? call?.message ?? noMessage
