@@ -5,7 +5,9 @@ const ENTRY_ERRORS = Symbol("what a failed call's returned entries recorded");
 // How WIRE's own summary of a call says it, after this opening.
 const NO_CODE = "No error code was recorded. ";
 const SUMMARY = ["The source sent an error message, but WIRE didn’t keep its text.", "The source sent no message either; it only marked the call as failed."];
-const DENIALS = [...SUMMARY, "the error text wasn't saved", "the error text isn't available", "WIRE has no reason", "no message recorded"];
+// True of the call, but left out beside its entry's quoted error.
+const CALL_ONLY = "the call's own error text wasn't saved";
+const DENIALS = [...SUMMARY, "the error text wasn't saved", "the error text isn't available", "WIRE has no reason", "no message recorded", CALL_ONLY];
 const DEL = "\x7f", CODE = "qxzvjk", DIGITS = 8, KEPT = 100000;
 // A mark keeps the words' first letter (a sentence may capitalize it) and writes its number in the others, between two DELs.
 const each = (text, write) => { const last = text.match(/[A-Za-z]/g).length - 1; let at = -1;
@@ -20,7 +22,7 @@ const HIDDEN = "\u0000 (identifying details hidden; who hid them isn't recorded)
 const permitted = entry => { const error = entry?.errorDiagnostic, message = typeof error?.message === "string" ? error.message.trim() : "";
     return error?.version === 1 && ["recorded", "redacted"].includes(error.status) && message && message.toLowerCase() !== "failure" ? [`${message}${error.status === "redacted" ? HIDDEN : ""}`] : []; };
 /** What a failed call's returned entries recorded, to carry on its `failure`. */
-export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)] } : {}; };
+export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)].filter(error => !said.includes(error + HIDDEN)) } : {}; };
 
 /** WIRE's words that these calls' error text is missing: as they are, or marked when a returned entry of one of them has a permitted error. */
 export function denial(text, calls) {
@@ -64,14 +66,20 @@ function said({ text, calls }) {
     return { pointer, quote: errors.some((error, at) => error && !names[at]) || new Set(errors).size < new Set(whole).size ? null
         : `${known.length < calls.length ? "Some returned" : "Returned"} entries' errors: ${errors.flatMap((error, at) => error ? [`${error} (${names[at]})`] : []).join("; ")}` };
 }
+// Which of these calls' entry errors the same item already lists as the entries' own, word for word.
+const listed = (text, at, calls) => { const item = text.slice(Math.max(0, text.lastIndexOf("\n- ", at))).split(/(?<=[^])\n- /)[0], [, list = ""] = item.split(", not the call's: ");
+    return calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => list.split("\n  - ")[0].includes(`"${error.split("\u0000")[0]}"`)); };
 // The finished text with every mark replaced: by the error in WIRE's own line about the failure, by a pointer in any other copy.
-const settle = (text, quotes, finding = false) => { const told = new Set(); return text.replace(new RegExp(`(${MARK.source})(\\.?)`, "g"), (all, mark, stop, at) => {
+const settle = (text, quotes, finding = false) => { const told = new Set(); return text.replace(new RegExp(`(\\n {2}- WIRE's note: )?(${MARK.source})(\\.?)( · | )?`, "g"), (all, lead = "", mark, stop, next = "", at) => {
     if (!marks.has(codeOf(mark))) return all;
-    const { quote, pointer } = said(marks.get(codeOf(mark))), line = quotes.has(codeOf(mark)) && (finding || !quotes.report && /(?:^|\n)- [^\n]*(?:\n {2}[^\n]*)*$/.test(text.slice(0, at)));
+    const slot = marks.get(codeOf(mark)), shown = listed(text, at, slot.calls), { quote, pointer } = said(slot);
+    if (slot.text === CALL_ONLY) return !shown.some(Boolean) ? plain(all) : next === " · " ? lead && "\n  - " : next && lead;
+    if (shown.every(Boolean)) return lead + pointer + (/\.$/.test(mark) ? "." : stop) + next;
+    const line = quotes.has(codeOf(mark)) && (finding || !quotes.report && /(?:^|\n)- [^\n]*(?:\n {2}[^\n]*)*$/.test(text.slice(0, at)));
     // Once for each failure listed: a second denial in the same item points.
     const item = `${text.lastIndexOf("\n- ", at)} ${quote}`, again = told.has(item);
     if (line) told.add(item);
-    return line && quote && !again ? quote + (/[.!?]"$/.test(quote) ? "" : stop) : pointer + stop;
+    return lead + (line && quote && !again ? quote + (/[.!?]"$/.test(quote) ? "" : stop) : pointer + stop) + next;
 }); };
 const walk = (value, quotes, finding = false) => typeof value === "string" ? settle(value, quotes, finding) : Array.isArray(value) ? value.map(item => walk(item, quotes))
     : value && typeof value === "object" ? Reflect.ownKeys(value).reduce((copy, key) => {

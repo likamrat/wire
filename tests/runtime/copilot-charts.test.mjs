@@ -1696,6 +1696,49 @@ test("a suggested test case points to the returned entries, and one saved with t
     } finally { await wire.close(); }
 });
 
+test("asking when one request failed gives its returned entry's error once, on the entry", async () => {
+    for (const status of [null, 503]) {
+        const read = failedRead(1, ["The invented folder is locked."], { plain: true });
+        if (status) read.call.apiResults[0].errorDiagnostic.statusCode = status;
+        const wire = await wireWith([[read]]);
+        try {
+            const { text, sent } = await wire.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true, failureOffsetAsked: true });
+            assert.equal(text.split("The invented folder is locked.").length, 2, sent.failureContext);
+            assert.ok(sent.failureContext.includes(`: No error code was recorded. See entries in WIRE. Work IQ request ID for support: ${supportId(1)}.`), sent.failureContext);
+            assert.ok(sent.failureContext.endsWith(`It returned 1 entry, with its own status, not the call's: no HTTP status recorded, ${status ? "its message says HTTP 503, " : ""}"The invented folder is locked.".`), sent.failureContext);
+        } finally { await wire.close(); }
+    }
+});
+
+test("two entries whose errors read the same are quoted once, with the note that details are hidden", async () => {
+    for (const hidden of [0, 1]) {
+        const read = failedRead(1, ["Mailbox [redacted] not found.", "Mailbox [redacted] not found."]);
+        read.call.apiResults[hidden].errorDiagnostic.status = "redacted";
+        const wire = await wireWith([[read]]), once = "The returned entry's error: \"Mailbox [redacted] not found.\" (identifying details hidden; who hid them isn't recorded)";
+        try {
+            const { line } = (await wire.ask("wire_find_failures", threeDays)).sent.parts[0];
+            assert.ok(line.includes(`WIRE's note: ${once}. · Tool calls completed`), line);
+            const { sent } = await wire.ask("wire_find_failures", { ...threeDays, reportAsked: true, asked: ["report"] });
+            assert.equal(sent.reportFindings[0].recorded.message, once);
+        } finally { await wire.close(); }
+    }
+});
+
+test("a failure that quotes its returned entry's error doesn't add that the call's own text wasn't saved", async () => {
+    const denied = failedRead(1, ["The invented folder is private."]), busy = failedRead(2, ["The invented chat was removed."], { path: "/me/chats" });
+    Object.assign(denied.call.apiResults[0], { statusCode: 403, errorCode: "Forbidden" });
+    // Only the word "failure", or an error past the four entries WIRE lists: nothing quoted explains the failure.
+    const bare = failedRead(3, ["failure"], { path: "/me/events" }), past = failedRead(4, [null, null, null, null, "The invented contact is locked."], { path: "/me/contacts" });
+    const wire = await wireWith([[denied, busy, bare, past]]);
+    try {
+        const { sent } = await wire.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true });
+        const lineFor = path => sent.parts.find(part => part.line.includes(path)).line;
+        assert.ok(lineFor("/me/messages").includes("\n  - WIRE's note: The error doesn’t say which permission was missing, so ask for access to the item itself. · Tool calls completed"), lineFor("/me/messages"));
+        assert.ok(lineFor("/me/chats").includes("\n  - Tool calls completed in this request: 0% (0 of 4)."), lineFor("/me/chats"));
+        for (const path of ["/me/events", "/me/contacts"]) assert.ok(lineFor(path).includes("\n  - WIRE's note: The call's own error text wasn't saved. · Tool calls completed"), lineFor(path));
+    } finally { await wire.close(); }
+});
+
 test("the same words in a prompt or in the entry's own error stay as they were written", async () => {
     const prompt = "Why does it say the error text wasn't saved?", message = "The draft is locked, so the error text wasn't saved.";
     const wire = await wireWith([[failedRead(1, [message], { prompt })]]);
