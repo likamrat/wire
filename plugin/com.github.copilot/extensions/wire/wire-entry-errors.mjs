@@ -66,18 +66,24 @@ function said({ text, calls }) {
     return { pointer, quote: errors.some((error, at) => error && !names[at]) || new Set(errors).size < new Set(whole).size ? null
         : `${known.length < calls.length ? "Some returned" : "Returned"} entries' errors: ${errors.flatMap((error, at) => error ? [`${error} (${names[at]})`] : []).join("; ")}` };
 }
+const messages = calls => calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => error.split("\u0000")[0]);
+// The text with these calls' quoted entry errors blanked at the same length: what's left of WIRE's line starts and separators is WIRE's own.
+// The longest go first, as one error can quote another. An error with neither in it can stay.
+const outline = text => [...new Set([...text.matchAll(MARK)].flatMap(([mark]) => messages(marks.get(codeOf(mark))?.calls ?? [])))].filter(error => /\n|, not the call's: /.test(error))
+    .sort((a, b) => b.length - a.length).reduce((out, error) => out.replaceAll(`"${error}"`, quote => "_".repeat(quote.length)), text);
 // Which of these calls' entry errors the same item already lists as the entries' own, word for word.
-const listed = (text, at, calls) => { const item = text.slice(Math.max(0, text.lastIndexOf("\n- ", at))).split(/(?<=[^])\n- /)[0], [, list = ""] = item.split(", not the call's: ");
-    return calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => list.split("\n  - ")[0].includes(`"${error.split("\u0000")[0]}"`)); };
+const listed = (text, own, at, calls) => { const find = (words, from, none = own.length) => { const found = own.indexOf(words, from); return found < 0 ? none : found; };
+    const end = find("\n- ", at), start = find(", not the call's: ", Math.max(0, own.lastIndexOf("\n- ", at))), list = text.slice(start, Math.min(end, find("\n  - ", start)));
+    return messages(calls).map(error => list.includes(`"${error}"`)); };
 // The finished text with every mark replaced: by the error in WIRE's own line about the failure, by a pointer in any other copy.
-const settle = (text, quotes, finding = false) => { const told = new Set(); return text.replace(new RegExp(`(\\n {2}- WIRE's note: )?(${MARK.source})(\\.?)( · | )?`, "g"), (all, lead = "", mark, stop, next = "", at) => {
+const settle = (text, quotes, finding = false) => { const told = new Set(), own = outline(text); return text.replace(new RegExp(`(\\n {2}- WIRE's note: )?(${MARK.source})(\\.?)( · | )?`, "g"), (all, lead = "", mark, stop, next = "", at) => {
     if (!marks.has(codeOf(mark))) return all;
-    const slot = marks.get(codeOf(mark)), shown = listed(text, at, slot.calls), { quote, pointer } = said(slot);
+    const slot = marks.get(codeOf(mark)), shown = listed(text, own, at, slot.calls), { quote, pointer } = said(slot);
     if (slot.text === CALL_ONLY) return !shown.some(Boolean) ? plain(all) : next === " · " ? lead && "\n  - " : next && lead;
     if (shown.every(Boolean)) return lead + pointer + (/\.$/.test(mark) ? "." : stop) + next;
-    const line = quotes.has(codeOf(mark)) && (finding || !quotes.report && /(?:^|\n)- [^\n]*(?:\n {2}[^\n]*)*$/.test(text.slice(0, at)));
+    const line = quotes.has(codeOf(mark)) && (finding || !quotes.report && /(?:^|\n)- [^\n]*(?:\n {2}[^\n]*)*$/.test(own.slice(0, at)));
     // Once for each failure listed: a second denial in the same item points.
-    const item = `${text.lastIndexOf("\n- ", at)} ${quote}`, again = told.has(item);
+    const item = `${own.lastIndexOf("\n- ", at)} ${quote}`, again = told.has(item);
     if (line) told.add(item);
     return lead + (line && quote && !again ? quote + (/[.!?]"$/.test(quote) ? "" : stop) : pointer + stop) + next;
 }); };

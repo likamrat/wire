@@ -1739,6 +1739,31 @@ test("a failure that quotes its returned entry's error doesn't add that the call
     } finally { await wire.close(); }
 });
 
+test("an entry's error with lines, bullets or WIRE's own separators in it is still quoted once and whole", async () => {
+    for (const error of ["Required fields are missing:\n- Subject\n- Start time", "Required fields are missing:\n  - Subject\n  - Start time", "The invented form is incomplete.\nAdd a subject.\n\nThen try again.",
+        "Required fields:\r\n- Subject\r\n  - Start time", "The invented form is incomplete.\r\nAdd a subject.\r\n\r\nThen try again.", "Missing fields:\n Subject\n\tStart time\nEnd time",
+        "This is the item’s status, not the call's: Forbidden", "Field \"Subject\" is missing.\n  - WIRE's note: try another field.\n- Start time"]) {
+        const read = failedRead(1, [error], { plain: true }), denied = failedRead(2, ["The invented folder is private."], { path: "/me/chats" });
+        const alone = await wireWith([[read]]), both = await wireWith([[read, denied]]);
+        try {
+            const { failureContext } = (await alone.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true, failureOffsetAsked: true })).sent;
+            assert.ok(failureContext.includes(": No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), failureContext);
+            assert.ok(failureContext.endsWith("\nIt returned 1 entry, with its own status, not the call's: no HTTP status recorded, \"" + error + "\"."), failureContext);
+            assert.equal(failureContext.split(error).length, 2, failureContext);
+            const lines = (await both.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true })).sent.parts.map(part => part.line), line = lines.find(text => text.includes("/me/messages"));
+            assert.ok(line.includes(" · Recorded: \"No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), line);
+            assert.ok(line.includes(", not the call's: no HTTP status recorded, \"" + error + "\". [Open in WIRE]"), line);
+            assert.equal(line.split(error).length, 2, line);
+            for (const text of lines) {
+                // WIRE reads "Forbidden" as refused access and keeps its advice about that.
+                const advice = text.includes("Forbidden") ? "WIRE's note: The error doesn’t say which permission was missing, so ask for access to the item itself. · " : "";
+                assert.ok(text.includes(`\n  - ${advice}Tool calls completed in this request: 0% (0 of 2).`), text);
+                assert.ok(!text.includes("The call's own error text wasn't saved"), text);
+            }
+        } finally { await alone.close(); await both.close(); }
+    }
+});
+
 test("the same words in a prompt or in the entry's own error stay as they were written", async () => {
     const prompt = "Why does it say the error text wasn't saved?", message = "The draft is locked, so the error text wasn't saved.";
     const wire = await wireWith([[failedRead(1, [message], { prompt })]]);
