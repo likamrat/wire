@@ -4,7 +4,7 @@
 // detail only for the patterns asked for. Eval cases are written by the agent as generalized scenarios;
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
-import { denial, plain, pointed } from "./wire-entry-errors.mjs";
+import { denial, plain, pointed, reasoned } from "./wire-entry-errors.mjs";
 import { safeView, views } from "./wire-views.mjs";
 import { callTiming, dayLabel, missingText, periodLabel, repeatReading, spanEnds } from "./wire-guidance.mjs";
 
@@ -913,9 +913,10 @@ export function fillEvidence(document, analysis, { scenarios, hidden, scope }) {
         const linkedIds = new Set(linked.map(entry => entry.interactionId).filter(Boolean));
         const words = found.length ? found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded))
             : analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call, [entry.call]));
-        const fromWire = [...new Set(pointed(words))];
+        const fromWire = [...new Set(words.map(reasoned))];
         const supplied = item.observedFailure.recorded ?? [];
-        const reworded = supplied.filter(text => !fromWire.includes(text) && !words.map(plain).includes(text));
+        // A case can also quote WIRE's shorter words for the same error, from a full answer or an earlier one.
+        const reworded = supplied.filter(text => ![...fromWire, ...pointed(words), ...words.map(plain)].includes(text));
         const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;
         return {
             ...item,

@@ -126,8 +126,20 @@ const walk = (value, quotes, finding = false) => typeof value === "string" ? set
         copy[name in copy ? plain(key) : name] = walk(value[key], quotes, quotes.report && (key === "recorded" || finding && key === "message"));
         return copy;
     }, {}) : value;
-/** A value for anything but an answer (a saved file, the deck): pointers only. */
+/** A value for anything but an answer (the deck, a saved file's other fields): pointers only. */
 export const pointed = value => walk(value, new Set());
+// Each error these calls' entries recorded, once, with how many of the calls recorded it: the most frequent four. Nothing when two would read alike.
+function reasons(calls = []) {
+    const counts = new Map(), of = count => ` (${count} call${count === 1 ? "" : "s"})`, none = calls.filter(call => !call.failure?.[ENTRY_ERRORS]).length;
+    for (const call of calls) for (const error of call.failure?.[ENTRY_ERRORS] ?? []) counts.set(error, (counts.get(error) ?? 0) + 1);
+    if (!counts.size || new Set([...counts.keys()].map(quoted)).size < counts.size) return null;
+    const one = calls.length === 1, same = counts.size === 1 && !none, more = counts.size - 4;
+    const said = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([error, count]) => quoted(error) + (one || same ? "" : of(count))).join(", ");
+    return `${one ? `The returned ${same ? "entry's error" : "entries' errors"}` : same ? "Each call's returned entry has the same error" : "the returned entries' errors"}: ${said}`
+        + `${more > 0 ? `, and ${more} more` : ""}${none ? `; no entry error text in WIRE${of(none)}` : ""}`;
+}
+/** A suggested test case's recorded error, with its calls' entries' errors in place of the mark, or a pointer to them. */
+export const reasoned = text => text.replace(MARK, mark => reasons(marks.get(codeOf(mark))?.calls) ?? pointed(mark));
 /** The pointer for the first mark in these texts, if any. */
 export const pointerIn = (...texts) => { const mark = texts.join("\n").match(MARK)?.[0]; return mark ? pointed(mark) : null; };
 /** Whether a finished text still says all another did, where a pointer may have become its quote. `more`: it may go on. */
@@ -138,17 +150,22 @@ export function stillSays(was, now, more) {
         return found >= 0 && (i ? gap.test(between) : !between); }) && (more || at === now.length);
 }
 /** One tool result with its marks settled, in the text the agent reads and in the copy the completion check reads. Failures get their
- * errors in the order they're listed, while the whole text still fits. */
-export function settled(result, [from, end], limit) {
+ * errors in the order they're listed, while the whole text still fits. Suggested test cases (`cases`) give them only as each pattern's
+ * recorded error, all of a pattern's or none. */
+export function settled(result, [from, end], limit, cases = false) {
     const { textResultForLlm: text, guided } = result, start = text.indexOf("{", from);
     if (start < 0 || !text.includes(DEL)) return result;
     const data = JSON.parse(text.slice(start, end)), quotes = Object.assign(new Set(), { report: Boolean(data.reportFindings) }); // A report's finding holds the error, not its line.
-    const write = () => settle(text.slice(0, start), quotes) + JSON.stringify(walk(data, quotes)) + settle(text.slice(end), quotes);
-    if (Buffer.byteLength(text) <= limit) for (const [mark] of text.matchAll(MARK)) {
+    const given = new Set(), finish = value => { const out = walk(value, quotes);
+        if (given.size) for (const [at, { id, recorded }] of out.details.entries()) if (given.has(id)) recorded.forEach((row, i) => { row.recorded = reasoned(value.details[at].recorded[i].recorded); });
+        return out; };
+    const write = () => settle(text.slice(0, start), quotes) + JSON.stringify(finish(data)) + settle(text.slice(end), quotes);
+    if (cases) for (const { id } of data.details ?? []) { given.add(id); if (Buffer.byteLength(write()) > limit) given.delete(id); }
+    else if (Buffer.byteLength(text) <= limit) for (const [mark] of text.matchAll(MARK)) {
         if (quotes.has(codeOf(mark))) continue;
         quotes.add(codeOf(mark));
         if (Buffer.byteLength(write()) > limit) quotes.delete(codeOf(mark));
     }
     const out = { ...result, textResultForLlm: write() };
-    return guided ? Object.defineProperty(out, "guided", { value: walk(guided, quotes), enumerable: false }) : out;
+    return guided ? Object.defineProperty(out, "guided", { value: finish(guided), enumerable: false }) : out;
 }

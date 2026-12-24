@@ -1698,25 +1698,60 @@ test("asking why one request failed gives each failure's returned entry's error"
     } finally { await wire.close(); }
 });
 
-test("a suggested test case points to the returned entries, and one saved with the old words still checks", async () => {
+test("a suggested test case gives its returned entries' errors, saves them, and one saved with the old words still checks", async () => {
     const wire = await wireWith([[failedRead(1, ["The invented folder is locked."])], [failedRead(2, ["The invented folder was moved."])]]);
     try {
         const { text, sent: { patterns: [pattern] } } = await wire.ask("wire_eval_patterns", threeDays);
         assert.equal(pattern.recorded, "a returned entry with HTTP 503; Errors vary; see entries");
         assert.equal(pattern.id, "P1");
         assert.doesNotMatch(text, /error text wasn't saved|WIRE has no reason/i);
-        const details = (await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] })).text;
+        const { text: details, sent: { details: [detail] } } = await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] });
+        const reasons = "a returned entry with HTTP 503; the returned entries' errors: \"The invented folder is locked.\" (1 call), \"The invented folder was moved.\" (1 call)";
+        assert.deepEqual([detail.id, detail.recorded.map(row => row.recorded)], ["P1", [reasons]]);
+        assert.equal(details.split("The invented folder").length, 3, "each reason is in that field only");
         assert.doesNotMatch(details, /error text wasn't saved|WIRE has no reason/i);
         for (const id of [supportId(1), supportId(2)]) assert.ok(details.includes(id));
         const save = async recorded => { const { file } = await wire.source.saveEvalCases({ userAgreed: true, cases: { source: { period: threeDays }, cases: [{ id: "C1", title: "Reports a locked folder", intentCategory: "read mail", failureClass: "failed-call", severity: "high",
             scenario: "A mail read fails.", input: { promptTemplate: "Read {folder}", placeholders: { folder: "a locked folder" } }, preconditions: ["A locked folder"], expectedBehavior: ["Says what failed"], passCriteria: [{ check: "Names the failure", grader: "model" }],
             observedFailure: { mode: "The read failed.", recorded: [recorded] }, evidence: { patternIds: ["P1"] } }] } });
-            return JSON.parse(/```json\n([\s\S]*?)\n```/.exec(await readFile(file, "utf8"))[1]).cases[0].observedFailure; };
-        for (const words of ["a returned entry with HTTP 503; the error text wasn't saved", pattern.recorded]) {
+            const markdown = await readFile(file, "utf8");
+            assert.ok(markdown.includes(`Recorded word for word:\n\n\`\`\`text\n${reasons}\n\`\`\``), markdown);
+            return JSON.parse(/```json\n([\s\S]*?)\n```/.exec(markdown)[1]).cases[0].observedFailure; };
+        for (const words of [reasons, "a returned entry with HTTP 503; the error text wasn't saved", pattern.recorded]) {
             const saved = await save(words);
-            assert.deepEqual([saved.recorded, saved.derived.notRecorded], [["a returned entry with HTTP 503; Errors vary; see entries"], undefined], words);
+            assert.deepEqual([saved.recorded, saved.derived.notRecorded], [[reasons], undefined], words);
         }
         assert.deepEqual((await save("The mailbox was full.")).derived.notRecorded, ["The mailbox was full."]);
+    } finally { await wire.close(); }
+});
+
+test("a test case's reasons count each call once for each error, name four at most, and never merge two that only look alike", async () => {
+    const [a, b, c, d, e, f] = "ABCDEF".split("").map(letter => `Invented error ${letter}.`), long = middle => `Invented start. ${"word ".repeat(30)}${middle} ${"word ".repeat(30)}end.`;
+    for (const [calls, reasons] of [
+        [[[a]], `The returned entry's error: "${a}"`],
+        [[[a], [a]], `Each call's returned entry has the same error: "${a}"`],
+        [[[a], [a, b], [b, a, b], [b], [b], [null]], `the returned entries' errors: "${b}" (4 calls), "${a}" (3 calls); no entry error text in WIRE (1 call)`],
+        [[[a, b, c, d, e]], `The returned entries' errors: "${a}", "${b}", "${c}", "${d}", and 1 more`],
+        [[[a], [b], [c], [d], [e], [f], [f]], `the returned entries' errors: "${f}" (2 calls), "${a}" (1 call), "${b}" (1 call), "${c}" (1 call), and 2 more`],
+        [[[long("one")], [long("two")]], "Errors vary; see entries"],
+    ]) {
+        const wire = await wireWith(calls.map((messages, i) => [failedRead(i + 1, messages)]));
+        try {
+            const { details } = (await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1"] })).sent;
+            assert.deepEqual(details.map(({ calls: count, recorded }) => [count, recorded.map(row => row.recorded)]), [[calls.length, [`a returned entry with HTTP 503; ${reasons}`]]]);
+        } finally { await wire.close(); }
+    }
+});
+
+test("a test case's reasons are given only while the whole answer fits, and a smaller one after a pattern that didn't fit still is", async () => {
+    const paths = ["chats", "contacts", "drive", "events"], calls = [0, 1, 2, 3], error = (i, n) => i ? `Invented ${paths[i]} error ${n}.` : `Error ${n}. ${"\"word\" ".repeat(60)}`;
+    const wire = await wireWith(paths.flatMap((name, i) => calls.map(n => [failedRead(i * 10 + n, [error(i, n)], { path: `/me/${name}` })])));
+    try {
+        const { text, sent: { details } } = await wire.ask("wire_eval_patterns", { ...threeDays, details: ["P1", "P2", "P3", "P4"] }, "A newer WIRE agent is available. ".repeat(27));
+        assert.ok(Buffer.byteLength(text) <= 18000, `${Buffer.byteLength(text)} bytes`);
+        assert.deepEqual(details.map(({ operation, recorded: [{ recorded }] }) => [operation, recorded]), paths.map((name, i) => [`/me/${name}`, `a returned entry with HTTP 503; ${i
+            ? `the returned entries' errors: ${calls.map(n => `"${error(i, n)}" (1 call)`).join(", ")}` : "Errors vary; see entries"}`]));
+        for (const i of paths.keys()) for (const n of calls) assert.ok(text.includes(supportId(i * 10 + n)), `support ID ${i * 10 + n}`);
     } finally { await wire.close(); }
 });
 
