@@ -451,6 +451,13 @@ cancels a Save whose content would change. The page clears a prepared report's
 text as soon as hiding affects it, whatever its Save state, and keeps the Save
 status, receipt check, applied edits and edits not applied yet.
 
+The page never works out whose a message is. The server marks a kept message as
+unsettled when it couldn't establish a visible owner. While anything is hidden,
+a report holding one is also cleared when the hidden list changes or the page
+reads newer activity, and the rebuild decides. WIRE's own Save isn't newer
+activity. Any refusal because of hiding, in review, rebuild or Save, ends the
+earlier approval.
+
 Masking can miss names and confidential meaning; it is not complete DLP or
 privacy certification. Optional review remains available. Result copies keep original entry/fact
 associations and edited/omitted/disclosure status.

@@ -202,7 +202,7 @@ test("hiding during a save, after a lost answer or after it finished clears the 
         const check = page.getByRole("button", { name: "Check save status" });
         if (state === "lost") await expect(check).toBeVisible(); if (state === "saved") await phase(page, "saved");
         await flow.hide(other); await gone(page);
-        await expect(page.locator("#reportPreviewCleared")).toHaveText("The preview was cleared because the visibility of its messages changed.");
+        await expect(page.locator("#reportPreviewCleared")).toHaveText("The preview was cleared because the visibility of its messages may have changed.");
         if (state === "writing") { await expect(page.locator("#reportSavingStatus")).toContainText("Saving on this device."); answered.resolve(); }
         if (state === "lost") await check.click();
         await phase(page, "saved"); await expect(page.locator("#reportSaveBody")).toContainText("Saved on this device.");
@@ -253,16 +253,19 @@ test("a save WIRE refuses because of hiding leaves nothing written and a report 
     assert.deepEqual(flow.errors, []);
 });
 
-test("an owner collected after preparing clears the preview when it's hidden", { timeout: 60000 }, async t => {
+test("an owner collected after preparing clears the preview, whether it's hidden after or was hidden before", { timeout: 120000 }, async t => {
     const all = hiddenChat(); delete all[0].followUpPrompts[0].sourceEventId;
     const flow = await setup(t, "react", [all[0], all[2]]), page = await flow.open(), old = await flow.open();
     await flow.draft(page); await flow.prepare(page); await expect(report(page)).toContainText(markers.prompt);
     await flow.draft(old, "Older tab"); await flow.prepare(old); await expect(report(old)).toContainText(markers.prompt);
     await replaceEvidence(flow.app.context, () => ({ records: all, importCoverage: { counts: {}, roster: [] } }));
     // The reporting page reads the newer activity itself and lists the new interaction before anything is hidden.
-    await navigateMain(page, "analyze");
-    if (await page.locator("#closeContextSidebar").isVisible()) await page.locator("#closeContextSidebar").click();
-    await openAnalyzeFilters(page); await selectActivityOption(page, "toolFilter", "workiq-fetch"); await selectActivityOption(page, "toolFilter", "all");
+    const readActivity = async page => {
+        await navigateMain(page, "analyze");
+        if (await page.locator("#closeContextSidebar").isVisible()) await page.locator("#closeContextSidebar").click();
+        await openAnalyzeFilters(page); await selectActivityOption(page, "toolFilter", "workiq-fetch"); await selectActivityOption(page, "toolFilter", "all");
+    };
+    await readActivity(page);
     await expect(flow.row(page, markers.prompt)).toHaveCount(1);
     assert.match(await held(page), /INVENTED_HIDDEN/, "newer activity alone doesn't clear a prepared report");
     const other = await flow.open(); await flow.hide(other);
@@ -271,7 +274,29 @@ test("an owner collected after preparing clears the preview when it's hidden", {
     // A tab that never read the newer activity is cleared and rebuilt too, from the same frozen interactions.
     await leftOut(old); await ready(old);
     assert.doesNotMatch(await held(old), /INVENTED_HIDDEN/); await expect(report(old)).toContainText("Read the handoff notes.");
-    assert.deepEqual(flow.errors, []);
+    assert.deepEqual(flow.errors, []); await page.context().close();
+    // Hidden first, and missing when the report is prepared. The third message is unrelated, so the rebuild keeps it.
+    for (const [change, text, kept] of [[([a]) => { delete a.followUpPrompts[0].sourceEventId; }, markers.prompt, false],
+        [([, h]) => { Object.assign(h, { scenarioId: "older-invented-473", isLegacy: true }); }, markers.prompt, false],
+        [([a]) => { Object.assign(a.followUpPrompts[0], { sourceEventId: "no-call", text: "Book a table for lunch." }); }, "Book a table for lunch.", true]]) {
+        const all = hiddenChat(); change(all);
+        const flow = await setup(t, "react", all), first = await flow.open(); await flow.hide(first); await first.close();
+        await replaceEvidence(flow.app.context, () => ({ records: [all[0], all[2]], importCoverage: { counts: {}, roster: [] } }));
+        const page = await flow.open(); await flow.draft(page); await flow.prepare(page); await expect(report(page)).toContainText(text);
+        await page.getByRole("button", { name: "Expand sections", exact: true }).click(); await report(page).locator(".wire-example-editor summary").first().click();
+        await report(page).getByLabel("Your note").first().fill("Typed note.");
+        await expect(page.locator("#analyzeHiddenSection")).toHaveCount(0);
+        await replaceEvidence(flow.app.context, () => ({ records: all, importCoverage: { counts: {}, roster: [] } }));
+        await readActivity(page); await expect(page.locator("#analyzeHiddenSection")).toBeVisible();
+        await expect.poll(() => held(page), { message: "the page knows the hidden interaction now" }).not.toContain(text); await expect(page.locator("#reportsView iframe")).toHaveCount(0);
+        await navigateMain(page, "reports"); await page.getByRole("button", { name: "Resume preview", exact: true }).filter({ visible: true }).first().click(); await ready(page);
+        await (kept ? expect(report(page)).toContainText(text) : leftOut(page)); await expect(report(page).getByLabel("Your note").first()).toHaveValue("Typed note.");
+        const [prepared, rebuilt] = flow.posts.map(post => post.body); assert.ok(rebuilt.rebuildFrom, "the same frozen interactions"); assert.deepEqual(rebuilt.options, prepared.options, "nothing typed is applied");
+        await save(page).click(); await phase(page, "saved"); await page.waitForTimeout(700);
+        assert.deepEqual([flow.sent("/api/preview"), flow.sent("/api/export"), (await flow.exports()).length], [2, 1, 1], "one rebuild, none after its own save");
+        for (const file of Object.values((await flow.exports())[0].files)) assert.equal(/INVENTED_HIDDEN/.test(await readFile(file, "utf8")), false);
+        assert.deepEqual(flow.errors, []); await page.context().close();
+    }
 });
 
 test("hiding before preparing keeps the message out of the saved report, and the page says when WIRE isn't sure", { timeout: 60000 }, async t => {

@@ -128,14 +128,25 @@ test("a message stays out after its hidden interaction is no longer collected", 
 
 test("linked context refuses a hidden neighbor before reading its reply and drops a hidden message with no link", async t => {
     const { context, records } = await reportContextFixture(t), controller = createExportController(context), state = await loadBoardState(context);
-    const prepare = (record, hidden) => controller.preview("panel", undefined, { recordedContext: true, promptMode: "original", formats: ["html", "json", "markdown"], timeContext },
-        { kind: "selected", revision: state.revision, scenarioIds: [record.scenarioId] }, undefined, browser(hidden));
+    const prepare = async (record, hidden, patch) => controller.preview("panel", undefined, { recordedContext: true, promptMode: "original", formats: ["html", "json", "markdown"], timeContext, ...patch },
+        { kind: "selected", revision: (await loadBoardState(context)).revision, scenarioIds: [record.scenarioId] }, undefined, browser(hidden));
     const reply = path.join(context.dataDir, "assessment-evidence", state.personalEvaluation.captures[0].payloadFile);
     for (const [selected, neighbor] of [records, records.toReversed()]) {
         const linked = await prepare(selected, []);
         assert.ok(JSON.stringify(linked).includes(JSON.stringify(neighbor.userPrompt.text).slice(1, -1)));
         await assert.rejects(prepare(selected, [cardVisibilityRef(state, neighbor)]), /could show a hidden interaction/);
         assert.ok(linked.visibility.interactions.some(item => item.refs.includes(cardVisibilityRef(state, neighbor))), "hiding it later must withdraw this preview");
+    }
+    // A review refused because of the earlier neighbor ends the approval too, not only one refused for the selection.
+    for (const [index, patch] of [undefined, options()].entries()) {
+        const review = (preview, hidden = []) => controller.review("panel", preview.previewId, true, timeContext, browser(hidden));
+        const save = preview => controller.confirm("panel", preview.previewId, true, timeContext, { ...browser(), ...(patch ? { localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: true } } : {}) });
+        const saved = async () => (await loadBoardState(context)).exports.length;
+        const refused = await prepare(records[1], [], patch); if (!patch) await review(refused);
+        await assert.rejects(review(refused, [cardVisibilityRef(state, records[0])]), { code: "report_visibility_changed" });
+        await assert.rejects(save(refused), { code: "report_visibility_changed" }); await assert.rejects(review(refused), { code: "report_visibility_changed" });
+        assert.equal(await saved(), index, "nothing is written on the old approval");
+        const good = await prepare(records[1], [], patch); await review(good); await save(good); assert.equal(await saved(), index + 1);
     }
     await writeFile(reply, "UNREADABLE_REPLY");
     await assert.rejects(prepare(records[1], []), /capture-integrity-failed/);
@@ -206,6 +217,13 @@ test("browser report requests without a current, readable declaration are refuse
         assert.equal((await post("/api/export", { ...saveOf(preview), visibility })).status, 409);
         assert.equal((await post("/api/privacy-review", { ...reviewOf(preview), visibility })).status, 409);
         await prepare({ selection: undefined, rebuildFrom: preview.previewId });
+    }
+    // A rebuild refused for its declaration alone, with otherwise valid choices, ends the earlier approval as well.
+    for (const value of bad) {
+        const preview = await prepare(), refused = await post("/api/preview", { options: input.options, rebuildFrom: preview.previewId, visibility: value });
+        assert.deepEqual([refused.status, refused.body.code], [409, "report_visibility_unavailable"]);
+        assert.equal((await post("/api/export", { ...saveOf(preview), visibility })).status, 409);
+        assert.equal((await post("/api/privacy-review", { ...reviewOf(preview), visibility })).status, 409);
     }
     const reviewed = await prepare();
     assert.equal((await post("/api/privacy-review", { ...reviewOf(reviewed), visibility: hiddenLater })).status, 409);

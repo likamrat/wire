@@ -5992,31 +5992,23 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         retireHiddenPreview();
         render();
     }
-    // For each interaction and kept message in a held report: could what's hidden now concern it? Only the server compares
-    // messages. One it couldn't tie to an ID may gain an owner later, so a newly hidden interaction in its chat, or one this
-    // page doesn't list, counts too and the rebuild decides.
-    function visibilityVerdicts(held, hidden) {
-        const has = ref => hidden.has(ref), added = [...hidden].filter(ref => !held.declared.hidden.includes(ref))
-            .map(ref => workspaceState.evidence?.scenarios.find(record => record.cardVisibilityRef === ref));
-        return {
-            interactions: held.interactions.map(item => item.refs.some(has)),
-            copies: held.copies.map(copy => copy.refs.some(has) || copy.unidentified
-                && added.some(record => !record || (record.sourceSessionId || null) === copy.sourceSessionId)),
-        };
-    }
-    // Keep what the server decided for this preview. Compare later answers with the same question asked at that moment.
-    function holdVisibility(preview, declared) {
-        const held = { ...preview.visibility, declared, previewId: preview.previewId,
+    // Changes with collected activity only, never with WIRE's own saves.
+    const activityRead = () => workspaceState.evidence?.assessment?.basis?.sourceRevision;
+    // What the server decided for this preview, with the hidden list and activity this page had when it asked.
+    function holdVisibility(preview, declared, activity) {
+        return { ...preview.visibility, declared, activity, previewId: preview.previewId,
             rebuildable: Boolean(preview.snapshot?.reportPopulation), owners: new Map([
             ...(preview.records ?? []).flatMap(record => (record.prompts ?? []).map(copy => [copy.key, record.scenarioId])),
             ...[...preview.contextReview ?? [], ...preview.resultReview ?? []].map(copy => [copy.key, copy.scenarioRef])]) };
-        held.answer = JSON.stringify(visibilityVerdicts(held, new Set(declared.hidden)));
-        return held;
     }
-    // True when what's hidden, or whose a message is, no longer matches a held report, or can't be checked.
+    // True when what's hidden no longer matches a held report, or can't be checked. This page never works out whose a
+    // message is: while anything is hidden, an unsettled one needs a new answer once the list or the activity changes.
     function visibilityChanged(held) {
         const now = hiddenCards.declaration();
-        return !held || !now || now.source !== held.declared.source || JSON.stringify(visibilityVerdicts(held, new Set(now.hidden))) !== held.answer;
+        if (!held || !now || now.source !== held.declared.source) return true;
+        const before = held.declared.hidden, hits = hidden => [...held.interactions, ...held.copies].map(item => item.refs.some(ref => hidden.includes(ref))).join();
+        return hits(now.hidden) !== hits(before) || now.hidden.length > 0 && held.copies.some(copy => copy.unsettled)
+            && (now.hidden.join() !== before.join() || activityRead() !== held.activity);
     }
     const leftOutKeys = held => JSON.stringify(held?.copies.filter(copy => copy.left).map(copy => copy.key) ?? null);
     function hiddenCopyKeys(held) {
@@ -6052,7 +6044,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         activePreview = null;
         body.replaceChildren();
         if (!notice) return;
-        const message = el("p", "context-help-note", "The preview was cleared because the visibility of its messages changed.");
+        const message = el("p", "context-help-note", "The preview was cleared because the visibility of its messages may have changed.");
         message.id = "reportPreviewCleared"; message.setAttribute("role", "status"); body.append(message);
         if (status) { const saving = el("p", "muted", status); saving.id = "reportSavingStatus"; body.append(saving); }
         if (focused) { message.tabIndex = -1; message.focus({ preventScroll: true }); }
@@ -11106,7 +11098,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ux.pending(progress, true);
         body.append(progress);
         try {
-            let declared = hiddenCards.declaration();
+            let declared, activity;
+            const ask = () => { activity = activityRead(); return declared = hiddenCards.declaration(); };
+            ask();
             const refused = reportScopeBlock() || hiddenReportBlock() || !declared && (hiddenCards.problem() || "WIRE couldn’t check which interactions you’ve hidden. Refresh your activity, then try again.");
             if (refused) { body.replaceChildren(); reportJourney.failed(refused); return; }
             const reportView = !rebuilding && !periodReport && reportScope === "current" && draft.options().reportFocus ? {
@@ -11121,7 +11115,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     ...(reportView ? { reportView } : {}) }), options: draft.options() };
             // Ask again before any resend: a report must never be built from an earlier answer.
             const preview = await api("/api/preview", { ...request, visibility: declared },
-                { renew: () => (declared = hiddenCards.declaration()) && { ...request, visibility: declared } });
+                { renew: () => ask() && { ...request, visibility: declared } });
             if (!api.isCurrent(publication)) return;
             if (!ensureCurrentTime() || !draft.current(operation) || !reportJourney.isReviewOpen()) {
                 if (reportUpdateAgain && preview.snapshot?.reportPopulation) reportRebuildFrom = preview.previewId;
@@ -11134,7 +11128,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 throw new Error("Recorded context changed while preparing this preview. Read current activity and prepare a new preview.");
             }
             if (!preview.visibility) throw new Error("WIRE didn’t confirm which hidden messages this report leaves out. Reload this page.");
-            const adopted = holdVisibility(preview, declared);
+            const adopted = holdVisibility(preview, declared, activity);
             if (visibilityChanged(adopted) || hiddenReportBlock()) {
                 // Hidden or restored while this was being prepared. Never show it; keep it only as the basis for a rebuild.
                 saveAfterMask = null;
