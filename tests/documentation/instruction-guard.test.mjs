@@ -18,7 +18,7 @@ const run = (cwd, ...args) => spawnSync(process.execPath, args, { cwd, encoding:
 function candidate(t, reviewer = guard) {
     const root = mkdtempSync(join(tmpdir(), "wire-instructions-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    for (const file of [".github/skills", "plugin", "scripts/check.mjs", "package.json", "package-lock.json"])
+    for (const file of [".github/skills", "AGENTS.md", "plugin", "scripts/check.mjs", "package.json", "package-lock.json"])
         cpSync(file, join(root, file), { recursive: true });
     const read = name => readFileSync(join(root, name), "utf8");
     const write = (name, value) => writeFileSync(join(root, name), value);
@@ -110,6 +110,106 @@ test("templates and newly placed prose outside the word budgets still require re
     rejects(result, /Missing review: .*round-results-template.md/);
     assert.match(result.stderr, /Missing review: .*extra.md/);
     assert.match(result.stderr, /Missing review: .*README.md/);
+});
+
+test("the development total includes templates and root guidance even below individual ceilings", t => {
+    const { read, write, changes, review } = candidate(t);
+    const template = ".github/skills/wire-coordination/assets/round-results-template.md";
+    for (const file of [template, "AGENTS.md"]) {
+        const original = read(file);
+        write(file, original + "\nExtra guidance.\n");
+        assert.deepEqual(changes().map(edit => edit.path), [file]);
+        rejects(review([]), /Development instructions: .*limit/);
+        write(file, original);
+    }
+});
+
+test("coordinated review checks independent agreement before code and evidence for the submitted revision", t => {
+    const { root, write } = candidate(t);
+    const plan = {
+        number: 1, coordinator: "lead", worker: "builder", reviewer: "reader",
+        assumption: "Inputs stay ordered", challenge: "Reverse the records", agreement: "review-note-1",
+    };
+    const revision = "a".repeat(40);
+    const accepted = { ...plan, revision, verdict: "accepted", evidence: "order comparison" };
+    const check = (row, ...args) => {
+        write("attempts.json", JSON.stringify({ cause: "ordering", attempts: [row] }));
+        return run(root, integrate, ...args, "attempts.json");
+    };
+    const before = check(plan, "--before-code", "ordering");
+    assert.equal(before.status, 0, before.stderr);
+    assert.doesNotMatch(before.stdout, /integration passed/);
+    const fingerprint = before.stdout.match(/plan ([a-f0-9]{64})/)[1];
+    rejects(check({ ...plan, reviewer: "builder" }, "--before-code", "ordering"), /distinct/);
+    rejects(check({ ...plan, worker: "lead" }, "--before-code", "ordering"), /distinct/);
+    rejects(check({ ...plan, agreement: "" }, "--before-code", "ordering"), /agreement/);
+    rejects(check({ ...plan, challenge: "TBD" }, "--before-code", "ordering"), /challenge/);
+    rejects(check(accepted, "--before-code", "ordering"), /submitted/);
+    rejects(check(accepted, "--reviewed", "ordering", revision), /plan-hash/);
+    rejects(check(accepted, "--reviewed", "another", revision, fingerprint), /cause/);
+    rejects(check(accepted, "--reviewed", "ordering", "b".repeat(40), fingerprint), /revision/);
+    const reviewed = row => check(row, "--reviewed", "ordering", revision, fingerprint);
+    rejects(reviewed({ ...accepted, evidence: "" }), /evidence/);
+    rejects(reviewed({ ...accepted, verdict: "rejected" }), /rejected/);
+    const result = reviewed(accepted);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /integration passed/);
+    assert.ok(result.stdout.includes(`plan ${fingerprint}, revision ${revision}`));
+    rejects(reviewed({ ...accepted, challenge: "Compare adjacent rows" }), /differs from the before-code receipt/);
+});
+
+test("recurrence preserves the earlier acceptance and counts it against a stricter user limit", t => {
+    const { root, write } = candidate(t);
+    const plan = {
+        number: 1, coordinator: "lead", worker: "builder", reviewer: "reader",
+        assumption: "Order is stable", challenge: "Reverse rows", agreement: "review-note-1",
+    };
+    const first = { ...plan, revision: "a".repeat(40), verdict: "accepted", evidence: "initial review" };
+    const again = { ...plan, number: 2, agreement: "review-note-2" };
+    const check = (previous, next, policy = {}) => {
+        write("attempts.json", JSON.stringify({ cause: "ordering", attempts: [previous, next], ...policy }));
+        return run(root, integrate, "--before-code", "ordering", "attempts.json");
+    };
+    rejects(check(first, again), /recurrence/);
+    const recurred = { ...first, recurrence: "same fault at normal entry" };
+    write("attempts.json", JSON.stringify({ cause: "ordering", attempts: [recurred] }));
+    rejects(run(root, integrate, "--reviewed", "ordering", first.revision, "a".repeat(64), "attempts.json"), /recurred/);
+    assert.equal(check(recurred, again).status, 0);
+    rejects(check(recurred, again, { limit: 1 }), /source/);
+    const policy = { limit: 1, source: "first decision" };
+    rejects(check(recurred, again, policy), /limit/);
+    rejects(check({ ...first, verdict: "rejected" }, again, policy), /limit/);
+    const reopen = { source: "second decision", failedAssumption: "Ordering varies", alternative: "Pair by key", limit: 1 };
+    assert.equal(check(recurred, { ...again, reopen }, policy).status, 0);
+    rejects(check(recurred, { ...again, reopen: { ...reopen, source: policy.source } }, policy), /reused/);
+    rejects(check(recurred, again, { limit: 3, source: "first decision" }), /limit/);
+});
+
+test("changing owners cannot reset rejections or reuse a decision beyond its allowance", t => {
+    const { root, write } = candidate(t);
+    const plan = number => ({
+        number, coordinator: "lead", worker: `builder-${number}`, reviewer: "reader",
+        assumption: "Stable order", challenge: "Permute records", agreement: `note-${number}`,
+    });
+    const rejected = number => ({
+        ...plan(number), revision: String(number).repeat(40), verdict: "rejected", evidence: "Different totals",
+    });
+    const check = (...attempts) => {
+        write("attempts.json", JSON.stringify({ cause: "ordering", attempts }));
+        return run(root, integrate, "--before-code", "ordering", "attempts.json");
+    };
+    rejects(check(), /history/);
+    rejects(check(plan(1), plan(2)), /revision/);
+    rejects(check(rejected(1), plan(1)), /number/);
+    assert.equal(check(rejected(1), plan(2)).status, 0);
+    rejects(check(rejected(1), rejected(2), plan(3)), /limit/);
+    const reopen = { source: "decision-3", failedAssumption: "Order can change", alternative: "Match stable keys", limit: 1 };
+    const prior = [rejected(1), rejected(2)];
+    rejects(check(...prior, { ...plan(3), reopen: { ...reopen, alternative: "" } }), /alternative/);
+    assert.equal(check(...prior, { ...plan(3), reopen }).status, 0);
+    const third = { ...rejected(3), reopen };
+    rejects(check(...prior, third, plan(4)), /limit/);
+    rejects(check(...prior, third, { ...plan(4), reopen }), /reused/);
 });
 
 test("review covers the actual edit, not a different line or an older candidate", t => {

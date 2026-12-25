@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diff } from "node:util";
-import { agent, limits, repeats, scopes, wording } from "./instruction-limits.mjs";
+import { agent, developmentLimit, limits, repeats, scopes, wording } from "./instruction-limits.mjs";
 
 const base = resolve(import.meta.dirname, "../../../..");
 const wordingCheck = ".github/skills/wire-docs-writing/scripts/check-wording.mjs";
@@ -119,9 +119,19 @@ export function checkCopies(docs, inventory, prior) {
     return [...reported.values()];
 }
 
+function developmentWords(root) {
+    const words = file => read(root, file).match(/\S+/g)?.length ?? 0;
+    let total = words("AGENTS.md");
+    for (const file of walk(root, ".github/skills")) if (/\.md$/i.test(file)) total += words(file);
+    return total;
+}
+
 function checkInstructions(root, prior, docs = instructions(root)) {
     const problems = [];
     sizes(docs, problems, prior);
+    const total = developmentWords(root);
+    const limit = prior ? Math.min(developmentLimit, developmentWords(base)) : developmentLimit;
+    if (total > limit) problems.push(`Development instructions: ${total} words; limit ${limit}.`);
     checkWording(docs, problems, prior);
     problems.push(...checkCopies(docs, repeats, prior));
     return [...new Set(problems)];
@@ -133,13 +143,15 @@ function protectedFiles(root) {
     const manifest = JSON.parse(read(root, "package.json"));
     const checks = ["precheck", "check", "postcheck"].map(key => manifest.scripts?.[key]);
     const files = new Map([["package.json", JSON.stringify(checks)]]);
-    for (const file of ["scripts/check.mjs", wordingCheck, ...walk(root, ".github/skills/wire-skill-writing/scripts")])
+    for (const file of ["scripts/check.mjs", wordingCheck, ".github/skills/wire-review/scripts/check-attempts.mjs",
+        ...walk(root, ".github/skills/wire-skill-writing/scripts")])
         files.set(file, read(root, file));
     return files;
 }
 
 function sources(root, docs) {
     const files = new Map(docs);
+    files.set("AGENTS.md", read(root, "AGENTS.md"));
     // Templates and other text assets need review, but don't spend the
     // reference budget. Include injected guidance regardless of module name.
     for (const path of [...walk(root, ".github/skills"), ...walk(root, "plugin")]) {

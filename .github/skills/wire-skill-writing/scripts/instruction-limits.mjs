@@ -1,6 +1,7 @@
 // Whitespace words including frontmatter. Reference budgets are shared only
 // within a skill. New paths and higher limits require the user's decision.
 export const agent = "plugin/com.github.copilot/agents/wire.agent.md";
+export const developmentLimit = 12044;
 export const limits = new Map([[agent, 5620], [".github/skills/README.md", 381]]);
 export const scopes = new Map();
 
@@ -14,7 +15,8 @@ function skill(root, name, entry, references = 0, names = "") {
 
 skill(".github", "coordination", 893, 5579, "eval-results eval-rounds nomination quick-test takeover");
 skill(".github", "docs-writing", 494);
-skill(".github", "end-to-end-delivery", 926, 2637, "build-delivery release-notes release");
+skill(".github", "end-to-end-delivery", 736, 2637, "build-delivery release-notes release");
+skill(".github", "review", 190);
 skill(".github", "evidence-semantics", 471);
 skill(".github", "local-search", 420);
 skill(".github", "report-integrity", 546);

@@ -2,8 +2,21 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { integrationCheck } from "../.github/skills/wire-skill-writing/scripts/check-instructions.mjs";
+import { checkAttempts } from "../.github/skills/wire-review/scripts/check-attempts.mjs";
 
-const { problems, receipt } = integrationCheck(await realpath(process.cwd()), process.argv.slice(2));
+const args = process.argv.slice(2);
+if (args[0] === "--before-code" || args[0] === "--reviewed") {
+    const [phase, cause, revision, expectedPlan] = args;
+    if (args.length !== (phase === "--before-code" ? 3 : 5))
+        throw new Error("Expected --before-code <cause> <history.json> or --reviewed <cause> <revision> <plan-hash> <history.json>");
+    const history = JSON.parse((await readFile(args.at(-1), "utf8")).replace(/^\uFEFF/, ""));
+    const commit = phase === "--reviewed" ? revision : undefined;
+    const plan = checkAttempts(history, cause, commit);
+    if (commit !== undefined && plan !== expectedPlan) throw new Error("Plan differs from the before-code receipt.");
+    console.log(`WIRE ${phase.slice(2)}: ${cause}, attempt ${history.attempts.length}, plan ${plan}${commit ? `, revision ${commit}` : ""}`);
+    process.exit(0);
+}
+const { problems, receipt } = integrationCheck(await realpath(process.cwd()), args);
 
 async function check(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {

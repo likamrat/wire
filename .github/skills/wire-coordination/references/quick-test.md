@@ -43,9 +43,9 @@ even within grades. Neither model may lose a pass. Zero passes cannot prove
 preservation.
 
 - **Repair:** group misses by first difference between records and replies.
-  Fix one cause, preferably in producer code, not individual questions.
-  More unseen answers must get that point right despite failures elsewhere.
-  Allow at most two attempts per cause.
+  Fix one cause, preferably at the producer, never individual questions.
+  More unseen answers must get that point right despite other failures.
+  Apply [review and attempt limits](../../wire-review/SKILL.md).
 - **Cleanup:** reduce duplication and text loaded on affected routes. Preserve
   meaning, not wording. Reject any regression on either model, including
   unsupported claims, missing delivery or lost required facts, charts,

@@ -1162,50 +1162,68 @@ To check **a pushed branch** before merging:
 
 ## Check a change
 
-Start in the `tests` folder for the feature you changed. Browser
-journeys, unit tests and feature fixtures live together; `tests/support` holds
-shared helpers. For example, to check literal Search matching:
+Find browser journeys, unit tests and fixtures under `tests` by feature.
+Shared helpers live in `tests/support`. For literal Search matching:
 
 ```text
 npm run check
 npm run test:files -- tests/search/search-text.test.mjs
 ```
 
-- `check` validates JavaScript syntax and install sources: every
-  `package-lock.json` package resolves from `https://registry.npmjs.org/` with
-  a SHA-512 integrity hash, every install script is reviewed in `package.json`
-  `allowScripts`, and no project `.npmrc` chooses a registry. Runtime
-  validators and focused tests cover input contracts.
-- `check` also checks skill and agent wording, [word limits](../.github/skills/wire-skill-writing/scripts/instruction-limits.mjs)
-  and copies of 24 consecutive words across files, even after rewrapping.
-  It counts whitespace-separated words including frontmatter, with separate
-  limits for each entry and each skill's references. Assets don't count.
-- `test:files` runs only the test files you name, from the repository root.
-  It refuses an empty list, a glob, a directory, a missing path or a path
-  outside the repository, so a focused run can't discover other tests. Pass
-  runner options in `--test-*=value` form, for example
-  `--test-name-pattern=<pattern>`.
-- Use `npm test` for the default suite when a change needs broader coverage.
-- In your pull request, describe the scenario you checked and any failures or
-  skips.
+- `check` validates JavaScript syntax, `package-lock.json` sources
+  (`https://registry.npmjs.org/`, SHA-512), `package.json` install script
+  decisions (`allowScripts`) and absence of project `.npmrc` registry overrides.
+  Runtime validators and focused tests cover inputs.
+- It checks skill and agent wording, 24-word copies across files regardless
+  of wrapping, and [word limits](../.github/skills/wire-skill-writing/scripts/instruction-limits.mjs)
+  per entry and reference group. Count whitespace-separated words including
+  frontmatter. The development total covers all `.github/skills` Markdown
+  (including assets) and `AGENTS.md`.
+- Run `test:files` from the root with explicit in-repository test files.
+  Empty lists, globs, directories and missing paths fail. Pass options as
+  `--test-*=value`, for example `--test-name-pattern=<pattern>`.
+- Use `npm test` for broader coverage. Report scenarios, failures and skips
+  in your pull request.
 
 **Integration:** From the candidate root, set `$base` to a separate trusted
-export of the last accepted tree. After each acceptance, pin that export:
-each limit is the lower of the published ceiling and the accepted count.
-Only the user can raise limits or approve checker exceptions.
+export of the last accepted tree. Each limit is the lower of the published
+ceiling and the accepted word count. Only the user can raise limits or approve exceptions.
 
 Save `node "$base\.github\skills\wire-skill-writing\scripts\check-instructions.mjs" --changes`
-as a private JSON array. Keep `path`, `change` and the `removed` and `added`
-line ranges. For each file, give `owner`, `winner` (including preserved
-behavior), `counterexample` and `replaced`: quote a changed phrase on each
-affected side, prefixing additions with `+`. Include enough context for at
-least two words and eight letters or digits. Use an array for multiple quotes.
-Cover every changed decision, including plugin code and hooks.
+privately. Preserve each JSON row's `path`, `change`, `removed` and `added`
+ranges. Add `owner`, `winner` (including preserved behavior), `counterexample`
+and `replaced` for every changed decision, including plugin code and hooks.
+In `replaced` quote each changed side (two words and eight letters or digits
+minimum, `+` prefix for additions, array for multiple quotes).
 
 Build runs `node "$base\scripts\check.mjs" <review.json>` even for `[]`.
-Require exit zero, the `WIRE integration passed` receipt and
-[independent review](../.github/skills/wire-skill-writing/SKILL.md) of every
-changed rule. Stop if any is missing. A local `npm run check` cannot approve integration.
+Require exit zero, `WIRE integration passed` and [independent review](../.github/skills/wire-skill-writing/SKILL.md)
+of every changed rule. Local `npm run check` cannot approve integration.
+
+### Review a coordinated change
+
+Link each [review](../.github/skills/wire-review/SKILL.md) history from
+the handoff. `$history` names a private JSON file with `cause` (`$cause`)
+and ordered `attempts`. For one initial attempt add `"limit": 1` and
+the user decision reference `source`.
+
+```powershell
+node "$base\scripts\check.mjs" --before-code $cause $history
+node "$base\scripts\check.mjs" --reviewed $cause $revision $plan $history
+```
+
+1. Append `number` (from one), distinct `coordinator`, `worker` and
+   `reviewer` IDs, `assumption`, `challenge` and `agreement` reference.
+   Run `--before-code`. Save its plan hash as `$plan`.
+2. Log full commit `revision` before submission. Add `verdict` (`accepted`
+   or `rejected`) and `evidence` reference. Run `--reviewed` before acceptance.
+3. Preserve verdicts. Attach `recurrence` evidence if accepted work fails.
+   Beyond the limit, continue numbering with `reopen` on the first additional
+   row: `source`, `failedAssumption`, `alternative` and authorized `limit` (one or two).
+
+Stop on failure. Build verifies both receipts and revision per cause.
+Independently verify identities, decisions, timing, history and proof.
+These commands grant no authority and never replace integration.
 
 ### Focused qualification checks
 

@@ -12,8 +12,9 @@ Combine only admitted changes and dependencies. Preserve accepted work
 and agreed scope; resolve overlaps with owners. Never import whole donor
 branches or wait for unrelated work.
 
-Before integration run the [trusted checker from the last accepted export](../../../../docs/development.md#check-a-change)
-from the candidate root even for `[]`. Stop without exit zero, matching
+Verify [coordinated review receipts](../../../../docs/development.md#review-a-coordinated-change).
+Before integration run the [trusted checker](../../../../docs/development.md#check-a-change)
+from the candidate root even for `[]`. Require exit zero, matching
 `WIRE integration passed` receipt and independent review of every changed rule.
 
 ## Qualify proportionately

@@ -8,15 +8,16 @@ license: MIT
 
 ## 1. Name the success criterion
 
-Verify the reported entry against the checkout and [guide](../../../docs/user-guide.md),
-not just a handoff. Record entry, expected result, proof and permission limits.
-Reuse verified facts; ask only about gaps affecting the decision.
+Verify the entry against checkout and [guide](../../../docs/user-guide.md).
+Record expected result, proof and permissions. Reuse evidence; ask only about consequential gaps.
 
 ## 2. Follow the affected path
 
-Trace the screen or request through validation, producer, stored facts and
-each consumer. Identify missing contracts. Make the smallest change through
-existing code. Consult only affected owners:
+Trace the entry through validation, producer, storage and consumers.
+Find the first disagreement, missing contract and unobservable steps.
+Explain why the cause recurs and what would disprove the proposed fix.
+Before coding, [challenge the design](../wire-review/SKILL.md).
+Make the smallest fix at the source, reusing existing code. Consult affected owners:
 
 - [Collection, adapters, history and accounts](../wire-source-integration/SKILL.md)
 - [Counts, filters, outcomes, authors, services and timing](../wire-evidence-semantics/SKILL.md)
@@ -24,59 +25,50 @@ existing code. Consult only affected owners:
 - [Search corpus, matching, highlights, Open and invalidation](../wire-local-search/SKILL.md)
 - [Screen acceptance](../wire-ux-finish/SKILL.md)
 
-For [access renewal or withdrawal](../../../docs/runtime-access.md#check-an-access-change),
-check admission, clearance and late responses across panels. New access
-cannot authorize old work. Only proven pre-dispatch refusal means not started.
+Check [access changes](../../../docs/runtime-access.md#check-an-access-change)
+across panels: admission, clearance and late responses. New access cannot
+authorize old work. Only proven pre-dispatch refusal means not started.
 Use [safe recovery](../wire-safe-recovery/SKILL.md) for Refresh, repair,
-recollection, deletion and uncertain effects. Never replay to resolve uncertainty.
+recollection, deletion and uncertain effects. Never replay uncertain actions.
 
 [Coordinate](../wire-coordination/SKILL.md) assignments, custody and nomination.
-[Quick-test](../wire-coordination/references/quick-test.md) answer changes before
-replacing the baseline. Follow [Build](references/build-delivery.md) for
-composition, qualification and replacement. Read [release](references/release.md)
-before sealing for final evaluation, release preparation, live verification
-or cleanup. Documentation and Build read [release notes](references/release-notes.md)
-before drafting, revising or checking changelogs, GitHub release bodies or
-What's new. This is contributor work, not a plugin capability.
+[Quick-test](../wire-coordination/references/quick-test.md) answer changes before replacement.
+Follow [Build](references/build-delivery.md) for composition, qualification and replacement.
+Read [release](references/release.md) before final sealing, preparation,
+live verification or cleanup. Documentation and Build follow
+[release notes](references/release-notes.md) for changelogs, release bodies and What's new.
 
 ## 3. Implement and prove the requested behavior
 
-For bugs, reproduce the reported symptom at its entry with a check that
-fails before the fix and passes on the candidate. Call a failure inherited
-only after reproducing it on the baseline with identical input and route.
-For wrong or missing data, trace one invented record through source, store,
-screen projection and display.
-Name the first disagreement and any unobservable step. Reproduction doesn't
-establish historical cause.
+Reproduce bugs at the reported entry: fail before, pass after. Claim
+inheritance only on identical baseline inputs and route. Reproduction
+cannot establish historical cause. Trace incorrect data with an invented
+record from source through storage, projection and display.
 
-Choose the smallest [check](../../../docs/development.md#check-a-change)
-in `package.json` covering the change and regressions. Expand only for
-dependencies, observed failures or acceptance. Prove normal entry when
-required, not seeded state. Check asynchronous results after the matching
-read: Search Back can restore text before row focus.
+Use the smallest [check](../../../docs/development.md#check-a-change)
+covering change and regressions. Expand for dependencies, failures or
+acceptance. Verify normal entry, not seeded state. Await matching reads
+before judging asynchronous results.
 
-Audit passing tests too. Add only for a named missed regression. Before
-dropping a test, name its regression and the retained case that fails for
-the same reason, or show the behavior was retired or the assertion proves
-nothing. Move obsolete tests to supported routes without losing coverage.
-For product defects retain assertions and send reproductions to owners.
+Audit passing tests. Add only for named gaps. Remove coverage only for
+retired behavior, vacuous assertions or an identified equivalent test
+that catches the same regression. Migrate obsolete routes. Keep assertions
+for defects and send reproductions to owners.
 
-Check exact-case documentation and skill links, GitHub anchors and embedded
-images. For screenshots or changed-control explanations, operate only the
-necessary journey with invented [fixture data](../../../docs/development.md#capture-documentation-screenshots).
+Verify exact-case documentation and skill links, GitHub anchors and images.
+Use only necessary steps and invented [fixtures](../../../docs/development.md#capture-documentation-screenshots)
+for screenshots and control explanations.
 
 Test mutations on invented records in disposable stores. Register cleanup
-at acquisition so failures release pending requests, browser and server.
-This grants no collection, private reads, authentication, disclosure or
-destructive operations.
+immediately for pending requests, browsers and servers. No collection,
+private reads, authentication, disclosure or destruction authorized.
 
 ## 4. Finish the owned outcome
 
-Verify results, errors and preserved behavior. Fix defects. For required
-full suites report the unfiltered exit status on the exact combined revision.
-Distinguish focused, interrupted and separate qualification runs.
+Verify results, errors and preserved behavior. Correct defects within limits.
+Report required full suites' unfiltered exit status on the exact combined
+revision. Separate focused, interrupted and qualification runs.
 
-Handle authorized delivery as sole owner or give Build the exact input,
-scope, proof, limits and next action. Stop at the authorized stage. A source
-fix doesn't close untested data, screen or live criteria. Tell users what
-works, where and what remains blocked. Keep logs and hashes in the task record.
+Deliver within authority or give Build exact inputs, scope, proof, limits
+and next action. Keep logs and hashes. Report what works where and what's
+blocked. Leave untested data, screen and live criteria open.

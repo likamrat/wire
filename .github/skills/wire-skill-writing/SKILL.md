@@ -41,8 +41,8 @@ Test matches, exclusions, unfamiliar examples, links, valid and rejected
 script inputs and [folder-wide wording](../wire-docs-writing/SKILL.md#2-keep-wording-timeless).
 Others must choose the skill and stop unaided.
 
-Before integration require [checks](../../../docs/development.md#check-a-change)
-and independent review by another model. Reviewers test each added, removed
+Integration requires [checks](../../../docs/development.md#check-a-change)
+and [independent review](../wire-review/SKILL.md) by another model. Reviewers test each added, removed
 or shortened rule's counterexample against agent, standalone skill, result
 producer and hook. Complete fields don't prove agreement.
 
