@@ -14,7 +14,7 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState, exclusiveBoard } from "../../lib/store.mjs";
 import { createBoardTransport } from "../../lib/client-transport.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { privateFixture, nothingHidden } from "../support/helpers.mjs";
 import { seedRetainedReply } from "../search/search-corpus-fixture.mjs";
 
 const nativeFetch = globalThis.fetch;
@@ -133,15 +133,15 @@ async function fixture(t, { githubProfile, deletion, sessionTtlMs, observeComman
     };
 }
 async function saveReport(app, capability) {
-    const preview = await app.api(capability, "/api/preview", {
+    const preview = await app.api(capability, "/api/preview", { visibility: nothingHidden(),
         options: { formats: ["html", "json"], promptMode: "original" },
         selection: { kind: "all", revision: (await loadBoardState(app.context)).revision },
     });
     assert.equal(preview.code, 200);
-    assert.equal((await app.api(capability, "/api/privacy-review", {
+    assert.equal((await app.api(capability, "/api/privacy-review", { visibility: nothingHidden(),
         previewId: preview.body.previewId, disclosureReviewed: true,
     })).code, 200);
-    const result = await app.api(capability, "/api/export", { previewId: preview.body.previewId, confirmed: true });
+    const result = await app.api(capability, "/api/export", { visibility: nothingHidden(), previewId: preview.body.previewId, confirmed: true });
     assert.equal(result.code, 200);
     return result.body.bundle;
 }
@@ -333,7 +333,7 @@ test("late real report preparation cannot publish or recover its old-generation 
         preview = await original(...args);
         return preview;
     });
-    const pending = app.api(a, "/api/preview", { options: { formats: ["html"] },
+    const pending = app.api(a, "/api/preview", { visibility: nothingHidden(), options: { formats: ["html"] },
         selection: { kind: "all", revision: (await loadBoardState(app.context)).revision } });
     await entered.promise;
     assert.equal((await app.command(b, "wire-sign-out")).result.code, 200);
@@ -343,20 +343,20 @@ test("late real report preparation cannot publish or recover its old-generation 
     assert.equal(result.body.code, "wire_access_revoked");
     assert.doesNotMatch(JSON.stringify(result.body), /SYNTHETIC|previewId/);
     await app.command(a, "wire-sign-in");
-    assert.equal((await app.api(a, "/api/privacy-review", { previewId: preview.previewId, disclosureReviewed: true })).code, 409);
-    assert.equal((await app.api(b, "/api/export", { previewId: preview.previewId, confirmed: true })).code, 409);
+    assert.equal((await app.api(a, "/api/privacy-review", { visibility: nothingHidden(), previewId: preview.previewId, disclosureReviewed: true })).code, 409);
+    assert.equal((await app.api(b, "/api/export", { visibility: nothingHidden(), previewId: preview.previewId, confirmed: true })).code, 409);
     assert.equal((await loadBoardState(app.context)).exports.length, 0);
 });
 
 test("an admitted real report save finishes before signout, without weakening its review or owner checks", async t => {
     const app = await fixture(t), a = await app.panel(), b = await app.panel();
     await app.command(a, "wire-sign-in");
-    const preview = await app.api(a, "/api/preview", { options: { formats: ["html"] },
+    const preview = await app.api(a, "/api/preview", { visibility: nothingHidden(), options: { formats: ["html"] },
         selection: { kind: "all", revision: (await loadBoardState(app.context)).revision } });
-    const confirmation = { previewId: preview.body.previewId, confirmed: true };
+    const confirmation = { visibility: nothingHidden(), previewId: preview.body.previewId, confirmed: true };
     assert.equal((await app.api(a, "/api/export", confirmation)).code, 428);
     assert.equal((await app.api(b, "/api/export", confirmation)).code, 409);
-    await app.api(a, "/api/privacy-review", { previewId: preview.body.previewId, disclosureReviewed: true });
+    await app.api(a, "/api/privacy-review", { visibility: nothingHidden(), previewId: preview.body.previewId, disclosureReviewed: true });
     const entered = deferred(), resume = deferred(), original = app.exports.confirm.bind(app.exports);
     t.mock.method(app.exports, "confirm", async (...args) => { entered.resolve(); await resume.promise; return original(...args); });
     const generation = (await app.api(a, "/api/access/status")).body.generation;

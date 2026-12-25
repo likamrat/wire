@@ -316,6 +316,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     let reportExperience, reportDates = { range: "7", ...time.preset("7", viewerTime.timeZone) };
     let initialReportChoices = { range: "7", formats: ["html"] }, reportDefaultsVisit = null;
     let reportBaseExplicit = false, reportDatesReplaced = false, reportRebuildFrom = null, reportUpdateTimer;
+    // What the open preview was prepared with, and which hidden references would change it. No text.
+    let preparedVisibility = null, visibilityRetired = false, retiredRebuildTimer = null;
     let reportPreparing = false, reportPreparationOwner = null, reportUpdateAgain = false, saveAfterMask = false;
     let reportPreset = null, reportLandingOrigin = null;
     const reportSaveWarning = assessmentFactories.createReportSaveWarning({
@@ -4950,6 +4952,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         syncSavedLibraryTask(view);
         if (drawer) $("savedReportsPanel").classList.add("saved-shelf");
         reportExperience?.sync();
+        if (drawer) rebuildRetiredPreview();
         const covered = drawer && !current?.saveUnconfirmed && !current?.completed && Boolean(hiddenReportBlock());
         const editablePreview = !covered && !current?.saveUnconfirmed && !["saved", "unavailable"].includes(current?.phase);
         reportExperience?.syncDrawer(drawer, current?.saveConfirmed ? "Report saved" : current?.saveUnconfirmed ? "Check save status" : current?.phase === "saved"
@@ -5983,7 +5986,54 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         liveSearchUI.visibilityChanged();
         trendsUI.leave(); periodComparisonUI.closeInspection();
         if (hiddenCards.any()) clearSavedReader();
+        retireHiddenPreview();
         render();
+    }
+    // True when what's hidden now would leave out different messages, or can't be checked.
+    function visibilityChanged(prepared) {
+        const now = hiddenCards.declaration();
+        if (!prepared || !now || now.source !== prepared.declared.source) return true;
+        const before = new Set(prepared.declared.hidden), hidden = new Set(now.hidden);
+        if (prepared.linked.some(ref => hidden.has(ref) && !before.has(ref))) return true;
+        // A copy without a message ID could also belong to something hidden that this page's activity doesn't list.
+        const leftOut = (copy, refs) => copy.refs.some(ref => refs.has(ref)) || copy.uncertain && [...refs].some(ref => !hiddenCards.listed(ref));
+        return prepared.copies.some(copy => leftOut(copy, hidden) !== leftOut(copy, before));
+    }
+    // An edit to a hidden message's copy can quote it. Forget the wording; keep a choice to omit it.
+    function forgetHiddenEdits(prepared) {
+        const hidden = new Set(hiddenCards.declaration()?.hidden ?? []);
+        const keys = new Set(prepared.copies.filter(copy => copy.withheld || copy.refs.some(ref => hidden.has(ref))).map(copy => copy.key));
+        const overrides = draft.options().overrides;
+        if (!overrides.some(edit => keys.has(edit.key) && edit.text !== undefined)) return;
+        draft.change({ overrides: overrides.flatMap(edit => !keys.has(edit.key) ? [edit] : edit.omit ? [{ key: edit.key, omit: true }] : []) });
+    }
+    // Hiding or restoring can change which messages a prepared report leaves out. Clear the prepared copy, then rebuild it
+    // from the same frozen activity when the person is reading it, or when they resume it.
+    function retireHiddenPreview() {
+        const journey = reportJourney?.snapshot();
+        if (!journey || exportWriting || journey.saveUnconfirmed) return;
+        const { prepared } = assessmentFactories.reportWorkspacePresentation(workspaceState.route, journey);
+        if (activePreview && preparedVisibility) {
+            if (!visibilityChanged(preparedVisibility)) return;
+            reportSaveWarning.cancel();
+            forgetHiddenEdits(preparedVisibility);
+            draft.invalidate();
+            const rebuild = prepared && !hiddenReportBlock();
+            updateReportContent({ hide: true, delay: 0, prepare: rebuild });
+            visibilityRetired = !rebuild;
+        } else rebuildRetiredPreview();
+    }
+    // Restoring, or coming back with the browser's Back, can put a cleared report on screen again.
+    // It waits for this render, so a Resume that is about to rebuild it goes first.
+    function rebuildRetiredPreview() {
+        if (!visibilityRetired || retiredRebuildTimer) return;
+        retiredRebuildTimer = setTimeout(() => {
+            retiredRebuildTimer = null;
+            if (!visibilityRetired || clearingAccess || !api.publicationToken() || activePreview || reportPreparing || exportWriting
+                || workspaceState.loading || workspaceState.stale || $("exportBtn").disabled || reportScopeBlock() || hiddenReportBlock()
+                || !assessmentFactories.reportWorkspacePresentation(workspaceState.route, reportJourney.snapshot()).prepared) return;
+            void previewExport({ contentOnly: true });
+        }, 0);
     }
     function resetHiddenView() {
         hiddenTab = false; hiddenFocus = null; hiddenReturn = null;
@@ -10992,14 +11042,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!body) return;
         const preparationOwner = {};
         reportPreparationOwner = preparationOwner;
-        reportPreparing = true;
-        const operation = draft.token();
+        reportPreparing = true; visibilityRetired = false;
+        let operation = draft.token();
         const progress = el("p", "", "Scanning selected evidence locally. No files are being written.");
         progress.setAttribute("role", "status");
         ux.pending(progress, true);
         body.append(progress);
         try {
-            const refused = reportScopeBlock() || hiddenReportBlock();
+            const declared = hiddenCards.declaration();
+            const refused = reportScopeBlock() || hiddenReportBlock() || !declared && (hiddenCards.problem() || "WIRE couldn’t check which interactions you’ve hidden. Refresh your activity, then try again.");
             if (refused) { body.replaceChildren(); reportJourney.failed(refused); return; }
             const reportView = !rebuilding && !periodReport && reportScope === "current" && draft.options().reportFocus ? {
                 analytics: workspaceState.scope,
@@ -11010,7 +11061,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const preview = await api("/api/preview", { ...(rebuilding ? { rebuildFrom: rebuilding } : periodReport ? { periodComparison: periodReport.value,
                 ...(periodReport.semanticSelection ? { semanticSelection: periodReport.semanticSelection } : {}) } : { selection,
                     ...(namedReport ? { namedDraft: { id: namedReport.id, revision: namedReport.revision } } : {}),
-                    ...(reportView ? { reportView } : {}) }), options: draft.options() });
+                    ...(reportView ? { reportView } : {}) }), options: draft.options(), visibility: declared });
             if (!api.isCurrent(publication)) return;
             if (!ensureCurrentTime() || !draft.current(operation) || !reportJourney.isReviewOpen()) {
                 if (reportUpdateAgain && preview.snapshot?.reportPopulation) reportRebuildFrom = preview.previewId;
@@ -11022,7 +11073,28 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 await api("/api/cancel-preview", { previewId: preview.previewId });
                 throw new Error("Recorded context changed while preparing this preview. Read current activity and prepare a new preview.");
             }
+            if (!preview.visibility) throw new Error("WIRE didn’t confirm which hidden messages this report leaves out. Reload this page.");
+            const adopted = { ...preview.visibility, declared };
+            if (visibilityChanged(adopted) || hiddenReportBlock()) {
+                // Hidden or restored while this was being prepared. Never show it; keep it only as the basis for a rebuild.
+                saveAfterMask = false;
+                forgetHiddenEdits(adopted);
+                if (preview.snapshot?.reportPopulation) reportRebuildFrom = preview.previewId;
+                else await api("/api/cancel-preview", { previewId: preview.previewId });
+                if (!api.isCurrent(publication)) return;
+                body.replaceChildren();
+                const issue = hiddenReportBlock();
+                visibilityRetired = true;
+                if (issue) reportJourney.failed(issue);
+                else if (assessmentFactories.reportWorkspacePresentation(workspaceState.route, reportJourney.snapshot()).prepared) {
+                    visibilityRetired = false; reportJourney.invalidate(""); reportUpdateAgain = true;
+                } else reportJourney.invalidate("");
+                return;
+            }
+            forgetHiddenEdits(adopted);
+            operation = draft.token();
             activePreview = preview;
+            preparedVisibility = adopted; visibilityRetired = false;
             reportRebuildFrom = null;
             renderPreview(body, preview, operation, { focus });
             if (saveAfterMask && preview.promptMode === "masked" && draft.current(operation)) {
@@ -11095,7 +11167,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 body.prepend(warning);
             }
         };
-        const reviewCopies = [...(preview.promptReview ?? []), ...(preview.contextReview ?? []), ...(preview.resultReview ?? [])];
+        const reviewCopies = [...(preview.promptReview ?? []), ...(preview.contextReview ?? []), ...(preview.resultReview ?? [])].filter(copy => !copy.leftOut);
         let shownCopy;
         clearPreviewPayload = () => {
             clearPreparedReaders();
@@ -11311,9 +11383,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             feedback.textContent = "Recording your disclosure review...";
             ux.pending(review, true);
             try {
-                const result = await api("/api/privacy-review", { previewId: activePreview.previewId, disclosureReviewed: true, timeContext: viewerTime });
+                if (visibilityChanged(preparedVisibility)) { refreshCardVisibility(); return; }
+                const result = await api("/api/privacy-review", { previewId: activePreview.previewId, disclosureReviewed: true, timeContext: viewerTime,
+                    visibility: hiddenCards.declaration() });
                 if (!api.isCurrent(publication) || !ensureCurrentTime() || !draft.current(operation) || !reportJourney.isReviewOpen()) return;
                 if (result.privacy?.reviewerConfirmed !== true || result.privacy?.allSelectedFieldsScanned !== true) throw new Error("The review was not confirmed.");
+                if (visibilityChanged(preparedVisibility)) { refreshCardVisibility(); return; }
                 activePreview = result;
                 showExactFiles(result);
                 review.textContent = "Disclosure reviewed";
@@ -11332,6 +11407,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         checkbox.addEventListener("change", () => { if (api.isCurrent(publication)) review.disabled = !checkbox.checked || !draft.current(operation); });
         const confirm = button("Save report", async () => {
             if (!api.isCurrent(publication) || exportWriting || !draft.current(operation) || !activePreview || hiddenReportBlock()) return;
+            if (visibilityChanged(preparedVisibility)) { refreshCardVisibility(); return; }
             let keepChatDetailsConfirmed = false;
             if (localSave && activePreview.promptMode === "original") {
                 confirm.disabled = true;
@@ -11339,6 +11415,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (!api.isCurrent(publication) || !draft.current(operation) || !activePreview || !confirm.isConnected || hiddenReportBlock()) return;
                 confirm.disabled = false;
                 if (!choice) return;
+                if (visibilityChanged(preparedVisibility)) { refreshCardVisibility(); return; }
                 if (choice === "masked") {
                     draft.change({ promptMode: "masked" });
                     updateReportContent({ hide: true, delay: 0 });
@@ -11356,13 +11433,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const offerSaveRecovery = () => $("reportSaveBody").append(button("Check save status", () => reportJourney.recoverSave()));
             try {
                 const identity = await reportJourney.prepareSaveIdentity(activePreview);
-                if (!identity || !api.isCurrent(publication)) return;
+                if (!identity || !api.isCurrent(publication) || !activePreview || !draft.current(operation)) return;
+                // The last check before the save is sent. Hiding after this can't recall it.
+                const visibility = visibilityChanged(preparedVisibility) || hiddenReportBlock() ? null : hiddenCards.declaration();
+                if (!visibility) { refreshCardVisibility(); return; }
                 if (reportJourney.writing(true) === false) return;
                 exportWriting = true; dispatched = true; pendingSaveOwner = saving;
                 $("clearPreviewSelection").disabled = true;
                 $("closeDialog").disabled = true;
                 feedback.textContent = "Saving on this device. This save cannot be cancelled or repeated.";
-                let response = await api("/api/export", { previewId: identity.previewId, confirmed: true, timeContext: viewerTime,
+                let response = await api("/api/export", { previewId: identity.previewId, confirmed: true, timeContext: viewerTime, visibility,
                     ...(localSave ? { localSave: { ...activePreview.localSaveRequest, keepChatDetailsConfirmed } } : {}) });
                 if (!api.isCurrent(publication)) { response = null; return; }
                 pendingSaveResult = response; response = null;
@@ -12192,6 +12272,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             resumePreset: (activePreview && reportJourney.snapshot().hasPreview || reportRebuildFrom) ? reportPreset : null,
             explicitScope: reportBaseExplicit, scopeIssue: reportJourney.reason(2),
             hiddenCardIssue: hiddenReportBlock(reportBaseExplicit ? reportScope : "all"),
+            messagesLeftOut: Boolean(activePreview?.visibility?.messagesLeftOut),
             prepared: assessmentFactories.reportWorkspacePresentation(workspaceState.route, reportJourney.snapshot()).prepared,
             saved: ["saved", "unavailable"].includes(reportJourney.snapshot().phase),
             paired: Boolean(periodReport), locked: exportWriting || reportJourney.snapshot().saveUnconfirmed,
@@ -12384,7 +12465,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         clearingAccess = true;
         retireSavedList();
         forgetReading(reportLandingOrigin?.reading); reportLandingOrigin = null; reportPreset = null;
-        clearTimeout(reportUpdateTimer); reportRebuildFrom = null; reportUpdateAgain = saveAfterMask = false;
+        clearTimeout(reportUpdateTimer); reportRebuildFrom = preparedVisibility = null; reportUpdateAgain = saveAfterMask = visibilityRetired = false;
         reportPreparing = false; reportPreparationOwner = null;
         pendingReportReading = null;
         reportBaseExplicit = reportDatesReplaced = false;

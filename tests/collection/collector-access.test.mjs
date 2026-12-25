@@ -1,3 +1,4 @@
+import { nothingHidden } from "../support/helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -1030,11 +1031,11 @@ async function prepareMutation(app, http, panel, kind) {
         } };
     }
     if (kind === "artifact") {
-        const prepared = await http.api(panel, "/api/preview", { options: { formats: ["html"] },
+        const prepared = await http.api(panel, "/api/preview", { visibility: nothingHidden(), options: { formats: ["html"] },
             selection: { kind: "all", revision: (await loadBoardState(app.context)).revision } });
         assert.equal(prepared.code, 200);
-        assert.equal((await http.api(panel, "/api/privacy-review", { previewId: prepared.body.previewId, disclosureReviewed: true })).code, 200);
-        const saved = await http.api(panel, "/api/export", { previewId: prepared.body.previewId, confirmed: true });
+        assert.equal((await http.api(panel, "/api/privacy-review", { visibility: nothingHidden(), previewId: prepared.body.previewId, disclosureReviewed: true })).code, 200);
+        const saved = await http.api(panel, "/api/export", { visibility: nothingHidden(), previewId: prepared.body.previewId, confirmed: true });
         assert.equal(saved.code, 200);
         const preview = await http.api(panel, "/api/artifact-deletion/preview", { artifactKind: "report", artifactId: saved.body.bundle.bundleId });
         assert.equal(preview.code, 200);

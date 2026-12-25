@@ -1,3 +1,4 @@
+import { nothingHidden } from "../support/helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, readdir } from "node:fs/promises";
@@ -36,11 +37,12 @@ test("a second browser or renewed session cannot confirm another owner's preview
         });
         const a = (await (await post("/api/session", {})).json()).capability;
         const b = (await (await post("/api/session", {})).json()).capability;
-        const previewResponse = await post("/api/preview", { scenarioIds: [scenario.scenarioId] }, a);
+        const visibility = nothingHidden((await (await post("/api/snapshot", {}, a)).json()).namedDrafts?.source);
+        const previewResponse = await post("/api/preview", { visibility, scenarioIds: [scenario.scenarioId] }, a);
         assert.equal(previewResponse.status, 200);
         const preview = await previewResponse.json();
         assert.equal(preview.privacy.reviewerConfirmed, false);
-        const confirmation = { previewId: preview.previewId, confirmed: true };
+        const confirmation = { visibility, previewId: preview.previewId, confirmed: true };
         assert.equal((await post("/api/export", confirmation, b)).status, 409, "Different owner cannot borrow a preview");
         assert.equal((await post("/api/export", confirmation, a)).status, 428, "Original owner still needs disclosure review");
         assert.equal((await post("/api/session/release", {}, a)).status, 200);

@@ -11,7 +11,7 @@ import { createFixtureRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { privateFixture, nothingHidden } from "../support/helpers.mjs";
 
 const fields = ["schemaVersion", "mode", "runtimeId", "authorizationRevision", "generation",
     "wire", "retained", "collection", "maxWaitMs", "freshnessMs"].sort();
@@ -138,7 +138,7 @@ test("control observer seeds synchronously and Pause wakes watchers without revo
     t.after(() => { stopRevocations(); stopControl(); lease.release(); });
     assert.equal(observed.length, 1);
     assert.equal(Object.isFrozen(observed[0]), true);
-    const preview = await app.api(panel.capability, "/api/preview", { options: { formats: ["html"] },
+    const preview = await app.api(panel.capability, "/api/preview", { visibility: nothingHidden(), options: { formats: ["html"] },
         selection: { kind: "all", revision: (await loadBoardState(app.context)).revision } });
     assert.equal(preview.code, 200);
     const initial = (await app.watch(panel.capability)).body;
@@ -152,7 +152,7 @@ test("control observer seeds synchronously and Pause wakes watchers without revo
     assert.equal(lease.signal.aborted, false);
     assert.equal(revocations.length, 0);
     assert.equal(observed.at(-1).collection, "paused");
-    assert.equal((await app.api(panel.capability, "/api/privacy-review", {
+    assert.equal((await app.api(panel.capability, "/api/privacy-review", { visibility: nothingHidden(),
         previewId: preview.body.previewId, disclosureReviewed: true,
     })).code, 200);
 });
@@ -336,16 +336,16 @@ test("a change during body parsing is in the first snapshot, not lost between a 
 test("watch notification preserves committed mutation uncertainty and original same-owner control receipts", async t => {
     const app = await fixture(t), a = await app.panel(), b = await app.panel();
     const signedIn = await app.command(a.capability, "wire-sign-in");
-    const preview = await app.api(a.capability, "/api/preview", { options: { formats: ["html"] },
+    const preview = await app.api(a.capability, "/api/preview", { visibility: nothingHidden(), options: { formats: ["html"] },
         selection: { kind: "all", revision: (await loadBoardState(app.context)).revision } });
     assert.equal(preview.code, 200);
-    await app.api(a.capability, "/api/privacy-review", { previewId: preview.body.previewId, disclosureReviewed: true });
+    await app.api(a.capability, "/api/privacy-review", { visibility: nothingHidden(), previewId: preview.body.previewId, disclosureReviewed: true });
     const entered = Promise.withResolvers(), resume = Promise.withResolvers(), original = app.runtime.collector.status.bind(app.runtime.collector);
     t.mock.method(app.runtime.collector, "status", async (...args) => {
         const result = await original(...args); entered.resolve(); await resume.promise; return result;
     });
     const seed = (await app.watch(a.capability)).body;
-    const save = app.api(a.capability, "/api/export", { previewId: preview.body.previewId, confirmed: true });
+    const save = app.api(a.capability, "/api/export", { visibility: nothingHidden(), previewId: preview.body.previewId, confirmed: true });
     try {
         await entered.promise;
         assert.equal((await loadBoardState(app.context)).exports.length, 1);

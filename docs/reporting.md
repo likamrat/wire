@@ -381,6 +381,25 @@ How edits survive text changes:
   it shares one copy choice with context on. Conflicting choices are refused,
   not silently replaced.
 
+### Messages from hidden interactions
+
+An interaction keeps a copy of the next message in its chat. If you've
+[hidden](user-guide.md#hide-and-restore-interactions) the interaction that
+message belongs to, reports leave it out of the preview, **Report text** and
+every file.
+
+- In WIRE, a line under the report's name says **Some messages were left out
+  because their interactions are hidden in Analyze.**
+- Files say only **Message not included in this report.** They don't mention
+  that you hid anything.
+- Hiding or restoring an interaction after you prepare a report updates the
+  preview, or updates it when you choose **Resume preview**. Your notes and
+  other edits stay.
+- Hiding doesn't change a file once you've chosen **Save report** and WIRE has
+  started saving it.
+- A report that would include the hidden interaction itself, or link to it,
+  stays unavailable until you restore it.
+
 ### Formats and viewing
 
 **Formats** lets you select HTML, PDF, Markdown and JSON in any combination.

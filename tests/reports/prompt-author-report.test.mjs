@@ -5,7 +5,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { authorFilterFixture } from "../analyze/prompt-author-filter-fixture.mjs";
 import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
-import { privateFixture, fixture } from "../support/helpers.mjs";
+import { privateFixture, fixture, nothingHidden } from "../support/helpers.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { readSavedReportView } from "../../lib/report-artifacts.mjs";
 import { defaultPersonalEvaluation } from "../../lib/personal-evaluation.mjs";
@@ -106,7 +106,7 @@ async function reportApi(app) {
 test("author-filtered collected preparation keeps its frozen origin through a later correction and explicit Save", async t => {
     const app = await authorFilterFixture(t);
     const post = await reportApi(app);
-    const preview = await post("/api/preview", {
+    const preview = await post("/api/preview", { visibility: nothingHidden(),
         options: { promptMode: "original", formats: ["json"], saveMode: "local" },
         selection: { kind: "all", revision: app.state.revision, promptAuthors: ["user"] },
     });
@@ -119,10 +119,10 @@ test("author-filtered collected preparation keeps its frozen origin through a la
     await replaceEvidence(app.context, () => ({ records: changed, importCoverage: app.state.importCoverage }));
     const current = await loadBoardState(app.context);
     assert.equal(buildActivityAnalytics(current.evidence, { filters: { scope: "all", promptAuthors: ["user"] } }).rows.length, 2);
-    await post("/api/export", { previewId: preview.previewId, confirmed: true,
+    await post("/api/export", { visibility: nothingHidden(), previewId: preview.previewId, confirmed: true,
         localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: false } }, 428);
     assert.equal((await loadBoardState(app.context)).exports.length, 0);
-    const saved = await post("/api/export", { previewId: preview.previewId, confirmed: true,
+    const saved = await post("/api/export", { visibility: nothingHidden(), previewId: preview.previewId, confirmed: true,
         localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: true } });
     const after = await loadBoardState(app.context);
     assert.deepEqual(after.evidence, changed, "Saving cannot roll back the later source correction.");
@@ -135,7 +135,7 @@ test("author-filtered collected preparation keeps its frozen origin through a la
     const view = await readSavedReportView(app.context, after, saved.bundle.bundleId);
     assert.equal(view.sourceFormat, "json");
     assert.match(view.text, /<h3\b[^>]*data-prompt-actor="user"[^>]*>(?:(?!<\/h3>)[\s\S])*Human prompt<\/h3>/);
-    const next = await post("/api/preview", {
+    const next = await post("/api/preview", { visibility: nothingHidden(),
         options: { promptMode: "none", formats: ["json"], saveMode: "local" },
         selection: { kind: "all", revision: after.revision, promptAuthors: ["user"] },
     });
@@ -174,7 +174,7 @@ for (const authority of ["source", "consent"]) test(`a frozen author-filtered pr
         });
     }
     const before = await loadBoardState(app.context);
-    const preview = await post("/api/preview", {
+    const preview = await post("/api/preview", { visibility: nothingHidden(),
         options: { promptMode: "original", formats: ["json"], saveMode: "local" },
         selection: { kind: "all", revision: before.revision, promptAuthors: ["user"] },
     });
@@ -184,7 +184,7 @@ for (const authority of ["source", "consent"]) test(`a frozen author-filtered pr
         state.personalEvaluation.consent = { ...state.personalEvaluation.consent, state: "revoked",
             revision: state.personalEvaluation.consent.revision + 1, categories: [], revokedAt: new Date().toISOString() };
     });
-    const refused = await post("/api/export", { previewId: preview.previewId, confirmed: true,
+    const refused = await post("/api/export", { visibility: nothingHidden(), previewId: preview.previewId, confirmed: true,
         localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: true } }, 409);
     assert.match(refused.error, /permission or deletion authority changed/);
     assert.equal((await loadBoardState(app.context)).exports.length, 0);

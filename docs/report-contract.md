@@ -420,6 +420,25 @@ New ordinary saved entries keep their snapshot's date selection as
 | Title | One line, at most 200 characters, always masked metadata |
 | Error details in a preset report | Retained masked diagnostics only; enabled by default for Errors & failures, independent of prompt/reply mode; no raw bodies or unrelated descriptions |
 
+Hiding is a browser choice, so every browser preparation, rebuild, review and
+Save declares its hidden interactions as opaque references, with the draft
+owner they belong to. The declaration is read from browser storage when the
+request is made.
+
+| Declaration | Result |
+| --- | --- |
+| Missing, malformed or from another owner | Refuse. It never means nothing is hidden |
+| Checked and empty | Normal report |
+| A selected or linked interaction is hidden | Refuse before reading replies |
+| A kept later message belongs to a hidden interaction | Leave out that copy, its original, segments and edits |
+| A kept message has no ID and could belong to one | Leave out that copy only |
+| Hidden since preparation, and quoted in the preview | Refuse review and Save before any write |
+
+Ownership is matched within one chat against current activity, not the
+preview's pinned evidence. A visible interaction's own prompt stays. Files use
+the existing omitted-copy shape, labelled **Message not included in this
+report**, and record no reason, reference or separate count.
+
 Masking can miss names and confidential meaning; it is not complete DLP or
 privacy certification. Optional review remains available. Result copies keep original entry/fact
 associations and edited/omitted/disclosure status.

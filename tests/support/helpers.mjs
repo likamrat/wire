@@ -31,6 +31,9 @@ export const UNBOUND_FIXTURE_BOOTSTRAP = Object.freeze({
     schemaVersion: 1, mode: "unbound", runtimeId: "00000000-0000-4000-8000-000000000001",
 });
 
+// What a page declares when it has checked and nothing is hidden. The source is the draft owner in its snapshot.
+export const nothingHidden = (source = null) => ({ version: 1, source, hidden: [] });
+
 export function automaticScoreOffSummary() {
     return {
         schemaVersion: 1, approvalRevision: 0, source: null, method: AUTOMATIC_SCORE_METHOD,

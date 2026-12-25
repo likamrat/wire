@@ -6,7 +6,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { periodFixture, periodQuery } from "../comparison/period-comparison-fixture.mjs";
 import { qualityDisplayFixture } from "../evaluation/quality-display-fixtures.mjs";
-import { privateFixture, restoreLegacySearch, selectActivityOption } from "../support/helpers.mjs";
+import { privateFixture, restoreLegacySearch, selectActivityOption, nothingHidden } from "../support/helpers.mjs";
 import { compareAnalyzePeriods } from "../analyze/analytics-date-picker.mjs";
 import { buildPeriodComparison } from "../../lib/period-comparison.mjs";
 import { acceptPeriodReport, freezePeriodReport } from "../../lib/period-report.mjs";
@@ -144,7 +144,7 @@ test("F12 production actions admit A4/B4 preview, then preserve disclosure/save 
     const { context, input, state } = await storeFixture(t), exports = createExportController(context);
     const live = await executeAction(context, exports, "owner", "get_period_comparison", input);
     assert.deepEqual([live.periods.baseline.rowIds.length, live.periods.later.rowIds.length], [4, 4]);
-    const preview = await executeAction(context, exports, "owner", "preview_export", {
+    const preview = await executeAction(context, exports, "owner", "preview_export", { visibility: nothingHidden(),
         periodComparison: live, options: { formats: ["json"], timeContext: live.timeContext },
     });
     assertFrozenPair(preview.snapshot.periodComparison, live, state.pseudonymKey);
@@ -156,7 +156,7 @@ test("F12 production actions admit A4/B4 preview, then preserve disclosure/save 
     assert.deepEqual(read.snapshot.periodComparison, preview.snapshot.periodComparison);
     const next = await loadBoardState(context);
     const current = await executeAction(context, exports, "owner", "get_period_comparison", { ...input, expectedRevision: next.revision });
-    const pending = await executeAction(context, exports, "owner", "preview_export", {
+    const pending = await executeAction(context, exports, "owner", "preview_export", { visibility: nothingHidden(),
         periodComparison: current, options: { formats: ["json"], timeContext: current.timeContext },
     });
     await exports.review("owner", pending.previewId, true, current.timeContext);

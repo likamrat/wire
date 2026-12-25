@@ -315,7 +315,10 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     const useActivity = button("Use activity", () => { selection.hidePopover(); scopeChoice.focus({ preventScroll: true }); }, "primary");
     byId("reportActivityActions").append(useActivity);
     const scopeCaption = el("p", "report-period-caption"); scopeCaption.id = "reportExperienceScope";
-    toolbar.append(nameRow, scopeCaption);
+    // Shown in WIRE only. Saved files say nothing about hiding.
+    const hiddenMessages = el("p", "context-help-note", "Some messages were left out because their interactions are hidden in Analyze.");
+    hiddenMessages.id = "reportHiddenMessages"; hiddenMessages.hidden = true;
+    toolbar.append(nameRow, scopeCaption, hiddenMessages);
     byId("reportStage3").prepend(toolbar);
     // Keep the prepared reader mounted: moving its iframe between hosts would reload its document.
     const drawer = el("dialog", "report-preview-drawer"); drawer.id = "reportPreviewDrawer";
@@ -740,6 +743,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         scopeCaption.dataset.promptMode = mode;
         scope.hidden = Boolean(value.namedReport);
         scopeCaption.hidden = !scopeCaption.textContent;
+        hiddenMessages.hidden = !value.prepared || !value.messagesLeftOut;
         for (const control of choices.querySelectorAll("button")) control.disabled = value.locked;
         formatButton.disabled = value.locked || value.unavailable;
         dateButton.disabled = formatButton.disabled;

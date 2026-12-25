@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createExportController, buildSanitizedRecord } from "../../lib/export.mjs";
-import { privateFixture, fixture } from "../support/helpers.mjs";
+import { privateFixture, fixture, nothingHidden } from "../support/helpers.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { assertProjectedBundle } from "../../lib/privacy.mjs";
 import { normalizeReportOptions } from "../../lib/prompt-projection.mjs";
@@ -281,20 +281,21 @@ test("HTTP rebuild and local Save bind regenerated masked files in every format"
         return result;
     }
     capability = (await post("/api/session", {})).capability;
+    const visibility = nothingHidden((await post("/api/snapshot", {})).namedDrafts?.source);
     const state = await loadBoardState(context), formats = ["html", "pdf", "json", "markdown"];
-    const first = await post("/api/preview", { options: { ...options(), promptMode: "original", formats },
+    const first = await post("/api/preview", { visibility, options: { ...options(), promptMode: "original", formats },
         selection: { kind: "all", revision: state.revision } });
     assert.match(first.files["product-report.html"], /email@example.invalid/);
-    const masked = await post("/api/preview", { rebuildFrom: first.previewId, options: {
+    const masked = await post("/api/preview", { visibility, rebuildFrom: first.previewId, options: {
         ...options(), title: "Recorded mailbox errors", formats,
         reportNotes: [{ scenarioId: first.records[0].scenarioId, text: "Expected a mailbox result. Contact note@example.invalid." }],
     } });
     assert.notEqual(masked.localSaveRequest.contentHash, first.localSaveRequest.contentHash);
     assert.deepEqual(masked.snapshot.reportPopulation, first.snapshot.reportPopulation);
-    await post("/api/export", { previewId: masked.previewId, confirmed: true, timeContext,
+    await post("/api/export", { visibility, previewId: masked.previewId, confirmed: true, timeContext,
         localSave: { ...first.localSaveRequest, keepChatDetailsConfirmed: false } }, 428);
     assert.equal((await loadBoardState(context)).exports.length, 0);
-    const saved = await post("/api/export", { previewId: masked.previewId, confirmed: true, timeContext,
+    const saved = await post("/api/export", { visibility, previewId: masked.previewId, confirmed: true, timeContext,
         localSave: { ...masked.localSaveRequest, keepChatDetailsConfirmed: false } });
     const current = await loadBoardState(context);
     assert.equal(current.exports.length, 1);

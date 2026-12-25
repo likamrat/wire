@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { periodFixture } from "../comparison/period-comparison-fixture.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { privateFixture, nothingHidden } from "../support/helpers.mjs";
 import { buildPeriodComparison, validatePeriodComparisonInput } from "../../lib/period-comparison.mjs";
 import { acceptPeriodReport, freezePeriodReport, validatePeriodReport } from "../../lib/period-report.mjs";
 import { buildAssessmentModel } from "../../lib/assessment-read-model.mjs";
@@ -106,7 +106,7 @@ test("real action boundary resolves receipt once at preview; unrelated search ch
     const exports = createExportController(context);
     const value = await executeAction(context, exports, "panel-owner", "get_period_comparison", request, { search });
     assert.equal(value.periods.later.rowIds.length, 0);
-    const preview = await executeAction(context, exports, "panel-owner", "preview_export", {
+    const preview = await executeAction(context, exports, "panel-owner", "preview_export", { visibility: nothingHidden(),
         periodComparison: value, semanticSelection: request.semanticSelection, options: { formats: ["json"], timeContext: value.timeContext },
     }, { search });
     assert.equal(preview.snapshot.periodComparison.selection.withinScenarioRefs.length, 1);

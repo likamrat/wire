@@ -4,7 +4,7 @@ import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { searchFixture, searchRecords, streamPanel } from "./live-search-fixture.mjs";
-import { chooseTheme, selectActivityOption } from "../support/helpers.mjs";
+import { chooseTheme, selectActivityOption, nothingHidden } from "../support/helpers.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createSearchWireContract, searchWireContract } from "../../lib/search-wire-contract.mjs";
 
@@ -180,7 +180,7 @@ test("type-scoped analytical coverage reaches both periods and reports but fails
     assert.equal(compared.code, 200, compared.body.error);
     assert.deepEqual(compared.body.periods.baseline.scenarioIds, ["search-0"]);
     assert.deepEqual(compared.body.periods.later.scenarioIds, ["search-1"]);
-    const preview = await panel.api("/api/preview", {
+    const preview = await panel.api("/api/preview", { visibility: nothingHidden(),
         periodComparison: compared.body, semanticSelection: { receipt: result.matches.receipt },
         options: { promptMode: "none", formats: ["json"], timeContext: compared.body.timeContext },
     });

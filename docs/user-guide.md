@@ -819,6 +819,9 @@ you just restored, and **Results** takes you back to where you were.
 - While any interaction is hidden in a tab, saved reports and comparisons stay
   closed there and out of Search, because they could quote it. Drafts keep
   their selection, and files you've saved don't change.
+- New reports leave out messages from interactions you've hidden, even when
+  another interaction kept a copy.
+  [What you'll see](reporting.md#messages-from-hidden-interactions).
 - If you hide an interaction in the WIRE panel in GitHub Copilot, the
   WIRE agent leaves it out of its failure list across chats. Check the
   visible call count before comparing the answer with Analyze. While anything
