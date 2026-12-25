@@ -316,7 +316,10 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     byId("reportActivityActions").append(useActivity);
     const scopeCaption = el("p", "report-period-caption"); scopeCaption.id = "reportExperienceScope";
     // Shown in WIRE only. Saved files say nothing about hiding.
-    const hiddenMessages = el("p", "context-help-note", "Some messages were left out because their interactions are hidden in Analyze.");
+    const hiddenMessages = el("div", "context-help-note"), hiddenReasons = {
+        hidden: el("p", "", "Some messages were left out because their interactions are hidden in Analyze."),
+        unsure: el("p", "", "Some messages were left out because WIRE can't tell whether they belong to something hidden in Analyze."),
+    };
     hiddenMessages.id = "reportHiddenMessages"; hiddenMessages.hidden = true;
     toolbar.append(nameRow, scopeCaption, hiddenMessages);
     byId("reportStage3").prepend(toolbar);
@@ -743,7 +746,9 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         scopeCaption.dataset.promptMode = mode;
         scope.hidden = Boolean(value.namedReport);
         scopeCaption.hidden = !scopeCaption.textContent;
-        hiddenMessages.hidden = !value.prepared || !value.messagesLeftOut;
+        const reasons = value.prepared ? Object.keys(hiddenReasons).filter(reason => value.leftOut?.[reason]) : [];
+        hiddenMessages.hidden = !reasons.length;
+        hiddenMessages.replaceChildren(...reasons.map(reason => hiddenReasons[reason]));
         for (const control of choices.querySelectorAll("button")) control.disabled = value.locked;
         formatButton.disabled = value.locked || value.unavailable;
         dateButton.disabled = formatButton.disabled;
@@ -806,7 +811,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     };
 }
 
-export function decoratePreparedReport(source, { host = document, preview, notes, onNote, onCopy, current, refresh }) {
+export function decoratePreparedReport(source, { host = document, preview, notes, onNote, onCopy, current, refresh, pending, onEditors }) {
     const style = source.createElement("style");
     style.textContent = `
 html,body{background:var(--report-sheet);color:var(--ink)}main{background:transparent}
@@ -858,6 +863,20 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
         const section = group.querySelector(":scope>section[id]");
         if (section) group.id = "reading-" + section.id;
     }
+    // Typed but not applied yet. A report cleared because of hiding brings it back here, still unapplied.
+    const editors = [], waiting = [];
+    function trackEdit(name, controls, apply, editor, read, write) {
+        const [control] = controls;
+        let edited = false;
+        for (const field of controls) field.addEventListener("input", () => { edited = true; });
+        apply.addEventListener("click", () => { if (current()) edited = false; });
+        editors.push(() => edited && control.isConnected ? [{ name, value: read() }] : []);
+        const kept = pending?.(name);
+        if (kept === undefined || JSON.stringify(kept) === JSON.stringify(read())) return;
+        write(kept); edited = true; waiting.push(editor);
+        const state = source.createElement("p"); state.textContent = "This change isn’t applied yet."; state.dataset.pendingEdit = "";
+        control.after(state);
+    }
     for (const section of source.querySelectorAll("[data-report-scenario]")) {
         const id = section.dataset.reportScenario;
         const group = section.closest(".wire-reading-interaction");
@@ -871,8 +890,9 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
         note.value = notes.find(entry => entry.scenarioId === id)?.text ?? "";
         const save = source.createElement("button"); save.type = "button"; save.textContent = "Update note";
         save.id = "update-note-" + id;
-        save.addEventListener("click", () => { if (current() && save.isConnected) onNote(id, note.value); });
         editor.append(label, note, save);
+        trackEdit("note:" + id, [note], save, editor, () => note.value, kept => { note.value = kept; });
+        save.addEventListener("click", () => { if (current() && save.isConnected) onNote(id, note.value); });
         const copy = preview.promptReview?.find(copy => record?.prompts.some(prompt => prompt.key === copy.key) && copy.kind === "origin");
         if (copy && preview.promptMode !== "none" && copy.original !== null) {
             const copyKey = copy.key, copyLabel = source.createElement("label"), input = source.createElement("textarea");
@@ -884,12 +904,17 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
             omitLabel.append(omit, source.createTextNode("Leave out this prompt"));
             const apply = source.createElement("button"); apply.type = "button"; apply.textContent = "Update prompt copy";
             apply.id = "update-copy-" + id;
-            apply.addEventListener("click", () => { if (current() && apply.isConnected) onCopy(copyKey, input.value, omit.checked); });
             editor.append(copyLabel, input, omitLabel, apply);
+            trackEdit("copy:" + copyKey, [input, omit], apply, editor, () => ({ text: input.value, omit: omit.checked }),
+                kept => { input.value = kept.text; input.disabled = omit.checked = kept.omit; });
+            apply.addEventListener("click", () => { if (current() && apply.isConnected) onCopy(copyKey, input.value, omit.checked); });
         }
         section.append(editor);
     }
+    // Open what holds an edit that's waiting, so it isn't lost in a closed section.
+    for (const editor of waiting) for (let node = editor; node; node = node.parentElement) if (node.localName === "details") node.open = true;
     preview = null; notes = null;
+    onEditors?.(() => editors.flatMap(read => read()));
     return () => observer.disconnect();
 }
 

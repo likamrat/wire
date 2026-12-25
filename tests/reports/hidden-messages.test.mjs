@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { assessmentRef } from "../../lib/assessment-read-model.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { cardVisibilityRef } from "../../lib/report-visibility.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { nothingHidden, privateFixture } from "../support/helpers.mjs";
 import { reportContextFixture } from "./report-context-fixture.mjs";
 import { hiddenChat as chat, markers } from "./hidden-messages-fixture.mjs";
 
+// Written out here so this file also runs on versions from before the fix.
+const cardVisibilityRef = (state, record) => assessmentRef(state, "card", [record.sourceHost ?? null, record.sourceSessionId ?? null, record.userPrompt?.sourceEventId ?? null, record.scenarioId]);
 const timeContext = { timeZone: "UTC", locale: "en-US" };
 const focus = { version: 1, preset: "custom", outcome: "all", services: [] };
 const options = patch => ({ formats: ["html", "json", "markdown"], timeContext, saveMode: "local", dateSelection: { range: "capture" }, reportFocus: focus, resultTextKind: "errors", ...patch });
@@ -38,9 +40,9 @@ test("nothing from a hidden interaction reaches the preview data or any file, an
         const preview = await app.prepare([a.scenarioId], browser([app.ref(h)]), { promptMode, formats: ["html", "pdf", "json", "markdown"], resultText: true });
         const { "product-report.pdf": pdf, ...files } = preview.files;
         assert.deepEqual(leaks(JSON.stringify(preview) + await pdfText(pdf)), [], promptMode);
-        assert.equal(preview.visibility.messagesLeftOut, true);
+        assert.deepEqual(preview.visibility.leftOut, { hidden: true, unsure: false });
         const saved = files["product-report.json"] + files["product-report.md"] + files["coverage-and-redaction-manifest.json"] + await pdfText(pdf);
-        assert.doesNotMatch(saved, /hidden in|\bhide\b|leftOut|LeftOut|messagesLeftOut|card-[a-f0-9]{32}/);
+        assert.doesNotMatch(saved, /hidden in|\bhide\b|leftOut|LeftOut|visibility|card-[a-f0-9]{32}/);
         const copy = JSON.parse(files["product-report.json"]).records[0].prompts.find(prompt => prompt.kind === "followup");
         assert.deepEqual([copy.label, copy.status, copy.omitted, copy.text, copy.authorship], ["Message not included in this report", "full", true, null, undefined]);
         if (promptMode === "none") continue;
@@ -51,26 +53,77 @@ test("nothing from a hidden interaction reaches the preview data or any file, an
     }
     const shown = await app.prepare([a.scenarioId], browser());
     assert.deepEqual(leaks(shown.files["product-report.html"]), [markers.prompt], "checked with nothing hidden still includes the next message");
-    assert.equal(shown.visibility.messagesLeftOut, false);
+    assert.deepEqual(shown.visibility.leftOut, { hidden: false, unsure: false });
     await assert.rejects(app.prepare([a.scenarioId, h.scenarioId], browser([app.ref(h)])), /could show a hidden interaction/);
 });
 
-test("a later message is left out only when it belongs, or could belong, to a hidden interaction in its own chat", async t => {
-    async function left(change, hide, id = 0) {
+// Which later messages survive, one by one. Every case hides the second interaction unless it says otherwise.
+test("a later message is left out only when it belongs, or could belong, to a hidden interaction in its own chat", { timeout: 60000 }, async t => {
+    const at = second => `2026-10-02T09:00:${String(second).padStart(2, "0")}.000Z`, second = app => [app.ref(app.records[1])];
+    const lunch = { text: "Book a table for lunch.", sourceTimestamp: at(4) };
+    const copy = (patch = {}, remove = ["sourceEventId"]) => ([a]) => { const kept = a.followUpPrompts[0]; for (const key of remove) delete kept[key]; Object.assign(kept, patch); };
+    const both = (...changes) => records => changes.forEach(change => change(records));
+    const cases = [
+        // [name, change, expected reason or null when kept, what to hide]
+        ["a message ID links it to the hidden interaction", null, "hidden"],
+        ["a matching ID, although its text and time are missing", copy({ text: null, status: "unavailable" }, ["sourceTimestamp"]), "hidden"],
+        ["no ID, but the same complete text and time", copy(), "hidden"],
+        ["no ID or time, same complete text", copy({}, ["sourceEventId", "sourceTimestamp"]), "unsure"],
+        ["no ID, same complete text, another time", copy({ sourceTimestamp: at(4) }), "unsure"],
+        ["no ID, partly kept text that fits the hidden prompt", copy({ text: "INVENTED_HIDDEN", status: "partial" }), "unsure"],
+        ["no ID, partly kept text that doesn't fit it", copy({ text: "Book a table", status: "partial", sourceTimestamp: at(4) }), null],
+        ["no ID, other text, with the hidden interaction nearby", copy(lunch), null],
+        ["no ID, other text at the same time", copy({ text: lunch.text }), null],
+        ["no ID, a complete message that starts the hidden prompt", copy({ text: "INVENTED_HIDDEN" }), null],
+        ["two trusted IDs, same words", copy({ sourceEventId: "another-event" }, []), null],
+        ["an ID of its own that the hidden interaction only keeps a copy of",
+            ([a, h]) => { a.followUpPrompts = [{ ...a.followUpPrompts[0], ...lunch, sourceEventId: "no-call" }]; h.followUpPrompts = [{ ...a.followUpPrompts[0] }]; }, null],
+        ["a visible interaction's own prompt, although the hidden one keeps a copy",
+            copy({ sourceEventId: "third", text: "Check the room booking.", sourceTimestamp: at(12) }, []), null],
+        ["no ID, matched by time and text to a visible interaction; the hidden one used the same words",
+            both(copy({ text: "Check the room booking.", sourceTimestamp: at(12) }), ([, h]) => { h.userPrompt.text = "Check the room booking."; }), null],
+        ["no ID, matched equally to a visible and a hidden interaction",
+            both(copy({ text: "Check the room booking.", sourceTimestamp: at(12) }), ([, h, c]) => { h.userPrompt.text = c.userPrompt.text; h.userPrompt.sourceTimestamp = c.userPrompt.sourceTimestamp; }), "unsure"],
+        ["the hidden prompt has no recorded text", both(copy(lunch), ([, h]) => { Object.assign(h.userPrompt, { text: null, status: "unavailable" }); }), null],
+        ["the same message ID in another chat", ([, h]) => { h.sourceSessionId = "another-chat"; }, null],
+        ["an unrelated interaction is hidden", null, null, app => [app.ref(app.records[2])]],
+        ["an addition whose own time is missing, matched by ID",
+            ([a, h]) => { const { sourceTimestamp, ...addition } = h.followUpPrompts[0]; a.followUpPrompts = [{ ...addition, association: a.followUpPrompts[0].association }]; h.followUpPrompts[0] = addition; }, "hidden"],
+        ["the hidden interaction was collected twice", records => { records.push({ ...structuredClone(records[1]), scenarioId: "copilot-duplicate" }); }, "hidden", app => [app.ref(app.records[3])]],
+        ["an old reference that matches nothing, and no ID", copy(lunch), null, () => [`card-${"0".repeat(32)}`]],
+    ];
+    const reasons = [];
+    for (const [name, change, expected, hide = second] of cases) {
         const records = chat(); change?.(records);
-        const app = await setup(t, records), preview = await app.prepare([records[id].scenarioId], browser(hide(app)));
-        return preview.visibility.messagesLeftOut;
+        const message = records[0].followUpPrompts[0], app = await setup(t, records);
+        const preview = await app.prepare([records[0].scenarioId], browser(hide(app)));
+        const [origin, later] = JSON.parse(preview.files["product-report.json"]).records[0].prompts;
+        assert.equal(origin.text, "Read the handoff notes.", name);
+        assert.deepEqual([later.text, later.label === "Message not included in this report"], expected ? [null, true] : [message.text, false], name);
+        reasons.push([name, expected, preview.visibility.leftOut]);
     }
-    const hideSecond = app => [app.ref(app.records[1])], noId = ([a]) => { delete a.followUpPrompts[0].sourceEventId; };
-    assert.equal(await left(noId, hideSecond), true, "no message ID");
-    assert.equal(await left(records => { noId(records); records[0].followUpPrompts[0].text = "INVENTED_HIDDEN"; records[0].followUpPrompts[0].status = "partial"; }, hideSecond), true, "a partial copy without an ID");
-    assert.equal(await left(records => { noId(records); records[0].followUpPrompts[0].text = "Book a table for lunch."; records[0].followUpPrompts[0].sourceTimestamp = "2026-10-02T09:00:04.000Z"; }, hideSecond), false, "clearly another message");
-    assert.equal(await left(null, app => [app.ref(app.records[2])]), false, "an unrelated interaction in the chat");
-    assert.equal(await left(records => { records[0].followUpPrompts[0].sourceEventId = "third"; records[0].followUpPrompts[0].text = "Check the room booking."; }, hideSecond), false,
-        "a visible interaction's own prompt, although the hidden one keeps a copy");
-    assert.equal(await left(([, h]) => { h.sourceSessionId = "another-chat"; }, hideSecond), false, "the same message ID in another chat");
-    assert.equal(await left(null, () => [`card-${"0".repeat(32)}`]), false, "a reference to something else");
-    assert.equal(await left(noId, () => [`card-${"0".repeat(32)}`]), true, "an unknown reference can't clear a copy without an ID");
+    for (const [name, expected, leftOut] of reasons) assert.deepEqual(leftOut, { hidden: expected === "hidden", unsure: expected === "unsure" }, name);
+});
+
+test("a message stays out after its hidden interaction is no longer collected", { timeout: 60000 }, async t => {
+    const drop = async (app, ids) => replaceEvidence(app.context, () => ({ records: app.state.evidence.filter(record => !ids.includes(record.scenarioId)), importCoverage: { counts: {}, roster: [] } }));
+    const text = preview => JSON.parse(preview.files["product-report.json"]).records[0].prompts[1].text;
+    // Its reference still follows from the message's own ID.
+    const derived = await setup(t), [a, h] = derived.records;
+    await drop(derived, [h.scenarioId]);
+    assert.equal(text(await derived.prepare([a.scenarioId], browser([derived.ref(h)]))), null);
+    assert.equal(text(await derived.prepare([a.scenarioId], browser())), markers.prompt, "with nothing hidden it's an ordinary later message");
+    // Without an ID, only what WIRE established while the interaction was there can say so.
+    const records = chat(); delete records[0].followUpPrompts[0].sourceEventId;
+    const known = await setup(t, records), hidden = browser([known.ref(records[1])]);
+    const first = await known.prepare([records[0].scenarioId], browser());
+    assert.equal(text(first), markers.prompt);
+    await drop(known, [records[1].scenarioId]);
+    assert.equal(text(await known.prepare([records[0].scenarioId], hidden)), null);
+    // A report prepared before it disappeared is refused too, and keeps its population when rebuilt.
+    const held = await known.prepare([records[0].scenarioId], browser());
+    await assert.rejects(known.save(held, hidden), error => error.code === "report_visibility_changed");
+    assert.equal((await loadBoardState(known.context)).exports.length, 0);
 });
 
 test("linked context refuses a hidden neighbor before reading its reply and drops a hidden message with no link", async t => {
@@ -81,8 +134,8 @@ test("linked context refuses a hidden neighbor before reading its reply and drop
     for (const [selected, neighbor] of [records, records.toReversed()]) {
         const linked = await prepare(selected, []);
         assert.ok(JSON.stringify(linked).includes(JSON.stringify(neighbor.userPrompt.text).slice(1, -1)));
-        assert.ok(linked.visibility.linked.includes(cardVisibilityRef(state, neighbor)), "hiding it later must withdraw this preview");
         await assert.rejects(prepare(selected, [cardVisibilityRef(state, neighbor)]), /could show a hidden interaction/);
+        assert.ok(linked.visibility.interactions.some(item => item.refs.includes(cardVisibilityRef(state, neighbor))), "hiding it later must withdraw this preview");
     }
     await writeFile(reply, "UNREADABLE_REPLY");
     await assert.rejects(prepare(records[1], []), /capture-integrity-failed/);
@@ -101,10 +154,10 @@ test("Save refuses a preview made before the hide, writes nothing, then saves th
     const first = await app.prepare([a.scenarioId, c.scenarioId], browser());
     note.scenarioId = first.records[0].scenarioId;
     assert.deepEqual(leaks(first.files["product-report.html"]), [markers.prompt]);
-    await assert.rejects(app.save(first, browser([app.ref(h)])), /since hidden in Analyze/);
+    await assert.rejects(app.save(first, browser([app.ref(h)])), /affects this report/);
     assert.equal(await controllerSave(), 0);
     const again = await app.prepare([a.scenarioId, c.scenarioId], browser());
-    await assert.rejects(app.controller.review("panel", again.previewId, true, timeContext, browser([app.ref(h)])), /since hidden in Analyze/);
+    await assert.rejects(app.controller.review("panel", again.previewId, true, timeContext, browser([app.ref(h)])), /affects this report/);
     const edits = [{ key: again.promptReview.find(copy => copy.kind === "origin" && copy.original === "Check the room booking.").key, text: "Check the booking." },
         { key: again.promptReview.find(copy => copy.kind === "followup").key, text: "INVENTED_HIDDEN_PROMPT, reworded" }];
     const rebuilt = await app.controller.preview("panel", undefined, options({ overrides: edits, reportNotes: [note], manualTerms: ["handoff"] }), undefined, undefined,
@@ -138,15 +191,31 @@ test("browser report requests without a current, readable declaration are refuse
         const refused = await post(route, body);
         assert.equal(refused.status, 409); assert.match(refused.body.error, /WIRE couldn't (check|confirm)/); assert.equal(refused.body.files, undefined);
     }
-    const preview = (await post("/api/preview", { ...input, visibility })).body;
-    assert.ok(preview.previewId, preview.error);
-    const save = { previewId: preview.previewId, confirmed: true, timeContext, localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: false } };
-    for (const value of bad) {
-        assert.equal((await post("/api/privacy-review", { previewId: preview.previewId, disclosureReviewed: true, timeContext, visibility: value })).status, 409);
-        for (const [route, body] of [["/api/export", { ...save, visibility: value }], ["/api/canvas", { action: "confirm_export", input: { ...save, visibility: value } }]]) {
-            assert.equal((await post(route, body)).status, 409);
-        }
+    const prepare = async patch => { const { status, body } = await post("/api/preview", { ...input, ...patch, visibility }); assert.equal(status, 200, body.error); return body; };
+    const saveOf = preview => ({ previewId: preview.previewId, confirmed: true, timeContext, localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: false } });
+    const reviewOf = preview => ({ previewId: preview.previewId, disclosureReviewed: true, timeContext });
+    const cards = (await loadBoardState(context)).evidence, hiddenLater = { ...visibility, hidden: [cardVisibilityRef(await loadBoardState(context), cards[1])] };
+    const hiddenSelection = { ...visibility, hidden: [cardVisibilityRef(await loadBoardState(context), cards[0])] };
+    for (const value of [...bad, hiddenLater, hiddenSelection]) for (const route of ["/api/export", "/api/canvas"]) {
+        const preview = await prepare(), save = { ...saveOf(preview), visibility: value };
+        const refused = await post(route, route === "/api/canvas" ? { action: "confirm_export", input: save } : save);
+        assert.equal(refused.status, 409);
+        assert.match(refused.body.code, /^report_visibility_(changed|unavailable)$/);
+        assert.deepEqual(refused.body.reportSave, { outcome: "not-published", kind: "report", previewId: preview.previewId, bundleId: preview.bundleId });
+        // It can only be rebuilt from now on, even with a good answer and its original approval.
+        assert.equal((await post("/api/export", { ...saveOf(preview), visibility })).status, 409);
+        assert.equal((await post("/api/privacy-review", { ...reviewOf(preview), visibility })).status, 409);
+        await prepare({ selection: undefined, rebuildFrom: preview.previewId });
     }
+    const reviewed = await prepare();
+    assert.equal((await post("/api/privacy-review", { ...reviewOf(reviewed), visibility: hiddenLater })).status, 409);
+    assert.equal((await post("/api/export", { ...saveOf(reviewed), visibility })).status, 409);
     assert.equal((await loadBoardState(context)).exports.length, 0);
-    assert.equal((await post("/api/export", { ...save, visibility })).status, 200);
+    const rebuilt = await prepare({ selection: undefined, rebuildFrom: reviewed.previewId });
+    const saved = await post("/api/export", { ...saveOf(rebuilt), visibility });
+    assert.equal(saved.status, 200); assert.equal(saved.body.bundle.bundleId, rebuilt.bundleId);
+    assert.equal((await loadBoardState(context)).exports.length, 1);
+    // An ordinary refusal still proves nothing about the save.
+    const other = await post("/api/export", { ...saveOf(rebuilt), visibility });
+    assert.equal(other.status, 409); assert.equal(other.body.reportSave, undefined);
 });

@@ -51,7 +51,6 @@ export function createCardVisibility(host, changed) {
         has: id => storageError ? refs.has(id) : hidden.has(refs.get(id)),
         any: () => Boolean(storageError || hidden.size),
         problem: () => storageError || (hidden.size && !owner ? "WIRE couldn’t confirm which account hid these interactions, so they stay out of view." : ""),
-        listed: ref => [...refs.values()].includes(ref),
         // What every report request declares. Read straight from storage, so an interaction hidden in another tab counts even
         // when this page's activity doesn't list it yet. Null means hiding couldn't be checked, never that nothing is hidden.
         declaration() {

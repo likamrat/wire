@@ -389,14 +389,18 @@ message belongs to, reports leave it out of the preview, **Report text** and
 every file.
 
 - In WIRE, a line under the report's name says **Some messages were left out
-  because their interactions are hidden in Analyze.**
+  because their interactions are hidden in Analyze.** If a message has no
+  recorded ID, WIRE may not be able to tell whose it is. It leaves out one that
+  could be hidden, and the line says so.
 - Files say only **Message not included in this report.** They don't mention
   that you hid anything.
 - Hiding or restoring an interaction after you prepare a report updates the
   preview, or updates it when you choose **Resume preview**. Your notes and
-  other edits stay.
+  other edits stay, including ones you haven't applied. WIRE drops only
+  wording you wrote for a message that's now hidden.
 - Hiding doesn't change a file once you've chosen **Save report** and WIRE has
-  started saving it.
+  started saving it. WIRE clears the preview from the page and keeps showing
+  what happened to the save.
 - A report that would include the hidden interaction itself, or link to it,
   stays unavailable until you restore it.
 

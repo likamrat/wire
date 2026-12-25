@@ -156,7 +156,7 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
     await expect(page.locator("#analyzeHiddenSection")).toHaveCount(0);
     await expect(page.locator("#analyzeResultsSection")).toBeFocused();
     await expect(row).toBeVisible(); await expect(mechanic).toBeVisible();
-    if (prepared) { await expect(prepared.locator("#reportStage3")).toBeVisible(); assert.equal(previewReads, 1); }
+    if (prepared) { await expect(prepared.locator("#reportStage3")).toBeVisible(); await expect(prepared.locator("iframe[title='Prepared report']")).toBeAttached(); assert.equal(previewReads, 2, "hidden text is cleared, so restoring prepares it again"); }
     assert.deepEqual(errors, []);
 });
 

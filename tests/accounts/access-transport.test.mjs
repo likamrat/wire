@@ -56,6 +56,29 @@ test("lost action responses never advise repeating Save, collection or settings 
     }
 });
 
+test("a request refused before an update starts asks its owner again before every resend", async t => {
+    const sent = [];
+    let refusals = 2;
+    t.mock.method(globalThis, "setTimeout", run => { setImmediate(run); });
+    t.mock.method(globalThis, "fetch", async (path, options) => {
+        if (path.endsWith("health")) return Response.json({ service: "workiq-evidence", runtimeId });
+        sent.push(JSON.parse(options.body));
+        return refusals-- > 0 ? Response.json({ code: "wire_update_restarting", error: "Restarting." }, { status: 503 }) : Response.json({ ok: true });
+    });
+    const api = createBoardTransport(capability, () => {}, unbound), answers = [{ hidden: ["one"] }, { hidden: ["one", "two"] }];
+    await api("/api/preview", { hidden: [] }, { renew: () => answers.shift() });
+    assert.deepEqual(sent.map(body => body.hidden), [[], ["one"], ["one", "two"]]);
+    // The owner cancels at the second refusal: nothing more is sent, and it's known not to have started.
+    sent.length = 0; refusals = 2;
+    let asked = 0;
+    await assert.rejects(api("/api/export", { save: 1 }, { renew: () => ++asked === 1 ? { save: 1 } : null }), { code: "request_rejected", reason: "report_visibility_changed" });
+    assert.deepEqual([sent.length, asked], [2, 2]);
+    // Requests that don't ask keep resending exactly what they sent.
+    sent.length = 0; refusals = 2;
+    await api("/api/export", { save: 2 });
+    assert.deepEqual(sent, [{ save: 2 }, { save: 2 }, { save: 2 }]);
+});
+
 test("enforced first false or absent grant sends no private request; only explicit unbound preserves legacy reads", async t => {
     const paths = [];
     t.mock.method(globalThis, "fetch", async path => {

@@ -431,13 +431,25 @@ request is made.
 | Checked and empty | Normal report |
 | A selected or linked interaction is hidden | Refuse before reading replies |
 | A kept later message belongs to a hidden interaction | Leave out that copy, its original, segments and edits |
-| A kept message has no ID and could belong to one | Leave out that copy only |
+| A kept message could belong to one, and nothing settles it | Leave out that copy only. The page says WIRE can't tell |
+| A reference matches nothing WIRE knows | Leave out nothing. This isn't proof that every message is unrelated |
 | Hidden since preparation, and quoted in the preview | Refuse review and Save before any write |
 
-Ownership is matched within one chat against current activity, not the
-preview's pinned evidence. A visible interaction's own prompt stays. Files use
-the existing omitted-copy shape, labelled **Message not included in this
-report**, and record no reason, reference or separate count.
+Ownership is matched within one chat, against current activity, the preview's
+pinned evidence and owners this WIRE process already established. A message ID
+settles it either way. Without one, the same complete text and time link two
+copies; the same text alone, or a partial copy that fits, only might. Nearby or
+similar messages don't count. A visible owner keeps a message only on stronger
+evidence than a hidden one. Files use the existing omitted-copy shape, labelled
+**Message not included in this report**, and record no reason, reference or
+separate count.
+
+A Save refused because of hiding carries exact not-published proof. Its preview
+can then only be rebuilt, not reviewed or saved. When an update refuses a report
+request before it starts, the page checks hiding again before each resend, and
+cancels a Save whose content would change. The page clears a prepared report's
+text as soon as hiding affects it, whatever its Save state, and keeps the Save
+status, receipt check, applied edits and edits not applied yet.
 
 Masking can miss names and confidential meaning; it is not complete DLP or
 privacy certification. Optional review remains available. Result copies keep original entry/fact
