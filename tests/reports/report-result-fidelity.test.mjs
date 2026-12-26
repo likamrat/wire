@@ -8,7 +8,7 @@ import { loadSavedReportSource, readSavedArtifactFile, readSavedComparison } fro
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { buildPeriodComparison } from "../../lib/period-comparison.mjs";
 import { projectReportResults } from "../../lib/report-result-projection.mjs";
-import { compareReportResultFacts, validateReportResultFacts } from "../../lib/report-result-facts.mjs";
+import { compareReportResultFacts, validateReportResultFacts, reportObservationHasError } from "../../lib/report-result-facts.mjs";
 import { resultMetadata } from "../../lib/history.mjs";
 import { extractReportFile } from "../../lib/search-corpus-report-content.mjs";
 import { comparisonDocumentText } from "../../lib/search-corpus-content.mjs";
@@ -209,13 +209,20 @@ test("each failed call shows its recorded details together and says what's missi
     const entry = (index, statusCode, code, message, requestId) => ({ index, statusCode, evidenceLevel: "intermediary-reported", ...(code ? { errorCode: code,
         errorDiagnostic: errorDiagnostic({ code, message, requestId }, "result-error") } : {}) });
     for (const [name, change, expected, absent = []] of [
-        ["complete", call => { call.requestIds = { version: 1, call: CALL_ID, entries: [] }; },
-            ["workiq-fetch", "/me/drive/root/", "HTTP 403", "accessDenied", "Access denied to the Falcon plan", "12:42:10 PM", "2026-12-20T17:42:10.000Z", `${CALL_ID}. Recorded for the whole call.`]],
-        ["saved before WIRE kept whose ID is whose", () => {}, [`${CALL_ID}. Saved with the call's error. WIRE didn't save whether it identifies the whole call.`], ["Recorded for the whole call"]],
+        ["complete", call => { call.requestIds = { version: 1, call: [CALL_ID], error: [], entries: [] }; },
+            ["workiq-fetch", "/me/drive/root/", "HTTP 403", "accessDenied", "Access denied to the Falcon plan", "12:42:10 PM", "2026-12-20T17:42:10.000Z", `${CALL_ID}. Work IQ's own ID for the whole call.`]],
+        ["saved before WIRE kept whose ID is whose", () => {}, [`${CALL_ID}. Recorded with this error; WIRE can't tell who issued it.`], ["Work IQ request ID", "for the whole call."]],
+        ["two IDs in one place", call => { call.requestIds = { version: 1, call: [CALL_ID, ENTRY_ID], error: [], entries: [] }; },
+            [`${CALL_ID}. Work IQ's own ID for the whole call. One of 2 different IDs`, `${ENTRY_ID}. Work IQ's own ID for the whole call. One of 2 different IDs`], ["Work IQ request ID"]],
         ["entries keep their own outcome, position and ID", call => {
             call.apiResults = [entry(0, 200), entry(2, 404, "itemNotFound", "The item was not found.", ENTRY_ID)];
-            call.resultEvidence.contentStatus = "partial"; call.requestIds = { version: 1, call: null, entries: [{ index: 2, requestId: ENTRY_ID }] };
-        }, ["Returned entry 1: Succeeded, HTTP 200", "Returned entry 3", "HTTP 404", "itemNotFound", "The item was not found.", `${ENTRY_ID}. Recorded on this entry.`, "The total entry count is unknown."]],
+            call.resultEvidence.contentStatus = "partial"; call.requestIds = { version: 1, call: [], error: [], entries: [{ index: 2, requestIds: [ENTRY_ID] }] };
+        }, ["Returned entry 1: Succeeded, HTTP 200", "Returned entry 3", "HTTP 404", "itemNotFound", "The item was not found.", `${ENTRY_ID}. Recorded on this entry; WIRE can't tell who issued it.`, "The total entry count is unknown."]],
+        ["an entry's outcome comes from its status, then its code, and never from an ID or a message", call => {
+            const read = (index, statusCode, error) => ({ index, statusCode, evidenceLevel: "intermediary-reported", errorCode: error.code ?? null, errorDiagnostic: errorDiagnostic({ requestId: CALL_ID, ...error }, "result-error") });
+            call.apiResults = [read(0, 200, {}), read(1, 200, { code: "odd", message: "Odd but done." }), read(2, null, { code: -32001 }), read(3, null, { message: "Only words." }), read(4, null, { code: "gone", statusCode: 410 }), read(5, 302, {})];
+            call.requestIds = { version: 1, call: [CALL_ID], error: [], entries: [] };
+        }, ["Succeeded by its status, but an error was recorded with it", "Odd but done.", "-32001", "Only words.", "HTTP 410", "Unclear: its status is neither success nor failure"]],
         ["disagreeing statuses", call => { call.resultEvidence.statusConflict = { structured: 403, text: 500 }; call.resultEvidence.statusCode = null; },
             ["Structured result: 403; text result: 500. Neither replaces the other."]],
         ["nothing kept", call => { delete call.resultEvidence; delete call.startedAt; delete call.durationMs;
@@ -232,7 +239,9 @@ test("each failed call shows its recorded details together and says what's missi
             for (const value of expected) assert.ok(plain.includes(value) || plain.includes(value.replace("Returned entry 1: Succeeded, HTTP 200", '"text":"Succeeded"')) || file.endsWith(".json") && /^Returned entry/.test(value), `${name}, ${file}: ${value}`);
             for (const value of absent) assert.ok(!plain.includes(value), `${name}, ${file} must not claim: ${value}`);
         }
+        assert.equal(/Work IQ request ID<\/dt>/.test(bundle.previewHtml), /own ID for the whole call\./.test(bundle.previewHtml) && name !== "two IDs in one place", name);
         assert.doesNotMatch(bundle.previewHtml, /Source event timestamps are withheld/);
+        if (name.startsWith("an entry's outcome")) assert.deepEqual(bundle.snapshot.failedCalls.calls[0].entries.map(value => value.rows[0].value), ["succeeded", "succeeded", "failed", null, "failed", null]);
         const restored = structuredClone(JSON.parse(bundle.files["product-report.json"]).failedCalls);
         assert.deepEqual(restored, JSON.parse(bundle.files["coverage-and-redaction-manifest.json"]).failedCalls);
     }
@@ -253,27 +262,67 @@ test("error messages off, edits and omissions leave a failed call's other facts 
         assert.equal(rows.reason.text, reason);
         assert.deepEqual([rows.status.value, rows.code.value, rows.startedAt.value, rows.requestId.value], [403, "accessDenied", "2026-12-20T17:42:10.000Z", CALL_ID]);
         for (const text of Object.values(await savedText(bundle))) assert.doesNotMatch(text, /Falcon plan/);
+        assert.equal(bundle.messagesOff, options.resultText === false ? 1 : 0, "The page offers messages only where turning them on would add one");
     }
+    const kept = await buildSanitizedBundle([deniedRecord()], "a".repeat(64), { ...failedOptions, resultText: false, overrides: [{ key, omit: true }] });
+    assert.equal(kept.messagesOff, 0, "A message the person left out isn't offered back");
     const none = await buildSanitizedBundle([deniedRecord(call => { delete call.resultEvidence.diagnostic.message; call.resultEvidence.diagnostic.status = "not-supplied"; })], "a".repeat(64), { ...failedOptions, resultText: false });
     assert.equal(failedRows(none).reason.text, "The error has no message.");
 });
 
 test("a hidden word leaves every file, and a recorded name WIRE can't change is reported and can be left out", { timeout: 60000 }, async () => {
-    const record = deniedRecord(call => { call.requestIds = { version: 1, call: CALL_ID, entries: [] }; });
+    const record = deniedRecord(call => { call.requestIds = { version: 1, call: [CALL_ID], error: [], entries: [] }; });
     const terms = ["Falcon", "nadia brook", "MANAGER", "accessDenied", CALL_ID], options = { ...failedOptions, title: "Falcon outage", promptMode: "original", manualTerms: terms };
     const bundle = await buildSanitizedBundle([record], "a".repeat(64), options);
     for (const [name, text] of Object.entries(await savedText(bundle))) for (const term of terms) assert.ok(!text.toLowerCase().includes(term.toLowerCase()), `${name}: ${term}`);
     assert.equal(failedRows(bundle).code.text, "Left out by the report's author.");
     assert.deepEqual(bundle.remainingWords, []);
-    const named = await buildSanitizedBundle([record], "a".repeat(64), { ...failedOptions, manualTerms: ["WorkIQ-fetch"] });
-    assert.deepEqual(named.remainingWords, [{ term: "WorkIQ-fetch", wording: false, json: true, facts: [{ kind: "tool name", value: "workiq-fetch", readable: true }] }]);
-    const left = await buildSanitizedBundle([record], "a".repeat(64), { ...failedOptions, manualTerms: ["WorkIQ-fetch"], leftOutNames: ["workiq-fetch"] });
-    for (const [name, text] of Object.entries(await savedText(left))) assert.equal(/workiq-fetch/i.test(text), name.endsWith(".json"), name);
-    assert.equal(left.remainingWords[0].facts[0].readable, false, "The page still says the JSON and manifest list it");
+    // Each word is looked for on its own, so one never brings back part of another, and titles follow the path.
+    const owned = deniedRecord(call => { call.requestedApiPath = "/users/manager/messages"; call.requestArgs = { entityUrls: [call.requestedApiPath] }; });
+    for (const manualTerms of [["users/manager"], ["users", "users/manager"], ["users/manager", "users"], ["s/man", "ager/mess"], ["anag"]]) {
+        const paths = await buildSanitizedBundle([owned], "a".repeat(64), { ...failedOptions, formats: ["json", "html", "markdown"], manualTerms });
+        for (const [name, text] of Object.entries(paths.files)) assert.doesNotMatch(text, /manager|m\[manual/i, `${name}: ${manualTerms}`);
+    }
+    // A recorded name leaves the readable files. The two files that keep it are named with the reason; the same word elsewhere goes from every file.
+    const named = deniedRecord(call => { call.resultEvidence.diagnostic.message = "Fetch refused for Nadia."; });
+    for (const [formats, files] of [[failedOptions.formats, ["json", "manifest"]], [["html"], ["manifest"]]]) {
+        const left = await buildSanitizedBundle([named], "a".repeat(64), { ...failedOptions, formats, manualTerms: ["WorkIQ-fetch", "fetch refused"] });
+        assert.deepEqual(left.remainingWords, [{ term: "WorkIQ-fetch", wording: false, files, names: [{ kind: "tool name", value: "workiq-fetch" }] }]);
+        for (const [name, text] of Object.entries(await savedText(left))) {
+            assert.equal(/workiq-fetch/i.test(text), name.endsWith(".json"), name);
+            assert.doesNotMatch(text, /fetch refused/i, name);
+        }
+    }
+    const dated = await buildSanitizedBundle([record], "a".repeat(64), { ...failedOptions, manualTerms: ["America/New_York", "42:10"] });
+    assert.deepEqual(dated.remainingWords.map(({ term, files }) => [term, files]), [["America/New_York", ["json", "manifest"]]], "The start time goes from every file; the report's own time zone stays in two");
+    for (const [name, text] of Object.entries(await savedText(dated))) { assert.doesNotMatch(text, /42:10/, name); assert.equal(text.includes("America/New_York"), name.endsWith(".json"), name); }
+});
+
+test("leaving out, hiding or rewording a code removes it from every file, with messages on or off, and changes no count", { timeout: 60000 }, async () => {
+    const coded = (callCode, resultCode, entryCode) => deniedRecord(call => {
+        const result = errorDiagnostic({ code: resultCode ?? callCode, message: "Refused." }, "result-error");
+        call.resultEvidence.diagnostic = result;
+        if (resultCode) call.failureEvidence = { version: 1, reason: "error-code-recorded", code: callCode, messageStatus: "text-excluded", messageSignal: null, diagnostic: errorDiagnostic({ code: callCode, message: "Bad call." }, "completion-error") };
+        if (entryCode) { delete call.resultEvidence; call.failureEvidence = { version: 1, reason: "error-code-recorded", code: entryCode, messageStatus: "text-excluded", messageSignal: null };
+            call.apiResults = [{ index: 0, statusCode: null, errorCode: entryCode, evidenceLevel: "intermediary-reported", errorDiagnostic: errorDiagnostic({ code: entryCode }, "result-error") }]; }
+    });
+    const formats = ["json", "html", "markdown"], shape = bundle => [bundle.snapshot.summary.takeaways, bundle.snapshot.resultFacts.calls.map(call => call.observations.map(reportObservationHasError))];
+    for (const [name, record] of [["call and result agree", coded("AccessDenied")], ["they differ", coded("AccessDenied", "BadRequest")], ["only an entry has one", coded(null, null, "AccessDenied")]]) for (const resultText of [true, false]) {
+        const build = options => buildSanitizedBundle([record], "a".repeat(64), { ...failedOptions, formats, resultText, ...options });
+        const whole = await build({}), keys = (await build({ resultText: true })).resultReview.filter(copy => copy.kind === "error-code" && copy.original === "AccessDenied" && (name !== "only an entry has one" || copy.entryIndex === 0)).map(copy => copy.key);
+        assert.ok(keys.length && whole.files["product-report.json"].includes("AccessDenied"), name);
+        for (const [choice, options] of [["hidden", { manualTerms: ["accessdenied"] }], ["left out", { overrides: keys.map(key => ({ key, omit: true })) }], ["reworded", { overrides: keys.map(key => ({ key, omit: false, text: "BadRequest" })) }]]) {
+            const bundle = await build(options), label = `${name}, ${choice}, messages ${resultText}`, code = failedRows(bundle).code.text;
+            for (const [file, text] of Object.entries(bundle.files)) assert.doesNotMatch(text, /AccessDenied/, `${label}: ${file}`);
+            assert.deepEqual(shape(bundle), shape(whole), label);
+            if (name === "they differ") assert.match(code, choice === "reworded" ? /^The call: BadRequest \(changed by the report's author\); Its result: BadRequest\. The recorded codes differ\./ : /^The call: Left out by the report's author; Its result: BadRequest\. The recorded codes differ\./, label);
+            for (const file of ["product-report.html", "product-report.md"]) assert.match(bundle.files[file], /Recorded details, with changes marked/, label);
+        }
+    }
 });
 test("a period report shows the failed calls each period measures, and hiding a word covers both", { timeout: 60000 }, async t => {
     const records = ["2026-10-01", "2026-10-02"].map((day, index) => {
-        const record = deniedRecord(call => { call.startedAt = `${day}T12:00:00.000Z`; call.apiResults = [{ index: 0, statusCode: 403, evidenceLevel: "intermediary-reported" }]; call.requestIds = { version: 1, call: [CALL_ID, ENTRY_ID][index], entries: [] }; }, "period-" + index);
+        const record = deniedRecord(call => { call.startedAt = `${day}T12:00:00.000Z`; call.apiResults = [{ index: 0, statusCode: 403, evidenceLevel: "intermediary-reported" }]; call.requestIds = { version: 1, call: [[CALL_ID, ENTRY_ID][index]], error: [], entries: [] }; }, "period-" + index);
         record.capturedAt = `${day}T12:00:00.000Z`;
         return record;
     });
@@ -369,6 +418,6 @@ test("result-text size and count limits refuse rather than silently dropping dis
             source: "github-copilot", diagnostic: { version: 1, source: "completion-error", status: "recorded", message },
         }));
         assert.throws(() => projectReportResultText({ sources }, "a".repeat(64), { resultText: true }), /3000-copy or 4 MiB limit/);
-        assert.equal(projectReportResultText({ sources }, "a".repeat(64), { resultText: false }), null);
+        assert.equal(projectReportResultText({ sources }, "a".repeat(64), { resultText: false }).frozen, null);
     }
 });

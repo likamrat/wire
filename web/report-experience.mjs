@@ -228,7 +228,8 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     }
     namedSelect.onchange = () => chooseNamed(namedSelect.value, namedSelect);
     desk.append(namedRow, draftChoices, outlineDescription, outlineChoices, treatment, outlineAction, prepareHint);
-    gallery.append(galleryHeader, resumePreview, defaults, presetLimit, presetList, desk);
+    const notesHint = el("p", "context-help-note"); notesHint.id = "reportNotesHint"; notesHint.hidden = true;
+    gallery.append(galleryHeader, resumePreview, notesHint, defaults, presetLimit, presetList, desk);
     const stage = byId("reportStage1"), selection = popover("reportActivityOptions", "Choose activity");
     selection.classList.add("report-explicit-selection");
     const selectionHeader = el("header", "report-selection-header"), selectionBody = el("div", "report-selection-body");
@@ -751,6 +752,8 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         const reasons = value.prepared ? Object.keys(hiddenReasons).filter(reason => value.leftOut?.[reason]) : [];
         hiddenMessages.hidden = !reasons.length;
         hiddenMessages.replaceChildren(...reasons.map(reason => hiddenReasons[reason]));
+        // The preview says it among its own notices.
+        notesHint.textContent = value.prepared ? "" : value.notesNotice ?? ""; notesHint.hidden = !notesHint.textContent;
         const lines = value.prepared && !value.saved ? value.notices ?? [] : [], shownNow = JSON.stringify(lines);
         notices.hidden = !lines.length;
         if (shownNow !== noticesShown) {

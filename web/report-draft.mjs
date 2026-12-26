@@ -105,7 +105,7 @@ export function createReportDraft({ contextSelector } = {}) {
     // doesn't come back by itself.
     function endEdits(matches) {
         const before = options.overrides;
-        options.overrides = before.map(edit => edit.text !== undefined && matches(edit.key) ? { key: edit.key, omit: true } : edit);
+        options.overrides = before.map(edit => edit.text !== undefined && matches(edit.key) ? { key: edit.key, omit: true, ...(edit.chat ? { chat: edit.chat } : {}) } : edit);
         for (const [index, edit] of before.entries()) if (edit !== options.overrides[index] && edit.omit !== true) ended.add(edit.key);
     }
     return {
@@ -114,11 +114,11 @@ export function createReportDraft({ contextSelector } = {}) {
         // Copies left out only because an edit had to end, until the person decides about them.
         endedEdits: () => [...ended].filter(key => options.overrides.some(edit => edit.key === key && edit.omit === true)),
         // One copy's choice, made by the person. Putting a copy back is a choice too: it outlasts an earlier "left out".
-        chooseCopy(key, { omit, text }) {
+        chooseCopy(key, { omit, text, chat }) {
             if (withdrawn) return;
             ended.delete(key);
             options.overrides = [...options.overrides.filter(edit => edit.key !== key),
-                { key, omit: omit === true, ...(omit === true || text === undefined ? {} : { text }) }];
+                { key, omit: omit === true, ...(omit === true || text === undefined ? {} : { text }), ...(chat ? { chat } : {}) }];
             version++;
         },
         hasUnsavedChoices: (initialFormats = ["html"]) => Boolean(options.title || options.resultText || options.reportFocus || options.reportNotes?.length
@@ -224,7 +224,6 @@ export function createReportDraft({ contextSelector } = {}) {
             delete options.usageOptions;
             delete options.reportNotes;
             delete options.resultTextKind;
-            delete options.leftOutNames;
             options.overrides = []; ended.clear();
             context = undefined;
             contextVersion++;

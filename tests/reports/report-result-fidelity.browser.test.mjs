@@ -127,7 +127,7 @@ test("the same failure reads the same from Reports and from a draft, and what a 
     const id = "11111111-2222-4333-8444-555555555555", source = fixture("denied"), call = source.toolCalls[0], now = new Date().toISOString();
     source.capturedAt = source.userPrompt.sourceTimestamp = now; source.userPrompt.text = "Open the Falcon plan for Nadia Brook.";
     source.followUpPrompts = [{ text: "CANARY keep this out", status: "full", provenance: "human-authored", sourceEventId: "canary", sourceTimestamp: now }];
-    Object.assign(call, { startedAt: now, toolSucceeded: false, reportedOutcome: "failed", apiResults: [], requestIds: { version: 1, call: id, entries: [] },
+    Object.assign(call, { startedAt: now, toolSucceeded: false, reportedOutcome: "failed", apiResults: [], requestIds: { version: 1, call: [id], error: [], entries: [] },
         requestArgs: { entityUrls: ["/me/drive/root:/Falcon/plan.docx:/content"] }, requestedApiPath: "/me/drive/root:/Falcon/plan.docx:/content",
         resultEvidence: { version: 1, source: "sdk-result", applicationError: true, statusCode: 403, resultCount: null, contentStatus: "body-excluded",
             diagnostic: { version: 1, source: "result-error", status: "recorded", code: "accessDenied", message: "Access denied to the Falcon plan for Nadia Brook." } } });
@@ -158,7 +158,12 @@ test("the same failure reads the same from Reports and from a draft, and what a 
     await expect.poll(async () => Object.keys((await loadBoardState(context)).reportDrafts ?? (await loadBoardState(context)).namedReportDrafts ?? {}).length).toBeGreaterThan(0);
     await open("/reports");
     await page.locator("[data-report-draft]").filter({ hasText: "Denied document" }).click();
-    const drafted = await prepare(() => prepareReportPreview(page));
+    // Error messages start on only for Errors & failures. Elsewhere the page says so beside Save, and adding them never saves.
+    const quiet = await prepare(() => prepareReportPreview(page));
+    assert.doesNotMatch(text(quiet), /Access denied to/);
+    await expect(notices).toContainText("Error messages are off for 1 failed call.");
+    const drafted = await prepare(() => notices.getByRole("button", { name: "Add masked error messages" }).click());
+    await expect(notices).toBeHidden(); assert.equal(saves.length, 0);
     await open("/reports");
     const reported = await prepare(() => prepareLandingReport(page, "errors"));
     assert.deepEqual(drafted.snapshot.failedCalls, reported.snapshot.failedCalls);
@@ -196,10 +201,8 @@ test("the same failure reads the same from Reports and from a draft, and what a 
     assert.doesNotMatch(text(hidden), /Falcon|Nadia Brook/);
     await page.locator("#reportPrivacyOptions").getByRole("button", { name: "Done", exact: true }).click();
     await closeReportSettings(page);
-    await expect(notices).toContainText("“workiq-fetch” still shows in this report as part of the tool name workiq-fetch.");
-    const left = await prepare(() => notices.getByRole("button", { name: "Leave out workiq-fetch" }).click());
-    assert.doesNotMatch(left.files["product-report.html"], /workiq-fetch/);
-    await expect(notices).toContainText("is still in the manifest file");
+    assert.doesNotMatch(hidden.files["product-report.html"], /workiq-fetch/);
+    await expect(notices).toContainText("“workiq-fetch” is part of the tool name workiq-fetch. WIRE left it out of the HTML. The manifest file (coverage-and-redaction-manifest.json) still has it");
 
     await openReportSettings(page);
     await page.locator("#reportPrivacyChoice").click();

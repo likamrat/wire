@@ -290,14 +290,17 @@ report keeps the same counts as the preview.
 
 If a call in the report failed, **Failed calls** comes near the top of every
 file. For each call it shows what was recorded: the tool, operation, outcome,
-status, error code, reason, start time with its time zone and Work IQ request
-ID. Each returned entry keeps its own details.
+status, error code, reason, start time with its time zone and request ID. Each
+returned entry keeps its own details.
 
 - If a detail is missing, the report says whether it wasn't recorded, WIRE
   didn't save it, WIRE withheld it or you left it out.
-- WIRE says whose request ID it is. For calls saved by an earlier WIRE, it shows
-  the ID and says that it can't tell.
-- With error messages off, the other details stay.
+- WIRE calls a request ID Work IQ's only when Work IQ's own error gave it for the
+  call. For any other ID, it says what it can't tell.
+- With error messages off, the other details stay. A line under the report's
+  name says how many failed calls that affects. **Add masked error messages**
+  updates the preview; it doesn't save.
+- Anything you changed or left out is marked where it appears.
 
 A call that completed but returned an error isn't a failed call. Its entries,
 statuses and codes stay under **Tool results**.
@@ -305,6 +308,9 @@ statuses and codes stay under **Tool results**.
 In a period comparison, each period lists its own failed calls.
 
 ### Notes and copies
+
+Changing a report's dates, activity or people clears its notes. WIRE says so
+while a report has any.
 
 Every included interaction stays accessible. To annotate one:
 
@@ -371,11 +377,12 @@ files, including notes, error messages and codes. In a path, WIRE hides the
 whole part that contains it. Matching ignores case; other spellings stay. This
 optional step doesn't change original chats.
 
-WIRE can't change some recorded names, such as a tool, service or model. If
-your word is part of one, a line under the report's name says so before you
-save. **Leave out** replaces that name with **[left out]** in the HTML, PDF and
-Markdown files. The JSON and manifest files still list it, and the line says
-that too.
+Some names stay in two files. If your word is part of a tool, service or model
+name, a status, or the report's own dates or time zone, WIRE writes
+**[left out]** in the HTML, PDF and Markdown files. The JSON file, if you save
+one, and the manifest file keep it, because WIRE counts by it and checks the
+saved report with it. Before you save, a line under the report's name says
+which files still have it, so you can choose not to share them.
 
 ![Report text choices and the optional Hide specific words field with Avery Chen entered.](images/report-privacy.png)
 
@@ -385,7 +392,7 @@ that too.
 | Mask detected details | Uses retained wording with local masking. This is the default; WIRE may miss names or sensitive context. |
 | Keep chat details | Retains recorded wording in the report and saved files. Detected credentials are still removed. |
 | Include linked requests and replies | Adds available, authorized context up to one linked request before and after each included interaction. It is not the whole chat or a reply-saving permission. |
-| Include error messages from the calls | Adds already-retained error details, always masked. Reports with a failed call start with it on. It does not add raw response bodies or unrelated source descriptions. |
+| Include error messages from the calls | Adds already-retained error details, always masked. Only Errors & failures reports start with it on. It does not add raw response bodies or unrelated source descriptions. |
 
 Masking, edits and omissions still control the diagnostic copies. A fixed WIRE
 interpretation can remain when you leave out error-message text. It doesn't
@@ -400,8 +407,10 @@ What you leave out stays out until you put it back or start a new report:
   when messages are added or move, and when you change the dates, authors,
   focus, report text or report type. It also covers other copies of the same
   message.
+- Your latest choice for a message wins everywhere it appears.
 - If WIRE can't tell which message you left out, it leaves out every one it
-  could be. A line under the report's name says so and opens the first one.
+  could be, which can be all of that chat's messages. A line under the report's
+  name says so. From there, check the first one or put them all back.
 - Your own wording stays too. If the activity behind it changes and WIRE has to
   drop it, WIRE leaves that text out and tells you, instead of putting the
   recorded wording back.

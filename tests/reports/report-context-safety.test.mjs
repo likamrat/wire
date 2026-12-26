@@ -143,10 +143,13 @@ test("shared context aliases share what was left out and ignore choices for mess
     assert.ok(shared.records[0].prompts.find(copy => copy.kind === "followup").omitted);
     assert.ok(shared.records[1].prompts.find(copy => copy.kind === "origin").omitted);
     for (const recordedContext of [false, true]) {
-        const left = await controller.preview("alias-owner", undefined, { ...options, recordedContext,
-            overrides: [{ key: followup.key, omit: true }, { key: origin.key, text: "Included wording" }, { key: "outside-current-copy-set", omit: true }] }, selection);
-        assert.doesNotMatch(JSON.stringify(left.files), /Included wording/);
-        assert.ok(left.records[1].prompts.find(copy => copy.kind === "origin").omitted);
+        // The latest choice for a message wins wherever it appears. The page writes `omit: false` with an edit.
+        const edit = { key: origin.key, omit: false, text: "Included wording" }, leave = { key: followup.key, omit: true }, outside = { key: "outside-current-copy-set", omit: true };
+        for (const [overrides, omitted] of [[[edit, leave, outside], true], [[leave, edit, outside], false]]) {
+            const left = await controller.preview("alias-owner", undefined, { ...options, recordedContext, overrides }, selection);
+            assert.equal(/Included wording/.test(JSON.stringify(left.files)), !omitted);
+            assert.deepEqual([left.records[1].prompts.find(copy => copy.kind === "origin").omitted, left.records[0].prompts.find(copy => copy.kind === "followup").omitted], [omitted, omitted]);
+        }
     }
     assert.equal((await loadBoardState(context)).exports.length, 0);
 });

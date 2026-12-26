@@ -107,9 +107,8 @@ test("pattern counts lead to one matching interaction and preserve the individua
     await page.getByRole("button", { name: "Open saved report", exact: true }).click();
     const brief = page.getByRole("article", { name: "Report brief" });
     await expect(brief.getByRole("heading", { name: /workiq-fetch failed\. A returned result reported HTTP 403/ })).toBeVisible();
-    await expect(brief.locator("blockquote")).toHaveText("Calendar access is missing for the planning room.");
-    await expect(brief.locator("figcaption")).toContainText("returned entry 2");
-    await expect(brief.locator(".brief-facts>div").filter({hasText:"Returned entry 2"})).toContainText("HTTP 403");
+    await expect(brief.locator("h3", { hasText: "Returned entry 2" }).locator("+ dl")).toContainText("Calendar access is missing for the planning room.");
+    await expect(brief.locator("h3", { hasText: "Returned entry 2" }).locator("+ dl")).toContainText("HTTP 403");
     await brief.getByRole("button", { name: /returned HTTP 404 · 1 interaction/ }).click();
     await expect(brief.locator("blockquote")).toHaveText("The tool could not complete the batch.");
     await expect(brief.locator("figcaption")).toContainText("Call-level example · not an entry explanation");
@@ -169,7 +168,7 @@ test("pattern counts lead to one matching interaction and preserve the individua
     await page.getByRole("link", { name: "Saved library", exact: true }).click();
     const reopen = page.locator(".saved-library-row .saved-report-title").first();
     await reopen.click();
-    await expect(brief.locator("blockquote")).toHaveText("Calendar access is missing for the planning room.");
+    await expect(brief.locator("dd").filter({ hasText: "Calendar access is missing for the planning room." })).toHaveCount(1);
     await page.getByRole("button", { name: "Back to saved reports", exact: true }).click();
     await expect(reopen).toBeFocused();
     assert.equal(await readFile(file, "utf8"), prepared.files["product-report.html"]);

@@ -322,8 +322,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const pendingReportEdits = new Map();
     let reportPreparing = false, reportPreparationOwner = null, reportUpdateAgain = false, saveAfterMask = null;
     let reportPreset = null, reportLandingOrigin = null;
-    // Whether the person chose to include error messages, and the preview that masking changed more than expected.
-    let reportResultTextChosen = false, reportMaskChanged = null, showReportCopy = null;
+    // The preview that masking changed more than expected.
+    let reportMaskChanged = null, showReportCopy = null;
     const namedReportChoices = new Map();
     const reportSaveWarning = assessmentFactories.createReportSaveWarning({
         icon: name => ux.icon(name), current: () => !clearingAccess && Boolean(api.publicationToken()),
@@ -6029,31 +6029,36 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const name of pendingReportEdits.keys()) if (keys.has(name.slice(name.indexOf(":") + 1))) pendingReportEdits.delete(name);
         if (draft.options().overrides.some(edit => keys.has(edit.key) && edit.text !== undefined)) draft.endEdits(key => keys.has(key));
     }
-    // What the person's choices couldn't settle or change, said in WIRE before Save. Never written to the files.
+    const wordList = items => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+    const notesNotice = notes => `Changing this report's dates, activity or people clears ${notes.length === 1 ? "your note" : `your ${count(notes.length)} notes`}.`;
+    // What the person's choices left out, couldn't settle or couldn't change, said in WIRE before Save. Never written to the files.
     function reportNotices() {
         const preview = activePreview, options = draft.options(), notices = [];
         if (!preview?.snapshot?.formats) return notices;
         const change = patch => () => { if (exportWriting || reportJourney.snapshot().saveUnconfirmed) return; draft.change(patch(draft.options())); updateReportContent({ hide: true }); updateSelection(); };
         if (reportMaskChanged === preview.previewId) notices.push({ text: "Your details are masked, but the report isn't saved yet: WIRE couldn't confirm that masking is the only change. Check it, then save it." });
+        if (preview.messagesOff) notices.push({ text: `Error messages are off for ${preview.messagesOff === 1 ? "1 failed call" : `${count(preview.messagesOff)} failed calls`}.`,
+            actions: [{ label: "Add masked error messages", run: change(() => ({ resultText: true })) }] });
         const copies = [...new Map([...preview.promptReview ?? [], ...preview.contextReview ?? [], ...preview.resultReview ?? []].map(copy => [copy.key, copy])).values()];
         const check = keys => ({ label: keys.length === 1 ? "Check this text" : "Check the first one", run: () => showReportCopy?.(keys[0]) });
-        const unsure = copies.filter(copy => copy.unsure).map(copy => copy.key);
-        if (unsure.length) notices.push({ text: `${unsure.length === 1 ? "1 message is" : `${count(unsure.length)} messages are`} left out because WIRE can't tell whether ${unsure.length === 1 ? "it's" : "they include"} one you left out or changed earlier. Check ${unsure.length === 1 ? "it" : "each one"} under Report text to put it back.`,
-            actions: [check(unsure)] });
+        const held = copies.filter(copy => copy.unsure), unsure = held.map(copy => copy.key);
+        if (unsure.length) notices.push({ text: `${unsure.length === 1 ? "1 message is" : `${count(unsure.length)} messages are`} left out because WIRE can't tell whether ${unsure.length === 1 ? "it's" : "they include"} one you left out or changed earlier. Check ${unsure.length === 1 ? "it" : "each one"} under Report text before putting ${unsure.length === 1 ? "it" : "them"} back.`,
+            actions: [check(unsure), { label: unsure.length === 1 ? "Put it back" : "Put them all back", run: change(() => {
+                for (const { key, chat } of held) draft.chooseCopy(key, { omit: false, chat });
+                return {};
+            }) }] });
         const ended = draft.endedEdits().filter(key => copies.some(copy => copy.key === key));
         if (ended.length) notices.push({ text: `${ended.length === 1 ? "1 text you changed is" : `${count(ended.length)} texts you changed are`} now left out because the activity behind ${ended.length === 1 ? "it" : "them"} changed. Your wording is gone, and the recorded wording isn't in this report.`,
             actions: [check(ended)] });
         if (preview.endedEdits?.length) notices.push({ text: `${preview.endedEdits.length === 1 ? "1 text you changed isn't" : `${count(preview.endedEdits.length)} texts you changed aren't`} in this report, because it no longer includes ${preview.endedEdits.length === 1 ? "that message" : "those messages"}.` });
-        for (const { term, facts, wording, json } of preview.remainingWords ?? []) {
-            const shown = facts.filter(fact => fact.readable), left = facts.filter(fact => !fact.readable), names = list => list.map(fact => `${fact.kind} ${fact.value}`).join(", ");
-            const chosen = options.leftOutNames ?? [], withoutJson = options.formats.filter(format => format !== "json");
-            if (shown.length) notices.push({ text: `“${term}” still shows in this report as part of the ${names(shown)}. WIRE doesn't change what was recorded, but it can leave ${shown.length === 1 ? "it" : "them"} out.`,
-                actions: [{ label: shown.length === 1 ? `Leave out ${shown[0].value}` : "Leave them out", run: change(now => ({ leftOutNames: [...new Set([...now.leftOutNames ?? [], ...shown.map(fact => fact.value)])] })) }] });
-            if (left.length) notices.push({ text: `“${term}” is still in ${json ? "the JSON and manifest files" : "the manifest file"}, as part of the ${names(left)}. ${json ? "The other files leave it out." : "The report itself leaves it out. Don't share the manifest if that matters."}`,
-                actions: [...(json && withoutJson.length ? [{ label: "Don't save JSON", run: change(now => ({ formats: now.formats.filter(format => format !== "json") })) }] : []),
-                    ...(left.some(fact => chosen.includes(fact.value)) ? [{ label: "Show it again", run: change(now => ({ leftOutNames: (now.leftOutNames ?? []).filter(name => !left.some(fact => fact.value === name)) })) }] : [])] });
-            if (wording && !shown.length) notices.push({ text: `“${term}” is also a word WIRE itself uses in reports. WIRE's own wording stays.` });
+        const readable = options.formats.filter(format => format !== "json").map(format => format === "markdown" ? "Markdown" : format.toUpperCase());
+        for (const { term, names, wording, files } of preview.remainingWords ?? []) {
+            const parts = [...new Set(names.map(({ kind, value }) => / name$|^status$/.test(kind) ? `${kind} ${value}` : kind))], one = parts.length === 1, json = files.includes("json");
+            if (names.length) notices.push({ text: `“${term}” is part of the ${wordList(parts)}.${readable.length ? ` WIRE left ${one ? "it" : "them"} out of the ${wordList(readable)}.` : ""} The ${wordList(files.map(name => ({ json: "JSON file", manifest: "manifest file (coverage-and-redaction-manifest.json)" })[name]))} still ${files.length > 1 ? "have" : "has"} ${one ? "it" : "them"}, because WIRE counts by ${one ? "it" : "them"} and checks the saved report with ${one ? "it" : "them"}. Don't share ${files.length > 1 ? "those files" : "that file"} if that matters.`,
+                actions: json && readable.length ? [{ label: "Don't save JSON", run: change(now => ({ formats: now.formats.filter(format => format !== "json") })) }] : [] });
+            if (wording) notices.push({ text: `“${term}” also shows in WIRE's own wording, or in a count or duration. Those stay.` });
         }
+        if (options.reportNotes?.length) notices.push({ text: notesNotice(options.reportNotes) });
         return notices;
     }
     // Typed but not applied: clearing a report must not lose it, and must not apply it either.
@@ -8885,6 +8890,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function clearReportSelection() {
         if (exportWriting || reportJourney?.snapshot().saveUnconfirmed) return;
+        // Each draft keeps what the person left out, reworded or hid, in the order they chose it, however they leave it.
+        if (namedReport && namedDrafts.read()?.drafts.some(d => d.id === namedReport.id)) {
+            const { overrides, manualTerms } = draft.options();
+            namedReportChoices.set(namedReport.id, { overrides, manualTerms });
+        } else if (namedReport) namedReportChoices.delete(namedReport.id);
         namedReport = null;
         reportPreset = null;
         forgetReading(reportLandingOrigin?.reading); reportLandingOrigin = null;
@@ -8895,7 +8905,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         periodReport = null; periodReportInvalid = false;
         selected.clear();
         draft.clearSelection();
-        reportResultTextChosen = false;
         pendingReportEdits.clear(); visibilityRetired = false;
         initialReportChoices = { range: "7", formats: ["html"] };
         reportDefaultsVisit = null;
@@ -11042,7 +11051,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         invalidatePreview();
         draft.change({
             saveMode: "local", title: namedReport?.name || (tokenReport ? "Token usage" : undefined),
-            reportNotes: [], recordedContext: false, ...(reportResultTextChosen ? {} : { resultText: preset === "errors" }), resultTextKind: "errors",
+            reportNotes: [], recordedContext: false, resultText: preset === "errors", resultTextKind: "errors",
             reportFocus: { version: 1, preset: tokenReport ? "all" : preset, outcome: ["errors", "completed"].includes(preset) ? preset : "all", services: [] },
             usageOptions,
         });
@@ -11113,11 +11122,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             invalidatePreview(undefined, { preserveFileView: true });
             saveAfterMask = pendingMaskSave;
         }
-        // A report about a failure says why it failed, wherever it was started from, unless the person chose otherwise.
-        const explains = !rebuilding && !periodReport && !reportResultTextChosen;
-        draft.change({ saveMode: "local", ...(explains ? { resultText: reportPreset === "errors"
-            || selectedScenarios().some(scenario => scenario.toolCalls?.some(call => call.toolSucceeded === false)) } : {}),
-            ...(!periodReport && !draft.options().reportFocus ? {
+        draft.change({ saveMode: "local", ...(!periodReport && !draft.options().reportFocus ? {
             reportFocus: { version: 1, preset: "custom", outcome: "all", services: [] }, resultTextKind: "errors",
         } : {}) });
         clearPreviewPayload?.();
@@ -11375,7 +11380,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         if (!api.isCurrent(publication) || preview === null || !textarea.isConnected || !body.contains(textarea)) return;
                         if (exportWriting || reportJourney.snapshot().saveUnconfirmed) return;
                         const kept = textarea.value === reworded || prompt.omitted && !textarea.value;
-                        draft.chooseCopy(prompt.key, { omit: omit.checked, text: kept && override?.text === undefined ? undefined : textarea.value });
+                        draft.chooseCopy(prompt.key, { chat: prompt.chat, omit: omit.checked, text: kept && override?.text === undefined ? undefined : textarea.value });
                         edited = false;
                         changed();
                     };
@@ -11447,7 +11452,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                                 draft.change({ reportNotes }); updateReportContent();
                             },
                             onCopy: (key, text, omit) => {
-                                draft.chooseCopy(key, { omit, text }); updateReportContent();
+                                draft.chooseCopy(key, { omit, text, chat: value.promptReview?.find(copy => copy.key === key)?.chat }); updateReportContent();
                             },
                         });
                         return () => { releaseNavigation?.(); releaseDecoration(); };
@@ -12126,7 +12131,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     $("reportResultText").addEventListener("change", () => {
         if (exportWriting) return;
-        reportResultTextChosen = true;
         draft.change({ resultText: $("reportResultText").checked });
         updateReportContent({ hide: !$("reportResultText").checked });
         updateSelection();
@@ -12143,8 +12147,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }));
     $("manualTerms").addEventListener("input", () => {
         const manualTerms = $("manualTerms").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-        draft.change({ manualTerms, leftOutNames: (draft.options().leftOutNames ?? []).filter(name =>
-            manualTerms.some(term => name.toLowerCase().includes(term.toLowerCase()))) });
+        draft.change({ manualTerms });
         updateReportContent({ hide: true });
     });
     $("closeDialog").addEventListener("click", () => $("overlay").close());
@@ -12274,9 +12277,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (exportWriting || reportPreparing || reportJourney.snapshot().saveUnconfirmed) return;
         const item = namedDrafts.read()?.drafts.find(d => d.id === id);
         if (id && !item) { announce("This draft is no longer available.", "stale"); return; }
-        // Each draft keeps what the person left out, reworded or hid, so opening it again can't bring any of it back.
-        const { overrides, manualTerms, leftOutNames } = draft.options();
-        if (namedReport) namedReportChoices.set(namedReport.id, { overrides, manualTerms, leftOutNames });
+
         clearReportSelection();
         applyReportDefaults();
         if (namedReportChoices.has(id)) draft.change(namedReportChoices.get(id));
@@ -12405,7 +12406,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             resumePreset: (activePreview && reportJourney.snapshot().hasPreview || reportRebuildFrom) ? reportPreset : null,
             explicitScope: reportBaseExplicit, scopeIssue: reportJourney.reason(2),
             hiddenCardIssue: hiddenReportBlock(reportBaseExplicit ? reportScope : "all"),
-            leftOut: activePreview?.visibility?.leftOut ?? null, notices: reportNotices(),
+            leftOut: activePreview?.visibility?.leftOut ?? null, notices: reportNotices(), notesNotice: draft.options().reportNotes?.length ? notesNotice(draft.options().reportNotes) : "",
             prepared: assessmentFactories.reportWorkspacePresentation(workspaceState.route, reportJourney.snapshot()).prepared,
             saved: ["saved", "unavailable"].includes(reportJourney.snapshot().phase),
             paired: Boolean(periodReport), locked: exportWriting || reportJourney.snapshot().saveUnconfirmed,

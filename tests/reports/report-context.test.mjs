@@ -166,7 +166,9 @@ test("what a person leaves out follows the recorded message through moves, edits
         ["another interaction holds the same message", [first, secret], null],
         ["the interaction it was left out in isn't in this report", [first, secret], null, { harmless: false, known: true }],
         ["no ID, but the same text and time", [saved(null, secret.text, at)], [first, saved(null, secret.text, at)]],
-        ["no ID or time, and the messages moved", [saved(null, secret.text)], [saved(null, first.text), saved(null, secret.text)], { unsure: 2, harmless: false }],
+        ["no ID or time, and the messages moved", [saved(null, secret.text)], [saved(null, first.text), saved(null, secret.text)], { unsure: 3, harmless: false }],
+        ["it gains an ID", [first, saved(null, secret.text)], [first, secret], { unsure: 3, harmless: false }],
+        ["it loses its ID", [first, secret], [first, saved(null, secret.text)], { unsure: 3, harmless: false }],
     ]) {
         const source = chat(before), original = await build(source), key = copyOf(original, "CANARY").key;
         assert.ok(shows(original, "CANARY"), name);
@@ -185,8 +187,18 @@ test("what a person leaves out follows the recorded message through moves, edits
     const call = (id, question) => ({ tool: "workiq-ask", toolCallId: id, startEventId: "start-" + id, requestArgs: { question }, toolSucceeded: true, reportedOutcome: "succeeded", apiResults: [] });
     const asked = chat([]); asked.toolCalls = [call("secret", "CANARY question")];
     const later = structuredClone(asked); later.toolCalls.unshift(call("other", "Harmless question"));
-    const tools = await build(later, [{ key: copyOf(await build(asked), "CANARY").key, omit: true }]);
+    const askedKey = copyOf(await build(asked), "CANARY").key, tools = await build(later, [{ key: askedKey, omit: true }]);
     assert.deepEqual([shows(tools, "CANARY"), shows(tools, "Harmless")], [false, true]);
+    // A query has only a place among its call's arguments, so when those change, all of that call's text waits for the person.
+    const queried = (...query) => { const record = chat([]); record.toolCalls = [{ ...call("queries"), tool: "workiq-retrieve", requestArgs: { query, strategy: "search" } }]; return record; };
+    const moved = await build(queried("Newest query", "CANARY query"), [{ key: copyOf(await build(queried("CANARY query")), "CANARY").key, omit: true }]);
+    assert.deepEqual([shows(moved, "CANARY"), shows(moved, "Newest"), moved.promptReview.filter(copy => copy.unsure).length], [false, false, 2]);
+    // A prompt whose interaction changed its reference, chosen in the page: only that chat waits.
+    const plain = chat([]), elsewhere = chat([]); delete plain.userPrompt.sourceEventId; plain.userPrompt.text = "CANARY prompt";
+    Object.assign(elsewhere, { scenarioId: "elsewhere", sourceSessionId: "another-chat" }); elsewhere.userPrompt.text = "Harmless other chat"; elsewhere.toolCalls[0].toolCallId = "other-call"; elsewhere.toolCalls[0].startEventId = "other-start";
+    const { key, chat: from } = copyOf(await build([plain, elsewhere]), "CANARY"), renamed = structuredClone(plain); renamed.scenarioId = "renamed";
+    const prompts = await build([renamed, elsewhere], [{ key, omit: true, chat: from }]);
+    assert.deepEqual([shows(prompts, "CANARY"), shows(prompts, "Harmless")], [false, true]);
 });
 
 test("one-click masking counts as the same report only when nothing new shows", () => {

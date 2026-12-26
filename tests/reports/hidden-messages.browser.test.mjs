@@ -190,7 +190,7 @@ test("a hide that lands after Save is pressed, before it's sent, stops that save
 
 test("hiding during a save, after a lost answer or after it finished clears the text and keeps the save's own outcome", { timeout: 90000 }, async t => {
     for (const state of ["writing", "lost", "saved"]) {
-        const flow = await setup(t, "react", hiddenChat({ failed: false })), page = await flow.open(), other = await flow.open(), answered = Promise.withResolvers();
+        const flow = await setup(t), page = await flow.open(), other = await flow.open(), answered = Promise.withResolvers();
         t.after(() => answered.resolve());
         await flow.draft(page); await flow.prepare(page); await openOriginal(page);
         await page.route("**/api/export", async route => {
@@ -254,7 +254,7 @@ test("a save WIRE refuses because of hiding leaves nothing written and a report 
 });
 
 test("an owner collected after preparing clears the preview, whether it's hidden after or was hidden before", { timeout: 120000 }, async t => {
-    const all = hiddenChat({ failed: false }); delete all[0].followUpPrompts[0].sourceEventId;
+    const all = hiddenChat(); delete all[0].followUpPrompts[0].sourceEventId;
     const flow = await setup(t, "react", [all[0], all[2]]), page = await flow.open(), old = await flow.open();
     await flow.draft(page); await flow.prepare(page); await expect(report(page)).toContainText(markers.prompt);
     await flow.draft(old, "Older tab"); await flow.prepare(old); await expect(report(old)).toContainText(markers.prompt);

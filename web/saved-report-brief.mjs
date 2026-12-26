@@ -142,6 +142,13 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         }
         parent.append(dl);
     }
+    function failedCall(parent, nodes) {
+        for (const node of nodes) {
+            if (node.matches("dl")) facts(parent, elements(node, ":scope>div").map(row => [text(row, "dt"), text(row, "dd")]));
+            else if (node.matches("h4")) parent.append(el("h3", node.textContent));
+            else if (node.matches("p") && !node.querySelector("a")) parent.append(el("p", node.textContent));
+        }
+    }
     function findingFirst(node) {
         const rows = elements(node, ".finding-bars li"), example = node.querySelector(".finding-example");
         const intro = el("div", undefined, "brief-finding-intro");
@@ -170,12 +177,17 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         }
         spread.append(chart); panel.append(spread);
         if (!example || !calls.has(example.dataset.call) || !byInteraction.get(example.dataset.owner)?.includes(example.dataset.call)) return;
-        const detail = section("One recorded example");
+        const failure = failures.get(example.dataset.call), detail = section(text(example, ":scope>h3"));
         detail.append(jump(text(example, ":scope>a"), "forward", {type:"call", id:example.dataset.call}));
+        if (failure) {
+            // The call's own details, then the first returned entry that reported an error. The rest are one click away.
+            const failing = elements(failure, ":scope>h4").find(node => /^HTTP [45]/.test(text(node.nextElementSibling, "[data-fact=status] dd")));
+            failedCall(detail, [failure.querySelector(":scope>dl"), ...(failing ? [failing, failing.nextElementSibling] : [])]);
+        }
         const fields = elements(example, ".finding-fields>div");
-        facts(detail, fields.map(row => [text(row,"dt"),text(row,"dd")]));
+        if (fields.length) facts(detail, fields.map(row => [text(row,"dt"),text(row,"dd")]));
         for (const [i, dd] of elements(detail, "dd").entries()) {
-            const tone = fields[i].querySelector("dd")?.dataset.tone;
+            const tone = fields[i]?.querySelector("dd")?.dataset.tone;
             if (["error","completed"].includes(tone)) dd.dataset.tone = tone;
         }
         const quote = example.querySelector("blockquote");
@@ -267,11 +279,7 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
             const item = calls.get(id); heading(titleOf(calls, id));
             const failure = failures.get(id), recorded = failure ? [] : reasons.get(id) ?? [];
             for (const reason of recorded) diagnostic(panel, reason, id);
-            for (const node of failure?.children ?? []) {
-                if (node.matches("dl")) facts(panel, elements(node, ":scope>div").map(row => [text(row, "dt"), text(row, "dd")]));
-                else if (node.matches("h4")) panel.append(el("h3", node.textContent));
-                else if (node.matches("p") && !node.querySelector("a")) panel.append(el("p", node.textContent));
-            }
+            failedCall(panel, failure?.children ?? []);
             // Preserve the saved observation order, including conflicting statuses and returned-entry positions.
             const lines = elements(item, ":scope>ul>li,:scope>p").map(n => n.textContent);
             for (const s of lines) {

@@ -416,26 +416,35 @@ New ordinary saved entries keep their snapshot's date selection as
 | None | Omit prompt prose without changing membership |
 | Masked | Retain source wording with local pattern masking, not generated summaries |
 | Original | Retain wording, still removing credentials |
-| Additional terms | Leave every file: copies, titles, notes, recorded paths, query keys, error codes and request IDs. Recorded tool, service and model names, statuses and times stay; the page names each one before Save and offers to leave it out of the readable files |
+| Additional terms | Leave every file: copies, titles, notes, recorded paths, query keys, error codes, request IDs and start times. A recorded tool, service or model name, a status, or the report's own dates, preparation time and time zone leave HTML, PDF and Markdown only. JSON and the manifest need them to count and verify; the page names each one, and the files that keep it, before Save |
 | Edits and omissions | Affect copies, not source records; credential removal still applies |
 | Title | One line, at most 200 characters, always masked metadata |
-| Error details in a preset report | Retained masked diagnostics only; enabled by default for Errors & failures and for any selection with a failed call, independent of prompt/reply mode; no raw bodies or unrelated descriptions |
+| Error details in a preset report | Retained masked diagnostics only; enabled by default for Errors & failures only. Elsewhere the page says how many failed calls have a message left out for that reason alone, and offers to add them; independent of prompt/reply mode; no raw bodies or unrelated descriptions |
 
 Copy choices belong to the recorded message or call. `lib/report-choices.mjs`
-resolves each one once, from the frozen records, and every format reads that
-result:
+goes through them in the order they were made, from the frozen records, and
+every format reads that result. The last choice about a message wins, whether it
+left it out, reworded it or put it back:
 
 | What the record shows | Result |
 | --- | --- |
-| The same chat and event ID, call or observation, in any interaction | The choice applies |
-| No usable ID, but the same complete text and time | The choice applies |
-| No ID, and the message could be the one chosen | Leave out every candidate. The page says WIRE can't tell |
-| A choice made on that exact copy, including putting it back | It wins over the others |
-| Nothing matches | Keep the choice for later; the page says an edit has nothing to apply to |
+| That exact copy, or the same chat and event ID in any interaction | The choice applies |
+| No usable ID, but the same complete text and time in that chat | The choice applies |
+| The message could be the one chosen | Leave it out. The page says WIRE can't tell |
+| Nothing in that chat matches the choice any more, for example because an ID appeared or disappeared | Leave out that chat's messages until the person puts them back |
+| The same call with other arguments | Leave out all of that call's request text |
 
-An exclusion wins over an edit of another copy of the same message. When
-authority changes end an edit, the copy is left out, never restored.
+An uncertain match only leaves text out. It never restores a message or moves
+wording to another one. Hidden interactions and withdrawn sources come first,
+whatever was chosen. When authority changes end an edit, the copy is left out,
+never restored.
 
+`lib/report-result-text.mjs` settles each error message and code once, after the
+report has counted and classified the record. A code that's hidden, left out or
+reworded becomes `withheld` in result facts, records and patterns, with error
+messages on or off, so no count changes. If it was an entry's only sign of an
+error, its `diagnosticStatus` becomes `redacted`. Patterns that differed only by
+that code can merge.
 Hiding is a browser choice, so every browser preparation, rebuild, review and
 Save declares its hidden interactions as opaque references, with the draft
 owner they belong to. The declaration is read from browser storage when the
@@ -697,8 +706,14 @@ It has its own `failedCallsHash`, and reports with no failed calls don't have it
   `left-out`, `withheld`, `not-saved`, `not-recorded` or `unproven`.
 - A call and its returned entries never share an outcome, status, reason or ID.
   Entries keep their original positions.
-- A request ID is `recorded` only when collection kept whose it is. Any other
-  saved ID is `unproven`.
+- An entry's outcome is the one `statusOutcome` in `lib/analytics.mjs` gives its
+  status. Without a status, a code means it failed. A message or an ID never
+  does; the message still shows.
+- A request ID is `recorded`, and called Work IQ's, only for the call's own ID in
+  a recognized Work IQ error. Any other is `unproven`. Different IDs recorded in
+  one place are all shown as `conflict`.
+- Edited wording and codes say so in the row that shows them. Whether two codes
+  conflict is settled before anything is hidden or reworded.
 - Failed calls include their start time and request IDs as recorded. Other
   source timestamps and identifiers stay withheld or pseudonymized.
 - v0.2.20 opens these reports. Its Brief, and its reading of JSON without HTML,
