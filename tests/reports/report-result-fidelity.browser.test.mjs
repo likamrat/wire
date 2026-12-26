@@ -6,7 +6,7 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { fixture, privateFixture, selectActivityOption } from "../support/helpers.mjs";
-import { selectReportFocus, clickReportOption } from "./report-journey-helpers.mjs";
+import { selectReportFocus, clickReportOption, prepareLandingReport, prepareReportPreview, openReportSettings, closeReportSettings, chooseLandingReportDates } from "./report-journey-helpers.mjs";
 import { openDatePicker } from "../analyze/analytics-date-picker.mjs";
 
 function record(flag) {
@@ -121,4 +121,104 @@ test("normal live-period selection carries the independent result change into re
     await page.locator("#reportsView[data-report-phase=saved]").waitFor();
     assert.equal((await loadBoardState(context)).exports.length, 1);
     assert.deepEqual(errors, []);
+});
+
+test("the same failure reads the same from Reports and from a draft, and what a person hides or leaves out holds through Save", { timeout: 90000 }, async t => {
+    const id = "11111111-2222-4333-8444-555555555555", source = fixture("denied"), call = source.toolCalls[0], now = new Date().toISOString();
+    source.capturedAt = source.userPrompt.sourceTimestamp = now; source.userPrompt.text = "Open the Falcon plan for Nadia Brook.";
+    source.followUpPrompts = [{ text: "CANARY keep this out", status: "full", provenance: "human-authored", sourceEventId: "canary", sourceTimestamp: now }];
+    Object.assign(call, { startedAt: now, toolSucceeded: false, reportedOutcome: "failed", apiResults: [], requestIds: { version: 1, call: id, entries: [] },
+        requestArgs: { entityUrls: ["/me/drive/root:/Falcon/plan.docx:/content"] }, requestedApiPath: "/me/drive/root:/Falcon/plan.docx:/content",
+        resultEvidence: { version: 1, source: "sdk-result", applicationError: true, statusCode: 403, resultCount: null, contentStatus: "body-excluded",
+            diagnostic: { version: 1, source: "result-error", status: "recorded", code: "accessDenied", message: "Access denied to the Falcon plan for Nadia Brook." } } });
+    const { context } = await privateFixture(t, [source]);
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ reducedMotion: "reduce" }), notices = page.locator("#reportNotices"), saves = [];
+    page.on("request", request => { if (request.url().endsWith("/api/export")) saves.push(request.url()); });
+    const open = async route => { await page.goto(new URL(route, runtime.url).href); await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false"); };
+    const prepare = async act => {
+        const [response] = await Promise.all([page.waitForResponse("**/api/preview"), act()]), preview = await response.json();
+        assert.ok(response.ok(), preview.error);
+        await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "ready");
+        return preview;
+    };
+    const text = preview => Object.values(preview.files).filter(file => typeof file === "string").join("\n");
+
+    await open("/");
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
+    await page.locator("#contextSidebar .report-draft-trigger").click();
+    const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
+    await picker.getByRole("button", { name: "New draft" }).click();
+    await picker.locator("input").last().fill("Denied document");
+    await picker.locator("input").last().press("Enter");
+    await expect.poll(async () => Object.keys((await loadBoardState(context)).reportDrafts ?? (await loadBoardState(context)).namedReportDrafts ?? {}).length).toBeGreaterThan(0);
+    await open("/reports");
+    await page.locator("[data-report-draft]").filter({ hasText: "Denied document" }).click();
+    const drafted = await prepare(() => prepareReportPreview(page));
+    await open("/reports");
+    const reported = await prepare(() => prepareLandingReport(page, "errors"));
+    assert.deepEqual(drafted.snapshot.failedCalls, reported.snapshot.failedCalls);
+    assert.match(text(reported), new RegExp(id)); assert.match(text(reported), /CANARY/);
+    await expect(page.frameLocator("iframe[title='Prepared report']").locator("#failed-calls")).toContainText("Access denied to the Falcon plan");
+
+    const leaveOut = async () => {
+        await selectActivityOption(page, "preparedReportView", "text");
+        const copy = page.locator(".prompt-comparison").filter({ hasText: "CANARY" });
+        while (!await copy.count()) await page.getByRole("button", { name: "Next report copies", exact: true }).click();
+        await copy.getByText("Edit or omit this report copy", { exact: true }).click();
+        await copy.getByRole("checkbox").check();
+        assert.doesNotMatch(text(await prepare(() => copy.getByRole("button", { name: "Update report copy" }).click())), /CANARY/);
+    };
+    await leaveOut();
+    assert.doesNotMatch(text(await prepare(() => chooseLandingReportDates(page, "Last 14 days"))), /CANARY/);
+    await closeReportSettings(page);
+    await page.getByText("Back to Reports").first().click();
+    assert.doesNotMatch(text(await prepare(() => prepareLandingReport(page, "all"))), /CANARY/);
+    // A draft keeps its own choices when it's opened again.
+    await page.getByText("Back to Reports").first().click();
+    const drafts = page.locator("[data-report-draft]").filter({ hasText: "Denied document" }), change = page.getByRole("button", { name: "Switch draft" });
+    await drafts.click(); await change.click();
+    assert.match(text(await prepare(() => prepareReportPreview(page))), /CANARY/, "Another report's choice doesn't apply here");
+    await leaveOut();
+    await page.getByText("Back to Reports").first().click();
+    await selectActivityOption(page, "namedReportDraft", ""); await change.click();
+    await drafts.click();
+    assert.doesNotMatch(text(await prepare(() => prepareReportPreview(page))), /CANARY/);
+
+    await openReportSettings(page);
+    await page.locator("#reportPrivacyChoice").click();
+    await page.locator("#additionalMasking summary").click();
+    const hidden = await prepare(() => page.locator("#manualTerms").fill("Falcon\nNadia Brook\nworkiq-fetch"));
+    assert.doesNotMatch(text(hidden), /Falcon|Nadia Brook/);
+    await page.locator("#reportPrivacyOptions").getByRole("button", { name: "Done", exact: true }).click();
+    await closeReportSettings(page);
+    await expect(notices).toContainText("“workiq-fetch” still shows in this report as part of the tool name workiq-fetch.");
+    const left = await prepare(() => notices.getByRole("button", { name: "Leave out workiq-fetch" }).click());
+    assert.doesNotMatch(left.files["product-report.html"], /workiq-fetch/);
+    await expect(notices).toContainText("is still in the manifest file");
+
+    await openReportSettings(page);
+    await page.locator("#reportPrivacyChoice").click();
+    await prepare(() => page.locator("[name=promptMode][value=original]").check());
+    await page.locator("#reportPrivacyOptions").getByRole("button", { name: "Done", exact: true }).click();
+    await closeReportSettings(page);
+    await page.locator("#reportSaveActions").getByRole("button", { name: "Save report" }).click();
+    const saved = page.waitForResponse("**/api/export"), response = page.waitForResponse("**/api/preview");
+    await page.getByRole("button", { name: "Mask detected details and save" }).click();
+    const preview = await (await response).json();
+    assert.equal(preview.nothingAdded, true);
+    assert.ok((await saved).ok());
+    const entry = (await loadBoardState(context)).exports[0];
+    assert.equal(saves.length, 1);
+    for (const [name, file] of Object.entries(entry.files)) {
+        const bytes = await readFile(file, "utf8");
+        assert.doesNotMatch(bytes, /Falcon|Nadia Brook|CANARY/, name);
+        if (!name.startsWith("coverage")) { assert.equal(bytes, preview.files[name], name); continue; }
+        const [before, after] = [preview.files[name], bytes].map(value => ({ ...JSON.parse(value), privacyReview: null }));
+        assert.deepEqual(after, before, "Only the Save confirmation is added");
+    }
 });

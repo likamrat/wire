@@ -322,6 +322,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const pendingReportEdits = new Map();
     let reportPreparing = false, reportPreparationOwner = null, reportUpdateAgain = false, saveAfterMask = null;
     let reportPreset = null, reportLandingOrigin = null;
+    // Whether the person chose to include error messages, and the preview that masking changed more than expected.
+    let reportResultTextChosen = false, reportMaskChanged = null, showReportCopy = null;
+    const namedReportChoices = new Map();
     const reportSaveWarning = assessmentFactories.createReportSaveWarning({
         icon: name => ux.icon(name), current: () => !clearingAccess && Boolean(api.publicationToken()),
     });
@@ -6020,12 +6023,38 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return new Set([...held.copies.filter(copy => copy.left || concerned(copy)).map(copy => copy.key),
             ...[...held.owners].filter(([, ref]) => interactions.has(ref)).map(([key]) => key)]);
     }
-    // An edit to a hidden message's copy can quote it. Forget the wording; keep a choice to omit it.
+    // An edit to a hidden message's copy can quote it. Forget the wording and leave the copy out until the person decides.
     function forgetHiddenEdits(held) {
-        const keys = hiddenCopyKeys(held), overrides = draft.options().overrides;
+        const keys = hiddenCopyKeys(held);
         for (const name of pendingReportEdits.keys()) if (keys.has(name.slice(name.indexOf(":") + 1))) pendingReportEdits.delete(name);
-        if (!overrides.some(edit => keys.has(edit.key) && edit.text !== undefined)) return;
-        draft.change({ overrides: overrides.flatMap(edit => !keys.has(edit.key) ? [edit] : edit.omit ? [{ key: edit.key, omit: true }] : []) });
+        if (draft.options().overrides.some(edit => keys.has(edit.key) && edit.text !== undefined)) draft.endEdits(key => keys.has(key));
+    }
+    // What the person's choices couldn't settle or change, said in WIRE before Save. Never written to the files.
+    function reportNotices() {
+        const preview = activePreview, options = draft.options(), notices = [];
+        if (!preview?.snapshot?.formats) return notices;
+        const change = patch => () => { if (exportWriting || reportJourney.snapshot().saveUnconfirmed) return; draft.change(patch(draft.options())); updateReportContent({ hide: true }); updateSelection(); };
+        if (reportMaskChanged === preview.previewId) notices.push({ text: "Your details are masked, but the report isn't saved yet: WIRE couldn't confirm that masking is the only change. Check it, then save it." });
+        const copies = [...new Map([...preview.promptReview ?? [], ...preview.contextReview ?? [], ...preview.resultReview ?? []].map(copy => [copy.key, copy])).values()];
+        const check = keys => ({ label: keys.length === 1 ? "Check this text" : "Check the first one", run: () => showReportCopy?.(keys[0]) });
+        const unsure = copies.filter(copy => copy.unsure).map(copy => copy.key);
+        if (unsure.length) notices.push({ text: `${unsure.length === 1 ? "1 message is" : `${count(unsure.length)} messages are`} left out because WIRE can't tell whether ${unsure.length === 1 ? "it's" : "they include"} one you left out or changed earlier. Check ${unsure.length === 1 ? "it" : "each one"} under Report text to put it back.`,
+            actions: [check(unsure)] });
+        const ended = draft.endedEdits().filter(key => copies.some(copy => copy.key === key));
+        if (ended.length) notices.push({ text: `${ended.length === 1 ? "1 text you changed is" : `${count(ended.length)} texts you changed are`} now left out because the activity behind ${ended.length === 1 ? "it" : "them"} changed. Your wording is gone, and the recorded wording isn't in this report.`,
+            actions: [check(ended)] });
+        if (preview.endedEdits?.length) notices.push({ text: `${preview.endedEdits.length === 1 ? "1 text you changed isn't" : `${count(preview.endedEdits.length)} texts you changed aren't`} in this report, because it no longer includes ${preview.endedEdits.length === 1 ? "that message" : "those messages"}.` });
+        for (const { term, facts, wording, json } of preview.remainingWords ?? []) {
+            const shown = facts.filter(fact => fact.readable), left = facts.filter(fact => !fact.readable), names = list => list.map(fact => `${fact.kind} ${fact.value}`).join(", ");
+            const chosen = options.leftOutNames ?? [], withoutJson = options.formats.filter(format => format !== "json");
+            if (shown.length) notices.push({ text: `“${term}” still shows in this report as part of the ${names(shown)}. WIRE doesn't change what was recorded, but it can leave ${shown.length === 1 ? "it" : "them"} out.`,
+                actions: [{ label: shown.length === 1 ? `Leave out ${shown[0].value}` : "Leave them out", run: change(now => ({ leftOutNames: [...new Set([...now.leftOutNames ?? [], ...shown.map(fact => fact.value)])] })) }] });
+            if (left.length) notices.push({ text: `“${term}” is still in ${json ? "the JSON and manifest files" : "the manifest file"}, as part of the ${names(left)}. ${json ? "The other files leave it out." : "The report itself leaves it out. Don't share the manifest if that matters."}`,
+                actions: [...(json && withoutJson.length ? [{ label: "Don't save JSON", run: change(now => ({ formats: now.formats.filter(format => format !== "json") })) }] : []),
+                    ...(left.some(fact => chosen.includes(fact.value)) ? [{ label: "Show it again", run: change(now => ({ leftOutNames: (now.leftOutNames ?? []).filter(name => !left.some(fact => fact.value === name)) })) }] : [])] });
+            if (wording && !shown.length) notices.push({ text: `“${term}” is also a word WIRE itself uses in reports. WIRE's own wording stays.` });
+        }
+        return notices;
     }
     // Typed but not applied: clearing a report must not lose it, and must not apply it either.
     function keepPendingEdits() {
@@ -8866,6 +8895,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         periodReport = null; periodReportInvalid = false;
         selected.clear();
         draft.clearSelection();
+        reportResultTextChosen = false;
         pendingReportEdits.clear(); visibilityRetired = false;
         initialReportChoices = { range: "7", formats: ["html"] };
         reportDefaultsVisit = null;
@@ -11011,8 +11041,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportAuthors = authorship.selection(preset === "mine" ? ["user"] : preset === "agent" ? ["agent"] : undefined);
         invalidatePreview();
         draft.change({
-            saveMode: "local", title: namedReport?.name || (tokenReport ? "Token usage" : undefined), overrides: [], manualTerms: [],
-            reportNotes: [], recordedContext: false, resultText: preset === "errors", resultTextKind: "errors",
+            saveMode: "local", title: namedReport?.name || (tokenReport ? "Token usage" : undefined),
+            reportNotes: [], recordedContext: false, ...(reportResultTextChosen ? {} : { resultText: preset === "errors" }), resultTextKind: "errors",
             reportFocus: { version: 1, preset: tokenReport ? "all" : preset, outcome: ["errors", "completed"].includes(preset) ? preset : "all", services: [] },
             usageOptions,
         });
@@ -11053,7 +11083,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
         reportDates = dates; reportDatesReplaced = reportBaseExplicit && reportScope === "current";
-        pendingReportEdits.clear(); draft.change({ reportNotes: [], overrides: [] });
+        pendingReportEdits.clear(); draft.change({ reportNotes: [] });
         draft.synchronizeTime(viewerTime, reportDates);
         updateSelection();
         if (prepared) await previewExport();
@@ -11083,7 +11113,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             invalidatePreview(undefined, { preserveFileView: true });
             saveAfterMask = pendingMaskSave;
         }
-        draft.change({ saveMode: "local", ...(!periodReport && !draft.options().reportFocus ? {
+        // A report about a failure says why it failed, wherever it was started from, unless the person chose otherwise.
+        const explains = !rebuilding && !periodReport && !reportResultTextChosen;
+        draft.change({ saveMode: "local", ...(explains ? { resultText: reportPreset === "errors"
+            || selectedScenarios().some(scenario => scenario.toolCalls?.some(call => call.toolSucceeded === false)) } : {}),
+            ...(!periodReport && !draft.options().reportFocus ? {
             reportFocus: { version: 1, preset: "custom", outcome: "all", services: [] }, resultTextKind: "errors",
         } : {}) });
         clearPreviewPayload?.();
@@ -11147,13 +11181,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             activePreview = preview;
             visibilityRetired = false;
             reportRebuildFrom = null;
-            renderPreview(body, preview, operation, { focus, held: adopted });
             const autosave = saveAfterMask;
             saveAfterMask = null;
-            // Masking was chosen for the report the person had just read. If it now leaves out something else, they choose again.
-            if (autosave === leftOutKeys(adopted) && preview.promptMode === "masked" && draft.current(operation)) {
-                $("reportSaveActions").querySelector("button")?.click();
-            }
+            // Masking was chosen for the report the person had just read. If anything else changed, they see it and choose again.
+            const masked = autosave === leftOutKeys(adopted) && preview.promptMode === "masked" && preview.nothingAdded === true;
+            reportMaskChanged = autosave !== null && !masked ? preview.previewId : null;
+            renderPreview(body, preview, operation, { focus, held: adopted });
+            if (masked && draft.current(operation)) $("reportSaveActions").querySelector("button")?.click();
+            else if (reportMaskChanged) announce("Your details are masked, but the report isn't saved yet. Check it, then save it.", "stale");
         } catch (error) {
             if (!api.isCurrent(publication) || !draft.current(operation)) return;
             body.replaceChildren();
@@ -11224,7 +11259,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         let shownCopy;
         preparedVisibility = held;
         clearPreviewPayload = () => {
-            readFrameEdits = readCopyEdit = preparedVisibility = null;
+            readFrameEdits = readCopyEdit = preparedVisibility = showReportCopy = null;
             clearPreparedReaders();
             erasePreparedNodes(body);
             if (shownCopy && !body.contains(shownCopy)) erasePreparedNodes(shownCopy);
@@ -11254,7 +11289,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const copies = el("div");
             const copiesKey = "copies:" + preview.previewId;
             if (readingSelection?.copyKey) presentation.setPage(copiesKey, Math.max(0, reviewCopies.findIndex(copy => copy.key === readingSelection.copyKey)));
-            pagedList(copies, reviewCopies, { key: copiesKey, size: 1, noun: "report copies", renderItem: prompt => {
+            showReportCopy = key => {
+                const view = $("preparedReportView");
+                if (!api.isCurrent(publication) || preview === null || !copies.isConnected || !view) return;
+                presentation.setPage(copiesKey, Math.max(0, reviewCopies.findIndex(copy => copy.key === key)));
+                renderCopies();
+                view.value = "text"; view.dispatchEvent(new Event("change"));
+                const summary = copies.querySelector(".prompt-comparison summary");
+                if (summary) { summary.parentElement.open = true; summary.focus(); summary.scrollIntoView({ block: "nearest" }); }
+            };
+            const renderCopies = () => pagedList(copies, reviewCopies, { key: copiesKey, size: 1, noun: "report copies", renderItem: prompt => {
                 if (shownCopy) erasePreparedNodes(shownCopy);
                 detailOwner = "preview:" + preview.previewId + ":" + prompt.key;
                 const resultCopy = typeof prompt.key === "string" && prompt.key.startsWith("result-copy-");
@@ -11317,6 +11361,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     const override = draft.options().overrides.find(value => value.key === prompt.key);
                     omit.checked = override?.omit ?? prompt.omitted;
                     textarea.rows = 5; textarea.value = override?.text ?? prompt.text ?? ""; textarea.disabled = omit.checked;
+                    const reworded = textarea.value;
                     let edited = false;
                     const pendingEdit = takePendingEdit("text:" + prompt.key), note = el("p", "", "Changes affect this report copy only.");
                     if (pendingEdit && (pendingEdit.omit !== omit.checked || pendingEdit.text !== textarea.value)) {
@@ -11329,9 +11374,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     const saveEdit = () => {
                         if (!api.isCurrent(publication) || preview === null || !textarea.isConnected || !body.contains(textarea)) return;
                         if (exportWriting || reportJourney.snapshot().saveUnconfirmed) return;
-                        const overrides = draft.options().overrides.filter((o) => o.key !== prompt.key);
-                        overrides.push({ key: prompt.key, omit: omit.checked, ...(omit.checked || prompt.omitted && !textarea.value ? {} : { text: textarea.value }) });
-                        draft.change({ overrides });
+                        const kept = textarea.value === reworded || prompt.omitted && !textarea.value;
+                        draft.chooseCopy(prompt.key, { omit: omit.checked, text: kept && override?.text === undefined ? undefined : textarea.value });
                         edited = false;
                         changed();
                     };
@@ -11350,6 +11394,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 }
                 return viewKey(item, detailOwner);
             } });
+            renderCopies();
             comparisons.append(copies);
             body.append(comparisons);
         }
@@ -11402,9 +11447,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                                 draft.change({ reportNotes }); updateReportContent();
                             },
                             onCopy: (key, text, omit) => {
-                                const overrides = draft.options().overrides.filter(copy => copy.key !== key);
-                                overrides.push({ key, ...(omit ? { omit: true } : { text }) });
-                                draft.change({ overrides }); updateReportContent();
+                                draft.chooseCopy(key, { omit, text }); updateReportContent();
                             },
                         });
                         return () => { releaseNavigation?.(); releaseDecoration(); };
@@ -12039,7 +12082,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportAuthors = authorship.selection([...$("reportPromptAuthorFilter").selectedOptions].map(option => option.value));
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
-        pendingReportEdits.clear(); draft.change({ reportNotes: [], overrides: [] });
+        pendingReportEdits.clear(); draft.change({ reportNotes: [] });
         renderReports();
         if (prepared) void previewExport({ focus: false });
     });
@@ -12049,7 +12092,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportOrigins = presentOrigins().every(origin => values.includes(origin.id)) ? null : values;
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
-        pendingReportEdits.clear(); draft.change({ reportNotes: [], overrides: [] });
+        pendingReportEdits.clear(); draft.change({ reportNotes: [] });
         renderReports();
         if (prepared) void previewExport({ focus: false });
     });
@@ -12083,8 +12126,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     $("reportResultText").addEventListener("change", () => {
         if (exportWriting) return;
-        draft.change({ resultText: $("reportResultText").checked,
-            overrides: draft.options().overrides.filter(edit => !edit.key.startsWith("result-copy-")) });
+        reportResultTextChosen = true;
+        draft.change({ resultText: $("reportResultText").checked });
         updateReportContent({ hide: !$("reportResultText").checked });
         updateSelection();
     });
@@ -12099,7 +12142,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         updateSelection();
     }));
     $("manualTerms").addEventListener("input", () => {
-        draft.change({ manualTerms: $("manualTerms").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) });
+        const manualTerms = $("manualTerms").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        draft.change({ manualTerms, leftOutNames: (draft.options().leftOutNames ?? []).filter(name =>
+            manualTerms.some(term => name.toLowerCase().includes(term.toLowerCase()))) });
         updateReportContent({ hide: true });
     });
     $("closeDialog").addEventListener("click", () => $("overlay").close());
@@ -12229,8 +12274,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (exportWriting || reportPreparing || reportJourney.snapshot().saveUnconfirmed) return;
         const item = namedDrafts.read()?.drafts.find(d => d.id === id);
         if (id && !item) { announce("This draft is no longer available.", "stale"); return; }
+        // Each draft keeps what the person left out, reworded or hid, so opening it again can't bring any of it back.
+        const { overrides, manualTerms, leftOutNames } = draft.options();
+        if (namedReport) namedReportChoices.set(namedReport.id, { overrides, manualTerms, leftOutNames });
         clearReportSelection();
         applyReportDefaults();
+        if (namedReportChoices.has(id)) draft.change(namedReportChoices.get(id));
         if (item) {
             namedReport = { ...item, source: namedDrafts.read().source }; reportScope = "selected"; reportBaseExplicit = true;
             reportDates = { range: "capture" };
@@ -12356,7 +12405,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             resumePreset: (activePreview && reportJourney.snapshot().hasPreview || reportRebuildFrom) ? reportPreset : null,
             explicitScope: reportBaseExplicit, scopeIssue: reportJourney.reason(2),
             hiddenCardIssue: hiddenReportBlock(reportBaseExplicit ? reportScope : "all"),
-            leftOut: activePreview?.visibility?.leftOut ?? null,
+            leftOut: activePreview?.visibility?.leftOut ?? null, notices: reportNotices(),
             prepared: assessmentFactories.reportWorkspacePresentation(workspaceState.route, reportJourney.snapshot()).prepared,
             saved: ["saved", "unavailable"].includes(reportJourney.snapshot().phase),
             paired: Boolean(periodReport), locked: exportWriting || reportJourney.snapshot().saveUnconfirmed,
@@ -12376,7 +12425,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (exportWriting || reportJourney.snapshot().saveUnconfirmed || !draft.options().reportFocus || !allowEdit()) return;
             invalidatePreview(undefined, { preserveFileView: true });
             pendingReportEdits.clear();
-            draft.change({ reportFocus: { ...draft.options().reportFocus, preset: "custom", ...patch }, reportNotes: [], overrides: [] });
+            draft.change({ reportFocus: { ...draft.options().reportFocus, preset: "custom", ...patch }, reportNotes: [] });
             updateSelection(); void previewExport();
         },
     });
@@ -12550,7 +12599,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         clearingAccess = true;
         retireSavedList();
         forgetReading(reportLandingOrigin?.reading); reportLandingOrigin = null; reportPreset = null;
-        clearTimeout(reportUpdateTimer); reportRebuildFrom = preparedVisibility = null; reportUpdateAgain = visibilityRetired = false; saveAfterMask = null; pendingReportEdits.clear();
+        clearTimeout(reportUpdateTimer); reportRebuildFrom = preparedVisibility = null; reportUpdateAgain = visibilityRetired = false; saveAfterMask = null; pendingReportEdits.clear(); namedReportChoices.clear();
         reportPreparing = false; reportPreparationOwner = null;
         pendingReportReading = null;
         reportBaseExplicit = reportDatesReplaced = false;

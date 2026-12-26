@@ -4,7 +4,7 @@ import { createReportDraft } from "../../web/report-draft.mjs";
 import { createRequestContext } from "../../web/request-context.mjs";
 import { retainedContextFixture } from "../reader/request-context-fixture.mjs";
 
-test("privacy changes preserve edits and omissions while retiring only excluded linked copies", () => {
+test("report text and access changes keep every choice; access changes keep only what was left out, never its wording", () => {
     const draft = createReportDraft();
     draft.change({ recordedContext: true, overrides: [
         { key: "shared-origin", text: "Edited origin" }, { key: "shared-followup", omit: true },
@@ -22,34 +22,11 @@ test("privacy changes preserve edits and omissions while retiring only excluded 
     assert.deepEqual(draft.options().overrides, original);
     draft.changePromptMode("none");
     assert.equal(draft.options().recordedContext, false);
-    assert.deepEqual(draft.options().overrides, [
-        { key: "scenario-one:origin", text: "Edited origin" },
-        { key: "scenario-one:followup:0", omit: true }, { key: "result-copy-one", omit: true },
-    ]);
-    draft.changePromptMode("masked");
-    assert.equal(draft.options().overrides[1].omit, true);
+    assert.deepEqual(draft.options().overrides, original);
+    draft.changePromptMode("masked"); draft.changeRecordedContext(true); draft.changeRecordedContext(false);
+    assert.deepEqual(draft.options().overrides, original);
     draft.withdrawAccess(); draft.resumeAccess();
-    assert.deepEqual(draft.options().overrides, []);
-});
-
-test("disabling linked context maps shared ordinary copies back and retires only context copies", () => {
-    const draft = createReportDraft();
-    draft.change({ overrides: [{ key: "scenario-one:origin", text: "Edited origin" }, { key: "tool-query", omit: true }] });
-    const ordinary = draft.options().overrides;
-    draft.changeRecordedContext(true);
-    assert.deepEqual(draft.options().overrides, ordinary);
-    const basis = { sourceRevision: 1, membershipRevision: 1, consentRevision: 1, overrideRevision: 0, deletionEpoch: 0 };
-    draft.bindContext({ revision: 1, records: [{ scenarioId: "scenario-one", prompts: [
-        { key: "shared-origin", kind: "origin" }, { key: "tool-query", kind: "tool" },
-    ] }], snapshot: { evaluationFacts: { basis }, recordedContext: { entries: [
-        { key: "shared-origin", kind: "origin" }, { key: "reply", kind: "response" },
-    ] } } });
-    draft.change({ overrides: [{ key: "shared-origin", text: "Edited origin" }, { key: "tool-query", omit: true },
-        { key: "reply", text: "Only linked context" }] });
-    draft.changeRecordedContext(false);
-    assert.deepEqual(draft.options().overrides, ordinary);
-    draft.changeRecordedContext(true);
-    assert.deepEqual(draft.options().overrides, ordinary);
+    assert.deepEqual(draft.options().overrides, original.map(({ key }) => ({ key, omit: true })));
 });
 
 test("qualified collected GitHub context keeps reply edits across capture without accepting changed authority", () => {
@@ -68,7 +45,10 @@ test("qualified collected GitHub context keeps reply edits across capture withou
     assert.equal(draft.bindContext(preview), true);
     assert.equal(draft.observeContext({ revision: 10, assessment: { basis: { ...basis, consentRevision: 2 } } },
         { preserveCollectedSource: true }), true);
-    assert.deepEqual(draft.options().overrides, []);
+    assert.deepEqual(draft.options().overrides, [{ key: "reply-copy", omit: true }], "The recorded reply must not come back when its edit ends");
+    assert.deepEqual(draft.endedEdits(), ["reply-copy"]);
+    draft.chooseCopy("reply-copy", { omit: false });
+    assert.deepEqual([draft.options().overrides, draft.endedEdits()], [[{ key: "reply-copy", omit: false }], []]);
     assert.equal(draft.bindContext(preview), false);
 });
 
@@ -100,7 +80,7 @@ test("context authority belongs to the rendered revision, survives edits, and fe
     assert.equal(draft.observeContext({ revision: 9, assessment: { basis: { ...basis, consentRevision: 2 } } }, { writing: true }), true);
     assert.equal(draft.current(writeToken), true, "Privacy clearing must not abandon an in-flight write receipt");
     assert.equal(draft.contextCurrent(contextToken), false);
-    assert.deepEqual(draft.options().overrides, [{ key: "prompt-copy", text: "Keep prompt edit" }]);
+    assert.deepEqual(draft.options().overrides, [{ key: "reply-copy", omit: true }, { key: "prompt-copy", text: "Keep prompt edit" }]);
     assert.equal(draft.bindContext(preview), false, "A delayed older preview cannot repopulate revoked context");
     assert.equal(draft.bindContext({ ...preview, revision: 10 }), false, "A newer transport revision cannot restore an older consent basis");
     assert.equal(draft.bindContext({ ...preview, revision: 10, snapshot: { ...preview.snapshot,
@@ -219,14 +199,14 @@ test("alias, permission, feedback, deletion and unverifiable model changes inval
     assert.equal(draft.synchronizeBasis(original, { ...scope, requests: [{ ...request, aliases: ["a", "new-alias"] }] }), true);
 });
 
-test("selection changes discard per-prompt edits but preserve deliberate masking terms and formats", () => {
+test("selection changes invalidate the preview but keep what was left out, masking terms and formats", () => {
     const draft = createReportDraft();
     draft.select(["a"]);
     draft.change({ overrides: [{ key: "p", omit: true }], manualTerms: ["Leila"], formats: ["html", "json"] });
     const token = draft.token();
     draft.select(["b"]);
     assert.equal(draft.current(token), false);
-    assert.deepEqual(draft.options(), { promptMode: "masked", formats: ["html", "json"], manualTerms: ["Leila"], overrides: [] });
+    assert.deepEqual(draft.options(), { promptMode: "masked", formats: ["html", "json"], manualTerms: ["Leila"], overrides: [{ key: "p", omit: true }] });
 });
 
 test("time context or date selection changes invalidate review without discarding prompt choices", () => {

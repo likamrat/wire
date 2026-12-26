@@ -72,12 +72,13 @@ test("revocation mid-hash or late match cannot install escrow, dispatch or repub
 
 test("draft withdrawal scrubs private options and basis, fencing old tokens through fresh resumption", () => {
     const draft = createReportDraft();
-    draft.change({ title: "PRIVATE TITLE", manualTerms: ["PRIVATE MASK"], overrides: [{ key: "PRIVATE KEY", text: "PRIVATE COPY" }], formats: ["json"], promptMode: "original" });
+    draft.change({ title: "PRIVATE TITLE", manualTerms: ["PRIVATE MASK"], overrides: [{ key: "scenario-1:origin", text: "PRIVATE COPY" }], formats: ["json"], promptMode: "original" });
     draft.select(["PRIVATE SELECTION"]);
     const token = draft.token();
     draft.withdrawAccess(); draft.withdrawAccess();
     assert.equal(draft.current(token), false);
-    assert.deepEqual(draft.options(), { promptMode: "original", formats: ["json"], manualTerms: [], overrides: [] });
+    assert.deepEqual(draft.options(), { promptMode: "original", formats: ["json"], manualTerms: [], overrides: [{ key: "scenario-1:origin", omit: true }] },
+        "Only the opaque reference to a copy stays, so its recorded wording doesn't come back");
     draft.change({ title: "LATE PRIVATE TITLE" }); draft.select(["LATE PRIVATE SELECTION"]);
     assert.doesNotMatch(JSON.stringify(draft.options()), /PRIVATE/);
     draft.resumeAccess();

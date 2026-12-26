@@ -106,7 +106,7 @@ test("new human reports lead with their title and data, not repeated headings or
                 h1: document.querySelectorAll("h1").length,
                 headings: [...document.querySelectorAll("h2")].filter(visible).map(node => node.textContent),
                 overviewVisible: document.querySelector("#overview")?.checkVisibility(),
-                overviewTop: document.querySelector("#overview")?.getBoundingClientRect().top,
+                overviewTop: document.querySelector("#failed-calls,#overview")?.getBoundingClientRect().top,
                 links: [...document.querySelectorAll(".report-nav a")].map(node => node.getAttribute("href")),
                 text: document.querySelector("main").innerText,
                 overflow: document.documentElement.scrollWidth > innerWidth + 1,

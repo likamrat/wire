@@ -274,8 +274,8 @@ test("supported failure families keep their operation, recorded reason and hones
         assert.ok(body.includes(`Report call ${cases.length}`));
         for (const text of ["No MCP server was found", "supplied invocation arguments", "recorded permission is missing",
             "second returned entry was rejected", "complete prefix entry was rejected", "invented download was denied",
-            "Application validation rejected", "excluded for privacy", "saving limit", "error format", "Failure reason was not saved",
-            "invocation ended with a transport error", "result reports a version conflict", "Recorded result error"]) assert.ok(body.includes(text), text);
+            "Application validation rejected", "WIRE withheld the message as sensitive.", "The message was too long for WIRE to save.", "read the message.", "WIRE has no message for this failure.",
+            "invocation ended with a transport error", "result reports a version conflict", "Reason (result)"]) assert.ok(body.includes(text), text);
         assert.doesNotMatch(body, /UNSUPPORTED_OBJECT_TEXT|Bearer|a{40}/);
     }
     assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);

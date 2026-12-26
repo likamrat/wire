@@ -321,7 +321,9 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         unsure: el("p", "", "Some messages were left out because WIRE can't tell whether they belong to something hidden in Analyze."),
     };
     hiddenMessages.id = "reportHiddenMessages"; hiddenMessages.hidden = true;
-    toolbar.append(nameRow, scopeCaption, hiddenMessages);
+    const notices = el("div", "context-help-note"); let noticesShown = "";
+    notices.id = "reportNotices"; notices.hidden = true;
+    toolbar.append(nameRow, scopeCaption, hiddenMessages, notices);
     byId("reportStage3").prepend(toolbar);
     // Keep the prepared reader mounted: moving its iframe between hosts would reload its document.
     const drawer = el("dialog", "report-preview-drawer"); drawer.id = "reportPreviewDrawer";
@@ -749,6 +751,17 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         const reasons = value.prepared ? Object.keys(hiddenReasons).filter(reason => value.leftOut?.[reason]) : [];
         hiddenMessages.hidden = !reasons.length;
         hiddenMessages.replaceChildren(...reasons.map(reason => hiddenReasons[reason]));
+        const lines = value.prepared && !value.saved ? value.notices ?? [] : [], shownNow = JSON.stringify(lines);
+        notices.hidden = !lines.length;
+        if (shownNow !== noticesShown) {
+            noticesShown = shownNow;
+            notices.replaceChildren(...lines.map(({ text, actions = [] }) => {
+                const line = el("p", "", text);
+                for (const { label, run } of actions) line.append(" ", button(label, run, "text-link"));
+                return line;
+            }));
+        }
+        for (const control of notices.querySelectorAll("button")) control.disabled = value.locked;
         for (const control of choices.querySelectorAll("button")) control.disabled = value.locked;
         formatButton.disabled = value.locked || value.unavailable;
         dateButton.disabled = formatButton.disabled;
@@ -803,7 +816,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             deskFocus = "all"; setupOpen = false; setupOrigin = null; lastNamedId = null;
             calendarEditor.clear();
             datePicker.showRange("");
-            scopeCaption.textContent = scopeName.textContent = "";
+            scopeCaption.textContent = scopeName.textContent = ""; notices.replaceChildren(); notices.hidden = true; noticesShown = "";
             backgroundScope.textContent = "";
             scopeChoice.removeAttribute("aria-label");
         },
@@ -907,7 +920,8 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
             editor.append(copyLabel, input, omitLabel, apply);
             trackEdit("copy:" + copyKey, [input, omit], apply, editor, () => ({ text: input.value, omit: omit.checked }),
                 kept => { input.value = kept.text; input.disabled = omit.checked = kept.omit; });
-            apply.addEventListener("click", () => { if (current() && apply.isConnected) onCopy(copyKey, input.value, omit.checked); });
+            const shown = input.value, reworded = copy.edited;
+            apply.addEventListener("click", () => { if (current() && apply.isConnected) onCopy(copyKey, input.value === shown && !reworded ? undefined : input.value, omit.checked); });
         }
         section.append(editor);
     }

@@ -191,7 +191,9 @@ test("manual copy edits and omissions re-mask credentials and cannot restore ori
     assert.equal(source.userPrompt.text.includes("PROMPT_CANARY"), true);
     assert.throws(() => normalizeReportOptions({ formats: [] }), /supported report format/);
     assert.throws(() => normalizeReportOptions({ promptMode: "raw", reviewed: true }), /supported report format/);
-    await assert.rejects(buildSanitizedBundle([source], "a".repeat(64), { overrides: [{ key: "stale", text: "x" }] }), /no longer belongs/);
+    const unmatched = await buildSanitizedBundle([source], "a".repeat(64), { overrides: [{ key: "scenario-0000000000000000:followup:1" + "0".repeat(20), text: "STALE_EDIT" }] });
+    assert.doesNotMatch(JSON.stringify(unmatched.files), /STALE_EDIT/);
+    assert.equal(unmatched.endedEdits.length, 1, "The page can say an edit has nothing to apply to");
 });
 
 test("omitted, unavailable and partial text are disclosed, never reconstructed", async () => {

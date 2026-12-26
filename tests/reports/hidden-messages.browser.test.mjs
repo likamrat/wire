@@ -96,7 +96,7 @@ for (const frontend of ["react", "bundled"]) test(`prepare, edit, hide, save, lo
     await page.getByRole("button", { name: "Resume preview", exact: true }).filter({ visible: true }).first().click();
     const rebuilt = await (await reply).json(); await ready(page);
     assert.equal(flow.posts.at(-1).body.rebuildFrom, edited.previewId);
-    assert.deepEqual(flow.posts.at(-1).body.options.overrides, [], "the reworded copy isn't sent again");
+    assert.deepEqual(flow.posts.at(-1).body.options.overrides.map(({ omit, text }) => [omit, text]), [[true, undefined]], "the reworded copy isn't sent again, and its recorded wording stays out");
     assert.deepEqual(rebuilt.snapshot.reportPopulation, edited.snapshot.reportPopulation);
     await expect(report(page)).toContainText("Message not included in this report.");
     await expect(page.locator("#reportHiddenMessages")).toHaveText(notice); await leftOut(page);
@@ -190,7 +190,7 @@ test("a hide that lands after Save is pressed, before it's sent, stops that save
 
 test("hiding during a save, after a lost answer or after it finished clears the text and keeps the save's own outcome", { timeout: 90000 }, async t => {
     for (const state of ["writing", "lost", "saved"]) {
-        const flow = await setup(t), page = await flow.open(), other = await flow.open(), answered = Promise.withResolvers();
+        const flow = await setup(t, "react", hiddenChat({ failed: false })), page = await flow.open(), other = await flow.open(), answered = Promise.withResolvers();
         t.after(() => answered.resolve());
         await flow.draft(page); await flow.prepare(page); await openOriginal(page);
         await page.route("**/api/export", async route => {
@@ -254,7 +254,7 @@ test("a save WIRE refuses because of hiding leaves nothing written and a report 
 });
 
 test("an owner collected after preparing clears the preview, whether it's hidden after or was hidden before", { timeout: 120000 }, async t => {
-    const all = hiddenChat(); delete all[0].followUpPrompts[0].sourceEventId;
+    const all = hiddenChat({ failed: false }); delete all[0].followUpPrompts[0].sourceEventId;
     const flow = await setup(t, "react", [all[0], all[2]]), page = await flow.open(), old = await flow.open();
     await flow.draft(page); await flow.prepare(page); await expect(report(page)).toContainText(markers.prompt);
     await flow.draft(old, "Older tab"); await flow.prepare(old); await expect(report(old)).toContainText(markers.prompt);

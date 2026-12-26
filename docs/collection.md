@@ -1196,6 +1196,11 @@ status. WIRE skips those other fields unread rather than discarding the
 recognized error. An envelope with no recognized error field stays unsupported;
 the decoder doesn't search arbitrary response bodies for error-like prose.
 
+For a newly collected failure, WIRE also records whose ID is whose: the call's,
+and each returned entry's by position. Calls saved earlier don't have this
+record, so reports show their ID and say WIRE can't tell which it is. An error
+withheld as sensitive keeps no request ID.
+
 These rules apply when original events are collected. Reading an older cache
 can't recover text an earlier collector already discarded. A separately
 approved, source-bound repair must update the canonical record and any retained

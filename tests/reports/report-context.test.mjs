@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { proposeReportContext, reportPromptAllowed } from "../../lib/report-context.mjs";
 import { retainedContextFixture } from "../reader/request-context-fixture.mjs";
 import { reportContextFixture } from "./report-context-fixture.mjs";
-import { createExportController } from "../../lib/export.mjs";
+import { createExportController, buildSanitizedBundle, addsNothing } from "../../lib/export.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { privateFixture, fixture } from "../support/helpers.mjs";
 import { createReportDraft } from "../../web/report-draft.mjs";
 
 test("report context uses the reader's exact links without enlarging analytical membership", () => {
@@ -149,4 +149,50 @@ test("unsupported message identity and missing time remain gaps rather than inve
     assert.equal(prompt.eventRef, null);
     assert.equal(prompt.timeStatus, "unknown");
     assert.match(preview.snapshot.recordedContext.anchors[0].gaps.join(" "), /message identity was not retained/);
+});
+
+const saved = (id, text, at) => ({ text, status: "full", provenance: "human-authored", ...(id ? { sourceEventId: id } : {}), ...(at ? { sourceTimestamp: at } : {}) });
+test("what a person leaves out follows the recorded message through moves, edits, copies and gaps, and only they put it back", async () => {
+    const chat = messages => { const record = fixture("choices"); record.userPrompt.sourceEventId = "asked"; record.followUpPrompts = messages; return record; };
+    const build = (records, overrides = [], known) => buildSanitizedBundle([records].flat(), "a".repeat(64), { formats: ["json", "html", "markdown"], overrides },
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, known);
+    const shows = (bundle, text) => Object.values(bundle.files).some(file => file.includes(text));
+    const copyOf = (bundle, text) => bundle.promptReview.find(copy => copy.original?.includes(text));
+    const first = saved("first", "Harmless first message"), secret = saved("secret", "CANARY second message"), at = "2026-09-30T12:00:00.000Z";
+    const alias = chat([]); Object.assign(alias, { scenarioId: "alias", userPrompt: { ...alias.userPrompt, ...secret } }); alias.toolCalls[0].toolCallId = "alias-call"; alias.toolCalls[0].startEventId = "alias-start";
+    for (const [name, before, after, { unsure = 0, harmless = true, known } = {}] of [
+        ["an earlier message is added", [secret], [first, secret]],
+        ["the recorded text changes", [first, secret], [first, { ...secret, text: "CANARY second message, now longer" }]],
+        ["another interaction holds the same message", [first, secret], null],
+        ["the interaction it was left out in isn't in this report", [first, secret], null, { harmless: false, known: true }],
+        ["no ID, but the same text and time", [saved(null, secret.text, at)], [first, saved(null, secret.text, at)]],
+        ["no ID or time, and the messages moved", [saved(null, secret.text)], [saved(null, first.text), saved(null, secret.text)], { unsure: 2, harmless: false }],
+    ]) {
+        const source = chat(before), original = await build(source), key = copyOf(original, "CANARY").key;
+        assert.ok(shows(original, "CANARY"), name);
+        const records = after ? [chat(after)] : known ? [alias] : [source, alias];
+        const bundle = await build(records, [{ key, omit: true }], known ? [source, alias] : undefined);
+        assert.equal(shows(bundle, "CANARY"), false, name);
+        assert.equal(shows(bundle, "Harmless"), harmless, name);
+        assert.equal(bundle.promptReview.filter(copy => copy.unsure).length, unsure, name);
+        const back = copyOf(bundle, "CANARY");
+        const restored = await build(records, [{ key, omit: true }, { key: back.key, omit: false }].filter((edit, index, all) => all.findLastIndex(other => other.key === edit.key) === index), known ? [source, alias] : undefined);
+        assert.ok(shows(restored, "CANARY"), `${name}: put back`);
+    }
+    const reworded = await build(chat([first, saved(null, secret.text)]), [{ key: copyOf(await build(chat([saved(null, secret.text)])), "CANARY").key, text: "Reworded" }]);
+    assert.equal(shows(reworded, "CANARY"), false, "Recorded wording doesn't come back when an edit loses its message");
+    // A call's own text follows the call.
+    const call = (id, question) => ({ tool: "workiq-ask", toolCallId: id, startEventId: "start-" + id, requestArgs: { question }, toolSucceeded: true, reportedOutcome: "succeeded", apiResults: [] });
+    const asked = chat([]); asked.toolCalls = [call("secret", "CANARY question")];
+    const later = structuredClone(asked); later.toolCalls.unshift(call("other", "Harmless question"));
+    const tools = await build(later, [{ key: copyOf(await build(asked), "CANARY").key, omit: true }]);
+    assert.deepEqual([shows(tools, "CANARY"), shows(tools, "Harmless")], [false, true]);
+});
+
+test("one-click masking counts as the same report only when nothing new shows", () => {
+    const before = { formats: ["html", "json"], promptMode: "original", records: [{ prompts: [{ text: "Mail nadia@example.invalid today", omitted: false }, { text: null, omitted: true }] }], code: "accessDenied" };
+    const next = change => { const after = structuredClone(before); after.promptMode = "masked"; after.records[0].prompts[0].text = "Mail [email identifier removed] today"; change(after); return addsNothing(before, after); };
+    assert.equal(next(() => {}), true);
+    for (const change of [after => { after.records[0].prompts[1] = { text: "Was left out", omitted: false }; }, after => { after.records[0].prompts[0].text += " and Falcon"; },
+        after => { after.formats.push("markdown"); }, after => { after.code = "notFound"; }, after => { after.extra = 1; }, after => { delete after.code; }]) assert.equal(next(change), false);
 });

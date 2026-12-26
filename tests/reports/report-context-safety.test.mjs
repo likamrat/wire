@@ -129,7 +129,7 @@ test("verified report files omit a mismatched later message without changing ear
     assert.deepEqual(await readFile(prior.files["product-report.json"]), frozen);
 });
 
-test("shared context aliases merge equal choices but reject conflicts and unrelated edit keys", async t => {
+test("shared context aliases share what was left out and ignore choices for messages outside the report", async t => {
     const { context } = await reportContextFixture(t), controller = createExportController(context);
     const state = await loadBoardState(context), selection = { kind: "all", revision: state.revision };
     const options = { formats: ["json"], saveMode: "local", dateSelection: { range: "capture" },
@@ -142,11 +142,12 @@ test("shared context aliases merge equal choices but reject conflicts and unrela
         overrides: [{ key: followup.key, omit: true }, { key: origin.key, omit: true }] }, selection);
     assert.ok(shared.records[0].prompts.find(copy => copy.kind === "followup").omitted);
     assert.ok(shared.records[1].prompts.find(copy => copy.kind === "origin").omitted);
-    await assert.rejects(controller.preview("alias-owner", undefined, { ...options, recordedContext: true,
-        overrides: [{ key: followup.key, omit: true }, { key: origin.key, text: "Conflicting included wording" }] }, selection),
-    /conflicting edits or omissions/);
-    await assert.rejects(controller.preview("alias-owner", undefined, { ...options, recordedContext: true,
-        overrides: [{ key: "outside-current-copy-set", omit: true }] }, selection), /no longer belongs to the selection/);
+    for (const recordedContext of [false, true]) {
+        const left = await controller.preview("alias-owner", undefined, { ...options, recordedContext,
+            overrides: [{ key: followup.key, omit: true }, { key: origin.key, text: "Included wording" }, { key: "outside-current-copy-set", omit: true }] }, selection);
+        assert.doesNotMatch(JSON.stringify(left.files), /Included wording/);
+        assert.ok(left.records[1].prompts.find(copy => copy.kind === "origin").omitted);
+    }
     assert.equal((await loadBoardState(context)).exports.length, 0);
 });
 

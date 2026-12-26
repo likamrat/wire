@@ -136,10 +136,10 @@ test("pattern counts lead to one matching interaction and preserve the individua
     const ordinal = prepared.snapshot.resultFacts.calls.findIndex(item => item.ref === owner.ref) + 1;
     const exact = brief.getByRole("button", { name: new RegExp(`^Report call ${ordinal}:`) });
     await exact.click();
-    await expect(brief).toContainText("Returned API entry 1: status 200");
-    await expect(brief).toContainText("Returned API entry 2: status 403");
+    await expect(brief).toContainText("HTTP 200");
+    await expect(brief.locator("h3", { hasText: "Returned entry 2" }).locator("+ dl")).toContainText("HTTP 403");
     for (const message of ["The first room supplied a partial listing.", "Calendar access is missing for the planning room.",
-        "The tool could not complete the batch."]) await expect(brief.locator("blockquote").filter({ hasText: message })).toHaveCount(1);
+        "The tool could not complete the batch."]) await expect(brief.locator("dd").filter({ hasText: message })).toHaveCount(1);
     await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
     await expect(page.locator(".brief-print")).toContainText("Interaction 5");
     await expect(page.locator(".brief-print")).toContainText("Scope and coverage");

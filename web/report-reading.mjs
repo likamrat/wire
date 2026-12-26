@@ -105,7 +105,7 @@ body[data-wire-reader] a:focus-visible{outline:2px solid var(--focus);outline-of
         if (!heading) continue;
         const details = source.createElement("details"), summary = source.createElement("summary");
         details.className = "wire-reading-section";
-        details.open = expanded ?? (section.hasAttribute("data-usage-question") || section.dataset.tokenOverview === "4" || (main.dataset.productVersion === "1"
+        details.open = expanded ?? (section.classList.contains("failed-calls") && section.querySelectorAll("article").length <= 5 || section.hasAttribute("data-usage-question") || section.dataset.tokenOverview === "4" || (main.dataset.productVersion === "1"
             ? ["overview", "timing", "patterns", "examples"] : ["patterns", "examples"]).includes(section.id));
         const multiple = section.querySelectorAll(":scope>h2").length > 1;
         if (multiple) section.classList.add("wire-reading-multi-heading");
@@ -126,7 +126,7 @@ body[data-wire-reader] a:focus-visible{outline:2px solid var(--focus);outline-of
         navigation.append(link);
     }
     if (icon && main.dataset.findingVersion === "1") {
-        const roles = { overview:"section-overview", timing:"section-activity", patterns:"section-charts",
+        const roles = { "failed-calls":"result-failure", overview:"section-overview", timing:"section-activity", patterns:"section-charts",
             examples:"search-interaction", "recorded-result-facts":"search-tool", coverage:"report-all" };
         for (const link of navigation?.querySelectorAll("a[href]") ?? []) {
             const id = link.getAttribute("href").split("#")[1];

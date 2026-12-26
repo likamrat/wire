@@ -110,7 +110,8 @@ test("new focused reports lead with separate outcomes and timing before patterns
     assert.ok(md.indexOf("## Included evidence") < md.indexOf("\n## Patterns\n"));
     assert.ok(md.indexOf("## Timing") < md.indexOf("\n## Patterns\n"));
     assert.doesNotMatch(md, /Not an error grouping/);
-    assert.deepEqual([...html.matchAll(/<h3>Report call (\d+):/g)].map(match => Number(match[1])), [1, 2, 3, 4, 5, 6]);
+    const ordinals = part => [...part.matchAll(/<h3>Report call (\d+):/g)].map(match => Number(match[1]));
+    assert.deepEqual(html.split("recorded-result-facts\"><h2>").map(ordinals), [[1, 4], [1, 2, 3, 4, 5, 6]], "Failed calls come first and keep their numbers");
     assert.match(html, /2 completed \/ 2 failed \/ 1 outcome unknown \/ 1 partial/);
     assert.match(html, /3 2xx \/ 2 reported failure \/ 1 status unknown/);
     assert.match(html, /631 ms/);

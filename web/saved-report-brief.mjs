@@ -7,6 +7,7 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
     const elements = (node, selector) => Array.from(node.querySelectorAll(selector));
     const interactions = new Map(elements(main, "#examples>article[data-report-scenario]").map(n => [n.id, n]));
     const calls = new Map(elements(main, "#recorded-result-facts>section[id]").map(n => [n.id, n]));
+    const failures = new Map(elements(main, "#failed-calls>article[id]").map(n => [n.id.replace("failed-calls-", ""), n]));
     const byInteraction = new Map(), reasons = new Map();
     const observations = new Map(model.observations);
     for (const [call, interaction] of model.owners) {
@@ -105,7 +106,9 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
             }
         }
         if (callExample) diagnostic(parent, ...callExample, true);
-        else if (!group.returnedStatus && group.signal && group.calls.length === 1) {
+        else if (!group.returnedStatus && group.signal && group.calls.length === 1 && failures.has(group.calls[0])) {
+            parent.append(el("p", text(failures.get(group.calls[0]), "[data-fact=reason] dd")));
+        } else if (!group.returnedStatus && group.signal && group.calls.length === 1) {
             const gap = elements(calls.get(group.calls[0]), ":scope>p,:scope>ul>li").map(n => n.textContent)
                 .find(s => /^Failure reason was not saved\.|^Error details were |^The source did not supply error details\./.test(s));
             if (gap) parent.append(el("p", gap));
@@ -262,11 +265,17 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
             panel.append(group, extra);
         } else if (type === "call") {
             const item = calls.get(id); heading(titleOf(calls, id));
-            const recorded = reasons.get(id) ?? [];
+            const failure = failures.get(id), recorded = failure ? [] : reasons.get(id) ?? [];
             for (const reason of recorded) diagnostic(panel, reason, id);
+            for (const node of failure?.children ?? []) {
+                if (node.matches("dl")) facts(panel, elements(node, ":scope>div").map(row => [text(row, "dt"), text(row, "dd")]));
+                else if (node.matches("h4")) panel.append(el("h3", node.textContent));
+                else if (node.matches("p") && !node.querySelector("a")) panel.append(el("p", node.textContent));
+            }
             // Preserve the saved observation order, including conflicting statuses and returned-entry positions.
             const lines = elements(item, ":scope>ul>li,:scope>p").map(n => n.textContent);
             for (const s of lines) {
+                if (failure && /are under Failed calls\.$/.test(s)) continue;
                 if (recorded.some(r => s === r.label + (r.entry === null ? "" : ` (returned entry ${r.entry + 1})`)
                     + (r.representation === "edited-copy" ? " (edited report copy): " : " (masked report copy): ") + r.text)) continue;
                 panel.append(el("p", s, s.startsWith("WIRE interpretation") ? "brief-interpretation" : "brief-call-line"));

@@ -86,6 +86,7 @@ export function createReportDraft({ contextSelector } = {}) {
     let basis, authorityBasis;
     let options = { promptMode: "masked", formats: ["html"], manualTerms: [], overrides: [] };
     let context, contextVersion = 0, contextStatus;
+    const ended = new Set();
     const basisKeys = ["sourceRevision", "membershipRevision", "consentRevision", "overrideRevision", "deletionEpoch"];
     const authorityKeys = ["consentRevision", "overrideRevision", "deletionEpoch"];
     const differentBasis = (a, b, keys = basisKeys) => a && b && keys.some(key => a[key] !== b[key]);
@@ -94,32 +95,32 @@ export function createReportDraft({ contextSelector } = {}) {
         contextVersion++;
         context.invalid = true;
         if (authority) {
-            options.overrides = options.overrides.filter(copy => !context.copyKeys.has(copy.key));
+            endEdits(key => context.copyKeys.has(key));
             context = undefined;
             if (!writing) version++;
         }
         return true;
     }
-    function uniqueCopies(edits) {
-        const copies = new Map(), choice = edit => [edit.omit === true, edit.omit === true ? null : edit.text ?? null];
-        for (const edit of edits) {
-            const prior = copies.get(edit.key);
-            if (prior && JSON.stringify(choice(prior)) !== JSON.stringify(choice(edit))) {
-                throw new TypeError("Linked copies of the same recorded message have conflicting edits or omissions.");
-            }
-            if (!prior) copies.set(edit.key, edit);
-        }
-        return [...copies.values()];
-    }
-    function retireContextCopies() {
-        options.overrides = uniqueCopies(options.overrides.flatMap(edit => {
-            const keys = context?.promptKeys.get(edit.key);
-            if (keys) return [...new Set(keys)].map(key => ({ ...edit, key }));
-            return context?.contextKeys.has(edit.key) ? [] : [edit];
-        }));
+    // The person's own wording can quote text WIRE must forget. The copy is left out instead, so the recorded wording
+    // doesn't come back by itself.
+    function endEdits(matches) {
+        const before = options.overrides;
+        options.overrides = before.map(edit => edit.text !== undefined && matches(edit.key) ? { key: edit.key, omit: true } : edit);
+        for (const [index, edit] of before.entries()) if (edit !== options.overrides[index] && edit.omit !== true) ended.add(edit.key);
     }
     return {
         options: () => structuredClone(options),
+        endEdits(matches) { if (!withdrawn) { endEdits(matches); version++; } },
+        // Copies left out only because an edit had to end, until the person decides about them.
+        endedEdits: () => [...ended].filter(key => options.overrides.some(edit => edit.key === key && edit.omit === true)),
+        // One copy's choice, made by the person. Putting a copy back is a choice too: it outlasts an earlier "left out".
+        chooseCopy(key, { omit, text }) {
+            if (withdrawn) return;
+            ended.delete(key);
+            options.overrides = [...options.overrides.filter(edit => edit.key !== key),
+                { key, omit: omit === true, ...(omit === true || text === undefined ? {} : { text }) }];
+            version++;
+        },
         hasUnsavedChoices: (initialFormats = ["html"]) => Boolean(options.title || options.resultText || options.reportFocus || options.reportNotes?.length
             || options.usageOptions && (!options.usageOptions.tokens || options.usageOptions.rows || options.usageOptions.question)
             || options.recordedContext || options.manualTerms.length || options.overrides.length || options.promptMode !== "masked"
@@ -135,7 +136,9 @@ export function createReportDraft({ contextSelector } = {}) {
             if (withdrawn) return;
             withdrawn = true; version++; contextVersion++;
             selection = ""; basis = authorityBasis = context = contextStatus = undefined;
-            options = { promptMode: options.promptMode, formats: [...options.formats], manualTerms: [], overrides: [],
+            endEdits(() => true); ended.clear();
+            options = { promptMode: options.promptMode, formats: [...options.formats], manualTerms: [],
+                overrides: options.overrides.filter(edit => edit.omit === true),
                 ...(options.timeContext ? { timeContext: structuredClone(options.timeContext) } : {}),
                 ...(options.recordedContext === undefined ? {} : { recordedContext: options.recordedContext }) };
         },
@@ -153,24 +156,10 @@ export function createReportDraft({ contextSelector } = {}) {
                     || next.revision === contextStatus.revision && (contextStatus.pending || differentBasis(next.basis, contextStatus.basis))
                     || contextStatus.pending || contextStatus.basis && next.basis && keys.some(key => next.basis[key] < contextStatus.basis[key]))) return false;
             if (!stableSource) contextStatus = structuredClone(next);
-            const promptKeys = new Map();
-            for (const record of preview.records ?? preview.snapshot.records ?? []) {
-                let followup = 0;
-                for (const copy of record.prompts ?? []) {
-                    const key = copy.kind === "origin" ? `${record.scenarioId}:origin`
-                        : copy.kind === "followup" ? `${record.scenarioId}:followup:${followup++}` : copy.key;
-                    if (!promptKeys.has(copy.key)) promptKeys.set(copy.key, []);
-                    promptKeys.get(copy.key).push(key);
-                }
-            }
-            context = { ...structuredClone(next), collected, promptKeys,
-                contextKeys: new Set((preview.snapshot.recordedContext?.entries ?? []).map(entry => entry.key)),
-                copyKeys: new Set([
+            context = { ...structuredClone(next), collected, copyKeys: new Set([
                 ...(preview.snapshot.recordedContext?.entries ?? []).filter(entry => entry.kind === "response").map(entry => entry.key),
                 ...(preview.snapshot.resultText?.copies ?? []).map(entry => entry.key),
             ]), invalid: false };
-            const aliases = new Map([...promptKeys].flatMap(([key, ordinary]) => ordinary.map(alias => [alias, key])));
-            options.overrides = uniqueCopies(options.overrides.map(edit => ({ ...edit, key: aliases.get(edit.key) ?? edit.key })));
             contextVersion++;
             return true;
         },
@@ -235,7 +224,8 @@ export function createReportDraft({ contextSelector } = {}) {
             delete options.usageOptions;
             delete options.reportNotes;
             delete options.resultTextKind;
-            options.overrides = [];
+            delete options.leftOutNames;
+            options.overrides = []; ended.clear();
             context = undefined;
             contextVersion++;
             version++;
@@ -252,7 +242,6 @@ export function createReportDraft({ contextSelector } = {}) {
             const next = JSON.stringify([...ids].sort());
             if (selection !== next) {
                 selection = next;
-                options.overrides = [];
                 version++;
             }
         },
@@ -264,14 +253,12 @@ export function createReportDraft({ contextSelector } = {}) {
         changePromptMode(mode) {
             if (withdrawn) return;
             if (!["none", "masked", "original"].includes(mode)) throw new TypeError("Choose a supported report text mode.");
-            if (mode === "none" && options.recordedContext) retireContextCopies();
             options = { ...options, promptMode: mode, ...(mode === "none" ? { recordedContext: false } : {}) };
             version++;
         },
         changeRecordedContext(enabled) {
             if (withdrawn) return;
             if (typeof enabled !== "boolean") throw new TypeError("Choose whether to include linked context.");
-            if (!enabled) retireContextCopies();
             options = { ...options, recordedContext: enabled };
             version++;
         },

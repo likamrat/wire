@@ -286,6 +286,24 @@ Token and cache counts start on. To see each interaction beside the total,
 choose **Settings > Change what's included > Include per-interaction table**. The saved
 report keeps the same counts as the preview.
 
+### Failed calls
+
+If a call in the report failed, **Failed calls** comes near the top of every
+file. For each call it shows what was recorded: the tool, operation, outcome,
+status, error code, reason, start time with its time zone and Work IQ request
+ID. Each returned entry keeps its own details.
+
+- If a detail is missing, the report says whether it wasn't recorded, WIRE
+  didn't save it, WIRE withheld it or you left it out.
+- WIRE says whose request ID it is. For calls saved by an earlier WIRE, it shows
+  the ID and says that it can't tell.
+- With error messages off, the other details stay.
+
+A call that completed but returned an error isn't a failed call. Its entries,
+statuses and codes stay under **Tool results**.
+
+In a period comparison, each period lists its own failed calls.
+
 ### Notes and copies
 
 Every included interaction stays accessible. To annotate one:
@@ -348,9 +366,16 @@ Masking can miss names or sensitive wording. To hide a name WIRE missed:
 2. Expand **Hide specific words**.
 3. Enter one name or phrase per line.
 
-Adding `Avery Chen`, for example, hides that text throughout the report copies,
-including notes. Matching ignores case; other spellings stay. This optional
-step doesn't change original chats.
+Adding `Avery Chen`, for example, hides that text everywhere in the report's
+files, including notes, error messages and codes. In a path, WIRE hides the
+whole part that contains it. Matching ignores case; other spellings stay. This
+optional step doesn't change original chats.
+
+WIRE can't change some recorded names, such as a tool, service or model. If
+your word is part of one, a line under the report's name says so before you
+save. **Leave out** replaces that name with **[left out]** in the HTML, PDF and
+Markdown files. The JSON and manifest files still list it, and the line says
+that too.
 
 ![Report text choices and the optional Hide specific words field with Avery Chen entered.](images/report-privacy.png)
 
@@ -360,7 +385,7 @@ step doesn't change original chats.
 | Mask detected details | Uses retained wording with local masking. This is the default; WIRE may miss names or sensitive context. |
 | Keep chat details | Retains recorded wording in the report and saved files. Detected credentials are still removed. |
 | Include linked requests and replies | Adds available, authorized context up to one linked request before and after each included interaction. It is not the whole chat or a reply-saving permission. |
-| Include error messages from the calls | Adds already-retained error details, always masked. Error reports start with it on. It does not add raw response bodies or unrelated source descriptions. |
+| Include error messages from the calls | Adds already-retained error details, always masked. Reports with a failed call start with it on. It does not add raw response bodies or unrelated source descriptions. |
 
 Masking, edits and omissions still control the diagnostic copies. A fixed WIRE
 interpretation can remain when you leave out error-message text. It doesn't
@@ -369,17 +394,20 @@ restore the omitted wording or read prompts, replies or arguments.
 Extra masking terms, edits and omissions affect report copies only. WIRE
 still labels missing or incomplete text. Editing can't recover it.
 
-How edits survive text changes:
+What you leave out stays out until you put it back or start a new report:
 
-- Changing Report text keeps edits and omissions for included copies.
-- Leaving out prompts also turns off linked context, and edits to that excluded
-  context are lost.
-- Turning linked context on or off keeps edits and omissions for ordinary copies
-  that stay included. Only copies removed with the linked context lose their
-  edits.
-- If the same recorded message is both an originating prompt and a follow-up,
-  it shares one copy choice with context on. Conflicting choices are refused,
-  not silently replaced.
+- Your choice follows the recorded message, not its place in the list. It holds
+  when messages are added or move, and when you change the dates, authors,
+  focus, report text or report type. It also covers other copies of the same
+  message.
+- If WIRE can't tell which message you left out, it leaves out every one it
+  could be. A line under the report's name says so and opens the first one.
+- Your own wording stays too. If the activity behind it changes and WIRE has to
+  drop it, WIRE leaves that text out and tells you, instead of putting the
+  recorded wording back.
+
+To put a message back, choose **Viewing > Report text**, clear **Omit this
+prompt from the report**, then choose **Update report copy**.
 
 ### Messages from hidden interactions
 
@@ -397,7 +425,8 @@ every file.
 - Hiding or restoring an interaction after you prepare a report updates the
   preview, or updates it when you choose **Resume preview**. Your notes and
   other edits stay, including ones you haven't applied. WIRE drops only
-  wording you wrote for a message that's now hidden.
+  wording you wrote for a message that's now hidden. If you restore that
+  interaction, the message stays out of the report until you put it back.
 - Hiding doesn't change a file once you've chosen **Save report** and WIRE has
   started saving it. WIRE clears the preview from the page and keeps showing
   what happened to the save.
@@ -449,7 +478,7 @@ and sensitive information that may be included:
 
 | Choice | Effect |
 | --- | --- |
-| Mask detected details and save | Saves a new copy with masking. Masking can miss names and sensitive wording. |
+| Mask detected details and save | Saves a new copy with masking. If anything else in the report changed, WIRE shows it to you first and saves nothing. Masking can miss names and sensitive wording. |
 | Save with chat details | Confirms this particular local save with chat details kept. |
 | Go back | Writes nothing. |
 

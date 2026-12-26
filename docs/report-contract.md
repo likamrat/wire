@@ -416,9 +416,25 @@ New ordinary saved entries keep their snapshot's date selection as
 | None | Omit prompt prose without changing membership |
 | Masked | Retain source wording with local pattern masking, not generated summaries |
 | Original | Retain wording, still removing credentials |
-| Additional terms and manual edits | Affect copies, not source records; credential removal still applies |
+| Additional terms | Leave every file: copies, titles, notes, recorded paths, query keys, error codes and request IDs. Recorded tool, service and model names, statuses and times stay; the page names each one before Save and offers to leave it out of the readable files |
+| Edits and omissions | Affect copies, not source records; credential removal still applies |
 | Title | One line, at most 200 characters, always masked metadata |
-| Error details in a preset report | Retained masked diagnostics only; enabled by default for Errors & failures, independent of prompt/reply mode; no raw bodies or unrelated descriptions |
+| Error details in a preset report | Retained masked diagnostics only; enabled by default for Errors & failures and for any selection with a failed call, independent of prompt/reply mode; no raw bodies or unrelated descriptions |
+
+Copy choices belong to the recorded message or call. `lib/report-choices.mjs`
+resolves each one once, from the frozen records, and every format reads that
+result:
+
+| What the record shows | Result |
+| --- | --- |
+| The same chat and event ID, call or observation, in any interaction | The choice applies |
+| No usable ID, but the same complete text and time | The choice applies |
+| No ID, and the message could be the one chosen | Leave out every candidate. The page says WIRE can't tell |
+| A choice made on that exact copy, including putting it back | It wins over the others |
+| Nothing matches | Keep the choice for later; the page says an edit has nothing to apply to |
+
+An exclusion wins over an edit of another copy of the same message. When
+authority changes end an edit, the copy is left out, never restored.
 
 Hiding is a browser choice, so every browser preparation, rebuild, review and
 Save declares its hidden interactions as opaque references, with the draft
@@ -474,6 +490,9 @@ false. Its keep-chat-details flag is true exactly when original wording was
 chosen. Historical attested bundles keep their existing interpretation.
 
 Mask detected details and save regenerates masked bytes before binding the save intent.
+It saves without another look only when the rebuilt snapshot adds nothing to the
+one it replaces (`addsNothing` in `lib/export.mjs`). Otherwise the page shows
+the new report first.
 Cancellation writes nothing. Later content or authority changes retire that
 intent. A dispatched or uncertain save keeps its original exact-content
 recovery identity rather than preparing or writing another bundle.
@@ -526,12 +545,12 @@ or corrupted payloads block preparation.
 | Context binding | Rule |
 | --- | --- |
 | Closed context schema v1 | Freeze anchors, original relationships, ordered entry keys, text/null, representation, availability, omissions, masking changes, gaps and separate context coverage |
-| Source timestamps | Support ordering; withheld from the text projection |
+| Source timestamps | Support ordering; withheld from the text projection. Failed calls show their own start time |
 | Event/observation references | Pseudonymous; no raw source IDs or paths |
 | Snapshot and manifest | Agree on context copies, `recordedContextHash` and ordinary snapshot/file hashes |
-| Shared message edits | Source-qualified ordinary aliases reconcile to one shared edit key without merging interactions; equivalent choices survive context on/off/on, conflicting choices fail |
+| Shared message edits | Source-qualified aliases share one choice without merging interactions, with context on or off |
 | Analytical scope | Context adds no membership, metric denominator or period cohort |
-| Revoked reply-copy override | Cannot remain reusable text |
+| Revoked reply-copy override | Cannot remain reusable text; the copy is left out |
 
 ## Frozen files and saved reading
 
@@ -666,6 +685,24 @@ copies keep both with distinct labels and copy identities under the same call.
 Readers must understand those labels; an older reader may refuse a newer report
 rather than drop one of its errors. Existing saved copies and hashes stay
 unchanged.
+
+### Failed calls
+
+`failedCalls` v1 lists the failed GitHub Copilot calls the report measures: the
+members of `resultFacts`, or of each period's own. `lib/report-failed-calls.mjs`
+works out every row once. HTML, PDF, Markdown, JSON and the manifest all use it.
+It has its own `failedCallsHash`, and reports with no failed calls don't have it.
+
+- Each row has a value, wording and a state: `recorded`, `conflict`, `edited`,
+  `left-out`, `withheld`, `not-saved`, `not-recorded` or `unproven`.
+- A call and its returned entries never share an outcome, status, reason or ID.
+  Entries keep their original positions.
+- A request ID is `recorded` only when collection kept whose it is. Any other
+  saved ID is `unproven`.
+- Failed calls include their start time and request IDs as recorded. Other
+  source timestamps and identifiers stay withheld or pseudonymized.
+- v0.2.20 opens these reports. Its Brief, and its reading of JSON without HTML,
+  don't show the new section.
 
 ### Verified Open
 

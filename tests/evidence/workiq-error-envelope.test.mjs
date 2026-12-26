@@ -582,3 +582,22 @@ test("Call details show Work IQ's request ID for any failure that kept one", () 
     assert.deepEqual(results.diagnosticDetails({ version: 1, source: "workiq-error-json", status: "recorded", message: "Not found", requestId: id })
         .find(([label]) => label === "Work IQ request ID"), ["Work IQ request ID", id]);
 });
+
+test("a newly collected failure keeps the call's request ID apart from each returned entry's, and never moves one to the other", () => {
+    const CALL = "11111111-2222-4333-8444-555555555555", ENTRY = "66666666-7777-4888-8999-AAAAAAAAAAAA", lower = ENTRY.toLowerCase();
+    const failure = (statusCode, extra = {}, error = {}) => ({ statusCode, ...extra, error: { error: { code: "accessDenied", message: "Access denied.", ...error } } });
+    for (const [body, expected] of [
+        [{ requestId: CALL, results: [{ statusCode: 200, data: {} }, failure(403, { requestId: ENTRY })] }, { version: 1, call: CALL, entries: [{ index: 1, requestId: lower }] }],
+        [{ requestId: CALL, results: [failure(403)] }, { version: 1, call: CALL, entries: [] }],
+        [{ results: [failure(403, {}, { requestId: ENTRY })] }, { version: 1, call: null, entries: [{ index: 0, requestId: lower }] }],
+        [{ requestId: CALL, results: [failure(403, { requestId: CALL })] }, { version: 1, call: CALL, entries: [{ index: 0, requestId: CALL }] }],
+        [{ requestId: "PRIVATE_ID", results: [failure(403, { requestId: "PRIVATE_ID" })] }, { version: 1, call: null, entries: [] }],
+    ]) {
+        const source = events(`MCP server 'workiq': ${JSON.stringify(body)}`);
+        const read = (rows, options) => extractScenarios(rows, { sessionId: "invented-session" }, rows[0].timestamp, rows.at(-1).timestamp, options).scenarios[0].toolCalls[0].requestIds;
+        assert.deepEqual(read(source.map(event => retainEvent(event, { credentialExclusions: 0 })), { retainedEvents: true }), expected);
+        assert.deepEqual(read(source), expected);
+    }
+    const done = events(); done[2].data = { toolCallId: "invented-call", success: true, result: { structuredContent: { requestId: CALL, results: [{ statusCode: 200 }] } } };
+    assert.equal(Object.hasOwn(extract(done)[0].toolCalls[0], "requestIds"), false, "A completed call keeps no new record");
+});

@@ -18,6 +18,7 @@ import { compareFrozenReportFacts } from "../../lib/frozen-report-comparison.mjs
 import { renderComparisonHtml, renderComparisonMarkdown } from "../../lib/report-presentation.mjs";
 import { validateComparisonResultText } from "../../lib/report-result-text-shape.mjs";
 import { renderPdf } from "../../lib/pdf.mjs";
+import { errorDiagnostic } from "../../lib/failure-details.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -185,10 +186,115 @@ test("result text is separately opted in, always masked, editable and independen
     const omitted = await buildSanitizedBundle([record], "a".repeat(64), { ...options, formats: ["json"], overrides: [{ key, omit: true }] });
     assert.equal(omitted.snapshot.resultText.copies[0].text, null);
     assert.equal(omitted.snapshot.resultText.copies[0].representation, "omitted");
-    await assert.rejects(() => buildSanitizedBundle([record], "a".repeat(64), { ...options, resultText: false,
-        overrides: [{ key, text: "Stale result edit" }] }), /no longer belongs/);
+    const off = await buildSanitizedBundle([record], "a".repeat(64), { ...options, resultText: false, formats: ["json"], overrides: [{ key, text: "Waiting result edit" }] });
+    assert.doesNotMatch(JSON.stringify(off.files), /Waiting result edit|Required scope/);
+    assert.deepEqual(off.endedEdits, []);
 });
 
+const CALL_ID = "11111111-2222-4333-8444-555555555555", ENTRY_ID = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+function deniedRecord(change = () => {}, id = "denied") {
+    const record = fixture(id), call = record.toolCalls[0], path = "/me/drive/root:/Falcon/manager/plan.docx:/content";
+    const diagnostic = errorDiagnostic({ code: "accessDenied", message: "Access denied to the Falcon plan for Nadia Brook.", requestId: CALL_ID }, "result-error");
+    Object.assign(call, { toolSucceeded: false, reportedOutcome: "failed", requestArgs: { entityUrls: [path] }, requestedApiPath: path,
+        startedAt: "2026-12-20T17:42:10.000Z", durationMs: 1250, completionEventId: "end-" + id, apiResults: [],
+        resultEvidence: { version: 1, source: "sdk-result", applicationError: true, statusCode: 403, contentStatus: "body-excluded", resultCount: null, diagnostic } });
+    change(call, record);
+    return record;
+}
+const savedText = async bundle => Object.fromEntries(await Promise.all(Object.entries(bundle.files).map(async ([name, bytes]) => [name, (await fileText(name, bytes)).replace(/\s+/g, " ")])));
+const failedOptions = { formats: ["json", "html", "markdown", "pdf"], resultText: true, resultTextKind: "errors", timeContext: { timeZone: "America/New_York", locale: "en-US" } };
+const failedRows = (bundle, index = 0) => Object.fromEntries(bundle.snapshot.failedCalls.calls[index].rows.map(row => [row.name, row]));
+
+test("each failed call shows its recorded details together and says what's missing, in every format", { timeout: 60000 }, async () => {
+    const entry = (index, statusCode, code, message, requestId) => ({ index, statusCode, evidenceLevel: "intermediary-reported", ...(code ? { errorCode: code,
+        errorDiagnostic: errorDiagnostic({ code, message, requestId }, "result-error") } : {}) });
+    for (const [name, change, expected, absent = []] of [
+        ["complete", call => { call.requestIds = { version: 1, call: CALL_ID, entries: [] }; },
+            ["workiq-fetch", "/me/drive/root/", "HTTP 403", "accessDenied", "Access denied to the Falcon plan", "12:42:10 PM", "2026-12-20T17:42:10.000Z", `${CALL_ID}. Recorded for the whole call.`]],
+        ["saved before WIRE kept whose ID is whose", () => {}, [`${CALL_ID}. Saved with the call's error. WIRE didn't save whether it identifies the whole call.`], ["Recorded for the whole call"]],
+        ["entries keep their own outcome, position and ID", call => {
+            call.apiResults = [entry(0, 200), entry(2, 404, "itemNotFound", "The item was not found.", ENTRY_ID)];
+            call.resultEvidence.contentStatus = "partial"; call.requestIds = { version: 1, call: null, entries: [{ index: 2, requestId: ENTRY_ID }] };
+        }, ["Returned entry 1: Succeeded, HTTP 200", "Returned entry 3", "HTTP 404", "itemNotFound", "The item was not found.", `${ENTRY_ID}. Recorded on this entry.`, "The total entry count is unknown."]],
+        ["disagreeing statuses", call => { call.resultEvidence.statusConflict = { structured: 403, text: 500 }; call.resultEvidence.statusCode = null; },
+            ["Structured result: 403; text result: 500. Neither replaces the other."]],
+        ["nothing kept", call => { delete call.resultEvidence; delete call.startedAt; delete call.durationMs;
+            call.failureEvidence = { version: 1, reason: "error-details-excluded", code: null, messageStatus: "text-excluded", messageSignal: null }; },
+            ["WIRE didn't save the message.", "WIRE has no request ID for this call."], [CALL_ID, "Access denied"]],
+        ["withheld as sensitive", call => { delete call.resultEvidence; call.failureEvidence = { version: 1, reason: "error-details-excluded", code: null, messageStatus: "sensitive-excluded",
+            messageSignal: null, diagnostic: { version: 1, source: "completion-error", status: "sensitive-excluded" } }; },
+            ["WIRE withheld the message as sensitive.", "WIRE withheld this error as sensitive and didn't keep any request ID from it."], [CALL_ID]],
+        ["time without a zone", call => { call.startedAt = "2026-12-20 17:42"; }, ["Recorded without a time zone, so WIRE can't give the exact time."], ["12:42:10"]],
+    ]) {
+        const bundle = await buildSanitizedBundle([deniedRecord(change)], "a".repeat(64), failedOptions);
+        for (const [file, text] of Object.entries(await savedText(bundle))) {
+            const plain = text.replace(/\\([\\`*_[\]{}|])/g, "$1").replaceAll("&#39;", "'");
+            for (const value of expected) assert.ok(plain.includes(value) || plain.includes(value.replace("Returned entry 1: Succeeded, HTTP 200", '"text":"Succeeded"')) || file.endsWith(".json") && /^Returned entry/.test(value), `${name}, ${file}: ${value}`);
+            for (const value of absent) assert.ok(!plain.includes(value), `${name}, ${file} must not claim: ${value}`);
+        }
+        assert.doesNotMatch(bundle.previewHtml, /Source event timestamps are withheld/);
+        const restored = structuredClone(JSON.parse(bundle.files["product-report.json"]).failedCalls);
+        assert.deepEqual(restored, JSON.parse(bundle.files["coverage-and-redaction-manifest.json"]).failedCalls);
+    }
+    const quiet = await buildSanitizedBundle([fixture("fine")], "a".repeat(64), failedOptions);
+    assert.equal(Object.hasOwn(quiet.snapshot, "failedCalls"), false);
+    assert.doesNotMatch(quiet.previewHtml, /failed-calls|Failed calls/);
+    assert.match(quiet.previewHtml, /Source event timestamps are withheld/);
+});
+
+test("error messages off, edits and omissions leave a failed call's other facts and never pass for recorded wording", async () => {
+    const first = await buildSanitizedBundle([deniedRecord()], "a".repeat(64), failedOptions), key = first.resultReview.find(copy => copy.kind === "error-message").key;
+    for (const [options, reason] of [
+        [{ resultText: false }, "Left out: error messages are turned off in this report."],
+        [{ overrides: [{ key, omit: true }] }, "Left out by the report's author."],
+        [{ overrides: [{ key, text: "I was refused." }] }, "I was refused. (reworded by the report's author, not the recorded wording)"],
+    ]) {
+        const bundle = await buildSanitizedBundle([deniedRecord()], "a".repeat(64), { ...failedOptions, ...options }), rows = failedRows(bundle);
+        assert.equal(rows.reason.text, reason);
+        assert.deepEqual([rows.status.value, rows.code.value, rows.startedAt.value, rows.requestId.value], [403, "accessDenied", "2026-12-20T17:42:10.000Z", CALL_ID]);
+        for (const text of Object.values(await savedText(bundle))) assert.doesNotMatch(text, /Falcon plan/);
+    }
+    const none = await buildSanitizedBundle([deniedRecord(call => { delete call.resultEvidence.diagnostic.message; call.resultEvidence.diagnostic.status = "not-supplied"; })], "a".repeat(64), { ...failedOptions, resultText: false });
+    assert.equal(failedRows(none).reason.text, "The error has no message.");
+});
+
+test("a hidden word leaves every file, and a recorded name WIRE can't change is reported and can be left out", { timeout: 60000 }, async () => {
+    const record = deniedRecord(call => { call.requestIds = { version: 1, call: CALL_ID, entries: [] }; });
+    const terms = ["Falcon", "nadia brook", "MANAGER", "accessDenied", CALL_ID], options = { ...failedOptions, title: "Falcon outage", promptMode: "original", manualTerms: terms };
+    const bundle = await buildSanitizedBundle([record], "a".repeat(64), options);
+    for (const [name, text] of Object.entries(await savedText(bundle))) for (const term of terms) assert.ok(!text.toLowerCase().includes(term.toLowerCase()), `${name}: ${term}`);
+    assert.equal(failedRows(bundle).code.text, "Left out by the report's author.");
+    assert.deepEqual(bundle.remainingWords, []);
+    const named = await buildSanitizedBundle([record], "a".repeat(64), { ...failedOptions, manualTerms: ["WorkIQ-fetch"] });
+    assert.deepEqual(named.remainingWords, [{ term: "WorkIQ-fetch", wording: false, json: true, facts: [{ kind: "tool name", value: "workiq-fetch", readable: true }] }]);
+    const left = await buildSanitizedBundle([record], "a".repeat(64), { ...failedOptions, manualTerms: ["WorkIQ-fetch"], leftOutNames: ["workiq-fetch"] });
+    for (const [name, text] of Object.entries(await savedText(left))) assert.equal(/workiq-fetch/i.test(text), name.endsWith(".json"), name);
+    assert.equal(left.remainingWords[0].facts[0].readable, false, "The page still says the JSON and manifest list it");
+});
+test("a period report shows the failed calls each period measures, and hiding a word covers both", { timeout: 60000 }, async t => {
+    const records = ["2026-10-01", "2026-10-02"].map((day, index) => {
+        const record = deniedRecord(call => { call.startedAt = `${day}T12:00:00.000Z`; call.apiResults = [{ index: 0, statusCode: 403, evidenceLevel: "intermediary-reported" }]; call.requestIds = { version: 1, call: [CALL_ID, ENTRY_ID][index], entries: [] }; }, "period-" + index);
+        record.capturedAt = `${day}T12:00:00.000Z`;
+        return record;
+    });
+    const { context } = await privateFixture(t, records), state = await loadBoardState(context), reports = createExportController(context);
+    for (const layer of ["tool", "reported-api"]) {
+        const value = buildPeriodComparison(state, { schemaVersion: 1, expectedRevision: state.revision, scenarioIds: records.map(record => record.scenarioId), withinServices: [],
+            options: { layer, filters: { scope: "all" }, timeContext: { timeZone: "UTC", locale: "en-US" } },
+            periods: { baseline: { from: "2026-10-01", to: "2026-10-01" }, later: { from: "2026-10-02", to: "2026-10-02" } } });
+        const preview = await reports.preview("period", undefined, { formats: ["json", "html", "markdown", "pdf"], ...(layer === "tool" ? { resultText: true } : {}),
+            manualTerms: ["Falcon", "accessDenied"], timeContext: value.timeContext }, undefined, value);
+        assert.equal(preview.snapshot.failedCalls?.calls.length, layer === "tool" ? 2 : undefined, layer);
+        for (const [name, bytes] of Object.entries(preview.files)) {
+            const text = (await fileText(name, bytes?.encoding ? Buffer.from(bytes.data, "base64") : bytes)).replace(/\s+/g, " ");
+            assert.doesNotMatch(text, /Falcon|accessDenied/i, name);
+            if (layer !== "tool") continue;
+            assert.ok(text.includes(CALL_ID) && text.includes(ENTRY_ID), name);
+            const order = ["Period A: failed calls", CALL_ID, "Period B: failed calls", ENTRY_ID].map(part => text.indexOf(part));
+            if (!name.endsWith(".json")) assert.deepEqual(order, order.toSorted((a, b) => a - b), name);
+        }
+    }
+});
 test("live period result facts and reviewed period files preserve the exact call cohorts", async t => {
     const records = [false, true].map((flag, index) => {
         const record = sourceRecord(flag);
