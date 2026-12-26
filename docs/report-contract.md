@@ -713,8 +713,12 @@ It has its own `failedCallsHash`, and reports with no failed calls don't have it
 - A request ID is `recorded`, and called Work IQ's, only for the call's own ID in
   a recognized Work IQ error. Any other is `unproven`. Different IDs recorded in
   one place are all shown as `conflict`.
-- Every saved status is listed with where it was recorded, including a detail's.
-  A disagreement never replaces another status.
+- Every saved status is listed, including a detail's. A disagreement never
+  replaces another status.
+- An error or status is called the call's or its result's only when the record
+  proves it: by a source only a result has, by both errors being kept apart, by a
+  Work IQ error's request-ID record, or because no result was supplied. Otherwise
+  it's a recorded error or status, and its row has no `channel`.
 - Edited wording and codes say so in the row that shows them. Whether two codes
   conflict is settled before anything is hidden or reworded.
 - Failed calls include their start time and request IDs as recorded. Other

@@ -328,6 +328,51 @@ test("leaving out, hiding or rewording a code removes it from every file, with m
         }
     }
 });
+test("an error is called the call's or its result's only when the record proves it, in every format", { timeout: 60000 }, async t => {
+    const error = (source, statusCode = 409, extra = {}) => errorDiagnostic({ statusCode, message: "Refused.", ...extra }, source), ids = { version: 1, call: [], error: [], entries: [] };
+    const shape = ({ own, other, content = "body-excluded", kept, status = null, flag = null, evidence = true, entry }) => call => {
+        call.resultEvidence = { version: 1, source: "sdk-result", applicationError: flag, statusCode: status, contentStatus: content, resultCount: null, ...(other ? { diagnostic: other } : {}) };
+        if (!evidence) delete call.resultEvidence;
+        if (own) call.failureEvidence = { version: 1, reason: "error-details-excluded", code: null, messageStatus: "text-excluded", messageSignal: null, diagnostic: own };
+        if (kept) call.requestIds = ids;
+        if (entry) call.apiResults = [{ index: 0, statusCode: 403, errorCode: null, evidenceLevel: "intermediary-reported", errorDiagnostic: entry }];
+    };
+    const wrapped = error("workiq-error-json"), plain = error("completion-error"), proven = [["call", "result"]];
+    for (const [name, options, status, channels = [[]]] of [
+        ["only the result had an error", { own: error("result-error", 409, { details: [{ statusCode: 451, message: "Why." }] }) }, "Its result's error: 409; Its result's error, detail 1: 451"],
+        ["the result's own text", { own: error("mcp-result-text") }, "HTTP 409 (its result's error)"],
+        ["no result was supplied", { own: plain, content: "not-supplied" }, "HTTP 409 (the call's error)"],
+        ["an error written from either side", { own: plain }, "HTTP 409"],
+        ["a wrapped error from either side", { own: wrapped }, "HTTP 409"],
+        ["a wrapped error with the call's ID record", { own: wrapped, kept: true }, "HTTP 409 (the call's error)"],
+        ["an older record with no result facts", { own: error("completion-error", 409, { details: [{ statusCode: 451, message: "Why." }] }), evidence: false }, "Recorded error: 409; Recorded error, detail 1: 451"],
+        ["a source WIRE doesn't write", { own: error("native-tool-error"), content: "not-supplied" }, "HTTP 409"],
+        ["both, and they differ", { own: wrapped, other: error("result-error", 500) }, "The call's error: 409; Its result's error: 500. Neither replaces the other.", proven],
+        ["both, wrapped and different", { own: plain, other: error("workiq-error-json", 500) }, "The call's error: 409; Its result's error: 500. Neither replaces the other.", proven],
+        ["one of the two can't be named", { own: error("native-tool-error"), other: error("result-error", 500) }, "Recorded error: 409; Its result's error: 500. Neither replaces the other.", [["result"]]],
+        ["both, exactly the same", { own: wrapped, other: wrapped }, "HTTP 409 (the call's error; its result's error)"],
+        ["a plain status that could be either's", { own: wrapped, status: 503 }, "Recorded status: 503; Recorded error: 409. Neither replaces the other."],
+        ["a plain status on the call's error response", { own: wrapped, status: 503, kept: true }, "The call's error response: 503; The call's error: 409. Neither replaces the other."],
+        ["a plain status beside the tool's own flag", { own: plain, status: 503, flag: true }, "The tool's result: 503; Recorded error: 409. Neither replaces the other."],
+        ["a plain status beside an entry the result returned", { own: plain, status: 503, entry: error("result-error", 403) }, "The tool's result: 503; Recorded error: 409. Neither replaces the other."],
+        ["a plain status on a result too large to keep", { own: plain, status: 503, content: "size-excluded" }, "The tool's result: 503; Recorded error: 409. Neither replaces the other."],
+        ["a plain status with an error only the result had", { own: error("result-error"), status: 503 }, "The tool's result: 503; Its result's error: 409. Neither replaces the other."],
+    ]) {
+        const bundle = await buildSanitizedBundle([deniedRecord(shape(options))], "a".repeat(64), failedOptions), rows = bundle.snapshot.failedCalls.calls[0].rows;
+        assert.equal(rows.find(row => row.name === "status").text, status, name);
+        assert.deepEqual([rows.filter(row => row.name === "reason").map(row => row.channel).filter(Boolean)], channels, name);
+        for (const [file, text] of Object.entries(await savedText(bundle))) assert.ok(text.replaceAll("&#39;", "'").includes(status), `${name}: ${file}`);
+        const hidden = await buildSanitizedBundle([deniedRecord(shape(options))], "a".repeat(64), { ...failedOptions, formats: ["html", "markdown", "json"], manualTerms: ["409"] });
+        for (const file of ["product-report.html", "product-report.md"]) assert.doesNotMatch(hidden.files[file].replace(/<[^>]*>/g, " "), /(?<![\w-])409(?![\w-])/, `${name}: hidden in ${file}`);
+    }
+    // Codes that disagree use the same names, and the headline and pattern table don't call an unproven status the result's.
+    const coded = await buildSanitizedBundle([deniedRecord(shape({ own: error("workiq-error-json", 409, { code: "Aa" }), other: error("result-error", 409, { code: "Bb" }) }))], "a".repeat(64), { ...failedOptions, formats: ["json"] });
+    assert.match(failedRows(coded).code.text, /^The call: Aa; Its result: Bb\./);
+    const { context } = await privateFixture(t, [deniedRecord(shape({ own: wrapped, status: 503, kept: true }))]), state = await loadBoardState(context);
+    const shown = await createExportController(context).preview("source", undefined, { ...failedOptions, formats: ["html"], dateSelection: { range: "capture" }, reportFocus: { version: 1, preset: "errors", outcome: "errors", services: [] } }, { kind: "all", revision: state.revision });
+    assert.match(shown.previewHtml, /<h2>workiq-fetch · status 503<\/h2>/); assert.match(shown.previewHtml, /Reported status/); assert.doesNotMatch(shown.previewHtml, /result status/i);
+});
+
 test("a hidden status leaves the readable files wherever it was recorded, with the right notice, and changes no count", { timeout: 60000 }, async t => {
     const error = (statusCode, details) => errorDiagnostic({ message: "Refused.", statusCode, details }, "result-error"), other = errorDiagnostic({ code: "failure", message: "Closed." }, "completion-error");
     const entry = (statusCode, diagnostic) => call => { delete call.resultEvidence; call.apiResults = [{ index: 0, statusCode, evidenceLevel: "intermediary-reported", errorCode: null, errorDiagnostic: diagnostic }]; };
