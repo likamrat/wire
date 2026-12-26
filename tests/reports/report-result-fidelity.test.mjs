@@ -224,7 +224,15 @@ test("each failed call shows its recorded details together and says what's missi
             call.requestIds = { version: 1, call: [CALL_ID], error: [], entries: [] };
         }, ["Succeeded by its status, but an error was recorded with it", "Odd but done.", "-32001", "Only words.", "HTTP 410", "Unclear: its status is neither success nor failure"]],
         ["disagreeing statuses", call => { call.resultEvidence.statusConflict = { structured: 403, text: 500 }; call.resultEvidence.statusCode = null; },
-            ["Structured result: 403; text result: 500. Neither replaces the other."]],
+            ["Structured result: 403; Text result: 500. Neither replaces the other."]],
+        ["every status, wherever it was recorded", call => {
+            const at = (statusCode, message, details) => errorDiagnostic({ statusCode, message, details }, "result-error");
+            call.resultEvidence.statusConflict = { structured: 503, text: 429 }; call.resultEvidence.statusCode = null;
+            call.resultEvidence.diagnostic = at(500, "Try later.", [{ statusCode: 500, message: "One." }, { statusCode: 500, message: "Two." }]);
+            call.failureEvidence = { version: 1, reason: "error-details-excluded", code: null, messageStatus: "text-excluded", messageSignal: null, diagnostic: errorDiagnostic({ statusCode: 409, message: "Changed." }, "completion-error") };
+            call.apiResults = [{ index: 0, statusCode: 418, evidenceLevel: "intermediary-reported", errorCode: null, errorDiagnostic: at(418, "Short.", [{ statusCode: 451, message: "Why." }]) }];
+        }, ["Structured result: 503; Text result: 429; The call's error: 409; Its result's error: 500; Its result's error, detail 1: 500; Its result's error, detail 2: 500. None replaces another.",
+            "Returned status: 418; Its error: 418; Its error, detail 1: 451"]],
         ["nothing kept", call => { delete call.resultEvidence; delete call.startedAt; delete call.durationMs;
             call.failureEvidence = { version: 1, reason: "error-details-excluded", code: null, messageStatus: "text-excluded", messageSignal: null }; },
             ["WIRE didn't save the message.", "WIRE has no request ID for this call."], [CALL_ID, "Access denied"]],
@@ -320,9 +328,50 @@ test("leaving out, hiding or rewording a code removes it from every file, with m
         }
     }
 });
+test("a hidden status leaves the readable files wherever it was recorded, with the right notice, and changes no count", { timeout: 60000 }, async t => {
+    const error = (statusCode, details) => errorDiagnostic({ message: "Refused.", statusCode, details }, "result-error"), other = errorDiagnostic({ code: "failure", message: "Closed." }, "completion-error");
+    const entry = (statusCode, diagnostic) => call => { delete call.resultEvidence; call.apiResults = [{ index: 0, statusCode, evidenceLevel: "intermediary-reported", errorCode: null, errorDiagnostic: diagnostic }]; };
+    const result = (diagnostic, own) => call => { call.resultEvidence.statusCode = null; call.resultEvidence.diagnostic = diagnostic;
+        if (own) call.failureEvidence = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null, diagnostic: own }; };
+    for (const [name, change] of [["the tool", call => { call.resultEvidence.statusCode = 418; }], ["the call's error", result(error(418))], ["the result's error beside the call's", result(error(418), other)],
+        ["a detail in the call's error", result(error(null, [{ statusCode: 418, message: "Why." }]))], ["an entry", entry(418, error())], ["an entry's error", entry(null, error(418))], ["a detail in an entry's error", entry(403, error(null, [{ statusCode: 418, message: "Why." }]))]])
+        for (const resultText of [true, false]) {
+            const build = options => buildSanitizedBundle([deniedRecord(change)], "a".repeat(64), { ...failedOptions, resultText, ...options });
+            const whole = await build({}), hidden = await build({ manualTerms: ["418"] }), label = `${name}, messages ${resultText}`, facts = bundle => bundle.snapshot.resultFacts;
+            for (const [file, text] of Object.entries(await savedText(whole))) assert.match(text, /(?<![\w-])418(?![\w-])/, `${label}: ${file} shows it`);
+            for (const [file, text] of Object.entries(await savedText(hidden))) assert.equal(/(?<![\w-])418(?![\w-])/.test(text.replace(/<[^>]*>/g, " ")), file.endsWith(".json"), `${label}: ${file}`);
+            assert.deepEqual(hidden.remainingWords, [{ term: "418", names: [{ kind: "status", value: "418" }], wording: false, files: ["json", "manifest"] }], label);
+            assert.deepEqual([facts(hidden), hidden.snapshot.summary, hidden.snapshot.failedCalls], [facts(whole), whole.snapshot.summary, whole.snapshot.failedCalls], label);
+        }
+    // The headline can't say no status was saved when the call's details show one.
+    const preset = { version: 1, preset: "errors", outcome: "errors", services: [] }, { context } = await privateFixture(t, [deniedRecord(call => { result(error(500), other)(call); call.resultEvidence.applicationError = null; })]), state = await loadBoardState(context);
+    const shown = await createExportController(context).preview("headline", undefined, { ...failedOptions, formats: ["html"], dateSelection: { range: "capture" }, reportFocus: preset }, { kind: "all", revision: state.revision });
+    assert.match(shown.previewHtml, /<h2>workiq-fetch · failed<\/h2>/);
+});
+
+test("a code left out of one call never reaches, or misses, another that shares its call ID", async () => {
+    const coded = (id, chat, code, completion) => deniedRecord((call, record) => { record.sourceSessionId = chat; record.userPrompt.sourceEventId = "asked-" + id;
+        Object.assign(call, { toolCallId: "call-1", startEventId: "start-" + id, completionEventId: completion }); delete call.resultEvidence;
+        call.apiResults = [{ index: 0, statusCode: 403, errorCode: code, evidenceLevel: "intermediary-reported", errorDiagnostic: errorDiagnostic({ code, message: "No." }, "result-error") }]; }, id);
+    const twice = coded("one", "alpha", "BadRequest", "end-one"), same = { ...structuredClone(twice), scenarioId: "second-owner" };
+    for (const [name, records, expected, held] of [
+        ["another chat", [coded("one", "alpha", "AccessDenied", "end-one"), coded("two", "beta", "BadRequest", "end-two")], ["AccessDenied", "[left out]"], 0],
+        ["one call in two interactions", [twice, same], ["[left out]", "[left out]"], 0],
+        ["another completion", [twice, coded("two", "alpha", "AccessDenied", "end-two")], ["[left out]", "[left out]"], 1],
+        ["a completion that wasn't kept", [twice, coded("two", "alpha", "AccessDenied", null)], ["[left out]", "[left out]"], 1],
+    ]) for (const resultText of [true, false]) {
+        const build = options => buildSanitizedBundle(records, "a".repeat(64), { ...failedOptions, formats: ["json", "html"], ...options }), codes = bundle => bundle.records.map(record => record.toolCalls[0].apiResults[0].errorCode);
+        const whole = await build({}), overrides = whole.resultReview.filter(copy => copy.kind === "error-code" && copy.original === "BadRequest").map(copy => ({ key: copy.key, omit: true }));
+        assert.ok(overrides.length && !codes(whole).includes("[left out]"), "Without a choice, nothing is held back");
+        const left = await build({ resultText, overrides });
+        assert.deepEqual([codes(left), left.codesHeld], [expected, held], `${name}, messages ${resultText}`);
+        for (const [file, text] of Object.entries(left.files)) assert.doesNotMatch(text, /BadRequest/, `${name}: ${file}`);
+    }
+});
+
 test("a period report shows the failed calls each period measures, and hiding a word covers both", { timeout: 60000 }, async t => {
     const records = ["2026-10-01", "2026-10-02"].map((day, index) => {
-        const record = deniedRecord(call => { call.startedAt = `${day}T12:00:00.000Z`; call.apiResults = [{ index: 0, statusCode: 403, evidenceLevel: "intermediary-reported" }]; call.requestIds = { version: 1, call: [[CALL_ID, ENTRY_ID][index]], error: [], entries: [] }; }, "period-" + index);
+        const record = deniedRecord(call => { call.startedAt = `${day}T12:00:00.000Z`; call.apiResults = [{ index: 0, statusCode: null, evidenceLevel: "intermediary-reported", errorCode: null, errorDiagnostic: errorDiagnostic({ statusCode: 451, message: "No." }, "result-error") }]; call.requestIds = { version: 1, call: [[CALL_ID, ENTRY_ID][index]], error: [], entries: [] }; }, "period-" + index);
         record.capturedAt = `${day}T12:00:00.000Z`;
         return record;
     });
@@ -332,12 +381,13 @@ test("a period report shows the failed calls each period measures, and hiding a 
             options: { layer, filters: { scope: "all" }, timeContext: { timeZone: "UTC", locale: "en-US" } },
             periods: { baseline: { from: "2026-10-01", to: "2026-10-01" }, later: { from: "2026-10-02", to: "2026-10-02" } } });
         const preview = await reports.preview("period", undefined, { formats: ["json", "html", "markdown", "pdf"], ...(layer === "tool" ? { resultText: true } : {}),
-            manualTerms: ["Falcon", "accessDenied"], timeContext: value.timeContext }, undefined, value);
+            manualTerms: ["Falcon", "accessDenied", "451"], timeContext: value.timeContext }, undefined, value);
         assert.equal(preview.snapshot.failedCalls?.calls.length, layer === "tool" ? 2 : undefined, layer);
         for (const [name, bytes] of Object.entries(preview.files)) {
             const text = (await fileText(name, bytes?.encoding ? Buffer.from(bytes.data, "base64") : bytes)).replace(/\s+/g, " ");
             assert.doesNotMatch(text, /Falcon|accessDenied/i, name);
             if (layer !== "tool") continue;
+            assert.equal(/\b451\b/.test(text), name.endsWith(".json"), name);
             assert.ok(text.includes(CALL_ID) && text.includes(ENTRY_ID), name);
             const order = ["Period A: failed calls", CALL_ID, "Period B: failed calls", ENTRY_ID].map(part => text.indexOf(part));
             if (!name.endsWith(".json")) assert.deepEqual(order, order.toSorted((a, b) => a - b), name);

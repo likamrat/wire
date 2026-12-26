@@ -193,6 +193,15 @@ test("what a person leaves out follows the recorded message through moves, edits
     const queried = (...query) => { const record = chat([]); record.toolCalls = [{ ...call("queries"), tool: "workiq-retrieve", requestArgs: { query, strategy: "search" } }]; return record; };
     const moved = await build(queried("Newest query", "CANARY query"), [{ key: copyOf(await build(queried("CANARY query")), "CANARY").key, omit: true }]);
     assert.deepEqual([shows(moved, "CANARY"), shows(moved, "Newest"), moved.promptReview.filter(copy => copy.unsure).length], [false, false, 2]);
+    // One call kept in two interactions shares its choice. A shared call ID with no chat, or with another completion, can only leave text out.
+    for (const [name, change, expected] of [["same call", {}, [false, 0]], ["another completion", { call: { startEventId: "start-again", completionEventId: "end-again" } }, [true, 1]], ["no chat", { record: { sourceSessionId: null } }, [true, 1]], ["another call whose start has that ID", { call: { toolCallId: "elsewhere", startEventId: "secret", completionEventId: "end-again" } }, [true, 0]]]) {
+        const pair = ["first-owner", "second-owner"].map((id, index) => { const record = structuredClone(asked); Object.assign(record, { scenarioId: id }, change.record);
+            Object.assign(record.toolCalls[0], { completionEventId: "end" }, index ? change.call : {}); record.userPrompt.sourceEventId = id; return record; });
+        const keys = (await build(pair)).records.map(record => record.prompts.find(prompt => prompt.kind === "tool").key);
+        const back = await build(pair, [{ key: keys[0], omit: true }, { key: keys[1], omit: false }]), left = await build(pair, [{ key: keys[0], omit: true }]);
+        assert.deepEqual([back.promptReview.find(copy => copy.key === keys[0]).omitted, left.promptReview.filter(copy => copy.unsure).length], expected, name);
+        assert.equal(shows(left, "CANARY"), name.startsWith("another call"), name);
+    }
     // A prompt whose interaction changed its reference, chosen in the page: only that chat waits.
     const plain = chat([]), elsewhere = chat([]); delete plain.userPrompt.sourceEventId; plain.userPrompt.text = "CANARY prompt";
     Object.assign(elsewhere, { scenarioId: "elsewhere", sourceSessionId: "another-chat" }); elsewhere.userPrompt.text = "Harmless other chat"; elsewhere.toolCalls[0].toolCallId = "other-call"; elsewhere.toolCalls[0].startEventId = "other-start";

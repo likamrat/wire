@@ -6047,6 +6047,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 for (const { key, chat } of held) draft.chooseCopy(key, { omit: false, chat });
                 return {};
             }) }] });
+        if (preview.codesHeld) notices.push({ text: `${preview.codesHeld === 1 ? "1 more error code is" : `${count(preview.codesHeld)} more error codes are`} left out because WIRE can't match ${preview.codesHeld === 1 ? "it" : "them"} for certain to a code you left out or changed.` });
         const ended = draft.endedEdits().filter(key => copies.some(copy => copy.key === key));
         if (ended.length) notices.push({ text: `${ended.length === 1 ? "1 text you changed is" : `${count(ended.length)} texts you changed are`} now left out because the activity behind ${ended.length === 1 ? "it" : "them"} changed. Your wording is gone, and the recorded wording isn't in this report.`,
             actions: [check(ended)] });

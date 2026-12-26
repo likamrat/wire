@@ -127,8 +127,9 @@ test("the same failure reads the same from Reports and from a draft, and what a 
     const id = "11111111-2222-4333-8444-555555555555", source = fixture("denied"), call = source.toolCalls[0], now = new Date().toISOString();
     source.capturedAt = source.userPrompt.sourceTimestamp = now; source.userPrompt.text = "Open the Falcon plan for Nadia Brook.";
     source.followUpPrompts = [{ text: "CANARY keep this out", status: "full", provenance: "human-authored", sourceEventId: "canary", sourceTimestamp: now }];
-    Object.assign(call, { startedAt: now, toolSucceeded: false, reportedOutcome: "failed", apiResults: [], requestIds: { version: 1, call: [id], error: [], entries: [] },
+    Object.assign(call, { startedAt: now, toolSucceeded: false, reportedOutcome: "failed", requestIds: { version: 1, call: [id], error: [], entries: [] },
         requestArgs: { entityUrls: ["/me/drive/root:/Falcon/plan.docx:/content"] }, requestedApiPath: "/me/drive/root:/Falcon/plan.docx:/content",
+        apiResults: [{ index: 0, statusCode: 200, evidenceLevel: "intermediary-reported", errorCode: null, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", statusCode: 409, message: "The entry changed." } }],
         resultEvidence: { version: 1, source: "sdk-result", applicationError: true, statusCode: 403, resultCount: null, contentStatus: "body-excluded",
             diagnostic: { version: 1, source: "result-error", status: "recorded", code: "accessDenied", message: "Access denied to the Falcon plan for Nadia Brook." } } });
     const { context } = await privateFixture(t, [source]);
@@ -224,4 +225,7 @@ test("the same failure reads the same from Reports and from a draft, and what a 
         const [before, after] = [preview.files[name], bytes].map(value => ({ ...JSON.parse(value), privacyReview: null }));
         assert.deepEqual(after, before, "Only the Save confirmation is added");
     }
+    // Brief's first view shows the entry whose statuses disagree, not only the call.
+    await page.getByRole("button", { name: "Open saved report", exact: true }).click();
+    await expect(page.getByRole("article", { name: "Report brief" }).locator("h3", { hasText: "Returned entry 1" }).locator("+ dl")).toContainText("Returned status: 200; Its error: 409");
 });

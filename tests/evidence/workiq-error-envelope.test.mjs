@@ -598,11 +598,20 @@ test("a newly collected failure keeps the call's request ID apart from each retu
         [`{"requestId":"${CALL}","requestId":"${ENTRY}",${denied}}`, { call: [CALL, lower], error: [], entries: [] }],
         [`{"requestId":"${CALL}","requestId":"${CALL}",${denied}}`, { call: [CALL], error: [], entries: [] }],
         [{ requestId: CALL, error: { code: "accessDenied", message: "Access denied.", requestId: ENTRY } }, { call: [CALL], error: [lower], entries: [] }],
+        // Only a real place counts: not a field whose name looks like one, an object standing in for a list, or a container JSON replaced.
+        [{ statusCode: 403, error: { message: "Busy." }, "": { requestId: CALL } }, { call: [], error: [], entries: [] }],
+        [{ results: [failure(503)], "results.0": { requestId: CALL }, "error.error": { requestId: CALL } }, { call: [], error: [], entries: [] }],
+        [{ results: { 0: { requestId: CALL } }, error: { message: "Bad." } }, { call: [], error: [], entries: [] }],
+        [`{"results":[{"statusCode":200,"requestId":"${CALL}"}],${denied}}`, { call: [], error: [], entries: [] }],
+        [`{"error":{"message":"One.","requestId":"${CALL}"},"error":{"message":"Two.","requestId":"${ENTRY}","requestId":"${CALL}"}}`, { call: [], error: [lower, CALL], entries: [] }],
+        [`{"results":[{"statusCode":403,"error":{"requestId":"${CALL}"},"error":{"message":"Two."}}]}`, { call: [], error: [], entries: [] }],
     ]) {
         const source = events(`MCP server 'workiq': ${typeof body === "string" ? body : JSON.stringify(body)}`);
         assert.deepEqual(read(source.map(event => retainEvent(event, { credentialExclusions: 0 })), { retainedEvents: true }), { version: 1, ...expected });
         assert.deepEqual(read(source), { version: 1, ...expected });
     }
+    // A field name that looks like a path doesn't cost an unfinished error the entry it did finish.
+    assert.equal(extract(events(`MCP server 'workiq': {${denied},"results.0":{"a":1,"a":2},"note":"cut`))[0].toolCalls[0].apiResults.length, 1);
     // An ID in returned content, or beside an error Work IQ didn't write, says nothing about whose it is.
     for (const data of [{ error: { code: "failure", message: "Connection closed." }, result: { structuredContent: { subject: "A held document", requestId: CALL } } },
         { result: { isError: true, content: JSON.stringify({ subject: "A held document", requestId: CALL }) } }, { error: { code: "failure", message: "Socket closed.", requestId: CALL } }]) {

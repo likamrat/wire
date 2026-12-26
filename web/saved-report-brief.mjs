@@ -181,7 +181,7 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         detail.append(jump(text(example, ":scope>a"), "forward", {type:"call", id:example.dataset.call}));
         if (failure) {
             // The call's own details, then the first returned entry that reported an error. The rest are one click away.
-            const failing = elements(failure, ":scope>h4").find(node => /^HTTP [45]/.test(text(node.nextElementSibling, "[data-fact=status] dd")));
+            const failing = elements(failure, ":scope>h4").find(node => /^(?:Failed|Unclear: its statuses)/.test(text(node.nextElementSibling, "[data-fact=outcome] dd")));
             failedCall(detail, [failure.querySelector(":scope>dl"), ...(failing ? [failing, failing.nextElementSibling] : [])]);
         }
         const fields = elements(example, ".finding-fields>div");

@@ -433,6 +433,7 @@ left it out, reworded it or put it back:
 | The message could be the one chosen | Leave it out. The page says WIRE can't tell |
 | Nothing in that chat matches the choice any more, for example because an ID appeared or disappeared | Leave out that chat's messages until the person puts them back |
 | The same call with other arguments | Leave out all of that call's request text |
+| A shared call ID, but no matching start or completion event in the same chat | Leave out what the choice could be about |
 
 An uncertain match only leaves text out. It never restores a message or moves
 wording to another one. Hidden interactions and withdrawn sources come first,
@@ -712,6 +713,8 @@ It has its own `failedCallsHash`, and reports with no failed calls don't have it
 - A request ID is `recorded`, and called Work IQ's, only for the call's own ID in
   a recognized Work IQ error. Any other is `unproven`. Different IDs recorded in
   one place are all shown as `conflict`.
+- Every saved status is listed with where it was recorded, including a detail's.
+  A disagreement never replaces another status.
 - Edited wording and codes say so in the row that shows them. Whether two codes
   conflict is settled before anything is hidden or reworded.
 - Failed calls include their start time and request IDs as recorded. Other
