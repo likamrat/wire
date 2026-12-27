@@ -477,6 +477,14 @@ cancels a Save whose content would change. The page clears a prepared report's
 text as soon as hiding affects it, whatever its Save state, and keeps the Save
 status, receipt check, applied edits and edits not applied yet.
 
+An edit not applied yet stays in the page's memory, never in a request or file.
+It survives only a refresh of the same report that still offers that copy. Any
+other end of the preview ends it, including changed activity, permission or
+report. So does hiding its message, or a change in hiding that leaves the
+message's owner unverified, even while no preview is on screen. If the report
+continues, its next preview names the loss before Save, without the wording.
+The latest applied choice for a copy replaces an edit waiting in either editor.
+
 The page never works out whose a message is. The server marks a kept message as
 unsettled when it couldn't establish a visible owner. While anything is hidden,
 a report holding one is also cleared when the hidden list changes or the page

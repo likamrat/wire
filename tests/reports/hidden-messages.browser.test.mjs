@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { createDeletionController } from "../../lib/deletion.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { searchFixture } from "../search/live-search-fixture.mjs";
 import { navigateMain, openAnalyzeFilters, selectActivityOption } from "../support/helpers.mjs";
-import { closeReportSettings, openReportSettings, reportDrawerSettled } from "./report-journey-helpers.mjs";
+import { clickReportOption, closeReportSettings, openReportSettings, reportDrawerSettled, selectReportFocus } from "./report-journey-helpers.mjs";
 import { hiddenChat, markers } from "./hidden-messages-fixture.mjs";
 
 const notice = "Some messages were left out because their interactions are hidden in Analyze.";
@@ -331,7 +333,11 @@ test("clearing a report keeps typed edits, unapplied, and drops only the hidden 
     await restore(other); await expect(report(page)).toContainText(markers.prompt); await ready(page);
     await expect(editor.getByLabel("Your note")).toHaveValue("Typed note.");
     await editor.getByRole("button", { name: "Update note" }).click(); await expect.poll(() => options().reportNotes[0].text).toBe("Typed note."); await ready(page);
-    await expect(report(page)).toContainText("Typed note."); await expect(editor.getByText(pending)).toHaveCount(0);
+    await expect(report(page)).toContainText("Typed note.");
+    // Applying the note leaves the prompt waiting, not applied and not lost.
+    await expect(editor.getByText(pending)).toHaveCount(1); await expect(editor.getByLabel("Prompt in this report")).toHaveValue("Typed prompt."); assert.equal(options().overrides.some(edit => edit.text === "Typed prompt."), false);
+    await editor.getByRole("button", { name: "Update prompt copy" }).click(); await expect.poll(() => options().overrides.find(edit => edit.text)?.text).toBe("Typed prompt."); await ready(page);
+    await expect(report(page)).toContainText("Typed prompt."); await expect(editor.getByText(pending)).toHaveCount(0);
     assert.deepEqual(flow.errors, []);
 });
 
@@ -346,3 +352,250 @@ test("hiding while an applied edit is waiting to rebuild clears the old report a
     assert.deepEqual(flow.errors, []);
 });
 
+// Someone removes a private word, then something refreshes the preview before they choose Update.
+const secret = "Larkspur", recorded = `Read the ${secret} handoff notes.`, short = "Read the handoff notes.", supportId = "4f6c2a8e-1b7d-4e3a-9c5f-2d8b6e0a7c13";
+const waitingMark = "This change isn’t applied yet.", lostChange = "1 change you hadn't applied is gone, because what this report includes changed. Check the report's text before you save.";
+function editable(prompt = recorded) {
+    const records = hiddenChat(); records[0].userPrompt.text = prompt;
+    records[0].toolCalls[0].apiResults = [{ index: 0, path: "/me/messages", statusCode: 503, indexKind: "response-array-position", errorCode: "ServiceUnavailable", evidenceLevel: "intermediary-reported",
+        errorDiagnostic: { version: 1, source: "workiq-error-json", status: "recorded", code: "ServiceUnavailable", message: "The service is temporarily unavailable.", requestId: supportId } }];
+    return records;
+}
+// The failed call a recipient investigates, as the reopened report must show it: the call's own facts, then its returned entry's.
+const evidence = messages => [
+    ["Tool: workiq-fetch", "Operation: Requested: /me/drive/root/children", "Outcome: Failed", "Status: None recorded for the call itself. Its returned entries have their own.",
+        "Error code: None recorded for the call itself. Its returned entries have their own.", `Reason: ${messages ? "The mail service is unavailable." : "Left out: error messages are turned off in this report."}`,
+        "Started: Oct 2, 2026, 9:00:01 AM GMT+0 (2026-10-02T09:00:01.000Z)", "Took: 1,000 ms (1 s)", "Request ID: Not known for the call. WIRE can't tell whether an ID saved with a returned entry is the call's."],
+    ["Outcome: Failed", "Status: HTTP 503 (returned status)", "Error code: ServiceUnavailable", `Reason: ${messages ? "The service is temporarily unavailable." : "Left out: error messages are turned off in this report."}`,
+        `Request ID: ${supportId}. Saved with this entry; WIRE can't tell who issued it, or whether it identifies this entry or the whole call.`]];
+async function pdfText(bytes) {
+    const file = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise, pages = [];
+    for (let page = 1; page <= file.numPages; page++) pages.push((await (await file.getPage(page)).getTextContent()).items.map(item => item.str ?? "").join(" "));
+    return pages.join(" ").replace(/\s+/g, " ");
+}
+async function editing(flow, name, { text = recorded, page, messages = false } = {}) {
+    if (!page) {
+        page = await flow.open(); await flow.row(page, text).locator(".card-glance-open").click();
+        await page.locator("#contextSidebar .reader-toolbar .report-draft-trigger").click();
+        const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
+        await picker.getByRole("button", { name: "New draft", exact: true }).click(); await picker.getByLabel("Draft name").fill(name);
+        await picker.getByRole("button", { name: "Create draft and add" }).click(); await page.getByRole("button", { name: /Open draft$/ }).click();
+        await flow.prepare(page);
+    }
+    const editor = report(page).locator(".wire-example-editor").first(), view = page.locator("#preparedReportView"), panel = page.locator("#reportTextInspection");
+    const ui = { page, editor, panel, box: editor.getByLabel("Prompt in this report"), leave: editor.getByLabel("Leave out this prompt"), note: editor.getByLabel("Your note"), area: panel.locator("textarea"),
+        options: () => flow.posts.filter(post => post.path === "/api/preview").at(-1).body.options,
+        // Runs something that refreshes the preview, and returns the new preview once it's on screen.
+        async refresh(run) {
+            const next = page.waitForResponse(response => response.url().endsWith("/api/preview") && response.ok());
+            await run(); const preview = await (await next).json();
+            await expect(page.locator("iframe[title='Prepared report']")).toBeAttached(); await ready(page); return preview;
+        },
+        async inline() {
+            await view.selectOption("report", { force: true });
+            const expand = page.getByRole("button", { name: "Expand sections", exact: true }); if (await expand.isVisible()) await expand.click();
+            if (await editor.getAttribute("open") === null) await editor.locator("summary").click();
+        },
+        async text(copy = 0) {
+            await view.selectOption("text", { force: true });
+            const back = panel.getByRole("button", { name: "Previous report copies", exact: true }).first(); await expect(panel.locator(".prompt-comparison")).toBeVisible();
+            while (await back.count() && await back.isEnabled()) await back.click();
+            for (let i = 0; i < copy; i++) await panel.getByRole("button", { name: /next/i }).first().click();
+            if (!await ui.area.isVisible()) await panel.locator("summary").filter({ hasText: "Edit or omit" }).click();
+        },
+        apply: () => ui.refresh(() => editor.getByRole("button", { name: "Update prompt copy" }).click()),
+        rename: title => ui.refresh(() => page.locator("#reportTitle").fill(title)),
+        async setting(open, run) { const preview = await ui.refresh(async () => { await clickReportOption(page, open); await run(); }); await page.keyboard.press("Escape"); await closeReportSettings(page); return preview; },
+        async waits(value, message) { await ui.inline(); await expect(ui.box, message).toHaveValue(value); await expect(editor.getByText(waitingMark), message).toHaveCount(1); assert.equal(ui.options().overrides.length, 0, "nothing typed is applied"); },
+        prompt: preview => preview.promptReview.find(copy => copy.kind === "origin"),
+        // Holds the next preview's answer until released.
+        async hold(run) {
+            const held = Promise.withResolvers(), asked = Promise.withResolvers();
+            await page.route("**/api/preview", async route => { const response = await route.fetch(); asked.resolve(); await held.promise; await route.fulfill({ response }); }, { times: 1 });
+            await run(); await asked.promise; return held.resolve;
+        } };
+    if (messages) await ui.refresh(() => page.getByRole("button", { name: "Add masked error messages" }).click());
+    return ui;
+}
+const notices = page => page.locator("#reportPreviewDrawer").getByText(/you hadn't applied/);
+
+for (const [cause, messages] of [["hiding an interaction", true], ["applying a note", false]]) test(`a prompt shortened before ${cause} refreshes the preview is saved and reopened as if it had been applied at once`, { timeout: 90000 }, async t => {
+    const flow = await setup(t, "react", editable()), other = await flow.open(), results = [];
+    const refresh = ui => cause === "applying a note" ? ui.refresh(async () => { await ui.inline(); await ui.note.fill("Expected the notes."); await ui.editor.getByRole("button", { name: "Update note" }).click(); }) : ui.refresh(() => flow.hide(other));
+    for (const waiting of [false, true]) {
+        const ui = await editing(flow, waiting ? "Waiting" : "At once", { messages }), { page } = ui;
+        for (const format of ["pdf", "json", "markdown"]) await ui.setting(/^Formats:/, () => page.locator(`#formatOptions input[value=${format}]`).check());
+        if (!waiting) await refresh(ui);
+        await ui.inline(); await ui.box.fill(short);
+        if (waiting) { await refresh(ui); await ui.waits(short); }
+        const preview = await ui.apply();
+        assert.deepEqual(ui.options().overrides.map(({ omit, text }) => ({ omit, text })), [{ omit: false, text: short }]);
+        await expect(notices(page)).toHaveCount(0);
+        await save(page).click(); await phase(page, "saved");
+        const { files } = (await flow.exports()).at(-1);
+        assert.deepEqual(Object.keys(files).sort(), ["coverage-and-redaction-manifest.json", "product-report.html", "product-report.json", "product-report.md", "product-report.pdf"]);
+        assert.deepEqual(Object.keys(preview.files).sort(), Object.keys(files).sort());
+        for (const [name, file] of Object.entries(files)) {
+            const bytes = await readFile(file), text = name.endsWith(".pdf") ? await pdfText(bytes) : bytes.toString("utf8"), prepared = preview.files[name];
+            assert.equal(text.includes(secret), false, `${name} keeps the removed word out`);
+            if (name.startsWith("product-report")) {
+                assert.ok(text.includes(short), `${name} has the shortened prompt`);
+                assert.deepEqual(bytes, typeof prepared === "string" ? Buffer.from(prepared) : Buffer.from(prepared.data, "base64"), `${name} is what was previewed`);
+            }
+        }
+        // Saved reports stay closed while anything is hidden.
+        if (cause === "hiding an interaction") { await restore(other); await expect(flow.row(other, markers.prompt)).toBeVisible(); }
+        await page.getByRole("button", { name: "Open saved report", exact: true }).click(); await selectActivityOption(page, "savedReaderFormat", "document");
+        const saved = page.locator("#savedReportReader").frameLocator("iframe:visible");
+        await expect(saved.locator("h1")).toHaveText(waiting ? "Waiting" : "At once");
+        await expect(saved.locator("[data-report-scenario]")).toHaveCount(1); await expect(saved.locator("[data-report-scenario] article.prompt pre").first()).toHaveText(short);
+        await expect(saved.locator("body")).not.toContainText(secret);
+        assert.deepEqual(await saved.locator("dl:has(> [data-fact])").evaluateAll(lists => lists.map(list => [...list.querySelectorAll(":scope > [data-fact]")]
+            .map(row => `${row.querySelector("dt").textContent}: ${row.querySelector("dd").textContent}`))), evidence(messages));
+        results.push({ prompts: preview.records.map(record => record.prompts), failedCalls: preview.snapshot.failedCalls, population: preview.snapshot.reportPopulation });
+    }
+    assert.deepEqual(results[1], results[0], "the same report as applying at once"); assert.deepEqual(flow.errors, []);
+});
+
+test("a shortened prompt waits through every ordinary refresh, and the latest typing wins", { timeout: 90000 }, async t => {
+    const flow = await setup(t, "react", editable()), ui = await editing(flow, "Waiting"), { page } = ui;
+    await ui.inline(); await ui.box.fill(short);
+    const privacy = mode => () => ui.setting(/^Report text:/, () => page.locator(`[name=promptMode][value=${mode}]`).check());
+    for (const [name, refresh] of Object.entries({
+        rename: () => ui.rename("Renamed"), formats: () => ui.setting(/^Formats:/, () => page.locator("#formatOptions input[value=json]").check()),
+        "error messages": () => ui.refresh(() => page.getByRole("button", { name: "Add masked error messages" }).click()),
+        "a hidden word": () => ui.setting(/^Report text:/, async () => { await page.locator("#additionalMasking summary").click(); await page.locator("#manualTerms").fill("Unrelated"); }),
+        "chat details": privacy("original"), masking: privacy("masked"),
+    })) { await refresh(); await ui.waits(short, name); }
+    // The old editors stay usable for a moment. Update there can't apply to a report that's being replaced.
+    await ui.refresh(async () => { await page.locator("#reportTitle").fill("Renamed again"); await ui.box.fill("Read the notes."); await ui.editor.getByRole("button", { name: "Update prompt copy" }).click(); });
+    await ui.waits("Read the notes."); await ui.apply();
+    assert.deepEqual(ui.options().overrides.map(({ omit, text }) => ({ omit, text })), [{ omit: false, text: "Read the notes." }]);
+    await expect(ui.editor.getByText(waitingMark)).toHaveCount(0); await expect(notices(page)).toHaveCount(0); assert.deepEqual(flow.errors, []);
+});
+
+test("each kind of change waits as the person made it, not as the box looks", { timeout: 120000 }, async t => {
+    const flow = await setup(t, "react", editable()), other = await flow.open();
+    for (const { name, leftOut, edit, box, left, sent, text } of [
+        { name: "Emptied", edit: ui => ui.box.fill(""), box: "", left: false, sent: { omit: false, text: "" }, text: "" },
+        { name: "Put back shorter", leftOut: true, edit: async ui => { await ui.leave.uncheck(); await ui.box.fill(short); }, box: short, left: false, sent: { omit: false, text: short }, text: short },
+        { name: "Put back as recorded", leftOut: true, edit: ui => ui.leave.uncheck(), box: "", left: false, sent: { omit: false, text: undefined }, text: recorded },
+        { name: "Left out", edit: ui => ui.leave.check(), box: recorded, left: true, sent: { omit: true, text: undefined }, text: null },
+    ]) {
+        const ui = await editing(flow, name); await ui.inline();
+        if (leftOut) { await ui.leave.check(); await ui.apply(); await ui.inline(); }
+        await edit(ui); await ui.refresh(() => flow.hide(other)); await ui.rename(name + " renamed"); await ui.inline();
+        await expect(ui.box, name).toHaveValue(box); await expect(ui.leave, name).toBeChecked({ checked: left }); await expect(ui.editor.getByText(waitingMark), name).toHaveCount(1);
+        const copy = ui.prompt(await ui.apply()), [choice] = ui.options().overrides;
+        assert.deepEqual([{ omit: choice.omit, text: choice.text }, copy.text, copy.omitted, copy.edited], [sent, text, left, sent.text !== undefined], name);
+        await restore(other); await expect(flow.row(other, markers.prompt)).toBeVisible(); await ui.page.close();
+    }
+    assert.deepEqual(flow.errors, []);
+});
+
+test("masking that makes a rewrite look like the report's own text doesn't undo it", { timeout: 60000 }, async t => {
+    const address = "avery@example.invalid", rewritten = "Email [email identifier removed] the handoff notes.", text = `Email ${address} the handoff notes.`;
+    const flow = await setup(t, "react", editable(text)), ui = await editing(flow, "Masked", { text: "the handoff notes." }), { page } = ui;
+    const privacy = mode => ui.setting(/^Report text:/, () => page.locator(`[name=promptMode][value=${mode}]`).check());
+    await privacy("original"); await ui.inline(); await expect(ui.box).toHaveValue(text); await ui.box.fill(rewritten);
+    assert.equal(ui.prompt(await privacy("masked")).text, rewritten); await ui.waits(rewritten);
+    await ui.apply(); assert.equal(ui.options().overrides[0].text, rewritten);
+    assert.equal(ui.prompt(await privacy("original")).text, rewritten, "the address doesn't return"); assert.deepEqual(flow.errors, []);
+});
+
+test("Report text edits wait too, in a report and a comparison, and the latest choice for a message wins in both editors", { timeout: 90000 }, async t => {
+    const flow = await setup(t, "react", editable()), other = await flow.open();
+    const ui = await editing(flow, "Two editors"); await ui.inline(); await ui.box.fill("Older typing.");
+    await ui.text(); await ui.area.fill(short); await ui.refresh(() => flow.hide(other)); await ui.rename("Renamed"); await ui.text(); await expect(ui.area).toHaveValue(short); await expect(ui.panel).toContainText(waitingMark);
+    await ui.refresh(() => ui.panel.getByRole("button", { name: "Update report copy", exact: true }).click()); assert.equal(ui.options().overrides[0].text, short);
+    await ui.inline(); await expect(ui.box).toHaveValue(short); await expect(ui.editor.getByText(waitingMark)).toHaveCount(0); await expect(notices(ui.page)).toHaveCount(0);
+    await ui.text(); await ui.area.fill("Older typing."); await ui.inline(); await ui.box.fill("Read the notes."); await ui.apply();
+    await ui.text(); await expect(ui.area).toHaveValue("Read the notes."); await expect(ui.panel).not.toContainText(waitingMark);
+    await restore(other); await expect(flow.row(other, markers.prompt)).toBeVisible();
+    const page = await flow.open("compare?result=failure&tool=workiq-fetch&aFrom=2026-10-01&aTo=2026-10-01&bFrom=2026-10-02&bTo=2026-10-02");
+    await expect(page.locator("#createPeriodReport")).toBeEnabled(); await page.locator("#createPeriodReport").click(); await ready(page);
+    const pair = await editing(flow, "", { page, messages: true }); await pair.text(); await pair.area.fill(short);
+    for (const refresh of [() => pair.rename("Renamed"), () => pair.setting(/^Formats:/, () => page.locator("#formatOptions input[value=json]").check()), () => pair.refresh(() => flow.hide(other))]) {
+        await refresh(); await pair.text(); await expect(pair.area).toHaveValue(short); await expect(pair.panel).toContainText(waitingMark); assert.equal(pair.options().overrides.length, 0);
+    }
+    const preview = await pair.refresh(() => pair.panel.getByRole("button", { name: "Update report copy", exact: true }).click());
+    assert.equal(pair.options().overrides[0].text, short); assert.equal(JSON.stringify(preview.files).includes(secret), false); assert.deepEqual(flow.errors, []);
+});
+
+test("a change WIRE has to drop stays gone, is named before Save, and doesn't take other changes with it", { timeout: 150000 }, async t => {
+    const flow = await setup(t, "react", editable()), other = await flow.open(), typed = `${markers.prompt} typed`;
+    const start = async name => { const ui = await editing(flow, name, { messages: true }); await ui.inline(); await ui.box.fill(short); return ui; };
+    const hidden = async (ui, message) => {
+        await expect(notices(ui.page), message).toHaveText(lostChange); await expect(save(ui.page)).toBeEnabled(); await ui.waits(short, message);
+        await ui.text(1); await expect(ui.area, message).toHaveValue(markers.prompt); assert.equal(JSON.stringify(flow.posts).includes(typed), false, message);
+    };
+    const back = async () => { await restore(other); await expect(flow.row(other, markers.prompt)).toBeVisible(); };
+    // On screen, then while the answer is held back: the restore comes before WIRE has a new preview to check.
+    let ui = await start("On screen"); await ui.text(1); await ui.area.fill(typed);
+    await ui.refresh(() => flow.hide(other)); await expect(notices(ui.page)).toHaveText(lostChange); await ui.refresh(back); await hidden(ui, "on screen");
+    // Making the choice again settles it.
+    await ui.refresh(async () => { await ui.area.fill("Reworded."); await ui.panel.getByRole("button", { name: "Update report copy", exact: true }).click(); }); await expect(notices(ui.page)).toHaveCount(0);
+    await ui.page.close(); ui = await start("Held"); await ui.text(1); await ui.area.fill(typed);
+    let release = await ui.hold(() => ui.page.locator("#reportTitle").fill("Renamed")); await flow.hide(other); await back(); release(); await ready(ui.page); await hidden(ui, "held");
+    // The same gap during "Mask detected details and save": the loss is something to read first.
+    await ui.page.close(); ui = await start("Automatic"); await ui.setting(/^Report text:/, () => ui.page.locator("[name=promptMode][value=original]").check()); await ui.text(1); await ui.area.fill(typed);
+    await save(ui.page).click(); release = await ui.hold(() => ui.page.getByRole("button", { name: "Mask detected details and save", exact: true }).click()); await flow.hide(other); await back(); release(); await ready(ui.page);
+    await hidden(ui, "automatic save"); assert.equal(flow.sent("/api/export"), 0); await save(ui.page).click(); await phase(ui.page, "saved");
+    for (const file of Object.values((await flow.exports())[0].files)) assert.doesNotMatch(await readFile(file, "utf8"), /you hadn't applied|typed/);
+    // Error messages turned off and on again.
+    await ui.page.close(); ui = await start("Messages"); await ui.text(4); await expect(ui.area).toHaveValue("The service is temporarily unavailable."); await ui.area.fill("Mail failed.");
+    const messages = on => ui.setting("Change what's included", () => ui.page.locator("#reportResultText").setChecked(on));
+    await messages(false); await expect(notices(ui.page)).toHaveText(lostChange); await ui.waits(short); await messages(true); await expect(notices(ui.page)).toHaveText(lostChange); await ui.waits(short);
+    assert.equal(JSON.stringify(flow.posts).includes("Mail failed."), false);
+    // The report's own interaction hidden and restored.
+    await ui.page.close(); ui = await start("Own"); await flow.hide(other, recorded); await expect(ui.page.locator("#reportsView iframe")).toHaveCount(0);
+    await ui.refresh(async () => { await other.locator("#analyzeHiddenSection").click(); await other.locator("#activityList").getByRole("button", { name: "Restore this interaction", exact: true }).click(); });
+    await expect(notices(ui.page)).toHaveText(lostChange); await ui.inline(); await expect(ui.box).toHaveValue(recorded); assert.deepEqual(flow.errors, []);
+});
+
+test("a message whose owner WIRE can't settle loses its waiting change when what's hidden changes, even between previews", { timeout: 60000 }, async t => {
+    const records = editable(); delete records[0].followUpPrompts[0].sourceEventId;
+    const flow = await setup(t, "react", [records[0], records[2]]), other = await flow.open(), ui = await editing(flow, "Unsettled");
+    await ui.inline(); await ui.box.fill(short); await ui.text(1); await ui.area.fill("Unsettled typing.");
+    const release = await ui.hold(() => ui.page.locator("#reportTitle").fill("Renamed")); await flow.hide(other, "Check the room booking."); await restore(other); release(); await ready(ui.page);
+    await expect(notices(ui.page)).toHaveText(lostChange); await ui.waits(short); await ui.text(1); await expect(ui.area).toHaveValue(markers.prompt); assert.deepEqual(flow.errors, []);
+});
+
+test("a waiting change ends with its report, its activity or WIRE's permission, and never reaches another report", { timeout: 120000 }, async t => {
+    // Recent, because a new report starts with the last seven days.
+    const day = ago => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10), dated = (records, date) => JSON.stringify(records).replaceAll("2026-10-02", date);
+    const older = JSON.parse(dated(editable("An older request."), day(5)).replaceAll("invented-chat", "older-chat").replace(/"(first|second|third|addition)(-call)?"/g, '"older-$1$2"').replaceAll("INVENTED_HIDDEN", "OLDER"));
+    const flow = await setup(t, "react", [...JSON.parse(dated(editable(), day(1))), older[2]]); let withdrawn = false;
+    const status = page => page.route("**/api/collection/status", async route => {
+        const response = await route.fetch(), value = await response.json(), { basis } = value.assessment ?? {};
+        if (withdrawn && basis) value.assessment.basis = { ...basis, consentRevision: (basis.consentRevision ?? 0) + 1 };
+        await route.fulfill({ response, json: value });
+    });
+    const original = async ui => { await ui.inline(); await expect(ui.box).toHaveValue(recorded); await expect(ui.editor.getByText(waitingMark)).toHaveCount(0); };
+    const leave = ui => ui.page.getByRole("link", { name: "Back to Reports", exact: true }).or(ui.page.getByRole("button", { name: "Back to Reports", exact: true })).first().click();
+    const prepareAgain = async ui => ui.refresh(() => ui.page.locator("#prepareReportPreview").filter({ visible: true }).click());
+    // Different activity in the same report: it goes on, so WIRE says so.
+    let ui = await editing(flow, "Activity"); await ui.inline(); await ui.box.fill(short);
+    await ui.setting("Change what's included", () => selectActivityOption(ui.page, "reportOutcome", "errors"));
+    await expect(notices(ui.page)).toHaveText(lostChange); await original(ui); await ui.page.close();
+    // Permission changes while the answer is held back. WIRE reads its status every five seconds.
+    ui = await editing(flow, "Permission", { messages: true }); await status(ui.page); await ui.inline(); await ui.box.fill(short);
+    const release = await ui.hold(() => ui.page.locator("#reportTitle").fill("Renamed"));
+    withdrawn = true;
+    await expect(ui.page.locator("#reportsView")).not.toHaveAttribute("data-report-phase", "scanning", { timeout: 15000 }); withdrawn = false; release(); await ui.page.waitForTimeout(500);
+    assert.equal(JSON.stringify(flow.posts).includes(short), false);
+    await leave(ui); await prepareAgain(ui); await expect(notices(ui.page)).toHaveText(lostChange); await original(ui); await ui.page.close();
+    // Another type for the same draft is still that report. Another draft, a new report or deleted activity gets nothing, not even the line.
+    ui = await editing(flow, "Type"); await ui.inline(); await ui.box.fill(short); await leave(ui);
+    await selectReportFocus(ui.page, "errors"); await prepareAgain(ui); await expect(notices(ui.page)).toHaveText(lostChange); await original(ui); await ui.box.fill(short); await leave(ui);
+    await ui.page.locator("#reportDraftsPanel").getByRole("button", { name: /^Activity\b/ }).click(); await ui.page.getByRole("button", { name: "Switch draft", exact: true }).click(); await prepareAgain(ui); await expect(notices(ui.page)).toHaveCount(0); await original(ui); await ui.page.close();
+    const fresh = await flow.open("reports"); await fresh.locator("#reportPreset-all").click(); await ready(fresh); ui = await editing(flow, "", { page: fresh });
+    await ui.inline(); await ui.box.fill(short); await leave(ui); await ui.refresh(() => fresh.locator("#reportPreset-errors").click()); await expect(notices(fresh)).toHaveCount(0); await original(ui); await fresh.close();
+    ui = await editing(flow, "Deleted"); await ui.inline(); await ui.box.fill(short);
+    // Deleting other activity ends the report too. Recollection ends it through the same function.
+    const deletion = createDeletionController(flow.app.context), range = { scope: "range", from: day(5), to: day(5), timeContext: { timeZone: "UTC", locale: "en-US" } };
+    await deletion.confirm("fixture", { operationId: (await deletion.preview("fixture", range)).operationId, confirmed: true });
+    await expect(ui.page.locator("#reportsView iframe")).toHaveCount(0, { timeout: 15000 }); await expect(ui.page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await ui.page.locator("#reportDraftsPanel").getByRole("button", { name: /^Deleted\b/ }).click(); await prepareAgain(ui); await expect(notices(ui.page)).toHaveCount(0); await original(ui);
+    assert.equal(JSON.stringify(flow.posts).includes(short), false); assert.deepEqual(flow.errors, []);
+});

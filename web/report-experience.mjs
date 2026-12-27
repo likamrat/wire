@@ -879,17 +879,23 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
         const section = group.querySelector(":scope>section[id]");
         if (section) group.id = "reading-" + section.id;
     }
-    // Typed but not applied yet. A report cleared because of hiding brings it back here, still unapplied.
+    // Typed but not applied yet. A refresh of this report brings it back here, still unapplied. `choice` is what the
+    // person changed, or undefined, so a new report's wording never passes for theirs, or theirs for the report's.
     const editors = [], waiting = [];
-    function trackEdit(name, controls, apply, editor, read, write) {
+    function trackEdit(name, controls, apply, editor, choice, write) {
         const [control] = controls;
         let edited = false;
         for (const field of controls) field.addEventListener("input", () => { edited = true; });
         apply.addEventListener("click", () => { if (current()) edited = false; });
-        editors.push(() => edited && control.isConnected ? [{ name, value: read() }] : []);
+        editors.push(settled => {
+            if (name === settled) edited = false;
+            return control.isConnected ? [{ name, value: edited ? choice() : undefined }] : [];
+        });
         const kept = pending?.(name);
-        if (kept === undefined || JSON.stringify(kept) === JSON.stringify(read())) return;
-        write(kept); edited = true; waiting.push(editor);
+        if (kept === undefined) return;
+        write(kept);
+        if (choice() === undefined) return;
+        edited = true; waiting.push(editor);
         const state = source.createElement("p"); state.textContent = "This change isn’t applied yet."; state.dataset.pendingEdit = "";
         control.after(state);
     }
@@ -904,10 +910,11 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
         label.textContent = "Your note"; note.id = "note-" + id; label.htmlFor = note.id;
         note.setAttribute("placeholder", "What you expected, or why this matters");
         note.value = notes.find(entry => entry.scenarioId === id)?.text ?? "";
+        const applied = note.value;
         const save = source.createElement("button"); save.type = "button"; save.textContent = "Update note";
         save.id = "update-note-" + id;
         editor.append(label, note, save);
-        trackEdit("note:" + id, [note], save, editor, () => note.value, kept => { note.value = kept; });
+        trackEdit("note:" + id, [note], save, editor, () => note.value === applied ? undefined : note.value, kept => { note.value = kept; });
         save.addEventListener("click", () => { if (current() && save.isConnected) onNote(id, note.value); });
         const copy = preview.promptReview?.find(copy => record?.prompts.some(prompt => prompt.key === copy.key) && copy.kind === "origin");
         if (copy && preview.promptMode !== "none" && copy.original !== null) {
@@ -921,17 +928,23 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
             const apply = source.createElement("button"); apply.type = "button"; apply.textContent = "Update prompt copy";
             apply.id = "update-copy-" + id;
             editor.append(copyLabel, input, omitLabel, apply);
-            trackEdit("copy:" + copyKey, [input, omit], apply, editor, () => ({ text: input.value, omit: omit.checked }),
-                kept => { input.value = kept.text; input.disabled = omit.checked = kept.omit; });
-            const shown = input.value, reworded = copy.edited;
-            apply.addEventListener("click", () => { if (current() && apply.isConnected) onCopy(copyKey, input.value === shown && !reworded ? undefined : input.value, omit.checked); });
+            const shown = input.value, omitted = copy.omitted, reworded = copy.edited;
+            let kept;
+            const typed = () => input.value !== shown || input.value === kept;
+            trackEdit("copy:" + copyKey, [input, omit], apply, editor,
+                () => typed() ? { omit: omit.checked, text: input.value } : omit.checked !== omitted ? { omit: omit.checked } : undefined,
+                ({ omit: left, text }) => {
+                    if (text !== undefined) { input.value = text; kept = input.value; }
+                    input.disabled = omit.checked = left;
+                });
+            apply.addEventListener("click", () => { if (current() && apply.isConnected) onCopy(copyKey, typed() || reworded ? input.value : undefined, omit.checked); });
         }
         section.append(editor);
     }
     // Open what holds an edit that's waiting, so it isn't lost in a closed section.
     for (const editor of waiting) for (let node = editor; node; node = node.parentElement) if (node.localName === "details") node.open = true;
     preview = null; notes = null;
-    onEditors?.(() => editors.flatMap(read => read()));
+    onEditors?.(settled => editors.flatMap(read => read(settled)));
     return () => observer.disconnect();
 }
 

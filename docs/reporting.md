@@ -322,6 +322,16 @@ The interaction stays open so you can check the changed copy where you were
 reading. Notes are the report author's context; they don't change recorded
 outcomes or metrics.
 
+Each **Update** button applies only its own change, and **Save report** includes
+only changes you've applied. If the preview updates while you're editing, your
+text stays in its box, marked **This change isn't applied yet.**
+
+WIRE drops a change you haven't applied if you hide the interaction its message
+belongs to, turn off that text, or change the report's dates, activity or
+people. A line under the report's name tells you, so you can check the text
+before you save. Moving to another copy in **Report text**, starting a new
+report or reloading the page also drops it, without that line.
+
 ![An interaction's optional note and editable prompt copy, with separate update controls.](images/report-example.png)
 
 In **Settings > Change what's included**, you can change services, outcomes
@@ -415,8 +425,13 @@ What you leave out stays out until you put it back or start a new report:
   drop it, WIRE leaves that text out and tells you, instead of putting the
   recorded wording back.
 
-To put a message back, choose **Viewing > Report text**, clear **Omit this
-prompt from the report**, then choose **Update report copy**.
+To put a message back:
+
+1. Choose **Viewing > Report text** and go to its copy.
+2. Expand **Edit or omit this report copy**.
+3. Clear **Omit this prompt from the report**. For some copies, it's called
+   **Omit this copy from the report**.
+4. Choose **Update report copy**.
 
 ### Messages from hidden interactions
 
@@ -433,9 +448,12 @@ every file.
   that you hid anything.
 - Hiding or restoring an interaction after you prepare a report updates the
   preview, or updates it when you choose **Resume preview**. Your notes and
-  other edits stay, including ones you haven't applied. WIRE drops only
-  wording you wrote for a message that's now hidden. If you restore that
-  interaction, the message stays out of the report until you put it back.
+  other edits stay, including ones you haven't applied. WIRE drops wording you
+  wrote for a message that's now hidden. If it can't tell whose message you were
+  editing, it also drops a change you haven't applied.
+- After you restore an interaction, its message can return to the preview with
+  its recorded wording. If WIRE dropped an edit you'd applied to that message,
+  the message stays out until you put it back.
 - Hiding doesn't change a file once you've chosen **Save report** and WIRE has
   started saving it. WIRE clears the preview from the page and keeps showing
   what happened to the save.
