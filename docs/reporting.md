@@ -151,7 +151,7 @@ For a linked message, look for the warning beside that message.
 ## Read the findings
 
 In a focused report, the preview, Brief and saved document show the finding,
-how many interactions it covers and one recorded example.
+how many interactions it covers and one example call.
 
 - Compare the labeled pattern rows by **interactions**, not calls. An
   interaction can match several rows, so the bars don't add up to a total.
@@ -217,7 +217,7 @@ lines. In this example, 4 of 12 interactions contained a recorded error. Only
 those 4 interactions can contribute prompt or error text. The other 8
 count toward the total of 12 without adding text to the report.
 
-![An Errors & failures preview: 4 of 12 interactions had recorded errors, with its patterns, one recorded example, text masking and Save report.](images/report-preview.png)
+![An Errors & failures preview: 4 of 12 interactions had recorded errors, with its patterns, a link to one failed call's details, text masking and Save report.](images/report-preview.png)
 
 - Use the section links to jump to patterns, interactions, timing, prompt
   size, token breakdown or coverage. The marked link follows where you're
@@ -543,7 +543,7 @@ Dates on a saved report:
   inside the report. WIRE doesn't replace a missing period with the preparation
   time or current filters.
 
-![A saved Brief with its finding, matching interactions and a link to one recorded call.](images/saved-report.png)
+![A saved Brief with its finding, matching interactions, and one failed call's details below a link to that call.](images/saved-report.png)
 
 Older unverified reports keep their warning before **View report**. Missing,
 altered or unsupported saved content stays unavailable; WIRE doesn't rebuild it

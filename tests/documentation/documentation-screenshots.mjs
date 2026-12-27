@@ -428,7 +428,7 @@ test("capture documentation through the normal renderer with isolated light-them
     if (reportsOnly) {
         await page.locator('nav [data-nav=analyze]').click();
         await ready();
-        await page.locator("#activityList article.card-glance .card-glance-open").first().click();
+        await page.locator("#activityList article.card-glance .card-glance-when").first().click();
         await page.locator("#contextSidebar .report-draft-trigger").click();
         const picker = page.getByRole("dialog", { name: "Report drafts" });
         await picker.getByRole("button", { name: "New draft", exact: true }).click();
