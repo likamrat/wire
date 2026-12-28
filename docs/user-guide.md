@@ -270,9 +270,9 @@ For a request with failed calls, the reader shows:
   - **Later in this chat**: whether a later call to the same tool and operation
     completed. WIRE compares start times, even if another call finished
     sooner. For example: "100% (3 of 3) of the later workiq-fetch calls to
-    /chats/{id}/messages completed, on the same path. Of the later matching
-    calls that completed, the earliest start was Nov 10, 2026, 11:51:00 AM, Los
-    Angeles time, about 4 minutes after the failed call started."
+    /chats/{id}/messages completed. Of the later matching calls that completed,
+    the earliest start was Nov 10, 2026, 11:51:00 AM, Los Angeles time, about 4
+    minutes after the failed call started."
     For a group of failures, WIRE measures from the first failed call's
     start: "Called again once after the first of these, failing the same way;
     one other workiq-ask call completed. It started Nov 10, 2026, 11:03:00 AM,

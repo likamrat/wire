@@ -191,7 +191,7 @@ test("a group's own repeats count as calls made again, the same rule as the agen
     // A completed call between two failures of the group is a later call to it, timed from the first failure.
     const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
-    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, firstCompletedAt: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: false });
+    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, firstCompletedAt: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: null });
     assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 2026-11-10T19:03:00.000Z, about 3 minutes after the first failed call in this group started. No call that started after the last failure in this group completed.");
 });
 
@@ -270,6 +270,9 @@ async function routes(t, requests, change = snapshot => snapshot) {
         again: await ask("wire_eval_patterns", { ...day, asked: ["retry", "calls"] }, "Was the failed call on Dec 20 tried again?", "evalPatterns") };
 }
 const ROUTES = ["card", "byCard", "byDate", "list", "reasons", "again"];
+// The card's own line on later calls in the chat, for the first request's failures.
+const laterOnCard = ({ snapshot, results, failed }) => results.failureInsights(snapshot.scenarios.find(item => item.scenarioId === "request-0").failureFacts, failed.map(call => call.toolCallId),
+    { moment: value => new Date(value).toLocaleString("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }) + ", UTC" }).find(item => item.key === "later").text;
 
 test("every route says whether to repeat a failed lookup or check first, whatever the tool, and an older WIRE's answer checks first", async t => {
     const cases = Object.keys(REQUESTS).map(name => [name, [attempt(name, 0, slow)], ["do_action", "create_entity", "update_entity", "delete_entity"].includes(name) ? CHECK : LOOKUP]);
@@ -457,6 +460,37 @@ test("one chat's messages failing never sends the person to another chat's messa
     }
     const places = ["card", "byCard", "byDate", "counts", "list", "again"];
     assert.deepEqual(places.filter(place => !read[place].text.includes(LOOKUP) || /later matching call|check (?:its|the) result/i.test(read[place].text)), [], "places that send the person to the other chat");
+    // Both chats loaded later: two calls completed, and only one was on the failed call's path.
+    const claims = [];
+    for (const order of [["INVENTED-A", "INVENTED-B"], ["INVENTED-B", "INVENTED-A"]]) {
+        const both = await routes(t, [[attempt("fetch", 0, slow, messages("INVENTED-A"))], order.map((id, i) => attempt("fetch", 300 * (i + 1), null, messages(id)))]);
+        const reader = laterOnCard(both);
+        for (const [place, text] of Object.entries({ reader, byCard: both.byCard.text, byDate: both.byDate.text })) {
+            assert.match(text, /100% \(2 of 2\) of the later workiq-fetch calls to \/chats\/\{id\}\/messages completed.*the earliest start was Dec 20, 2026, 6:05:00.PM, UTC, about 5 minutes after the failed call started\./, `${place}, ${order}`);
+            if (/on the same path/.test(text)) claims.push(`${place}, ${order.join(" then ")}`);
+        }
+    }
+    assert.deepEqual(claims, [], "places that say both calls were on the failed call's path");
+});
+
+test("one later call is said to be on the same path only when every failed call in the group asked for that one path", async t => {
+    const paths = (...ids) => ({ requestArgs: { entityUrls: ids.map(id => id && `/chats/${id}/messages`) } });
+    const claims = async (failed, later) => {
+        const read = await routes(t, [failed.map((ids, i) => attempt("fetch", i * 5, slow, paths(...ids))), [attempt("fetch", 300, null, paths(...later))]]);
+        const said = Object.entries({ reader: laterOnCard(read), byCard: read.byCard.text, byDate: read.byDate.text });
+        for (const [place, text] of said) assert.match(text, /(?:later|other) workiq-fetch call to \/chats\/\{id\}\/messages completed.*It started Dec 20, 2026, 6:05:00.PM, UTC/i, place);
+        return said.filter(([, text]) => /on the same path/.test(text)).map(([place]) => place);
+    };
+    const [A, B] = ["INVENTED-A", "INVENTED-B"], everywhere = ["reader", "byCard", "byDate"];
+    assert.deepEqual(await claims([[A], [B]], [A]), [], "two chats failed and one of them loaded");
+    assert.deepEqual(await claims([[A]], [A]), everywhere, "one chat failed, then loaded");
+    assert.deepEqual(await claims([[A], [A]], [A]), everywhere, "one chat failed twice, then loaded");
+    assert.deepEqual(await claims([[A]], [A, B]), [], "a batch that also asked for another chat");
+    // A failed batch, or one with a path WIRE doesn't have.
+    for (const [failed, later] of [[[A, B], [A, B]], [[A], [A, null]], [[A, null], [A]]]) {
+        const read = await routes(t, [[attempt("fetch", 0, slow, paths(...failed))], [attempt("fetch", 300, null, paths(...later))]]);
+        for (const text of [laterOnCard(read), read.byCard.text, read.byDate.text]) assert.doesNotMatch(text, /on the same path/, `${failed} then ${later}`);
+    }
 });
 
 test("a failed delete still says to check first, before any repeat, after a later delete of the same item completed", async t => {
