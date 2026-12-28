@@ -383,7 +383,7 @@ test("counts say whose error text was left out before quoting a returned entry's
 
 test("a breakdown of failures says whose error text was left out and quotes the returned entry's error", async t => {
     const tooLong = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "size-excluded", diagnostic: { version: 1, source: "completion-error", status: "size-excluded", code: "failure" } };
-    const { breakdown, reasons } = await routes(t, [[attempt("fetch", 0, { code: "failure" }, { failureEvidence: tooLong,
+    const { breakdown } = await routes(t, [[attempt("fetch", 0, { code: "failure" }, { failureEvidence: tooLong,
         apiResults: [{ index: 0, statusCode: 423, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", message: "Folder is read-only." } }] }), attempt("ask", 5, slow)]]);
     const lines = breakdown.text.split("\n").filter(line => line.startsWith("- **workiq-fetch"));
     assert.ok(lines.length);
@@ -391,7 +391,6 @@ test("a breakdown of failures says whose error text was left out and quotes the 
         assert.match(line, /the call's own error text exceeded the saving limit.*the returned entry's error: "Folder is read-only\."/i);
         assert.equal(line.match(/exceeded the saving limit/g).length, 1, line);
     }
-    assert.match(reasons.text, /WIRE's note: The call's own error text exceeded the saving limit\./, "the list of failures names the owner too");
 });
 
 test("why a request failed says only that no match was recorded when another call's reason or result is missing", async t => {

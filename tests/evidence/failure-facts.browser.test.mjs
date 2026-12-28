@@ -77,6 +77,20 @@ test("a failure group's counted facts appear once in the reader, on its first ca
         "Timing: None of the 2 other workiq-ask calls WIRE kept since Nov 9 ran longer than these and completed."]);
 });
 
+test("a single timeout's comparison claims only recorded timeouts when another call's reason is missing", async t => {
+    const { context } = await privateFixture(t, chat("run", 20, [["workiq-ask", timeout], ["workiq-ask", { code: "failure" }]]));
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await page.locator("#activityList article", { hasText: "Invented request run." }).getByRole("link", { name: /Opens on its failed calls$/ }).click();
+    await expect(page.locator('[data-tool-call-id="run-call-0"] .reader-failure-comparison')).toContainText("1 saved. No recorded timeouts or completions longer than");
+});
+
 test("a failure its returned entries explain keeps WIRE's counted facts in the reader", async t => {
     const refused = (id, day, outcomes) => {
         const record = fixture(id), at = seconds => new Date(Date.UTC(2026, 10, day, 17, 0, seconds)).toISOString();

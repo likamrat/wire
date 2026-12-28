@@ -8464,7 +8464,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     comparison.append(el("h4", "", `Other ${group.tool} calls`), fields([
                         ["This request", here ? local : null],
                         ...insights.filter(insight => insight.key !== "durations").map(insight => [insight.lead, insight.text]),
-                        [since ? `Since ${factDay(since)}` : "Saved history", `${count(other)} saved. No timeouts or completions longer than ${timingPresentation.readerDuration(group.durationsMs[0]).replace(" ", "\u00a0")}.`],
+                        [since ? `Since ${factDay(since)}` : "Saved history", `${count(other)} saved. No recorded timeouts or completions longer than ${timingPresentation.readerDuration(group.durationsMs[0]).replace(" ", "\u00a0")}.`],
                     ]));
                     return [comparison];
                 }
