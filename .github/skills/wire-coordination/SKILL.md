@@ -26,11 +26,12 @@ cannot validate a key. No live evaluation or score changes.
 
 ### Release agreement
 
-Before development agree outcome, proof, preserved behavior and deferrals
-with the user. Choose checks by outcome, not past counts. Leave design open.
-Save agreement and source in the private development handoff. Successors
-verify criteria under any heading. Ask the user for gaps or changes.
-Never change criteria retroactively.
+Before development rank known problems and last-round causes by harm,
+frequency and evidence for one user task. Agree outcome, proof, preserved
+behavior and deferrals with the user. Disclose inherited release risks;
+never silently expand scope. Choose checks by outcome, not past counts.
+Leave design open. Save agreement and source in the private handoff.
+Ask the user for gaps or changes. Never change criteria retroactively.
 
 Compare matched evidence per promise. Missing proof, regressions or new
 misleading answers block readiness. Separate unrelated existing issues.
@@ -38,19 +39,19 @@ Preserve checks, stops, grades and separate approvals.
 
 ## 2. Separate coordination, implementation and review
 
-Development coordinators delegate even a single authorized product outcome
+Development coordinators delegate any authorized product outcome
 to a dedicated worker who owns
 [diagnosis through delivery](../wire-end-to-end-delivery/SKILL.md),
 documentation, proof and corrections. Coordinators own scope, dependencies
-and integration. Both coordinators and reviewers use
-[wire-review](../wire-review/SKILL.md) before coding and at acceptance.
+and integration. Coordinators and reviewers use
+[wire-review](../wire-review/SKILL.md) before coding and acceptance.
 If delegation is unavailable or unauthorized, report the gap instead of self-assigning.
 
 Verify requested placement, mode, model, effort and actual capacity.
 Report unknowns or mismatches. Prompts cannot configure workers.
-Give each worker the result, qualified inputs, original authorized feedback
-and attachments, exclusions, permissions, limits, dependencies, integrator,
-skills, acceptance, smallest proof, stop and next action. Cover affected surfaces.
+Give each worker one current brief: result, qualified inputs, original authorized
+feedback and attachments, exclusions, permissions, limits, dependencies, integrator,
+skills, acceptance, smallest proof, stop and next action.
 
 Share decisions directly. Never manage peers or demand reports.
 Distinguish receipt, start and proof. Rejections preserve prior assignments.
@@ -62,13 +63,13 @@ Before retrying verify recipient state, non-delivery and authority.
 Give one [build owner](../wire-end-to-end-delivery/references/build-delivery.md)
 admitted inputs, scope and verified update authority. One writer per file,
 branch or host. Serialize conflicting processes, restarts versus runtime checks,
-source/profile custody and dependencies. Continue independent work and reviews.
+source/profile custody and dependencies.
 Record who clears holds and how. At handoff lift satisfied holds;
 name Build's next action or return defects to owners.
 
 ## 4. Coordinate by exception
 
-Each wake check every worker's questions and unread results. Resolve routine
+Each wake check workers' questions and unread results. Resolve routine
 questions within authority. Use completion events, not polling.
 Monitor only requested commitments through waits and transitions. Verify schedule
 and next wake; restore missing checks without duplicates. Honor pauses.
@@ -76,12 +77,12 @@ Stop on direction, verified closure of the whole commitment or replacement prepa
 
 Owners act autonomously within scope. Escalate only reviewable results,
 blockers, material risks, conflicts or permission decisions with evidence and
-next actor. Reply only to change action. Correct noisy briefs without interrupting work.
+next actor. Reply only to change action. Correct briefs without interrupting work.
 
 ## Completion
 
-Verify the combined journey. Reuse matching proof within scope.
-Keep implementation, acceptance, publication and runtime distinct in one
-private handoff with paths, grants, feedback, logs, hashes and tests.
-Verify owners correct stale status and resume available work. Report results,
-risks, gaps, dependencies, deferrals, pending checks, owners, decisions and next actions plainly.
+Verify the combined journey. Keep implementation, acceptance, publication
+and runtime distinct in one current private handoff linking unchanged plans,
+receipts, grants, feedback and evidence. State results, risks, gaps,
+dependencies, deferrals, pending checks, owners, decisions and next actions plainly.
+Verify owners correct stale status and resume available work.

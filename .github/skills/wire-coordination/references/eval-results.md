@@ -96,11 +96,10 @@ on a shared 0–100% axis. Check settings on the x-axis and exact percentages
 and passes/graded below the bars; report placement gaps. Plot measured zero;
 list ungraded settings below as **Not graded**, without bars. Known and
 hidden rates use their own graded counts. Keep coverage (graded/planned),
-pending and exclusions in tables. Coverage stays provisional until reconciled.
+pending and exclusions in tables.
 
 **Trends:** optional `history` needs [comparable rounds](eval-rounds.md#report-and-return-control).
-Match completed calibrated rounds on template, round type, cases, setups,
-settings, graders and rubric. Change the nonempty `basis` on any difference.
+Change the nonempty `basis` on any difference.
 Supply earlier snapshots in increasing round order without nested history;
 match prompt numbers, labels, kinds and models. Plot overall passes/graded,
 never averaged percentages. Omit uncertain history. Without a comparable

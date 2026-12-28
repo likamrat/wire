@@ -40,13 +40,15 @@ letters, digits and single hyphens, at most 64 characters. Skill descriptions:
 
 Preflight the exact artifact in a disposable Copilot home. Require normal
 discovery of every name. Missing entries on a clean matching install block
-qualification; return the defect to its owner. Evals decides official
+qualification. Evals decides official
 [chat validity](../../wire-coordination/references/eval-rounds.md#what-counts-as-contamination)
 and retries.
 
 ## Install a test build
 
 1. Check [scope and custody](../../wire-coordination/references/nomination.md#check-custody-before-switching).
+   Make the switch refuse answer changes without
+   [saved answers](../../wire-coordination/references/quick-test.md#compare-and-decide) or user exception.
    Take the next unused [test stamp](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation).
    Record unstamped host parent, stamped revision and exact differences.
    [Preflight](#plugin-skills-and-agents-load) the stamp before pushing.
@@ -83,10 +85,9 @@ Before replacing either half verify:
 Replace only the owned runtime through supported controls. Verify health,
 qualified version, normal loaded page and affected behavior at the same
 endpoint. On failure recover the prior version only if compatible with
-current state; otherwise preserve state and report the precise blocker.
+current state; otherwise preserve state and report the blocker.
 
 ## Finish
 
-Share the live address once with scope, version, refresh needs and an action
-to try. Give the coordinator proof without repeating the announcement or
-waiting for acknowledgment.
+Share the live address once with scope, version, refresh needs and action
+to try. Give the coordinator proof once without awaiting acknowledgment.

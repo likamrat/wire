@@ -17,7 +17,9 @@ Reconcile handoff, worker records, status and intake:
 
 - Priorities, product/design decisions, deferrals, original feedback, attachments,
   queued requests and visibility gaps.
-- Outcomes, owners, [attempt history](../../wire-review/SKILL.md), accepted inputs, proof, gaps and next actions.
+- Outcomes, owners, accepted inputs, proof, gaps and next actions.
+- [Attempt history](../../wire-review/SKILL.md): cause, failed assumption
+  and evidence, traced to original submissions under every name.
 - Uncommitted/paused work, integrated candidates, publication and running
   versions separately; custody and normal launch route.
 - Sourced grants, spent approvals, holds and how they clear,

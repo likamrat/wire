@@ -15,7 +15,7 @@ Review the exact submission against the [contract](../../../docs/README.md#contr
 Compare complete user actions on matched inputs. What needs adding,
 correcting or removing? Separate accuracy, usefulness and presentation.
 Give a verdict per cause with independent evidence. Distinguish losses,
-blockers, missing proof and unrelated findings. Preserve official grades.
+blockers, missing proof and unrelated findings.
 
 [Coordinators](../wire-coordination/SKILL.md) and reviewers check the
 [private history](../../../docs/development.md#review-a-coordinated-change)
@@ -25,4 +25,4 @@ Count them per cause across examples, owners and handoffs,
 including rejections and accepted fixes that fail later.
 After two failures or an earlier user limit, stop. Explain which
 assumption failed and propose a different approach. Only the user can reopen
-work. Renaming never resets attempts.
+work. Renaming or missing records never reset attempts.

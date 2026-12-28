@@ -52,10 +52,8 @@ in parallel.
   baseline. Confirmed missing entry on the correct build stops the round.
 - Use the [results guide](eval-results.md) and its template, not older copies.
   Keep format fixed. Open checked casebook and results in separate Editor
-  tabs in the owner's session. Start with "not started", pending rows and
-  no scores. On resume reconcile evidence,
-  sessions, archive receipts, ledger and pages by case and setting. Resume
-  only missing work.
+  tabs. On resume reconcile evidence, sessions, archive receipts, ledger
+  and pages by case and setting. Resume only missing work.
 - Once Setup passes and both tabs are open, collect across approved settings
   even when grading waits or calibration fails.
 
@@ -213,12 +211,9 @@ writes: lock, reread, update assigned case and setting keys only, replace
 atomically.
 
 Count each frozen slot once by identity from final reviewed ledger rows,
-using adjudication over provisional grades. Refresh and verify the same
-Editor tab after captures, exclusions, each grade batch, status changes and
-closure using [the checked pair](eval-results.md#one-linked-pair-per-round).
-If tooling is unavailable or rejects outstanding stopped slots, report the
-gap and actual remaining work. Keep the last checked view. Never hand-edit
-or invent exclusions.
+using adjudication over provisional grades. Refresh
+[the checked pair](eval-results.md#one-linked-pair-per-round).
+Never hand-edit or invent exclusions.
 
 - Per setting and overall: still to collect + awaiting judgment + graded +
   excluded = planned. Keep unavailable slots planned. Record each exclusion's
@@ -235,8 +230,11 @@ or invent exclusions.
   questions next round.
 - Match completed calibrated rounds on template, round type, questions, setup,
   settings, graders and rubric. Changed lists start new overall baselines.
-  Compare unchanged matched cases separately. Report matched count,
-  coverage differences, limits and agreement
+  Compare unchanged matched cases separately, even without comparable totals:
+  only known cases graded in both rounds under unchanged standards.
+  In `runDetails`, labeled matched only, count better, worse and same, never
+  exclusions. List required facts gained or lost within any grade.
+  Report matched count, coverage differences, limits and agreement
   frequency on equivalent answers. Calibration doesn't equate different graders.
 - For alternate factual-rule comparisons only, show `untrue/unsupported`
   Fails as Partial separately in the summary. Show adjusted counts and pass
