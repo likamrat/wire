@@ -37,7 +37,8 @@ stopping. Preserve drafts, intake and resources first. Stop or archive predecess
 only as authorized through supported controls. Workers and runtime need separate authority.
 
 Refresh facts and intake on activation. Record ownership before dispatch;
-resume on re-entry. Preserve agreement, phase, holds and newer decisions. Never renew
+resume on re-entry. Verify the sourced development agreement under any heading;
+preserve phase, holds and newer decisions. Never renew
 spent grants or replay uncertain actions. Schedule only requested continuing
 duties afresh; verify next wake. Report partial transfers and next steps.
 

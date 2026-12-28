@@ -14,7 +14,7 @@ Only direct user decisions and verified standing grants authorize work.
 Hold only dependent work.
 
 - [Takeover](references/takeover.md): before preparing or changing owners.
-- [Quick test](references/quick-test.md): answer changes before switching and after installation.
+- [Quick test](references/quick-test.md): answer changes before and after switching.
 - [Nomination](references/nomination.md): questions, builds and custody before sealing.
 - [Eval rounds](references/eval-rounds.md): independent runs, grading, reports and policy.
 - [Results Markdown](references/eval-results.md): before opening Editor and after each grade batch.
@@ -26,15 +26,15 @@ cannot validate a key. No live evaluation or score changes.
 
 ### Release agreement
 
-Before development rank known problems and last-round causes by harm,
-frequency and evidence for one user task. Agree outcome, proof, preserved
-behavior and deferrals with the user. Disclose inherited release risks;
-never silently expand scope. Choose checks by outcome, not past counts.
-Leave design open. Save agreement and source in the private handoff.
+Before development rank inherited problems and last-round causes by harm,
+frequency and evidence for one user task, marking origin. Agree outcome, proof,
+preserved behavior and deferrals with the user. Disclose inherited release
+risks; never silently expand scope. Choose checks by outcome, not past counts.
+Leave design open. Save agreement and source in the private development handoff.
 Ask the user for gaps or changes. Never change criteria retroactively.
 
 Compare matched evidence per promise. Missing proof, regressions or new
-misleading answers block readiness. Separate unrelated existing issues.
+misleading answers block readiness. Separate unrelated issues.
 Preserve checks, stops, grades and separate approvals.
 
 ## 2. Separate coordination, implementation and review
@@ -45,7 +45,7 @@ to a dedicated worker who owns
 documentation, proof and corrections. Coordinators own scope, dependencies
 and integration. Coordinators and reviewers use
 [wire-review](../wire-review/SKILL.md) before coding and acceptance.
-If delegation is unavailable or unauthorized, report the gap instead of self-assigning.
+If delegation is unavailable or unauthorized, report it; never self-assign.
 
 Verify requested placement, mode, model, effort and actual capacity.
 Report unknowns or mismatches. Prompts cannot configure workers.
@@ -69,7 +69,7 @@ name Build's next action or return defects to owners.
 
 ## 4. Coordinate by exception
 
-Each wake check workers' questions and unread results. Resolve routine
+Each wake check every worker's questions and unread results. Resolve routine
 questions within authority. Use completion events, not polling.
 Monitor only requested commitments through waits and transitions. Verify schedule
 and next wake; restore missing checks without duplicates. Honor pauses.

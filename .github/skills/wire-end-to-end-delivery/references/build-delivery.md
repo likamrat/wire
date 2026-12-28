@@ -21,8 +21,7 @@ from the candidate root even for `[]`. Require exit zero, matching
 
 Run focused checks on the exact batch and shared paths. Exercise the requested
 action from its browser or canvas entry. Record server build, loaded client,
-renderer, access binding and store (fixture or authorized live). Health alone
-doesn't identify the client.
+renderer, access binding and store (fixture or authorized live).
 
 Before sealing resolve findings and include all installation and behavior
 dependencies, even for intermediate builds. Final evaluation also requires
@@ -47,8 +46,9 @@ and retries.
 ## Install a test build
 
 1. Check [scope and custody](../../wire-coordination/references/nomination.md#check-custody-before-switching).
-   Make the switch refuse answer changes without
-   [saved answers](../../wire-coordination/references/quick-test.md#compare-and-decide) or user exception.
+   For answer changes, make the switch verify
+   [complete matched answers](../../wire-coordination/references/quick-test.md#compare-and-decide)
+   as it runs and refuse unexcused gaps.
    Take the next unused [test stamp](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation).
    Record unstamped host parent, stamped revision and exact differences.
    [Preflight](#plugin-skills-and-agents-load) the stamp before pushing.
@@ -85,7 +85,7 @@ Before replacing either half verify:
 Replace only the owned runtime through supported controls. Verify health,
 qualified version, normal loaded page and affected behavior at the same
 endpoint. On failure recover the prior version only if compatible with
-current state; otherwise preserve state and report the blocker.
+current state; otherwise preserve state and report the precise blocker.
 
 ## Finish
 

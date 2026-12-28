@@ -31,8 +31,10 @@ are missing, record the gap, escalate to the coordinator and don't nominate.
 Before switching and after each installed answer change run every question
 on both approved settings. Match exact prompt, model, effort, setup, scope
 and frozen rules. Missing or unmatched comparisons remain unproved.
-Never switch without the installed version's saved answers or the user's
-exception for that gap. Never copy private data to recreate them.
+An answer change needs the replaced build's complete answers at the switch:
+every question, both approved settings, matched as above. Stop on any missing
+or mismatched answer the user hasn't excused exactly; excuses don't permit
+nomination. Never copy private data to fill gaps.
 
 Use [clean chats](eval-rounds.md#test-chats) and two fresh graders per answer
 under the [shared grading rules](eval-rounds.md#grade). Resolve disputes

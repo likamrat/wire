@@ -10,8 +10,8 @@ owner, installation proof, revision, inputs and full inventory.
 Stay on standby for closed intake,
 conflicting ownership, missing essentials, duplicates or mismatched revisions
 or counts. Never fill gaps from another build. Unavailable setups affect only
-dependent cases. Keep [deferrals](nomination.md#review-the-whole-inventory),
-including Windows Sandbox, outside execution and scoring.
+dependent cases. Keep [deferrals](nomination.md#review-the-whole-inventory)
+outside execution and scoring.
 
 [Offline grading review](../SKILL.md#1-recover-the-current-job) uses invented
 controls. Independent grader studies require separate user approval and only
@@ -52,8 +52,8 @@ in parallel.
   baseline. Confirmed missing entry on the correct build stops the round.
 - Use the [results guide](eval-results.md) and its template, not older copies.
   Keep format fixed. Open checked casebook and results in separate Editor
-  tabs. On resume reconcile evidence, sessions, archive receipts, ledger
-  and pages by case and setting. Resume only missing work.
+  tabs in the owner's session. On resume reconcile evidence, sessions, archive
+  receipts, ledger and pages by case and setting. Resume only missing work.
 - Once Setup passes and both tabs are open, collect across approved settings
   even when grading waits or calibration fails.
 
@@ -230,12 +230,16 @@ Never hand-edit or invent exclusions.
   questions next round.
 - Match completed calibrated rounds on template, round type, questions, setup,
   settings, graders and rubric. Changed lists start new overall baselines.
-  Compare unchanged matched cases separately, even without comparable totals:
-  only known cases graded in both rounds under unchanged standards.
-  In `runDetails`, labeled matched only, count better, worse and same, never
-  exclusions. List required facts gained or lost within any grade.
-  Report matched count, coverage differences, limits and agreement
-  frequency on equivalent answers. Calibration doesn't equate different graders.
+  Known cases matching on question, turns, setup, settings, brief, rubric
+  and calibrated grader lineup and roles compare separately, from both rounds'
+  final graded rows only. List unknown eligibility separately; never unseal or
+  invent evidence. Lead one `summary` line with the user's outcome, then matched
+  result, settings and rounds. On both pages say automatic comparisons cover
+  whole plans only and name their round or none. In `runDetails` give each
+  setting's eligible, better, worse and same counts and required facts gained,
+  lost or unknown, even within a grade. Report coverage differences, limits
+  and agreement frequency on equivalent answers.
+  Calibration doesn't equate different graders.
 - For alternate factual-rule comparisons only, show `untrue/unsupported`
   Fails as Partial separately in the summary. Show adjusted counts and pass
   rates; passes and graded totals stay fixed. Preserve official grades and trend.
