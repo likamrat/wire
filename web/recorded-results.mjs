@@ -1300,13 +1300,16 @@ export function createRecordedResults({ screen = false } = {}) {
         } else if (later) {
             const repeats = later.repeats ?? 0, m = later.calls - repeats, k = later.completed;
             const path = later.sameTarget ? ", on the same path" : "";
-            // A group's own repeats are calls made again, said first, so "no later call" never hides them.
-            const again = repeats ? `Called again ${repeats === 1 ? "once" : `${count(repeats)} times`} after the first of these, failing the same way` : "";
-            const rest = !m ? (repeats ? `no other ${calls(1)} followed` : `WIRE kept no later ${calls(1)}`)
-                : !k ? (m === 1 ? `the one ${repeats ? "other " : ""}later ${calls(1)} didn’t complete either` : `none of the ${count(m)} ${repeats ? "other " : ""}later ${calls(m)} completed`)
-                : m === 1 ? `${repeats ? "one other" : "a later"} ${calls(1)} completed${path}`
-                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed${path}`;
-            const text = (again ? `${again}; ${rest}.` : `${rest[0].toUpperCase()}${rest.slice(1)}.`) + (k ? startOf(k > 1) + between : "");
+            const others = `later ${calls(m)}${repeats ? " outside this group" : ""}`, part = `${share(k, m)} (${count(k)} of ${count(m)}) of the ${others}`;
+            // Only an explicit false says that every one of those results is known; older facts don't have it.
+            const known = later.unknownResults === false;
+            const rest = !m ? (repeats ? `WIRE recorded no ${others}` : `WIRE kept no later ${calls(1)}`)
+                : m === 1 ? (k ? `${repeats ? "One" : "A"} ${others} completed${path}` : known ? `The one ${others} didn’t complete either` : `WIRE didn’t record the one ${others} as completed`)
+                : !k ? (known ? `None of the ${count(m)} ${others} completed` : `WIRE recorded no completed call among the ${count(m)} ${others}`)
+                : known ? `${part} completed${path}` : `WIRE recorded ${part} as completed${path}`;
+            const whole = entry.toolCallIds.length, after = later.startedAfterFailure
+                ? `${share(later.startedAfterFailure, whole)} (${count(later.startedAfterFailure)} of ${count(whole)}) of the calls in this request’s failure group started after another call in the group had failed. ` : "";
+            const text = `${after}${rest}.` + (k ? startOf(k > 1) + between : "");
             out.push({ key: "later", lead: "Later in this chat", text });
         }
         const args = entry.arguments;

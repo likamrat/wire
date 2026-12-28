@@ -1254,7 +1254,13 @@ function visibleSummary(rows, { tool = row => row.tool, service = row => row.ser
 // is hidden, those history counts (and the card sentences that state them) are withheld for every failure, so
 // which tools hidden activity used can't be told apart; the request's own counts stay.
 function visibleFacts(facts, hiding) {
-    if (!facts || !hiding) return facts ?? null;
+    if (!facts) return null;
+    // The finished line already says when every later result is known, so only an unknown one is sent as a value.
+    if (!hiding) return !facts.failures ? facts : { ...facts, failures: facts.failures.map(entry => {
+        if (entry.laterInChat?.unknownResults !== false) return entry;
+        const { unknownResults, ...laterInChat } = entry.laterInChat;
+        return { ...entry, laterInChat };
+    }) };
     const failures = (facts.failures ?? []).map(({ laterOperationUnknown, ...entry }) => ({ ...entry, recurrence: null, laterInChat: null, arguments: null, durations: null }));
     const shown = facts.shown && { ...facts.shown, failures: (facts.shown.failures ?? []).map(item => ({ toolCallIds: item.toolCallIds, sentences: [] })) };
     return { ...facts, failures, ...(shown && { shown }),

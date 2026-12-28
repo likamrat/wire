@@ -274,13 +274,18 @@ For a request with failed calls, the reader shows:
     the earliest start was Nov 10, 2026, 11:51:00 AM, Los Angeles time, about 4
     minutes after the failed call started."
     For a group of failures, WIRE measures from the first failed call's
-    start: "Called again once after the first of these, failing the same way;
-    one other workiq-ask call completed. It started Nov 10, 2026, 11:03:00 AM,
-    Los Angeles time, about 3 minutes after the first failed call in this group
-    started." If WIRE could check every later call it kept, and none that
-    started after the last failure completed, the line says so. If the line
-    says no other call followed, WIRE kept none. There may be calls it didn't
-    read.
+    start: "50% (1 of 2) of the calls in this request's failure group started
+    after another call in the group had failed. One later workiq-ask call
+    outside this group completed. It started Nov 10, 2026, 11:03:00 AM, Los
+    Angeles time, about 3 minutes after the first failed call in this group
+    started." The first sentence compares recorded times. It doesn't mean that
+    Copilot tried the same thing again. WIRE leaves it out if no call started
+    after a failure, or if it can't use one of the start or end times.
+    If WIRE doesn't know how a later call ended, the line says that WIRE didn't
+    record it as completed, not that it failed. If WIRE could check every later
+    call it kept, and none that started after the last failure completed, the
+    line says so. If the line says there was no later call, WIRE kept none.
+    There may be calls it didn't read.
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to

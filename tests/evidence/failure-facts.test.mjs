@@ -179,20 +179,20 @@ test("a missing fetch path proves neither a later match nor its absence", () => 
     assert.doesNotMatch(insight[0].text, /%|no later|retry|first came/i);
 });
 
-test("a group's own repeats count as calls made again, the same rule as the agent's eval patterns", () => {
+test("a group's own repeats count as later calls, the same rule as the agent's eval patterns", () => {
     const results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
     const insight = (records, id, ids) => results.failureInsights(buildFailureFacts(records).get(id), ids, { day, moment: value => value }).find(row => row.key === "later").text;
     const facts = (records, id) => buildFailureFacts(records).get(id).failures[0].laterInChat;
-    // Three timeouts in a row and nothing after: called again, never "no later call".
+    // Three timeouts in a row and nothing after: the group's own later calls, never "no later call".
     const repeated = [chat("three", "chat-r", [call("t1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("t2", "workiq-ask", "2026-11-10T19:02:00.000Z", 90000, timeout), call("t3", "workiq-ask", "2026-11-10T19:04:00.000Z", 90000, timeout)])];
     assert.deepEqual(facts(repeated, "three"), { calls: 2, repeats: 2, completed: 0, firstCompletedAfterMs: null, sameTarget: null });
-    assert.equal(insight(repeated, "three", ["t1", "t2", "t3"]), "Called again 2 times after the first of these, failing the same way; no other workiq-ask call followed.");
+    assert.equal(insight(repeated, "three", ["t1", "t2", "t3"]), "WIRE recorded no later workiq-ask calls outside this group.");
     // A completed call between two failures of the group is a later call to it, timed from the first failure.
     const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
-    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, firstCompletedAt: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: null });
-    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 2026-11-10T19:03:00.000Z, about 3 minutes after the first failed call in this group started. No call that started after the last failure in this group completed.");
+    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, unknownResults: false, firstCompletedAfterMs: 180000, firstCompletedAt: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: null });
+    assert.equal(insight(between, "between", ["b1", "b3"]), "One later workiq-ask call outside this group completed. It started 2026-11-10T19:03:00.000Z, about 3 minutes after the first failed call in this group started. No call that started after the last failure in this group completed.");
 });
 
 test("later history measures the earliest start among completed matches, even with tied starts", () => {
@@ -209,7 +209,7 @@ test("later history measures the earliest start among completed matches, even wi
     assert.equal(history([...failures, fast, slow]), expected);
     assert.equal(history([...failures, { ...fast, startedAt: slow.startedAt }, slow]), expected);
     assert.equal(history([...failures, slow, fast, ask("repeat", "41", 4000, timeout)]),
-        "Called again once after the first of these, failing the same way; 66.7% (2 of 3) of the other later workiq-ask calls completed. Of the later matching calls that completed, the earliest start was 2026-11-10T19:00:21.000Z, about 20 seconds after the first failed call in this group started. No call that started after the last failure in this group completed.");
+        "66.7% (2 of 3) of the later workiq-ask calls outside this group completed. Of the later matching calls that completed, the earliest start was 2026-11-10T19:00:21.000Z, about 20 seconds after the first failed call in this group started. No call that started after the last failure in this group completed.");
 });
 
 test("two other calls read as both or neither, never all 2 or none of the 2", () => {
@@ -245,10 +245,10 @@ function attempt(name, second, error, change = {}) {
     return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat") {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}) {
     const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls }));
     const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale: "en-US" };
-    const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all" }, limit: 100, timeContext }));
+    const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext }));
     const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }),
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
     const day = { from: "2026-12-20", to: "2026-12-20" };
@@ -273,6 +273,10 @@ const ROUTES = ["card", "byCard", "byDate", "list", "reasons", "again"];
 // The card's own line on later calls in the chat, for the first request's failures.
 const laterOnCard = ({ snapshot, results, failed }) => results.failureInsights(snapshot.scenarios.find(item => item.scenarioId === "request-0").failureFacts, failed.map(call => call.toolCallId),
     { moment: value => new Date(value).toLocaleString("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }) + ", UTC" }).find(item => item.key === "later").text;
+// The same line, whole, wherever the person can read it, for the calls refused with "Access denied."
+const laterLines = read => Object.fromEntries([["reader", laterOnCard(read)], ...["byCard", "byDate"].map(place => [place, /Later in this chat \(same tool and operation\): (.*)/.exec(read[place].text.slice(read[place].text.indexOf('"Access denied."')))?.[1]])]
+    .map(([place, text]) => [place, straight(text).replaceAll("\u202f", " ")]));
+const everyPlace = text => ({ reader: text, byCard: text, byDate: text });
 
 test("every route says whether to repeat a failed lookup or check first, whatever the tool, and an older WIRE's answer checks first", async t => {
     const cases = Object.keys(REQUESTS).map(name => [name, [attempt(name, 0, slow)], ["do_action", "create_entity", "update_entity", "delete_entity"].includes(name) ? CHECK : LOOKUP]);
@@ -478,7 +482,7 @@ test("one later call is said to be on the same path only when every failed call 
     const claims = async (failed, later) => {
         const read = await routes(t, [failed.map((ids, i) => attempt("fetch", i * 5, slow, paths(...ids))), [attempt("fetch", 300, null, paths(...later))]]);
         const said = Object.entries({ reader: laterOnCard(read), byCard: read.byCard.text, byDate: read.byDate.text });
-        for (const [place, text] of said) assert.match(text, /(?:later|other) workiq-fetch call to \/chats\/\{id\}\/messages completed.*It started Dec 20, 2026, 6:05:00.PM, UTC/i, place);
+        for (const [place, text] of said) assert.match(text, /later workiq-fetch call to \/chats\/\{id\}\/messages (?:outside this group )?completed.*It started Dec 20, 2026, 6:05:00.PM, UTC/i, place);
         return said.filter(([, text]) => /on the same path/.test(text)).map(([place]) => place);
     };
     const [A, B] = ["INVENTED-A", "INVENTED-B"], everywhere = ["reader", "byCard", "byDate"];
@@ -493,6 +497,94 @@ test("one later call is said to be on the same path only when every failed call 
     }
 });
 
+// Invented events, each refused the same way. Times are seconds after 6:41 PM on the tests' day.
+const refused = (index, started, ended, change) => attempt("delete_entity", index, { code: "accessDenied", message: "Access denied.", statusCode: 403 }, { requestArgs: { entityUrl: `/me/events/INVENTED-${index}` },
+    startedAt: `2026-12-20T18:41:${started}Z`, completedAt: `2026-12-20T18:41:${ended}Z`, durationMs: Math.round((ended - started) * 1000), ...change });
+const NONE_OUTSIDE = "WIRE recorded no later workiq-delete_entity calls to /me/events/{id} outside this group.";
+const startedAfter = share => `${share} of the calls in this request's failure group started after another call in the group had failed. `;
+
+test("three deletes sent before any was refused are never said to be called again", async t => {
+    // The last one starts at 37.412 seconds, and the first refusal is recorded at 38.020.
+    const read = await routes(t, [[refused(0, "37.105", "38.255"), refused(1, "37.163", "38.904"), refused(2, "37.412", "38.020")]]);
+    for (const [place, text] of Object.entries({ byCard: read.byCard.text, byDate: read.byDate.text })) assert.ok(text.includes("(3 calls") && text.includes('"Access denied."') && text.includes(CHECK), `${place}: ${text}`);
+    // The whole line: not called again, and none said to have started after a refusal.
+    assert.deepEqual(laterLines(read), everyPlace(NONE_OUTSIDE));
+});
+
+test("a call started after another had failed is counted from the recorded times, whichever call failed first", async t => {
+    const read = await routes(t, [[refused(0, "12.040", "19.700"), refused(1, "12.900", "14.350"), refused(2, "15.620", "16.880")]]);
+    assert.deepEqual(laterLines(read), everyPlace(startedAfter("33.3% (1 of 3)") + NONE_OUTSIDE));
+    // The answer for one day lists only that day's calls, and still gives the whole group's total.
+    const eve = { startedAt: "2026-12-19T23:58:10.250Z", completedAt: "2026-12-19T23:58:12.500Z" };
+    const midnight = await routes(t, [[refused(0, "12.040", "19.700", eve), refused(1, "31.100", "32.450"), refused(2, "45.020", "46.300")]], undefined, undefined, { from: "2026-12-20", to: "2026-12-20" });
+    assert.ok(midnight.byDate.text.includes("(2 calls") && !midnight.byDate.text.includes("(3 calls"), midnight.byDate.text);
+    assert.deepEqual(laterLines(midnight), everyPlace(startedAfter("66.7% (2 of 3)") + NONE_OUTSIDE));
+});
+
+test("without usable recorded times, no call is said to have started after a failure", async t => {
+    const calls = change => [refused(0, "12.040", "13.700"), refused(1, "15.620", "16.880", change), refused(2, "18.300", "19.450")];
+    const cases = { "an end is missing": { completedAt: null }, "an end has no zone": { completedAt: "2026-12-20T18:41:16.880" }, "a start has no zone": { startedAt: "2026-12-20T18:41:15.620" },
+        "an end is before its start": { completedAt: "2026-12-20T18:41:11.300Z" } };
+    const wrong = {};
+    for (const [name, change] of Object.entries(cases)) for (const [place, text] of Object.entries(laterLines(await routes(t, [calls(change)])))) if (text !== NONE_OUTSIDE) (wrong[name] ??= []).push(place);
+    assert.deepEqual(wrong, {}, "places that still count, by what's wrong with one call's times");
+    // A call that starts at the moment another ends didn't start after it.
+    assert.deepEqual(laterLines(await routes(t, [[refused(0, "12.040", "13.700"), refused(1, "13.700", "16.880")]])), everyPlace(NONE_OUTSIDE));
+});
+
+// Later deletes in another request of the same chat, each by its result.
+const OUTSIDE = { done: [null], failed: [slow], unknown: [null, { toolSucceeded: null, reportedOutcome: "unknown", completionEventId: null, completedAt: null, durationMs: null }], partial: [null, { reportedOutcome: "partial" }] };
+OUTSIDE.stopped = [null, { ...OUTSIDE.unknown[1], stoppedEvidence: { version: 1, eventId: "stop-1", at: "2026-12-20T18:50:30.000Z" } }];
+const outsideCalls = outcomes => outcomes.map((outcome, index) => attempt("delete_entity", 3000 + index * 60, OUTSIDE[outcome][0], { requestArgs: { entityUrl: `/me/events/INVENTED-LATER-${index}` }, ...OUTSIDE[outcome][1] }));
+
+test("calls outside the group are counted as completed, failed or without a known result, and named as outside it", async t => {
+    const calls = "workiq-delete_entity calls to /me/events/{id}", call = "workiq-delete_entity call to /me/events/{id}";
+    const rows = [
+        [[], `WIRE kept no later ${call}.`, `WIRE recorded no later ${calls} outside this group.`],
+        [["done"], `A later ${call} completed.`, `One later ${call} outside this group completed.`],
+        [["failed"], `The one later ${call} didn't complete either.`, `The one later ${call} outside this group didn't complete either.`],
+        [["failed", "failed"], `None of the 2 later ${calls} completed.`, `None of the 2 later ${calls} outside this group completed.`],
+        ...["unknown", "stopped", "partial"].map(outcome => [[outcome], `WIRE didn't record the one later ${call} as completed.`, `WIRE didn't record the one later ${call} outside this group as completed.`]),
+        [["failed", "unknown"], `WIRE recorded no completed call among the 2 later ${calls}.`, `WIRE recorded no completed call among the 2 later ${calls} outside this group.`],
+        [["done", "unknown", "done"], `WIRE recorded 66.7% (2 of 3) of the later ${calls} as completed.`, `WIRE recorded 66.7% (2 of 3) of the later ${calls} outside this group as completed.`],
+        [["done", "failed", "done"], `66.7% (2 of 3) of the later ${calls} completed.`, `66.7% (2 of 3) of the later ${calls} outside this group completed.`],
+    ];
+    const wrong = [];
+    for (const [outcomes, alone, beside] of rows) for (const own of [false, true]) {
+        const group = [refused(0, "12.040", "13.700"), ...(own ? [refused(1, "15.620", "16.880")] : [])];
+        const said = laterLines(await routes(t, [group, ...(outcomes.length ? [outsideCalls(outcomes)] : [])]));
+        // The dated start that follows a completed call is checked in the tests above and below.
+        for (const [place, text] of Object.entries(said)) if (text.replace(/ (?:It started|Of the later matching calls) .*/, "") !== (own ? startedAfter("50% (1 of 2)") + beside : alone)) wrong.push(`${outcomes.join(", ") || "none"}${own ? ", with the group's own" : ""}, ${place}: ${text}`);
+    }
+    assert.deepEqual(wrong, []);
+});
+
+test("the raw values keep the group's own calls apart from calls started after a failure, and never pass a missing value off as known", async t => {
+    // Two later starts of the group's own, one of them after a failure.
+    const group = [refused(0, "12.040", "19.700"), refused(1, "12.900", "14.350"), refused(2, "15.620", "16.880")];
+    const raw = async (own, outcomes) => {
+        const read = await routes(t, [own, ...(outcomes.length ? [outsideCalls(outcomes)] : [])]), facts = read.snapshot.scenarios.find(item => item.scenarioId === "request-0").failureFacts;
+        const { calls, repeats, completed, startedAfterFailure, unknownResults } = facts.failures[0].laterInChat;
+        return { read, facts, inWire: { calls, repeats, completed, startedAfterFailure, unknownResults }, toCopilot: /"unknownResults":(?:true|false)/.exec(read.byCard.sent)?.[0] ?? null };
+    };
+    const known = await raw(group, ["done", "failed"]), unknown = await raw(group, ["unknown"]), alone = await raw([group[0], group[1], { ...group[2], completedAt: null }], []);
+    assert.deepEqual(known.inWire, { calls: 4, repeats: 2, completed: 1, startedAfterFailure: 1, unknownResults: false });
+    assert.deepEqual(unknown.inWire, { calls: 3, repeats: 2, completed: 0, startedAfterFailure: 1, unknownResults: true });
+    assert.deepEqual(alone.inWire, { calls: 2, repeats: 2, completed: 0, startedAfterFailure: undefined, unknownResults: undefined });
+    assert.ok(unknown.read.byCard.sent.includes('"startedAfterFailure":1') && unknown.read.byCard.sent.includes('"repeats":2'), unknown.read.byCard.sent);
+    // Older facts have neither value: nothing is said about a call after a failure, and no call is said to have failed.
+    const older = (facts, change = {}) => {
+        const copy = structuredClone(facts), later = Object.assign(copy.failures[0].laterInChat, change);
+        delete later.startedAfterFailure; delete later.unknownResults;
+        return straight(createRecordedResults({ screen: true }).failureInsights(copy, copy.failures[0].toolCallIds, { moment: value => value }).find(item => item.key === "later").text).replace(/ It started .*/, "");
+    };
+    const others = "of the later workiq-delete_entity calls to /me/events/{id} outside this group";
+    assert.equal(older(known.facts), `WIRE recorded 50% (1 of 2) ${others} as completed.`);
+    assert.equal(older(known.facts, { completed: 0 }), "WIRE recorded no completed call among the 2 later workiq-delete_entity calls to /me/events/{id} outside this group.");
+    assert.equal(older(known.facts, { calls: 3, completed: 0 }), "WIRE didn't record the one later workiq-delete_entity call to /me/events/{id} outside this group as completed.");
+    assert.deepEqual({ known: known.toCopilot, unknown: unknown.toCopilot }, { known: null, unknown: '"unknownResults":true' }, "what Copilot gets");
+});
+
 test("no line says that nothing completed after the last failure when WIRE couldn't check every later call", async t => {
     const chat = { requestArgs: { entityUrls: ["/chats/INVENTED-A/messages"] } };
     const saysNone = async (later, lastFailure = attempt("fetch", 120, slow, chat), laterChat = "invented-chat") => {
@@ -505,7 +597,7 @@ test("no line says that nothing completed after the last failure when WIRE could
     for (const [place, text] of missingPath.lines) assert.match(text, /At least one later workiq-fetch call to \/chats\/\{id\}\/messages completed\. It started Dec 20, 2026, 6:01:00.PM, UTC\. .*A missing path prevents WIRE from checking every later call to the same tool against this operation\./, place);
     assert.deepEqual(missingPath.places, [], "places that say no later call completed, beside a later call without a path");
     // A time without a zone is kept, but WIRE can't tell when the call started.
-    const undated = { startedAt: "2026-12-20T18:03:00" }, worked = /(?:A later|one other) workiq-fetch call to \/chats\/\{id\}\/messages completed, on the same path\. It started Dec 20, 2026, 6:01:00.PM, UTC, about 1 minute after the first failed call in this group started\./;
+    const undated = { startedAt: "2026-12-20T18:03:00" }, worked = /(?:A|One) later workiq-fetch call to \/chats\/\{id\}\/messages (?:outside this group )?completed, on the same path\. It started Dec 20, 2026, 6:01:00.PM, UTC, about 1 minute after the first failed call in this group started\./;
     const noStart = await saysNone(attempt("fetch", 180, null, { ...chat, ...undated }));
     for (const [place, text] of noStart.lines) assert.match(text, worked, place);
     assert.deepEqual(noStart.places, [], "places that say no later call completed, beside a matching call without a usable start");
@@ -518,7 +610,7 @@ test("no line says that nothing completed after the last failure when WIRE could
     const failedNoStart = await saysNone(null, attempt("fetch", 120, slow, { ...chat, startedAt: "2026-12-20T18:02:00" }));
     for (const [place, text] of failedNoStart.lines) assert.match(text, worked, place);
     assert.deepEqual(failedNoStart.places, [], "places that say no later call completed, when a failed call has no usable start");
-    const half = /50% \(1 of 2\) of the other later workiq-fetch calls to \/chats\/\{id\}\/messages completed, on the same path\. It started Dec 20, 2026, 6:01:00.PM, UTC, about 1 minute after the first failed call in this group started\./;
+    const half = /WIRE recorded 50% \(1 of 2\) of the later workiq-fetch calls to \/chats\/\{id\}\/messages outside this group as completed, on the same path\. It started Dec 20, 2026, 6:01:00.PM, UTC, about 1 minute after the first failed call in this group started\./;
     const unfinished = { ...chat, toolSucceeded: null, reportedOutcome: "unknown", completionEventId: null, completedAt: null, durationMs: null };
     const noResult = await saysNone(attempt("fetch", 180, null, unfinished));
     for (const [place, text] of noResult.lines) assert.match(text, half, place);
