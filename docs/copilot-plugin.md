@@ -444,7 +444,8 @@ still collects to narrow the results.
   request failed in many ways, the last line says how many reasons aren't
   listed and links to the card.
 - **Asking again.** Each failure's next step says whether to repeat only a
-  lookup or to check first that nothing was sent or changed. See
+  lookup or to check first that nothing was sent or changed. If the error
+  mentions contacting support, the step points to those words first. See
   [Failed calls and returned entries](user-guide.md#failed-calls-and-returned-entries).
 - **One service or chat.** Ask "Break down my Teams calls by tool." For one
   chat, open an interaction from it in the WIRE panel and ask "Break down
@@ -654,9 +655,10 @@ instead of another copy.
 
 ### Contact Work IQ support
 
-If a Work IQ service error keeps happening, give Work IQ support the request
-ID for the call that failed. With the interaction open in the WIRE panel,
-ask the agent "What's the Work IQ request ID for this failed call?"
+If the error says when to contact support, follow that. Otherwise, contact Work
+IQ support if a service error keeps happening. Give them the request ID for the
+call that failed. With the interaction open in the WIRE panel, ask the agent
+"What's the Work IQ request ID for this failed call?"
 
 From the answer, send the failed call's **Work IQ request ID**, not the
 chat's session ID. If the answer lists several calls or IDs together, don't pair

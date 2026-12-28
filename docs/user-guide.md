@@ -133,9 +133,10 @@ response models and prompt authors. **Filters** narrows all of them.
 | **Tokens** | The verified token total, split into input read from cache, new input and output, each as a share of all tokens, and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
 
 Each reason's share uses all failed calls, so a tool's reasons add up to its
-share. If a reason is missing, look for **Error text not kept** or **Source
-gave no reason**. If WIRE could read some chats only in part, it warns that
-the counts may be low.
+share. If a reason is missing, look for **Error text not kept** or **No reason
+recorded**. **Source gave no reason** means the source sent an error without
+any text. If WIRE could read some chats only in part, it warns that the counts
+may be low.
 
 Choose a filter row again or remove its chip to clear that filter. Combine
 **Agent prompts** with **Tool failed** to see agent interactions that had a
@@ -244,7 +245,13 @@ For a request with failed calls, the reader shows:
     doesn't recognize: **Before asking again, check whether anything was already
     sent or changed. If you can't tell, don't repeat the request.** A failed or
     timed-out call can still have done its work.
-  - If a later matching call completed: check its result first.
+  - If the error mentions contacting support: **Follow what the error in Call
+    details says about contacting support.** The step also gives the reference
+    to send and a caution about asking again.
+
+  A failed lookup that returned entries can show their errors without **What
+  you can do**. To get a next step, open the interaction in the WIRE panel and
+  ask "Why did this fail?"
 
   WIRE sees only the supported Work IQ calls it recorded. The same request may
   have done other work.
@@ -254,8 +261,9 @@ For a request with failed calls, the reader shows:
   "Of the workiq-ask calls WIRE kept since Sep 8, 9.3% (5 of 54) timed out, in
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
 - For a service error, the next step names Work IQ's request ID, or the time
-  the call started when it recorded none. Give it to Work IQ support if the
-  error keeps happening. See
+  the call started when it recorded none. If the error says when to contact
+  support, follow that. Otherwise, contact Work IQ support if the error keeps
+  happening. See
   [Contact Work IQ support](copilot-plugin.md#contact-work-iq-support) for
   where to find it and what else to send.
 - Up to three more counted lines, each only when WIRE has the fact:
