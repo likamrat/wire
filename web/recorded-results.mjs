@@ -1292,7 +1292,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const startOf = many => !later?.firstCompletedAt ? "" : ` ${many ? "Of the later matching calls that completed, the earliest start was" : "It started"} ${moment(later.firstCompletedAt)}`
             + (Number.isFinite(later.firstCompletedAfterMs) ? `, about ${elapsed(later.firstCompletedAfterMs)} after ${anchor} started.` : ".");
         // Several failures: a call that completed between them says nothing about the last one.
-        const between = later?.firstCompletedAt && entry.toolCallIds.length > 1 && !later.completedAfterAll
+        const between = later?.firstCompletedAt && entry.toolCallIds.length > 1 && later.completedAfterAll === false
             ? " No call that started after the last failure in this group completed." : "";
         if (entry.laterOperationUnknown) {
             const known = later?.confirmed ? `At least one later ${calls(1)} ${later.completionConfirmed ? "completed" : "was recorded"}.${startOf(false)}${between} ` : "";

@@ -277,9 +277,10 @@ For a request with failed calls, the reader shows:
     start: "Called again once after the first of these, failing the same way;
     one other workiq-ask call completed. It started Nov 10, 2026, 11:03:00 AM,
     Los Angeles time, about 3 minutes after the first failed call in this group
-    started." If no call that started after the last failure completed, the
-    line says so. If the line says no other call
-    followed, WIRE kept none. There may be calls it didn't read.
+    started." If WIRE could check every later call it kept, and none that
+    started after the last failure completed, the line says so. If the line
+    says no other call followed, WIRE kept none. There may be calls it didn't
+    read.
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to

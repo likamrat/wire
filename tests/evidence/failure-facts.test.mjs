@@ -245,8 +245,8 @@ function attempt(name, second, error, change = {}) {
     return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
-async function routes(t, requests, change = snapshot => snapshot) {
-    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: "invented-chat", capturedAt: calls[0].startedAt, toolCalls: calls }));
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat") {
+    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls }));
     const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale: "en-US" };
     const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all" }, limit: 100, timeContext }));
     const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }),
@@ -491,6 +491,53 @@ test("one later call is said to be on the same path only when every failed call 
         const read = await routes(t, [[attempt("fetch", 0, slow, paths(...failed))], [attempt("fetch", 300, null, paths(...later))]]);
         for (const text of [laterOnCard(read), read.byCard.text, read.byDate.text]) assert.doesNotMatch(text, /on the same path/, `${failed} then ${later}`);
     }
+});
+
+test("no line says that nothing completed after the last failure when WIRE couldn't check every later call", async t => {
+    const chat = { requestArgs: { entityUrls: ["/chats/INVENTED-A/messages"] } };
+    const saysNone = async (later, lastFailure = attempt("fetch", 120, slow, chat), laterChat = "invented-chat") => {
+        const read = await routes(t, [[attempt("fetch", 0, slow, chat), attempt("fetch", 60, null, chat), lastFailure], ...(later ? [[later].flat()] : [])], undefined, index => index ? laterChat : "invented-chat");
+        const lines = Object.entries({ reader: laterOnCard(read), byCard: read.byCard.text, byDate: read.byDate.text });
+        return { lines, places: lines.filter(([, text]) => /No call that started after the last failure in this group completed\./.test(text)).map(([place]) => place),
+            afterAll: read.snapshot.scenarios.find(item => item.scenarioId === "request-0").failureFacts.failures[0].laterInChat.completedAfterAll };
+    };
+    const missingPath = await saysNone(attempt("fetch", 180, null, { requestArgs: {} }));
+    for (const [place, text] of missingPath.lines) assert.match(text, /At least one later workiq-fetch call to \/chats\/\{id\}\/messages completed\. It started Dec 20, 2026, 6:01:00.PM, UTC\. .*A missing path prevents WIRE from checking every later call to the same tool against this operation\./, place);
+    assert.deepEqual(missingPath.places, [], "places that say no later call completed, beside a later call without a path");
+    // A time without a zone is kept, but WIRE can't tell when the call started.
+    const undated = { startedAt: "2026-12-20T18:03:00" }, worked = /(?:A later|one other) workiq-fetch call to \/chats\/\{id\}\/messages completed, on the same path\. It started Dec 20, 2026, 6:01:00.PM, UTC, about 1 minute after the first failed call in this group started\./;
+    const noStart = await saysNone(attempt("fetch", 180, null, { ...chat, ...undated }));
+    for (const [place, text] of noStart.lines) assert.match(text, worked, place);
+    assert.deepEqual(noStart.places, [], "places that say no later call completed, beside a matching call without a usable start");
+    const noStartBatch = await saysNone(attempt("fetch", 180, null, { requestArgs: { entityUrls: ["/me/drive", {}] }, ...undated }));
+    for (const [place, text] of noStartBatch.lines) assert.match(text, worked, place);
+    assert.deepEqual(noStartBatch.places, [], "places that say no later call completed, beside a batch without a usable start that has an unreadable item");
+    const noStartOrPath = await saysNone(attempt("fetch", 180, null, { requestArgs: {}, ...undated }));
+    for (const [place, text] of noStartOrPath.lines) assert.match(text, worked, place);
+    assert.deepEqual(noStartOrPath.places, [], "places that say no later call completed, beside a call without a usable start or a path");
+    const failedNoStart = await saysNone(null, attempt("fetch", 120, slow, { ...chat, startedAt: "2026-12-20T18:02:00" }));
+    for (const [place, text] of failedNoStart.lines) assert.match(text, worked, place);
+    assert.deepEqual(failedNoStart.places, [], "places that say no later call completed, when a failed call has no usable start");
+    const half = /50% \(1 of 2\) of the other later workiq-fetch calls to \/chats\/\{id\}\/messages completed, on the same path\. It started Dec 20, 2026, 6:01:00.PM, UTC, about 1 minute after the first failed call in this group started\./;
+    const unfinished = { ...chat, toolSucceeded: null, reportedOutcome: "unknown", completionEventId: null, completedAt: null, durationMs: null };
+    const noResult = await saysNone(attempt("fetch", 180, null, unfinished));
+    for (const [place, text] of noResult.lines) assert.match(text, half, place);
+    assert.deepEqual(noResult.places, [], "places that say no later call completed, beside a later call without a known result");
+    const partial = await saysNone(attempt("fetch", 180, null, { ...chat, reportedOutcome: "partial" }));
+    for (const [place, text] of partial.lines) assert.match(text, half, place);
+    assert.deepEqual(partial.places, [], "places that say no later call completed, beside a later call that completed only in part");
+    const stopped = await saysNone(attempt("fetch", 180, null, { ...unfinished, stoppedEvidence: { version: 1, eventId: "stop-1", at: "2026-12-20T18:03:30.000Z" } }));
+    assert.deepEqual([stopped.places, stopped.afterAll], [[], null], "a later call the user stopped");
+    // One that did complete after the last failure is proof, whatever else is missing.
+    const proven = await saysNone([attempt("fetch", 180, null, chat), attempt("fetch", 240, null, { requestArgs: {} }), attempt("fetch", 300, null, { ...chat, ...undated })]);
+    assert.deepEqual([proven.places, proven.afterAll], [[], true], "a proven later success beside gaps");
+    // Nothing here could be a later completion, so the line stays.
+    const everywhere = ["reader", "byCard", "byDate"];
+    assert.deepEqual((await saysNone(null)).places, everywhere, "nothing followed the last failure");
+    const otherOperation = await saysNone(attempt("fetch", 180, null, { requestArgs: { entityUrls: ["/me/drive"] }, ...undated }));
+    assert.deepEqual([otherOperation.places, otherOperation.afterAll], [everywhere, false], "a call without a usable start, for another operation");
+    const otherChat = await saysNone(attempt("fetch", 180, null, { ...chat, ...undated }), undefined, "another-invented-chat");
+    assert.deepEqual([otherChat.places, otherChat.afterAll], [everywhere, false], "a call without a usable start, in another Copilot chat");
 });
 
 test("a failed delete still says to check first, before any repeat, after a later delete of the same item completed", async t => {
