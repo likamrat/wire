@@ -3957,8 +3957,35 @@ export function singleFailureGroup(input, result) {
         && result.groups?.length === 1 && result.groups[0].evidenceUrl ? result.groups[0] : null;
 }
 
+// WIRE's sentence on chats not fully read, with the lookup it counts named in it, so beside a history count it can't be read as covering that.
+const UNREAD = /^([\d,]+) of the ([\d,]+) (chats?) behind these numbers (?:wasn|weren)['’]t fully read, so (?:these|their) counts may be low/;
+const LOOKED_UP = { tool: name => name, tools: name => name, service: name => name, workloads: name => name, outcomes: value => value === "failure" && "Failed calls",
+    promptAuthors: who => ({ user: "Your prompts", agent: "Agent prompts" })[who], endpoints: () => "One operation", sourceSessionIds: () => "One chat",
+    projectIds: id => id !== null && "One project", chatStates: state => state === "active" && "Active chats", origins: key => SURFACES[key]?.replace("Copilot CLI", "CLI") };
+// What a lookup counted, from the filters it read with: a tool, a service or both by name, one other filter in words, and anything else as filtered.
+// While activity is hidden, only visible calls are counted. A named tool or service has shorter names too, for a sentence without room.
+function lookedUp({ filters, layer, hidden }) {
+    const set = Object.entries(filters ?? {}).filter(([key, value]) => !["from", "to"].includes(key) && !(key === "scope" && value === "all") && [value ?? []].flat().length);
+    const names = set.map(([key, value]) => { const [only, ...more] = [value].flat(); return !more.length && LOOKED_UP[key]?.(only) || null; });
+    const pair = set.every(([key]) => ["tool", "tools", "service", "workloads"].includes(key));
+    if ((layer ?? "tool") !== "tool" || names.includes(null) || names.length > 1 && !pair) return [hidden ? "Visible filtered calls" : "Filtered calls"];
+    if (!names.length) return [hidden ? "Visible calls" : "All tools"];
+    const name = names.join(", ");
+    if (!pair) return [!hidden ? name : name === "Failed calls" ? "Visible failed calls" : "Visible filtered calls"];
+    const kind = names.length > 1 ? "Filtered calls" : ["tool", "tools"].includes(set[0][0]) ? "One tool" : "One service";
+    return hidden ? [`Visible ${name}`, `Visible ${name.replaceAll("workiq-", "")}`, "Visible filtered calls"] : [name, name.replaceAll("workiq-", ""), kind];
+}
+function namedUnread(result) {
+    const { period, unreadChats: note } = result;
+    // Never longer than the sentence it replaces, so it can't push anything out of a full answer.
+    return !period?.from || !period.to ? note : note.replace(UNREAD, (said, unread, of, chats) => lookedUp(result)
+        .map(name => `${name}, ${periodLabel(period.from, period.to)}: ${unread} of ${of} ${chats} not fully read; counts may be low`)
+        .find(words => Buffer.byteLength(words) <= Buffer.byteLength(said)) ?? said);
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+    if (["wire_find_failures", "wire_query"].includes(tool) && typeof result.unreadChats === "string") result = { ...result, unreadChats: namedUnread(result) };
     const responseType = result.responseType ?? "value";
     if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
     const group = responseType === "value" && tool === "wire_find_failures" && singleFailureGroup(input, result);

@@ -6449,7 +6449,7 @@ test("a ready answer is whole on its own: the overall rate and then the reading 
     const named = (await toolResult("wire_query", { days: 30, filters: { workloads: ["Teams"] }, periodNamed: true }, async () => value)).textResultForLlm;
     assert.match(named, /UTC \("last 30 days" counts today as one of them\)\. Tool: workiq-fetch\.\n\n```chart\n/, "the last 30 days the user named have no other reading and identify the tool before the chart");
     assert.doesNotMatch(named.slice(0, named.indexOf(DATA_MARK)), /other reading/);
-    assert.equal(answer.split(unread).length - 1, 1, "the chats-not-read note, with its counts, once");
+    assert.equal(answer.split(unread.replace(/^.*?low\./, "Teams, Nov 11 to Dec 10: 3 of 14 chats not fully read; counts may be low.")).length - 1, 1, "the chats-not-read note, with its lookup and counts, once");
     assert.match(answer, /\*\*You could ask WIRE next:\*\*\n- "/, "the next prompts close it");
     const data = resultData(text);
     assert.ok(data.unreadChats !== unread && data.nextBlock !== value.nextBlock, "and the data doesn't repeat them");

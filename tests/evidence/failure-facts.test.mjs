@@ -6,9 +6,11 @@ import { fixture, privateFixture } from "../support/helpers.mjs";
 import { callAdvice } from "../../lib/call-advice.mjs";
 import { failureMetadata } from "../../lib/history.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
+import { replaceEvidence } from "../../lib/store.mjs";
+import { createCollectionStatus } from "../../lib/collection-status.mjs";
 import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
-import { closingOf, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { closingOf, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 import { keptWords } from "../../plugin/com.github.copilot/extensions/wire/wire-entry-errors.mjs";
 import { collectFindings } from "../../plugin/skills/wire-findings-deck/deck/collect.mjs";
 import { loadAssets, renderDeck } from "../../plugin/skills/wire-findings-deck/deck/render.mjs";
@@ -245,9 +247,12 @@ function attempt(name, second, error, change = {}) {
     return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}) {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = []) {
     const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls }));
     const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale: "en-US" };
+    // Chats WIRE could read only in part, as its own check of each chat's history records them.
+    if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
+        roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
     const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext }));
     const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }),
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
@@ -259,7 +264,7 @@ async function routes(t, requests, change = snapshot => snapshot, chatOf = () =>
     };
     const results = createRecordedResults({ screen: true }), first = snapshot.scenarios.find(item => item.scenarioId === "request-0");
     const failed = first.toolCalls.filter(item => item.toolSucceeded === false);
-    return { snapshot, evidence, results, day, failed,
+    return { snapshot, evidence, results, day, failed, ask,
         card: { text: straight(results.failureGuide(results.groupCall(failed), failed.length)?.step ?? results.failureMessage(failed[0])?.next) },
         byCard: await ask("wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "Why did this fail?", "getInteraction"),
         byDate: await ask("wire_find_failures", { ...day, asked: ["one"] }, "Why did this fail on Dec 20?", "findFailures"),
@@ -557,6 +562,143 @@ test("calls outside the group are counted as completed, failed or without a know
         for (const [place, text] of Object.entries(said)) if (text.replace(/ (?:It started|Of the later matching calls) .*/, "") !== (own ? startedAfter("50% (1 of 2)") + beside : alone)) wrong.push(`${outcomes.join(", ") || "none"}${own ? ", with the group's own" : ""}, ${place}: ${text}`);
     }
     assert.deepEqual(wrong, []);
+});
+
+test("a day's note on chats not fully read names its own lookup, beside a history count from more chats", async t => {
+    // Five chats had calls on Dec 20, and two of them weren't fully read. Path searches go back to Dec 10 in seven more chats, one of them not fully read.
+    const day = [attempt("search_paths", 0, slow), attempt("fetch", 60, { code: "accessDenied", message: "Access denied.", statusCode: 403 }), attempt("search_paths", 120, null), attempt("ask", 180, null), attempt("retrieve", 240, null)];
+    const earlier = Array.from({ length: 7 }, (_, i) => attempt("search_paths", 300 + i, i < 2 ? slow : null, { startedAt: `2026-12-1${i}T09:00:00.000Z` }));
+    const read = await routes(t, [...day, ...earlier].map(call => [call]), undefined, index => `invented-chat-${index}`, { from: "2026-12-20", to: "2026-12-20" }, ["invented-chat-0", "invented-chat-3", "invented-chat-8"]);
+    const answers = async () => [(await read.ask("wire_find_failures", { ...read.day, asked: ["one"] }, "Why did my path search fail on Dec 20?", "findFailures")).sent,
+        (await read.ask("wire_query", { ...read.day, asked: ["count", "failures"] }, "How many calls failed on Dec 20 and why?", "query")).sent];
+    const noted = await answers();
+    read.snapshot.analytics.historyNote = null;
+    const clean = await answers(), notes = noted.map(text => text.match(/[^\n"]*\[See which chats and why\]\([^)]*\)/g));
+    // The history sentence is there, and everything but the note is what the answer says when every chat was read.
+    assert.ok(noted[0].includes("WIRE's history: Of the workiq-search_paths calls WIRE kept since Dec 10, 33.3% (3 of 9) timed out, in 3 requests from Dec 10 to Dec 20."), noted[0]);
+    for (const [i, text] of noted.entries()) assert.equal(text.replace(`${notes[i][0]}\n\n`, "").replace(/"unreadChats":"[^"]*",/, ""), clean[i]);
+    const note = "All tools, Dec 20: 2 of 5 chats not fully read; counts may be low. [See which chats and why](http://wire.invalid/collection-status?setting=issues)";
+    assert.deepEqual(notes, [[note], [note]], "the note in the day's failure answer, then in the count");
+    // Copilot's own copy of the value is that note, or points to it where the answer above already has it. Today's words are nowhere.
+    assert.deepEqual(noted.map(text => resultData(text).unreadChats), [note, "(in WIRE's answer above)"]);
+    for (const text of noted) assert.doesNotMatch(text, /behind these numbers/);
+    // A lookup of one tool that day counts only that tool's chats, and says so.
+    const oneTool = await routes(t, [...day, ...earlier].map(call => [call]), undefined, index => `invented-chat-${index}`, { from: "2026-12-20", to: "2026-12-20", tools: ["workiq-search_paths"] }, ["invented-chat-0", "invented-chat-3", "invented-chat-8"]);
+    const { sent } = await oneTool.ask("wire_find_failures", { ...oneTool.day, tool: "workiq-search_paths", asked: ["one"] }, "Why did my path search fail on Dec 20?", "findFailures");
+    assert.equal(resultData(sent).unreadChats, note.replace("All tools, Dec 20: 2 of 5", "workiq-search_paths, Dec 20: 1 of 2"));
+});
+
+// One invented day of failed and completed calls, and how a count or a failure list of part of it names what it looked up.
+const NOTED = [attempt("fetch", 0, slow), attempt("fetch", 60, null), attempt("ask", 120, slow), attempt("ask", 180, null)];
+const unreadLink = "counts may be low. [See which chats and why](http://wire.invalid/collection-status?setting=issues)";
+async function noteOf(t, filters, { dates = { from: "2026-12-20", to: "2026-12-20" }, tool = "wire_query", served = filters, change } = {}) {
+    const read = await routes(t, NOTED.map(call => [call]), change, index => `invented-chat-${index}`, { ...dates, ...served }, ["invented-chat-0", "invented-chat-2"]);
+    const lookup = tool === "wire_query" ? { ...dates, filters, asked: ["count"] } : { ...dates, tool: filters.tools?.[0], service: filters.workloads?.[0], asked: ["list"] };
+    const { sent } = await read.ask(tool, lookup, "How did my calls go?", tool === "wire_query" ? "query" : "findFailures");
+    return { sent, note: /[^\n"]*\[See which chats and why\]\([^)]*\)/.exec(sent)?.[0] };
+}
+
+test("the note on chats not fully read names whatever the lookup was filtered by, and never all tools for part of them", async t => {
+    const cases = [
+        [{ tools: ["workiq-fetch"] }, "workiq-fetch, Dec 20: 1 of 2"], [{ workloads: ["Mail"] }, "Mail, Dec 20: 1 of 2"], [{ tools: ["workiq-fetch"], workloads: ["Mail"] }, "workiq-fetch, Mail, Dec 20: 1 of 2"],
+        [{ outcomes: ["failure"] }, "Failed calls, Dec 20: 2 of 2"], [{ endpoints: ["/me/messages/{id}"] }, "One operation, Dec 20: 1 of 2"], [{ sourceSessionIds: ["invented-chat-0"] }, "One chat, Dec 20: 1 of 1"],
+        [{ tools: ["workiq-fetch", "workiq-ask"] }, "Filtered calls, Dec 20: 2 of 4"], [{ tools: ["workiq-fetch"], outcomes: ["failure"] }, "Filtered calls, Dec 20: 1 of 1"],
+    ];
+    // These calls don't record who asked, a project or a source to filter by, so only the words are checked.
+    const named = [[{ promptAuthors: ["user"] }, "Your prompts"], [{ promptAuthors: ["agent"] }, "Agent prompts"], [{ promptAuthors: ["unknown"] }, "Filtered calls"], [{ projectIds: ["invented-project"] }, "One project"], [{ projectIds: [null] }, "Filtered calls"],
+        [{ chatStates: ["active"] }, "Active chats"], [{ chatStates: ["archived"] }, "Filtered calls"], [{ origins: ["cli-windows"] }, "CLI on Windows"], [{ scope: "history" }, "Filtered calls"], [{ scope: "all" }, "All tools"], [{}, "All tools"]]
+        .map(([filters, name]) => [filters, `${name}, Dec 20: 2 of 4`, { served: {} }]);
+    named.push([{}, "Filtered calls, Dec 20: 2 of 4", { change: snapshot => ({ ...snapshot, analytics: { ...snapshot.analytics, layer: "direct-request" } }) }]);
+    const wrong = [];
+    for (const [filters, words, options] of [...cases, ...named]) { const { note } = await noteOf(t, filters, options), said = `${words} chat${words.endsWith(" of 1") ? "" : "s"} not fully read; ${unreadLink}`; if (note !== said) wrong.push(`${JSON.stringify(filters)}: ${note}`); }
+    assert.deepEqual(wrong, []);
+});
+
+// The same answers from snapshots chosen by the dates asked for, with some cards hidden.
+async function noteFrom(snapshotOf, tool, lookup, hidden = []) {
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }), hiddenCards: () => ({ refs: new Set(hidden), unknown: false }),
+        fetchImpl: async (url, init) => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshotOf(JSON.parse(init.body).filters) : {}) });
+    const input = calendarWeek(tool, askedAbout(tool, { asked: tool === "wire_query" ? ["count"] : ["list"], ...lookup }), "How did my calls go?", evidence);
+    return (await toolResult(tool, input, () => tool === "wire_query" ? evidence.query(input) : evidence.findFailures(input))).textResultForLlm;
+}
+const unreadNote = text => /[^\n"]*\]\(http:\/\/wire\.invalid\/collection-status[^\n"]*/.exec(text)?.[0];
+
+test("the note on chats not fully read keeps its own dates and WIRE's other sentences, and says when only visible calls are counted", async t => {
+    const day = { from: "2026-12-20", to: "2026-12-20" }, week = { from: "2026-12-14", to: "2026-12-20" };
+    assert.equal((await noteOf(t, {}, { dates: week })).note, `All tools, Dec 14 to Dec 20: 2 of 4 chats not fully read; ${unreadLink}`);
+    // Monday so far had one call, so the last 7 days are listed too. The note counts Monday's chat, and says Monday.
+    const calls = [attempt("ask", 0, slow, { startedAt: "2026-12-21T01:00:00.000Z" }), ...NOTED].map(call => [call]), chat = index => `invented-chat-${index}`, unread = ["invented-chat-0", "invented-chat-2"];
+    const [monday, seven] = [(await routes(t, calls, undefined, chat, { from: "2026-12-21", to: "2026-12-21" }, unread)).snapshot, (await routes(t, calls, undefined, chat, { from: "2026-12-15", to: "2026-12-21" }, unread)).snapshot];
+    const both = await noteFrom(filters => filters.from === "2026-12-21" ? monday : seven, "wire_find_failures", { from: "2026-12-21", to: "2026-12-21", relative: true });
+    assert.match(both, /here are the last 7 days \(Dec 15 to Dec 21\)/);
+    assert.equal(unreadNote(both), `All tools, Dec 21: 1 of 1 chat not fully read; ${unreadLink}`);
+    // WIRE's other sentences keep their words, and still follow the count.
+    const { snapshot } = await routes(t, NOTED.map(call => [call]), undefined, chat, day, unread), status = createCollectionStatus(), ids = NOTED.map((_call, index) => chat(index));
+    const noted = (issues, options, tool = "wire_query") => noteFrom(() => ({ ...snapshot, analytics: { ...snapshot.analytics, historyNote: status.viewGap(issues, ids, options) } }), tool, day);
+    const gone = [{ sessionId: "invented-other-chat", reasons: ["permission"], unavailable: true }], partly = [{ sessionId: chat(0), reasons: ["oversized"] }], link = "[See which chats and why](http://wire.invalid/collection-status?setting=issues)";
+    for (const tool of ["wire_query", "wire_find_failures"]) {
+        assert.equal(unreadNote(await noted(gone, {}, tool)), `WIRE couldn’t read 1 saved chat at all, so any activity in it is missing here. ${link}`);
+        assert.equal(unreadNote(await noted(partly, { pending: 2 }, tool)), `All tools, Dec 20: 1 of 4 chats not fully read; counts may be low. WIRE is still reading 2 chats, so recent activity may not appear yet. ${link}`);
+        assert.equal(unreadNote(await noted([], {}, tool)), undefined, "every chat read");
+        // An older WIRE sends no note, so the plugin counts the chats itself.
+        const { historyNote: _note, ...analytics } = snapshot.analytics;
+        const older = { ...snapshot, analytics, sessions: snapshot.sessions.map(({ readGap: _gap, ...session }) => session) };
+        assert.equal(unreadNote(await noteFrom(() => older, tool, day)), "All tools, Dec 20: 2 of 4 chats not fully read; counts may be low; [Collection status](http://wire.invalid/collection-status?setting=issues) shows which and why.");
+    }
+    // With a card hidden, only the visible calls' chats are counted.
+    const hidden = [snapshot.scenarios.find(item => item.scenarioId === "request-0").cardVisibilityRef], fetches = (await routes(t, NOTED.map(call => [call]), undefined, chat, { ...day, tools: ["workiq-ask"] }, unread)).snapshot;
+    assert.deepEqual([unreadNote(await noteFrom(() => snapshot, "wire_query", day, hidden)), unreadNote(await noteFrom(() => snapshot, "wire_find_failures", day, hidden)), unreadNote(await noteFrom(() => fetches, "wire_find_failures", { ...day, tool: "workiq-ask" }, ["invented-hidden-card"]))],
+        ["Visible calls, Dec 20: 1 of 3", "Visible calls, Dec 20: 1 of 3", "Visible workiq-ask, Dec 20: 1 of 2"].map(words => `${words} chats not fully read; ${unreadLink}`));
+    const named = async filters => unreadNote(await noteFrom(() => snapshot, "wire_query", { ...day, filters }, hidden)).split(",")[0];
+    assert.deepEqual([await named({ outcomes: ["failure"] }), await named({ promptAuthors: ["user"] }), await named({ tools: ["workiq-ask"], outcomes: ["failure"] })], ["Visible failed calls", "Visible filtered calls", "Visible filtered calls"]);
+});
+
+test("Trends, Compare and the deck keep WIRE's own sentence on chats not fully read", async t => {
+    const day = { from: "2026-12-20", to: "2026-12-20" }, read = await routes(t, NOTED.map(call => [call]), undefined, index => `invented-chat-${index}`, day, ["invented-chat-0", "invented-chat-2"]);
+    const { unreadChats: own } = await read.evidence.query(day), period = { ...day, timeZone: "UTC" }, totals = { calls: 4, succeeded: 2, failed: 2 };
+    // The deck reads its note from this value.
+    assert.match(own, /^2 of the 4 chats behind these numbers weren’t fully read, so these counts may be low\. /);
+    for (const [tool, result] of [["wire_trends", { period, filters: {}, totals }], ["wire_compare_periods", { baseline: { ...day, totals }, later: { ...day, totals }, timeZone: "UTC" }]])
+        assert.ok((await toolResult(tool, {}, () => ({ ...result, unreadChats: own }))).textResultForLlm.includes(own), tool);
+    assert.equal((await toolResult("wire_compare", {}, () => ({ a: { label: "A", period, totals, unreadChats: own }, b: { label: "B", period, totals } }))).textResultForLlm.includes(own.split(" [")[0]), true);
+});
+
+test("the note on chats not fully read is never longer than the sentence it replaces: a long name is shortened, or today's sentence stays", async t => {
+    const { snapshot } = await routes(t, NOTED.map(call => [call]), undefined, index => `invented-chat-${index}`, {}, ["invented-chat-0", "invented-chat-2"]), before = snapshot.analytics.historyNote.text;
+    assert.equal(before, "2 of the 4 chats behind these numbers weren’t fully read, so these counts may be low.");
+    const year = { from: "2026-01-01", to: "2026-12-31" }, across = { from: "2025-12-28", to: "2026-01-13" }, tail = ": 2 of 4 chats not fully read; counts may be low.";
+    const cases = [
+        [{ tools: ["workiq-search_paths"] }, { from: "2026-11-15", to: "2026-11-30" }, `workiq-search_paths, Nov 15 to Nov 30${tail}`], [{ tools: ["workiq-search_paths"] }, year, `search_paths, Jan 1 to Dec 31, 2026${tail}`],
+        [{ tools: ["workiq-call_function"] }, across, `One tool, Dec 28, 2025 to Jan 13, 2026${tail}`], [{ workloads: ["Platform metadata"] }, across, before], [{ workloads: ["Multiple workloads"] }, year, `One service, Jan 1 to Dec 31, 2026${tail}`],
+        [{ outcomes: ["failure"], tools: ["workiq-ask"] }, across, before], [{}, across, before],
+    ];
+    for (const [filters, dates, words] of cases) {
+        const said = unreadNote(await noteFrom(() => snapshot, "wire_query", { ...dates, filters })).split(" [See which")[0];
+        assert.equal(said, words, JSON.stringify([filters, dates]));
+        assert.ok(Buffer.byteLength(said) <= Buffer.byteLength(before));
+    }
+});
+
+test("naming the lookup in the note drops nothing from an answer near the size limit", async t => {
+    const paths = ["/me/messages", "/me/events", "/me/chats", "/me/drive/root", "/me/planner/tasks", "/me/contacts", "/me/calendarView"];
+    const { snapshot } = await routes(t, paths.map((path, i) => [attempt("fetch", i * 60, { code: "failure", message: `Invented failure ${i}. Work IQ request ID: 0000000${i}-0000-4000-8000-000000000000` }, { requestArgs: { entityUrls: [path] } })]),
+        undefined, index => `invented-chat-${index}`, {}, ["invented-chat-0"]);
+    const { analytics } = snapshot, before = analytics.historyNote.text, room = [];
+    // A sentence of the same length that WIRE doesn't know stays as it is, so it shows what the answer holds without the new words.
+    const answer = text => noteFrom(() => ({ ...snapshot, analytics: { ...analytics, historyNote: { ...analytics.historyNote, text } } }), "wire_query", { from: "2026-12-20", to: "2026-12-20", asked: ["count", "failures"] });
+    for (let length = 130; length <= 190; length++) {
+        for (const scenario of snapshot.scenarios) scenario.sourceSessionName = "n".repeat(length);
+        const was = await answer(before.replace("these numbers", "those numbers")), now = await answer(before);
+        room.push(18000 - Buffer.byteLength(was));
+        assert.match(now, /All tools, Dec 20: 1 of 7 chats not fully read; counts may be low\./);
+        assert.ok(Buffer.byteLength(now) <= Math.max(18000, Buffer.byteLength(was)), `${length}: ${Buffer.byteLength(now)}`);
+        // A value that says what was left out can go once it fits.
+        for (const kept of [/\]\(http[^)]*\)/g, /0000000\d-0000-4000-8000-000000000000/g, /Invented failure \d/g, /started Dec 20, [\d:]+ [AP]M/g, /"(?!\w+(?:Omitted|LeftOut)")\w+":/g]) {
+            const left = now.match(kept) ?? [];
+            for (const item of was.match(kept) ?? []) { const at = left.indexOf(item); assert.ok(at >= 0, `${length}: lost ${item}`); left.splice(at, 1); }
+        }
+    }
+    assert.ok(room.some(bytes => bytes >= 0 && bytes < 20), `no answer within 20 bytes of the limit: ${room}`);
 });
 
 test("the raw values keep the group's own calls apart from calls started after a failure, and never pass a missing value off as known", async t => {
