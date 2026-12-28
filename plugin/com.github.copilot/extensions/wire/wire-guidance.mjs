@@ -2400,6 +2400,14 @@ const uncut = Symbol("measured, not sent"), NOTICE_ROOM = "n".repeat(1024);
 export async function holdsErrors(input, result) {
     return Buffer.byteLength(withErrors((await unsettled("wire_find_failures", { ...input, [uncut]: true }, () => result, { note: NOTICE_ROOM })).textResultForLlm)) <= RESULT_LIMIT;
 }
+// {"count":8,"of":19,"text":"42.1% (8)"} as "42.1% (8) of 19". A share without a total, or in any other shape, stays as it is.
+function shortShares(reading) {
+    if (reading && typeof reading === "object") for (const [key, value] of Object.entries(reading)) {
+        const share = value && typeof value === "object" && Object.keys(value).join() === "count,of,text" && Number.isInteger(value.of) && value.of > 0
+            && Number.isInteger(value.count) && /^\d+(?:\.\d)?% \([\d,]+\)$/.test(value.text) && value.text.endsWith(`(${value.count.toLocaleString("en-US")})`);
+        if (share) reading[key] = `${value.text} of ${value.of}`; else shortShares(value);
+    }
+}
 export function fitted(sent, { tool, input = {} } = {}) {
     const text = value => answerText(value) ?? JSON.stringify(value);
     let out = text(sent);
@@ -2518,6 +2526,9 @@ export function fitted(sent, { tool, input = {} } = {}) {
     for (const step of steps) if (step() && fits()) return out;
     // Before any list is cut, a call list the answer already holds whole makes room for the chat's name and the missing notes.
     if (!input.usualWords && (input.requestContextAsked || copy.callLines?.includes(NO_NOTE)) && copy.callLines && copy.answerBlock?.includes(copy.callLines)) { copy.callLines = SHOWN; if (fits()) return out; }
+    // So do the shares in these two readings, each as one line of text with the same percentage, count and total.
+    for (const key of ["fetchPatterns", "runFacts"]) shortShares(copy[key]);
+    if (fits()) return out;
     for (let rounds = 0; rounds < 40 && halveLargest(copy); rounds++) if (fits()) return out;
     return out;
 }
