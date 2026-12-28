@@ -11,6 +11,7 @@ import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wi
 import { askPrompts, createAgentHandoff, validateAsk } from "../../plugin/com.github.copilot/extensions/wire/wire-handoff.mjs";
 import { createLauncher, portListening } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { ADVICE } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
 import { createCurrentView, createViewReceipts } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
 import { createHiddenCards } from "../../plugin/com.github.copilot/extensions/wire/wire-hidden.mjs";
@@ -3046,7 +3047,7 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     const result = await toolResult("wire_find_failures", { days: 7 }, () => ({
         period: { from: "2026-04-01", to: "2026-04-07", timeZone: "UTC" }, totals: { calls: 5, failed: 3, succeeded: 2 },
         groups: [
-            { tool: "read", kind: "service", count: 1, message: "Contact support with the request ID.", requestId: "abc-7", returnedStatuses: [404], evidenceUrl: "http://127.0.0.1:4012/request?record=r" },
+            { [ADVICE]: { repeat: "check", subject: "call", support: "direct" }, tool: "read", kind: "service", count: 1, message: "Contact support with the request ID.", requestId: "abc-7", returnedStatuses: [404], evidenceUrl: "http://127.0.0.1:4012/request?record=r" },
             { tool: "list", kind: "access", count: 1, message: "Access denied.", httpStatus: 403, evidenceUrl: "http://127.0.0.1:4012/request?record=l" },
             { tool: "sync", kind: "timeout", count: 1, message: "Timed out.", evidenceUrl: "http://127.0.0.1:4012/request?record=s" },
         ],
@@ -3059,11 +3060,11 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     assert.match(sync, /record=s.*Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\.\n/s);
     assert.doesNotMatch(read + list + sync, /(?:report|support).*card's link/i);
     const message = "Contact support with the request ID.";
-    const failure = { tool: "read", operation: "/plans", kind: "service", count: 1, message, timing: "started Apr 3, 11:21 AM",
+    const failure = { [ADVICE]: { repeat: "check", subject: "call", support: "direct" }, tool: "read", operation: "/plans", kind: "service", count: 1, message, timing: "started Apr 3, 11:21 AM",
         codes: ["PlanError"], evidenceUrl: "http://127.0.0.1:4012/request?record=plan" };
     const grouped = await toolResult("wire_find_failures", { days: 7 }, () => ({
         period: { from: "2026-04-01", to: "2026-04-07", timeZone: "UTC" }, totals: { calls: 3, failed: 2, succeeded: 1 },
-        groups: [{ ...failure, count: 2, requestIds: ["id-one", "id-two"], message: "Contact support if it persists." }],
+        groups: [{ ...failure, count: 2, requestIds: ["id-one", "id-two"], [ADVICE]: { repeat: "check", subject: "call", support: "again" }, message: "Contact support if it persists." }],
     }));
     const groupedLine = resultData(grouped.textResultForLlm).parts[0].line;
     assert.match(groupedLine, /"Contact support if it persists\." \(no HTTP status recorded\).*If it fails again, contact support.*id-one, id-two/s);
@@ -3071,9 +3072,9 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     const compact = await toolResult("wire_find_failures", { overviewAsked: true }, () => ({
         period: { from: "2026-04-01", to: "2026-04-07", timeZone: "UTC" }, totals: { calls: 8, failed: 8 },
         pages: { page: 1, of: 2, next: 2, groups: 8 },
-        groups: [{ ...failure, message: "Service busy.", returnedStatuses: [500], requestId: "plan-id" },
-            { ...failure, kind: "delivery", message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", evidenceUrl: "http://127.0.0.1:4012/request?record=delivery" }],
-        otherGroups: [{ ...failure, kind: "access", message: "Access denied.", evidenceUrl: "http://127.0.0.1:4012/request?record=access" }, failure],
+        groups: [{ ...failure, [ADVICE]: undefined, message: "Service busy.", returnedStatuses: [500], requestId: "plan-id" },
+            { ...failure, [ADVICE]: undefined, kind: "delivery", message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", evidenceUrl: "http://127.0.0.1:4012/request?record=delivery" }],
+        otherGroups: [{ ...failure, [ADVICE]: undefined, kind: "access", message: "Access denied.", evidenceUrl: "http://127.0.0.1:4012/request?record=access" }, failure],
     }));
     const { parts, otherParts } = resultData(compact.textResultForLlm);
     assert.match(parts[0].line, /returned entry with HTTP 500.*"Service busy\.".*Before asking again, check.*if .*again.*report the tool, operation, time and error.*plan-id.*record=plan/i);
@@ -3082,7 +3083,7 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     assert.doesNotMatch(resultData(result.textResultForLlm).opening, /which component responded/i);
     const single = await toolResult("wire_find_failures", { failureScope: "one" }, () => ({
         period: { from: "2026-04-03", to: "2026-04-03", timeZone: "UTC" }, totals: { calls: 1, failed: 1 },
-        groups: [{ ...failure, kind: "delivery", kindTitle: "Not delivered to Work IQ", httpStatus: 404, codes: [],
+        groups: [{ ...failure, [ADVICE]: undefined, kind: "delivery", kindTitle: "Not delivered to Work IQ", httpStatus: 404, codes: [],
             message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" }],
     }));
     assert.match(resultData(single.textResultForLlm).parts[0].line, /Transport send error: Client error: HTTP 404 Not Found.*doesn't identify.*responded.*why.*reconnect Work IQ.*record=plan/is);
@@ -3524,7 +3525,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     const single = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "America/Los_Angeles" },
         totals: { calls: 3, succeeded: 2, failed: 1 }, kinds: { service: "The service hit an error of its own while handling the call." },
         groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], kind: "service", when: "Dec 3", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=x",
-            message: "The retrieval request could not be completed. Contact support if the problem persists." }] });
+            [ADVICE]: { repeat: "check", subject: "call", support: "again" }, message: "The retrieval request could not be completed. Contact support if the problem persists." }] });
     assert.deepEqual(single.mustContain, ["The retrieval request could not be", "http://127.0.0.1:4000/request?record=x"], "the recorded message and link must stay");
     assert.doesNotMatch(single.answerBlock, /<[^>]+>/, "a one-request failure answer is filled, ready to post as the reply");
     assert.match(single.answerBlock, /What you can do: Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\. If it fails again, contact support/);
@@ -3551,7 +3552,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.match(withId.answerBlock, /What you can do: Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\. If it fails again, report the available details \(tool, operation, time and error\)\. Work IQ request ID for support: req-123\./);
     // A message asking for a request ID WIRE didn't record never sends the user to look for one.
     const noId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
-        groups: [{ tool: "workiq-ask", kind: "service", message: "Tenant source policy could not be loaded. Contact support with the request ID.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
+        groups: [{ [ADVICE]: { repeat: "check", subject: "call", support: "direct" }, tool: "workiq-ask", kind: "service", message: "Tenant source policy could not be loaded. Contact support with the request ID.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
     // One request's failure covering two calls says so, with when, and keeps its request line.
     const twice = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
         failureFacts: { failures: [{ toolCallIds: ["c-1", "c-2"], tool: "workiq-ask", kind: "service", codes: ["PolicyUnavailable"], message: "Contact support with the request ID." }] },
@@ -3583,7 +3584,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.ok(done.mustContain.includes("Tool calls completed in this request: 66.7% (2 of 3)"));
     // The call start is distinct from the request time.
     const timed = guide("wire_find_failures", { from: "2026-11-09", to: "2026-11-09" }, { period: { from: "2026-11-09", to: "2026-11-09", timeZone: "UTC" }, totals: { calls: 2, succeeded: 0, failed: 2 },
-        groups: [{ tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", timing: "started Nov 9, 7:13:05 AM",
+        groups: [{ [ADVICE]: { repeat: "check", subject: "call", support: "direct" }, tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", timing: "started Nov 9, 7:13:05 AM",
             request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat · asked Nov 9, 7:08 AM", evidenceUrl: "http://127.0.0.1:4000/request?record=t" }] });
     assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · started Nov 9, 7:13:05 AM$/m);
     assert.match(timed.parts[0].line, /Contact support with the available details .*started Nov 9, 7:13:05 AM/s);

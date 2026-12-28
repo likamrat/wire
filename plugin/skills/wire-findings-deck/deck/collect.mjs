@@ -2,8 +2,8 @@
 // wire_trends, wire_find_failures and wire_eval_patterns), so every figure on a slide is one those tools return.
 // The deck carries no prompt text, chat names, models or request IDs: only tools, operations, services, dates,
 // counts, durations and recorded errors.
-import { ADVICE, kindStep, MORE, saidOf, WORDS } from "../../../com.github.copilot/extensions/wire/wire-guidance.mjs";
-import { plain, pointerIn } from "../../../com.github.copilot/extensions/wire/wire-entry-errors.mjs";
+import { ADVICE, entriesOf, kindStep, leftOutOf, MORE, saidOf, WORDS } from "../../../com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { inQuotes, plain, pointerIn } from "../../../com.github.copilot/extensions/wire/wire-entry-errors.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const shiftDay = (day, by) => new Date(Date.parse(`${day}T12:00:00Z`) + by * 86400000).toISOString().slice(0, 10);
@@ -20,10 +20,12 @@ function totalsOf(result) {
         phrase: phrase(totals.succeeded, totals.calls, "Work IQ tool calls") };
 }
 
-// What a group's details or result say when the calls' own message doesn't, with whose words they are; null when it's all in the message.
+// What a group's details, result or returned entries say beside the calls' own message, with whose words they are; null when it's all in the message.
 function elsewhereOf(group) {
     const own = group.message ?? (group.messageRecorded ? group.recorded : null), said = saidOf({ message: own, codes: group.codes, httpStatus: group.httpStatus, [WORDS]: group[WORDS], [MORE]: group[MORE] });
-    return !said || said === `"${own}"` ? null : said;
+    const { quote, gaps } = entriesOf(group), entries = [quote, ...gaps].filter(Boolean);
+    const words = [...(said ? [said] : leftOutOf(group)), ...entries];
+    return !words.length || !entries.length && said === inQuotes(own) ? null : words.join("; ");
 }
 // The recorded error a group carries, as WIRE wrote it; a code WIRE kept without its text says so.
 function recordedOf(group) {
@@ -222,12 +224,14 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     for (let at = 0; at < ids.length; at += 5) details.push(...((await evidence.evalPatterns({ ...range, details: ids.slice(at, at + 5) })).details ?? []));
     const order = new Map(ranked.map((row, index) => [row.id, index]));
     const rowOf = new Map(ranked.map(row => [row.id, row]));
+    const patternWords = item => item.recorded?.length === 1 ? elsewhereOf({ ...item, message: item.recorded[0].quoted ? item.recorded[0].recorded : null }) : null;
+    // A hidden call could be the later one, so with any activity hidden nothing is said about later calls.
     const allPatterns = details.map(item => ({
         [ADVICE]: item[ADVICE], [WORDS]: item[WORDS], id: item.id, kind: item.kind, tool: item.tool, operation: item.operation ?? null, service: item.service ?? null,
-        recordedAs: item.recordedAs ? plain(item.recordedAs) : null, recorded: item.recorded?.length === 1 ? plain(item.recorded[0].recorded) : null, ...(item.recorded?.length === 1 && item.recorded[0].quoted && { quoted: true }), ...inEntries(item.recordedAs, ...(item.recorded ?? []).map(reason => reason.recorded)),
+        recordedAs: item.recordedAs ? plain(item.recordedAs) : null, recorded: item.recorded?.length === 1 ? plain(item.recorded[0].recorded) : null, ...(item.recorded?.length === 1 && item.recorded[0].quoted && { quoted: true }), ...(patternWords(item) && { elsewhere: patternWords(item) }), ...inEntries(item.recordedAs, ...(item.recorded ?? []).map(reason => reason.recorded)),
         ...(item.recorded?.length > 1 && { mixedErrors: true }), calls: item.calls, phrase: item.share?.phrase ?? null, when: item.when ?? null,
-        severity: item.severity ?? rowOf.get(item.id)?.severity ?? null, severityWhy: item.severityWhy ?? rowOf.get(item.id)?.severityWhy ?? null,
-        strength: item.strength ?? rowOf.get(item.id)?.strength ?? null, afterward: item.afterward ?? null,
+        severity: item.severity ?? rowOf.get(item.id)?.severity ?? null, severityWhy: visibleOnly ? null : item.severityWhy ?? rowOf.get(item.id)?.severityWhy ?? null,
+        strength: item.strength ?? rowOf.get(item.id)?.strength ?? null, afterward: visibleOnly ? null : item.afterward ?? null,
     })).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
 
     // A group WIRE recorded by its codes alone ("Recorded …", no message) takes the reason its text is missing from

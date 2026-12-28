@@ -6,7 +6,7 @@
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { denial, plain, pointed, reasoned } from "./wire-entry-errors.mjs";
 import { safeView, views } from "./wire-views.mjs";
-import { ADVICE, callTiming, dayLabel, groupAdvice, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, WORDS } from "./wire-guidance.mjs";
+import { ADVICE, callTiming, dayLabel, entriesOf, groupAdvice, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, WORDS } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -56,6 +56,8 @@ const codesOf = call => (call.failure?.codes ?? [call.failure?.code]).filter(cod
 const NO_REASON = new Set([null, "text-excluded", "sensitive-excluded", "size-excluded", "unsupported-format", "unqualified"].map(missingText));
 // The error in the service's own words with whose they are, beside the text a saved case keeps.
 const SAID = Symbol("what these calls recorded, as an answer says it");
+const ENTRIES = Symbol("what these calls' returned entries add");
+const answered = (reason, otherwise) => [reason?.[SAID] ?? (reason?.[ENTRIES]?.quote ? null : otherwise), reason?.[ENTRIES]?.quote, ...(reason?.[ENTRIES]?.gaps ?? [])].filter(Boolean).join("; ") || null;
 const NO_REASON_SAID = Symbol("that WIRE has no reason, as a pattern's criteria say it");
 // What a call's recorded reason is, in words a case can quote as is: the message word for word, or its code with a plain
 // note on the message: none supplied, or why WIRE didn't keep it.
@@ -320,7 +322,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             if (all[key].requestIds?.length) all[key].requestId = all[key].requestIds[0];
             return all;
         }, {})).sort((a, b) => b.calls - a.calls).map(({ own, ...reason }) => ({ ...reason, recorded: recordedText(own[0], own),
-            [SAID]: saidOf({ message: own[0].failure?.message, codes: codesOf(own[0]), httpStatus: own[0].httpStatus, ...groupWords(own) }) }));
+            [SAID]: saidOf({ message: own[0].failure?.message, codes: codesOf(own[0]), httpStatus: own[0].httpStatus, ...groupWords(own) }), [ENTRIES]: entriesOf(groupWords(own)) }));
         // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
         const services = Object.entries(tally(own.map(call => call.serviceReading?.label ?? call.service ?? "Unknown"))).sort((a, b) => b[1] - a[1]);
         const outcomes = afterward(own);
@@ -454,7 +456,7 @@ function breakdownLines(pattern, counts, calls, requests, origin, repeatTimes) {
         const facts = others.length ? statusFacts(reason, pattern) : [];
         // Without a message, WIRE's text is the codes said above plus why no message was kept: only that note is left to say.
         const note = reason.recorded.includes("; ") ? reason.recorded.slice(reason.recorded.lastIndexOf("; ") + 2) : reason.recorded;
-        const text = reason[SAID] ?? (plain(note) !== plain(pattern.recordedAs) && !NO_REASON.has(plain(reason.recorded)) ? note : null);
+        const text = answered(reason, plain(note) !== plain(pattern.recordedAs) && !NO_REASON.has(plain(reason.recorded)) ? note : null);
         return [facts.join(", "), text].filter(Boolean).join(": ");
     }).filter(Boolean).map(line => `  - ${line}`);
     const unknownFirst = counts.repeated && !counts.firstCompleted && !counts.firstFailed;
@@ -690,7 +692,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         const afterFailedCalls = { ...callTotals(perCall), ...(analysis.afterThrough && { readThrough: analysis.afterThrough }) };
         return { ...base, afterFailedCalls, incident: {
             tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
-            ...call.failure, [ADVICE]: groupAdvice([call]), timing: callTiming(call), request: analysis.request(call),
+            ...call.failure, ...groupWords([call]), [ADVICE]: groupAdvice([call]), timing: callTiming(call), request: analysis.request(call),
             evidenceUrl: call.evidenceUrl, later: eachCall?.[0]?.tried === "yes" ? repeatReading(eachCall[0]) : singleOutcome({ ...afterFailedCalls, hiding: analysis.hiding }),
         } };
     }
@@ -744,7 +746,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
             if (byPattern) return breakdownLines(pattern, { ...callTotals(byPattern.get(pattern.id)), hiding: analysis.hiding }, callsByKey, requests, origin, repeatTimes);
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
-            const [reason] = pattern.recorded ?? [], said = reason?.recorded, recorded = reason?.[SAID] ?? (said && plain(said) !== plain(pattern.recordedAs) && !NO_REASON.has(plain(said)) ? said : null);
+            const [reason] = pattern.recorded ?? [], said = reason?.recorded, recorded = answered(reason, said && plain(said) !== plain(pattern.recordedAs) && !NO_REASON.has(plain(said)) ? said : null);
             const ids = requestIdsOf(pattern).filter(id => !String(recorded ?? "").includes(id));
             return `- ${label}: `
                 + (pattern.retried?.unresolved ? pattern.afterward
@@ -922,8 +924,8 @@ export function fillEvidence(document, analysis, { scenarios, hidden, scope }) {
         const fromWire = [...new Set(words.map(reasoned))];
         const supplied = item.observedFailure.recorded ?? [];
         // A case can also quote WIRE's shorter words for the same error, from a full answer or an earlier one.
-        const answered = found.flatMap(pattern => pattern.recorded.map(spoken));
-        const reworded = supplied.filter(text => ![...fromWire, ...pointed(words), ...words.map(plain), ...answered].includes(text));
+        const inAnswer = found.flatMap(pattern => pattern.recorded.map(spoken));
+        const reworded = supplied.filter(text => ![...fromWire, ...pointed(words), ...words.map(plain), ...inAnswer].includes(text));
         const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;
         return {
             ...item,

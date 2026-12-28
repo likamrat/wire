@@ -5,7 +5,7 @@
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
 // - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
-import { beforeMark, denial, errorIn, HIDDEN_NOTE, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unsaid } from "./wire-entry-errors.mjs";
+import { beforeMark, denial, entriesSaid, errorIn, HIDDEN_NOTE, inQuotes, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unsaid } from "./wire-entry-errors.mjs";
 import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -77,42 +77,54 @@ export const missingText = status => NOT_KEPT[status] ?? "no message recorded";
 // A failed call's kept words and WIRE's advice travel beside its other fields and never reach the agent as data: it gets them
 // only as finished text. `MORE`: calls in the group kept other words too.
 export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), ENDING = Symbol("how the one request asked about ended");
-const OWNERS = { detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result's error" };
+const OWNERS = { call: "the call", detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result's error" };
 const callWords = item => (item?.[WORDS] ?? []).filter(word => !word.entry);
 /** The words every one of these calls kept. A group never shows one call's words as all of theirs. */
 export function groupWords(calls) {
     const lists = calls.map(call => callWords(call?.failure).map(word => JSON.stringify(word)));
     const shared = (lists[0] ?? []).filter(word => lists.every(list => list.includes(word)));
-    return { ...(shared.length && { [WORDS]: shared.map(word => JSON.parse(word)) }), ...(lists.some(list => list.length > shared.length) && { [MORE]: true }) };
+    // What their returned entries add: the errors they kept, and that some were left out, for a line that doesn't list the entries.
+    const quote = entriesSaid(calls), gaps = [...new Set(calls.flatMap(call => call?.failure?.[WORDS] ?? []).filter(word => word.entry && word.gap).map(word => word.gap))];
+    const entries = (quote || gaps.length) && { entry: true, quote, gaps: gaps.map(gap => missingText(gap).replace("the error text", "a returned entry's error text")) };
+    return { ...((shared.length || entries) && { [WORDS]: [...shared.map(word => JSON.parse(word)), ...(entries ? [entries] : [])] }), ...(lists.some(list => list.length > shared.length) && { [MORE]: true }) };
 }
 /** One advice for these calls, safe for every one of them whichever comes first. Without WIRE's decision, asking again might repeat something. */
 export function groupAdvice(calls, later = false) {
     const [first] = calls, every = read => calls.length > 0 && calls.every(read);
     return { repeat: every(call => call?.[ADVICE]?.repeat === "lookup") ? "lookup" : "check",
         subject: every(call => call?.[ADVICE]?.subject === first?.[ADVICE]?.subject) ? first[ADVICE]?.subject ?? "call" : "call",
+        ...(first?.[ADVICE]?.support && every(call => call?.[ADVICE]?.support === first[ADVICE].support) && { support: first[ADVICE].support }),
         entry: every(call => call?.failureBasis === "returned-entry"), later };
 }
 // Why there's nothing to quote from the call itself, when its details or result have words.
-const noOwnMessage = item => { const gap = callWords(item).find(word => word.gap)?.gap;
+const noOwnMessage = item => { const gap = callWords(item).find(word => word.gap && word.owner === "call")?.gap;
     return gap ? missingText(gap).replace("the error text", "the call's own error text") : "the call has no message of its own"; };
 // A word's code and status, unless the call's own or this text already gives them.
 const factsOf = (word, item, text = "") => [word.code && !text.includes(word.code) && !item.codes?.includes(word.code) && `code ${word.code}`,
     word.status !== null && word.status !== item.httpStatus && !text.includes(String(word.status)) && `HTTP ${word.status}`].filter(Boolean);
 /** What a failure recorded, in the service's own words: quoted, each with its owner. Null when WIRE has none, whatever its summary says.
- * On one line, so nothing a service wrote can end the quote and read as WIRE's own line or advice. */
-export function saidOf(item, { quote = text => `"${onOneLine(text)}"`, hidden = "" } = {}) {
+ */
+export function saidOf(item, { quote = inQuotes, hidden = "" } = {}) {
     const words = callWords(item), text = words.find(word => word.owner === "call" && word.text)?.text ?? item?.message;
     const own = text ? words.find(word => word.text === text && word.owner === "call") ?? { text, redacted: item.messageStatus === "redacted" } : null, seen = new Set(own && [text]);
     const notes = word => (word.redacted ? hidden : "") + (word.partial ? " (WIRE doesn't have the rest of this error)" : "");
     const others = words.filter(word => word.owner !== "call" && (!word.text || !seen.has(word.text) && seen.add(word.text))).flatMap(word => {
+        if (word.gap) return [gapOf(word)];
         const facts = factsOf(word, item, word.text ?? "").join(", ");
         return word.text ? [`${OWNERS[word.owner]} says ${quote(word.text)}${facts && ` (${facts})`}${notes(word)}`] : facts ? [`${OWNERS[word.owner]} has ${facts}`] : [];
     });
     if (!own && !words.some(word => word.text)) return null;
     return [own ? quote(text) + notes(own) : noOwnMessage(item), ...others, item[MORE] && "some of these calls kept more detail in WIRE"].filter(Boolean).join("; ");
 }
-// The same, or WIRE's own words for a failure without any: never in quotes.
-const says = item => saidOf(item) ?? item.recorded ?? "no message recorded";
+const gapOf = word => missingText(word.gap).replace("the error text", `${OWNERS[word.owner]}'s error text`);
+/** Whose error text WIRE left out, and why, at every level but the returned entries. */
+export const leftOutOf = item => callWords(item).filter(word => word.gap).map(gapOf);
+/** What a failure's returned entries add: the errors they kept (`quote`), for a line that doesn't list the entries, and any text left out (`gaps`). */
+export const entriesOf = item => (item?.[WORDS] ?? []).find(word => word.entry === true) ?? { quote: null, gaps: [] };
+// The same, or WIRE's own words for a failure without any, never in quotes, and any error text WIRE left out that they don't mention.
+const says = item => { const said = saidOf(item), text = said ?? item.recorded ?? "no message recorded";
+    const gaps = [...(said || /marked sensitive|excluded for privacy|saving limit|couldn['’]t read|didn['’]t keep/.test(text) ? [] : callWords(item).filter(word => word.gap && word.owner !== "call").map(gapOf)), ...entriesOf(item).gaps];
+    return !gaps.length ? text : /\.$/.test(text) ? `${text} ${sentenceCase(gaps.join("; "))}.` : [text, ...gaps].join("; "); };
 const wordsText = item => { const texts = callWords(item).map(word => word.text).filter(Boolean); return texts.length ? texts : item.message ? [item.message] : []; };
 // "Recorded: " before what was recorded, unless WIRE's own summary already starts that way.
 const labelled = (label, text) => /^Recorded /.test(text) ? text : `${label}: ${text}`;
@@ -143,7 +155,7 @@ export const entryNoteOf = ({ message, summary, noMessage, [asBefore]: full }, m
 // call's, and a kept entry message isn't denied by the call's own missing text.
 const ENTRY_CAP = 4;
 // An entry's own message, then what its details say, quoted; why there's no text when it kept none.
-const entryWords = diagnostic => [diagnostic?.message && `"${onOneLine(diagnostic.message)}"`, ...(diagnostic?.details ?? []).filter(detail => detail.message).map(detail => `a detail of it says "${onOneLine(detail.message)}"`)].filter(Boolean);
+const entryWords = diagnostic => [diagnostic?.message && inQuotes(diagnostic.message), ...(diagnostic?.details ?? []).filter(detail => detail.message).map(detail => `a detail of it says ${inQuotes(detail.message)}`)].filter(Boolean);
 const entrySays = diagnostic => { const words = entryWords(diagnostic); return !words.length ? NOT_KEPT[diagnostic?.status] : words.join("; ")
     + (diagnostic.status === "redacted" ? HIDDEN_NOTE : NOT_KEPT[diagnostic.status] ? " (WIRE doesn't have the rest of this error)" : ""); };
 export function returnedEntries(call, single = false) {
@@ -3538,10 +3550,10 @@ const entryLimit = item => item.kind === "access" && item.limit ? "The entry alo
 // What helps with this kind of failure goes around the sentence about asking again and never replaces it.
 export function kindStep(item, compact = false) {
     const details = compact ? "the tool, operation, time and error" : SUPPORT_DETAILS;
+    const { repeat, subject, support, entry, later } = item[ADVICE] ?? groupAdvice([]), lookup = repeat === "lookup";
     // A message that asks for support directly is followed as it is, with no attempt to ask again first.
-    if (directSupport(item)) return CONTACT;
-    const { repeat, subject, entry, later } = item[ADVICE] ?? groupAdvice([]), lookup = repeat === "lookup";
-    const kind = asksForSupport(item) ? "support" : entry || item.failureBasis === "returned-entry" ? "entry" : item.kind;
+    if (support === "direct") return CONTACT;
+    const kind = support ? "support" : entry || item.failureBasis === "returned-entry" ? "entry" : item.kind;
     const before = {
         entry: "Check the affected entry in WIRE.",
         "sign-in": "Sign in to Work IQ again in Copilot.",
@@ -3557,9 +3569,6 @@ export function kindStep(item, compact = false) {
         : (!before || ["unavailable", "not-found"].includes(kind)) && `If it fails again, report ${details}.`;
     return [later && "A later matching call completed. Check its result in the original chat first.", before, REPEAT[lookup ? "lookup" : "check"], after].filter(Boolean).join(" ");
 }
-// Only as an instruction ("Contact support …"), never words about contacting support. A condition in its sentence keeps it conditional.
-const asksForSupport = item => wordsText(item).some(text => /(?:^|[.,!?:;\n]\s*)(?:please )?contact support\b/i.test(text));
-const directSupport = item => wordsText(item).some(text => /(?:^|[.!?:;\n]\s*)(?:please )?contact support\b(?![^.!?\n]*\b(?:if|unless|when|once|after)\b)/i.test(text));
 const stepFor = item => kindStep(item) + supportIds(item);
 const briefStep = item => kindStep(item, true);
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
@@ -3830,7 +3839,9 @@ function failureLines(failures) {
     if (!all.length) return null;
     if (failures[reasonLines]) return [...failures[reasonLines], ...(failures.wireUrl ? ["", allFailedLink(failures.wireUrl)] : [])].join("\n");
     const line = given => {
-        const group = idsOnce(given), note = notKeptNote(!group.message && group.noMessage);
+        const group = idsOnce(given), { quote } = entriesOf(group), marked = says(group) !== plain(says(group));
+        const kept = notKeptNote(!group.message && group.noMessage), repeated = kept && says(group).includes(kept.replace(/^The error text |\.$/g, ""));
+        const note = [quote && !marked && `${sentenceCase(quote)}${/[.!?]"$/.test(quote) ? "" : "."}`, !repeated && kept].filter(Boolean).join(" ");
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
             + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, says(group))}${says(group)}${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
             + ((group.requestAgain ?? group.request) ? ` · Request: ${group.requestAgain ?? group.request}` : "")
@@ -3872,7 +3883,10 @@ function coverageAnswer(result) {
 
 function incidentAnswer(result, item, input = {}) {
     const operation = [item.tool, item.operation].filter(Boolean).join(" ");
-    const recorded = saidOf(item) ?? (item.entries ? null : item.summary) ?? item.noMessage ?? missingText(item.messageStatus);
+    const text = saidOf(item) ?? (item.entries ? null : item.summary) ?? item.noMessage ?? missingText(item.messageStatus), { quote, gaps } = item.entries ? { gaps: [] } : entriesOf(item);
+    // Without a list of the entries below, their errors come here, in place of a pointer to them.
+    const added = [...(saidOf(item) || /WIRE (?:left|didn)/.test(text) ? [] : leftOutOf(item)), quote, ...gaps].filter(Boolean);
+    const recorded = added.length ? [(quote ? beforeMark(text) : text).trim().replace(/\.$/, ""), ...added].filter(Boolean).join("; ") : text;
     const fromEntry = item.failureBasis === "returned-entry";
     const status = [!fromEntry && item.kindTitle, item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
         ...(item.codes ?? []).filter(code => code && code !== "failure" && !recorded.includes(code)).map(code => `code ${code}`)].filter(Boolean).join(", ");
@@ -3882,7 +3896,7 @@ function incidentAnswer(result, item, input = {}) {
     const when = item.timing ?? item.when ?? `Time not recorded for ${chartRange(result)}`;
     const entries = item.entries ? "Call: " : codesBefore({ returnedStatuses: item.returnedStatuses?.filter(code => code !== item.httpStatus) }, recorded);
     const missing = unrecordedOf({ ...item, recorded, message: item.message });
-    const note = !saidOf(item) && /^Recorded /.test(recorded) && notKeptNote(item.noMessage ?? missingText(item.messageStatus));
+    const note = !added.length && !saidOf(item) && /^Recorded /.test(recorded) && notKeptNote(item.noMessage ?? missingText(item.messageStatus));
     const reason = sentenceCase(entries + recorded) + (missing ? ` (${missing})` : "") + (note ? ` ${note}` : "");
     const later = result.afterFailedCalls;
     const action = kindStep({ ...item, [ADVICE]: { ...(item[ADVICE] ?? groupAdvice([])), later: item[ADVICE]?.later || Boolean(later?.completed) } });

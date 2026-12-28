@@ -22,18 +22,19 @@ let made = 0;
 export function keptWords(call) {
     const read = (diagnostic, owner, entry) => {
         if (diagnostic?.version !== 1) return [];
-        // Withheld words are never read. That the call had a message of its own is all that's said.
-        if (diagnostic.status === "sensitive-excluded") return owner === "call" ? [{ owner, text: null, code: null, status: null, gap: diagnostic.status }] : [];
+        // Words WIRE left out are never read, only that there were some and whose.
+        const gap = { owner, ...(entry && { entry }), text: null, code: null, status: null, gap: diagnostic.status };
+        if (diagnostic.status === "sensitive-excluded") return [gap];
         const partial = ["size-excluded", "unsupported-format"].includes(diagnostic.status);
         const words = (value, owner) => {
             const text = typeof value.message === "string" && value.message.trim().toLowerCase() !== "failure" ? value.message.trim() : "";
             const code = value.code != null && value.code !== "failure" ? String(value.code) : null;
             const status = Number.isInteger(value.statusCode) ? value.statusCode : null;
-            const gap = partial && owner === "call" && !text;
-            return text || code || status !== null || gap ? [{ owner, ...(entry && { entry }), text: text || null, code, status,
-                ...(diagnostic.status === "redacted" && { redacted: true }), ...(partial && { partial: true }), ...(gap && { gap: diagnostic.status }) }] : [];
+            return text || code || status !== null ? [{ owner, ...(entry && { entry }), text: text || null, code, status,
+                ...(diagnostic.status === "redacted" && { redacted: true }), ...(partial && { partial: true }) }] : [];
         };
-        return [...words(diagnostic, owner), ...(diagnostic.details ?? []).flatMap(detail => words(detail, owner === "call" ? "detail" : `${owner}-detail`))];
+        const kept = [...words(diagnostic, owner), ...(diagnostic.details ?? []).flatMap(detail => words(detail, owner === "call" ? "detail" : `${owner}-detail`))];
+        return partial && !kept.some(word => word.text) ? [...kept, gap] : kept;
     };
     const own = call?.failureEvidence?.version === 1 ? call.failureEvidence.diagnostic : null;
     const result = call?.resultEvidence?.version === 1 ? call.resultEvidence.diagnostic : null;
@@ -65,6 +66,14 @@ export const entriesInOrder = call => { const said = (call?.apiResults ?? []).fl
 
 /** Text with its line breaks and other control characters as spaces, so none of them can end a line or a quote. */
 export const onOneLine = text => typeof text === "string" ? text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : text;
+/** A service's words in quotes. Words with a quotation mark, Markdown or a link go in a code span longer than any backticks they
+ * hold: exactly as recorded, with nothing in them that can end the quote and read as WIRE's own line or advice. */
+export function inQuotes(text) {
+    const line = onOneLine(text);
+    if (!/["*`<>&]|\]\(|__|~~|https?:/.test(line)) return `"${line}"`;
+    const fence = "`".repeat(Math.max(0, ...[...line.matchAll(/`+/g)].map(([run]) => run.length)) + 1);
+    return `"${fence} ${line} ${fence}"`;
+}
 /** What each returned entry of a failed call recorded about its error, for Work IQ support: its own text, status and code, never another's.
  * Alike ones are given once, where the first was, with any note that details were hidden or that the text wasn't kept. */
 export function entryFacts(call) {
@@ -118,9 +127,9 @@ const upTo = (characters, room) => { let end = 0;
     return characters.slice(0, end); };
 /** An error in quotes. A long one keeps its start and its end, as what went wrong can be in either, on one line. */
 export const quoted = said => { const [message, hidden] = parts(said), line = onOneLine(message);
-    if (!isLong(line)) return `"${line}"${hidden}`;
+    if (!isLong(line)) return inQuotes(line) + hidden;
     const characters = line.match(/\[redacted\]|./gsu);
-    return `"${upTo(characters, 100).join("").trim()} … ${upTo(characters.reverse(), 130).reverse().join("").trim()}" (shortened; full text in WIRE)${hidden}`; };
+    return `${inQuotes(`${upTo(characters, 100).join("").trim()} … ${upTo(characters.reverse(), 130).reverse().join("").trim()}`)} (shortened; full text in WIRE)${hidden}`; };
 // What to say in place of the denial. Several calls share a quote only when every one recorded it; otherwise each error comes with its own
 // call's support ID or start, and with neither to tell them apart there's no quote, only the pointer.
 function said({ text, calls }) {
@@ -136,6 +145,12 @@ function said({ text, calls }) {
     return { pointer, quote: errors.some((error, at) => error && !names[at]) || new Set(errors).size < new Set(whole).size ? null
         : `${known.length < calls.length ? "Some returned" : "Returned"} entries' errors: ${errors.flatMap((error, at) => error ? [`${error} (${names[at]})`] : []).join("; ")}` };
 }
+/** What these calls' returned entries recorded, for a line that doesn't carry it; null when they kept no words. */
+export function entriesSaid(calls) {
+    if (!calls.some(call => call?.failure?.[ENTRY_ERRORS])) return null;
+    const { quote, pointer } = said({ text: SUMMARY[0], calls }), text = quote ?? pointer;
+    return text[0].toLowerCase() + text.slice(1);
+}
 export const unsaid = text => (text.match(MARK) ?? []).some(mark => marks.has(codeOf(mark)) && !said(marks.get(codeOf(mark))).quote);
 const messages = calls => calls.flatMap(call => call.failure?.[ENTRY_ERRORS] ?? []).map(error => parts(error)[0]);
 // The text with these calls' quoted entry errors blanked at the same length: what's left of WIRE's line starts and separators is WIRE's own.
@@ -145,7 +160,7 @@ const outline = text => [...new Set([...text.matchAll(MARK)].flatMap(([mark]) =>
 // Which of these calls' entry errors the same item already lists as the entries' own, word for word.
 const listed = (text, own, at, calls) => { const find = (words, from, none = own.length) => { const found = own.indexOf(words, from); return found < 0 ? none : found; };
     const end = find("\n- ", at), start = find(", not the call's: ", Math.max(0, own.lastIndexOf("\n- ", at))), list = text.slice(start, Math.min(end, find("\n  - ", start)));
-    return messages(calls).map(error => list.includes(`"${onOneLine(error)}"`)); };
+    return messages(calls).map(error => list.includes(inQuotes(error))); };
 // The finished text with every mark replaced: by the error in WIRE's own line about the failure, by a pointer in any other copy.
 const settle = (text, quotes, finding = false) => { const told = new Set(), own = outline(text); return text.replace(new RegExp(`(\\n {2}- WIRE's note: )?(${MARK.source})(\\.?)( · | )?`, "g"), (all, lead = "", mark, stop, next = "", at) => {
     if (!marks.has(codeOf(mark))) return all;

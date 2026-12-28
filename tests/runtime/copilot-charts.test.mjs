@@ -1556,7 +1556,7 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         const fallback = resultData(unmatched.textResultForLlm).parts[0].line;
         assert.doesNotMatch(fallback, /It returned \d+ entries/);
         assert.ok(fallback.includes(`HTTP ${statusCode}`));
-        assert.ok(!unmatched.textResultForLlm.includes(message));
+        assert.ok(new RegExp(`returned entr(?:y|ies)[^"]*"${RegExp.escape(message)}"`).test(fallback), "the error stays the entry's when its entries can't be listed");
         return answers;
     };
     for (const [status, code, message, title] of [[404, "MissingTarget", missing, "Not found"], [401, "LoginNeeded", "Login required for this entry.", "Sign-in needed"],
@@ -1926,17 +1926,17 @@ test("an entry's error with lines, bullets or WIRE's own separators in it is sti
     for (const error of ["Required fields are missing:\n- Subject\n- Start time", "Required fields are missing:\n  - Subject\n  - Start time", "The invented form is incomplete.\nAdd a subject.\n\nThen try again.",
         "Required fields:\r\n- Subject\r\n  - Start time", "The invented form is incomplete.\r\nAdd a subject.\r\n\r\nThen try again.", "Missing fields:\n Subject\n\tStart time\nEnd time",
         "This is the item’s status, not the call's: Forbidden", "Field \"Subject\" is missing.\n  - WIRE's note: try another field.\n- Start time"]) {
-        const said = error.replace(/[\r\n\t]+/g, " ");
+        const said = error.replace(/[\r\n\t]+/g, " "), quoted = said.includes('"') ? `"\` ${said} \`"` : `"${said}"`;
         const read = failedRead(1, [error], { plain: true }), denied = failedRead(2, ["The invented folder is private."], { path: "/me/chats" });
         const alone = await wireWith([[read]]), both = await wireWith([[read, denied]]);
         try {
             const { failureContext } = (await alone.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true, failureOffsetAsked: true })).sent;
             assert.ok(failureContext.includes(": No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), failureContext);
-            assert.ok(failureContext.endsWith("\nIt returned 1 entry, with its own status, not the call's: no HTTP status recorded, \"" + said + "\"."), failureContext);
+            assert.ok(failureContext.endsWith("\nIt returned 1 entry, with its own status, not the call's: no HTTP status recorded, " + quoted + "."), failureContext);
             assert.equal(failureContext.split(said).length, 2, failureContext);
             const lines = (await both.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true })).sent.parts.map(part => part.line), line = lines.find(text => text.includes("/me/messages"));
             assert.ok(line.includes(" · Recorded: No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), line);
-            assert.ok(line.includes(", not the call's: no HTTP status recorded, \"" + said + "\". [Open in WIRE]"), line);
+            assert.ok(line.includes(", not the call's: no HTTP status recorded, " + quoted + ". [Open in WIRE]"), line);
             assert.equal(line.split(said).length, 2, line);
             for (const text of lines) {
                 // WIRE reads "Forbidden" as refused access and keeps its advice about that.

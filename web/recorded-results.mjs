@@ -211,18 +211,19 @@ export function createRecordedResults({ screen = false } = {}) {
     function keptWords(call) {
         const read = (diagnostic, owner, entry) => {
             if (diagnostic?.version !== 1) return [];
-            // Withheld words are never read. That the call had a message of its own is all that's said.
-            if (diagnostic.status === "sensitive-excluded") return owner === "call" ? [{ owner, text: null, code: null, status: null, gap: diagnostic.status }] : [];
+            // Words WIRE left out are never read, only that there were some and whose.
+            const gap = { owner, ...(entry && { entry }), text: null, code: null, status: null, gap: diagnostic.status };
+            if (diagnostic.status === "sensitive-excluded") return [gap];
             const partial = ["size-excluded", "unsupported-format"].includes(diagnostic.status);
             const words = (value, owner) => {
                 const text = typeof value.message === "string" && value.message.trim().toLowerCase() !== "failure" ? value.message.trim() : "";
                 const code = value.code != null && value.code !== "failure" ? String(value.code) : null;
                 const status = Number.isInteger(value.statusCode) ? value.statusCode : null;
-                const gap = partial && owner === "call" && !text;
-                return text || code || status !== null || gap ? [{ owner, ...(entry && { entry }), text: text || null, code, status,
-                    ...(diagnostic.status === "redacted" && { redacted: true }), ...(partial && { partial: true }), ...(gap && { gap: diagnostic.status }) }] : [];
+                return text || code || status !== null ? [{ owner, ...(entry && { entry }), text: text || null, code, status,
+                    ...(diagnostic.status === "redacted" && { redacted: true }), ...(partial && { partial: true }) }] : [];
             };
-            return [...words(diagnostic, owner), ...(diagnostic.details ?? []).flatMap(detail => words(detail, owner === "call" ? "detail" : `${owner}-detail`))];
+            const kept = [...words(diagnostic, owner), ...(diagnostic.details ?? []).flatMap(detail => words(detail, owner === "call" ? "detail" : `${owner}-detail`))];
+            return partial && !kept.some(word => word.text) ? [...kept, gap] : kept;
         };
         const own = call?.failureEvidence?.version === 1 ? call.failureEvidence.diagnostic : null;
         const result = call?.resultEvidence?.version === 1 ? call.resultEvidence.diagnostic : null;
@@ -231,8 +232,11 @@ export function createRecordedResults({ screen = false } = {}) {
     }
     const ownerSays = { detail: "A detail of its error says", result: "Its result says", "result-detail": "A detail of its result’s error says" };
     // Why there's nothing to quote from the call itself, when its details or result have words.
-    const ownGap = call => ({ "sensitive-excluded": "WIRE left the call’s own message out because it was marked sensitive.", "size-excluded": "The call’s own message exceeded the saving limit.",
-        "unsupported-format": "WIRE couldn’t read the call’s own message." })[keptWords(call).find(word => word.gap)?.gap] ?? "The call has no message of its own.";
+    const gapText = word => { const whose = { call: "the call’s own", result: "its result’s", entry: "a returned entry’s" }[word.owner];
+        return { "sensitive-excluded": `WIRE left ${whose} error text out because it was marked sensitive.`, "size-excluded": `${whose[0].toUpperCase()}${whose.slice(1)} error text exceeded the saving limit.`,
+            "unsupported-format": `WIRE couldn’t read ${whose} error text.` }[word.gap]; };
+    const gapsOf = (call, own) => [...new Set(keptWords(call).filter(word => word.gap && (word.owner === "call") === own).map(gapText))].join(" ");
+    const ownGap = call => gapsOf(call, true) || "The call has no message of its own.";
     const missingRest = word => word?.partial ? " WIRE doesn’t have the rest of this error." : "";
     // The call's own level only: what an entry says stays with the entry.
     const callWords = call => keptWords(call).filter(word => word.text && !word.entry);
@@ -250,9 +254,9 @@ export function createRecordedResults({ screen = false } = {}) {
     const repeatOf = call => call?.advice?.repeat === "lookup" ? "lookup" : "check";
     // One call standing for a group: its advice is safe for every member, whichever comes first.
     function groupCall(calls) {
-        const subject = calls[0]?.advice?.subject;
+        const { subject, support } = calls[0]?.advice ?? {};
         return { ...calls[0], advice: { repeat: calls.every(call => repeatOf(call) === "lookup") ? "lookup" : "check",
-            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", later: calls.every(call => call?.advice?.later === true) } };
+            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", ...(support && calls.every(call => call?.advice?.support === support) && { support }), later: calls.every(call => call?.advice?.later === true) } };
     }
     // The returned entries that answered with an error: their status, code, readable message and Work IQ request ID.
     function returnedErrors(call) {
@@ -907,12 +911,11 @@ export function createRecordedResults({ screen = false } = {}) {
         const plain = first?.replace(/^MCP server ['"][^'"]*['"]:\s*/i, "").replace(/^McpError:\s*/i, "")
             .replace(/^MCP error -?\d+:\s*/i, "").replace(/^Error:\s*(?:Error executing tool:\s*)?/i, "").trim();
         const entryCodes = basis === "returned-entry" ? [...new Set(entries.map(entry => entry.code).filter(Boolean))] : [];
-        const refs = [mcp && `MCP error ${mcp}`, ...new Set([...codes, ...entryCodes].filter(value => !first?.includes(value))),
+        const refs = [mcp && `MCP error ${mcp}`, ...new Set([evidence.code, diagnostic?.code, ...entryCodes].filter(value => value != null && value !== "failure" && !first?.includes(value)).map(String)),
             status != null && !first?.includes(String(status)) && `HTTP ${status}`].filter(Boolean);
         // An entry's code or status stays the entry's beside words of the call's own.
         const entryRefs = basis === "returned-entry" ? refs.filter(ref => entryCodes.includes(ref) || ownStatus == null && ref === `HTTP ${status}`) : [];
-        const elsewhereCodes = keptWords(call).filter(word => !word.entry && word.owner !== "call" && word.code !== evidence.code && word.code !== diagnostic?.code).map(word => word.code);
-        const ownRefs = refs.filter(ref => !entryRefs.includes(ref) && !(first && elsewhereCodes.includes(ref)));
+        const ownRefs = refs.filter(ref => !entryRefs.includes(ref));
         const quoted = plain && sourceExcerpt(plain);
         const said = entries.find(entry => entry.message), several = new Set(entries.map(entry => entry.message)).size > 1, total = call.apiResults?.length ?? 0;
         const returnedReport = basis === "returned-entry" && !plain ? `${subject} returned an error for ${entries.length === total
@@ -961,16 +964,14 @@ export function createRecordedResults({ screen = false } = {}) {
             unknown: "The full error is in Call details.",
         }[kind];
         // A message that asks for support directly is followed as it is, with no attempt to ask again first.
-        // The plugin reads the same instruction (wire-guidance.mjs).
-        const direct = messages.some(text => /(?:^|[.!?:;\n]\s*)(?:please )?contact support\b(?![^.!?\n]*\b(?:if|unless|when|once|after)\b)/i.test(text));
-        const step = direct ? `Contact Work IQ support with ${support}.` : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
+        const step = call.advice?.support === "direct" ? `Contact Work IQ support with ${support}.` : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
         const end = /[.!?]”?$/.test(reported) ? "" : ".";
         // What the record can't show, only where it changes what to do next; otherwise nothing.
         const unknown = kind !== "access" ? null
             : `The error doesn’t say which permission was missing${asked === "item" ? ", so ask for access to the item itself" : ""}.`;
         const quote = reported.startsWith(`${subject} reported “`) || first && !ownWords && !returnedReport ? quoted : null;
         const also = (ownWords ? missingRest(words[0]) + (words.length > 1 && saidElsewhere(words) ? ` ${saidElsewhere(words)}` : "") : "")
-            + (!first && keptWords(call).some(word => word.gap) ? ` ${ownGap(call)}` : "")
+            + [!first && gapsOf(call, true), gapsOf(call, false)].filter(Boolean).map(text => ` ${text}`).join("")
             + (first && entryRefs.length ? ` ${entries.length === 1 ? "A returned entry" : "Its returned entries"} recorded ${entryRefs.join(", ")}.` : "");
         const quoteOwner = ownWords ? "" : words[0]?.owner === "detail" ? "Detail: " : "Result: ";
         // The card's one short line: the first words with whose they are, unless several have to be told apart.
@@ -1388,8 +1389,8 @@ export function createRecordedResults({ screen = false } = {}) {
             : `No error code was recorded. ${missingReason(call) === "not-recorded" && !sourceGaveNone(call) ? "WIRE has no error message for this call." : missingReasonText[missingReason(call)]}`)
             + (requestId ? ` Work IQ request ID for support: ${requestId}.` : "");
         return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
-            // With no words anywhere, a result whose error WIRE left out says why.
-            messageStatus: !message && !elsewhere.some(word => word.text) && ["sensitive-excluded", "size-excluded", "unsupported-format"].find(status => status === result?.diagnostic?.status) || (diagnostic?.status ?? evidence.messageStatus ?? null), codeRecorded: codes.length > 0, summary };
+            // With no words anywhere, the call's own error text that WIRE left out says why, or else its result's.
+            messageStatus: !message && !elsewhere.some(word => word.text) && keptWords(call).find(word => word.gap && !word.entry)?.gap || (diagnostic?.status ?? evidence.messageStatus ?? null), codeRecorded: codes.length > 0, summary };
     }
     return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failedStep, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, keptWords, groupCall, repeatOf, repeatSentence, stoppedStep, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

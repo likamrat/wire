@@ -72,7 +72,7 @@ export function messageOf(group) {
     const own = "message" in group;
     const text = cleanRecorded(group.elsewhere ?? (own ? group.message : group.recorded));
     // Only an older line of text is read by its wording: a real error can read like one of WIRE's notes.
-    if (!text || !own && !group.quoted && (NOTE.test(text) || /^(code [^;]*;|Recorded )/i.test(text) || missingOf(group))) return null;
+    if (!text || !own && !group.quoted && !group.elsewhere && (NOTE.test(text) || /^(code [^;]*;|Recorded )/i.test(text) || missingOf(group))) return null;
     // Line breaks read as spaces on a slide.
     return text.replace(/\s+/g, " ");
 }
@@ -123,19 +123,20 @@ function referenceErrors(groups) {
         return errorRef ? { ...group, errorRef } : group;
     });
 }
-const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no message of its own|no error text( or code)? recorded)\.?$/i;
+// What WIRE says when it left an error's text out, as a slide says it.
+const LEFT_OUT = [[/wasn['’]t saved/i, "Error text wasn’t saved"], [/excluded for privacy/i, "Error text excluded for privacy"], [/exceeded the saving limit/i, "Error text exceeded the saving limit"], [/couldn['’]t read the error/i, "WIRE couldn’t read the error text"]];
+const leftOut = text => LEFT_OUT.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+const NOTE = /^(WIRE couldn['’]t read the error text|the error text (wasn['’]t saved|was excluded for privacy|exceeded the saving limit)|no message recorded|no message of its own|no error text( or code)? recorded)\.?$/i;
 export const noteOf = group => {
     if (group.entryNote) return group.entryNote;
     const text = `${group.noMessage ?? ""} ${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
-    return /wasn['’]t saved/i.test(text) ? "Error text wasn’t saved" : /excluded for privacy/i.test(text) ? "Error text excluded for privacy" : "No error text or code recorded";
+    return leftOut(text) ?? "No error text or code recorded";
 };
 // What a record with a code or status says about its missing text, or null when WIRE kept the text.
 export const missingOf = group => {
     if (group.message || group.elsewhere || group.quoted) return null;
     const text = `${group.noMessage ?? ""} ${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
-    if (/wasn['’]t saved/i.test(text)) return group.entryNote ?? "Error text wasn’t saved";
-    if (/excluded for privacy/i.test(text)) return "Error text excluded for privacy";
-    return null;
+    return /wasn['’]t saved/i.test(text) && group.entryNote || leftOut(text);
 };
 // A problem pattern drawn as a finding: WIRE's pattern names the error; when it kept only a note, the failure group of
 // the same calls (same tool, operation, kind, dates and count) gives the code or status it recorded.
