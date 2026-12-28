@@ -964,7 +964,8 @@ export function createRecordedResults({ screen = false } = {}) {
             unknown: "The full error is in Call details.",
         }[kind];
         // A message that asks for support directly is followed as it is, with no attempt to ask again first.
-        const step = call.advice?.support === "direct" ? `Contact Work IQ support with ${support}.` : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
+        const again = call.advice?.support === "again" && kind !== "service" && `If it fails again, contact Work IQ support with ${support}.`;
+        const step = call.advice?.support === "direct" ? `Contact Work IQ support with ${support}.` : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following, again].filter(Boolean).join(" ");
         const end = /[.!?]”?$/.test(reported) ? "" : ".";
         // What the record can't show, only where it changes what to do next; otherwise nothing.
         const unknown = kind !== "access" ? null
@@ -1263,8 +1264,8 @@ export function createRecordedResults({ screen = false } = {}) {
             lines.push(`Of the ${tool} calls WIRE kept${since}, ${share(seen.failed, seen.toolCalls)} (${count(seen.failed)} of ${count(seen.toolCalls)}) ${many}, in ${count(seen.interactions)} ${seen.interactions === 1 ? "request" : "requests"}${from === to ? ` on ${from}` : ` from ${from} to ${to}`}.`);
         } else if (seen.toolCalls > n) {
             const rest = seen.toolCalls - n;
-            lines.push(rest === 1 ? `The one other ${tool} call WIRE kept${since} didn’t fail this way.`
-                : `None of the other ${count(rest)} ${tool} calls WIRE kept${since} failed this way.`);
+            lines.push(rest === 1 ? `WIRE found no recorded match for this failure in the one other ${tool} call WIRE kept${since}.`
+                : `WIRE found no recorded match for this failure among the other ${count(rest)} ${tool} calls WIRE kept${since}.`);
         }
         return lines.length ? lines : null;
     }

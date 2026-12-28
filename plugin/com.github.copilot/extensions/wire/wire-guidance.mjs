@@ -148,9 +148,18 @@ export function supportError({ operation, httpStatus, failure, [returnedFacts]: 
 }
 // The same, as a sentence for a note next to WIRE's summary of the call; nothing when the source supplied no text.
 export const notKeptNote = phrase => phrase && plain(phrase) !== "no message recorded" ? `${phrase[0].toUpperCase()}${phrase.slice(1)}.` : null;
+// The same failure with its missing text said to be whose it was: the call's, or its result's when only that was left out. Calls that
+// differ in this keep the plain words.
+const ownedGap = item => { const gaps = callWords(item).filter(word => word.gap), gap = gaps.find(word => word.owner === "call") ?? gaps[0];
+    const whose = gap && gap.owner !== "call" ? `${OWNERS[gap.owner]}'s` : gap || !item[MORE] ? "the call's own" : "the";
+    return item.message || !item.noMessage ? item : { ...item, noMessage: item.noMessage.replace("the error text", `${whose} error text`) }; };
+// What follows a failure's recorded words: each error text left out that they don't mention, then what its returned entries' errors say.
+const leftOutThenQuoted = item => { const text = says(item), { quote } = entriesOf(item);
+    const notes = [!item.message && item.noMessage, ...callWords(item).filter(word => word.gap && word.owner !== "call").map(gapOf)].filter((note, i, all) => note && all.indexOf(note) === i && !text.toLowerCase().includes(note.toLowerCase()));
+    return [...notes.map(notKeptNote), quote && text === plain(text) && `${sentenceCase(quote)}${/[.!?]"$/.test(quote) ? "" : "."}`].filter(Boolean).join(" "); };
 // The note that gives a failure group's returned errors when its summary doesn't.
 export const entryNote = Symbol("the note that gives its returned entries' errors"), asBefore = Symbol("no room for that note");
-export const entryNoteOf = ({ message, summary, noMessage, [asBefore]: full }, members) => { const text = !full && !message && summary && plain(summary) === summary && errorIn(noMessage, members); return text ? `${sentenceCase(text)}.` : null; };
+export const entryNoteOf = (group, members) => { const { message, summary, noMessage, [asBefore]: full } = ownedGap(group), text = !full && !message && summary && plain(summary) === summary && errorIn(noMessage, members); return text ? `${sentenceCase(text)}.` : null; };
 // What one call's returned entries recorded, each with its own status: an entry's 404 or message is that entry's, never the
 // call's, and a kept entry message isn't denied by the call's own missing text.
 const ENTRY_CAP = 4;
@@ -3657,7 +3666,7 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
     const idOf = call => call.failure?.requestId;
     // What WIRE recorded, in one line. That no request ID was recorded is said here only when none of the failures under it has one.
     const reasonOf = (group, noId = false) => {
-        const given = recordedOf(group), note = (tool === "wire_find_failures" ? entryNoteOf(group, group.members) : null) ?? notKeptNote(!group.message && group.noMessage);
+        const given = recordedOf(ownedGap(group)), note = (tool === "wire_find_failures" ? entryNoteOf(group, group.members) : null) ?? leftOutThenQuoted(given);
         const item = !group.message && group.requestId ? { ...given, recorded: given.recorded.replace(ONE_ID, "") } : given;
         const missing = unrecordedOf(noId ? item : { ...item, requestId: "said beside its card" });
         return [group.kindTitle && `${group.kindTitle} · `, group.copilotFailure && `${group.copilotFailure} · `,
@@ -3835,13 +3844,11 @@ function failureAnswer(result, reading, suggestions, overview = false) {
 // Why a count's failed calls failed, one line per group, ready to paste: what WIRE recorded word for word, the next step and the
 // evidence link, then one link to all of them in WIRE. An answer that reports failures never gives only their number.
 function failureLines(failures) {
-    const all = [...(failures?.groups ?? []).map(recordedOf), ...(failures?.otherGroups ?? [])];
+    const all = [...(failures?.groups ?? []).map(group => recordedOf(ownedGap(group))), ...(failures?.otherGroups ?? [])];
     if (!all.length) return null;
     if (failures[reasonLines]) return [...failures[reasonLines], ...(failures.wireUrl ? ["", allFailedLink(failures.wireUrl)] : [])].join("\n");
     const line = given => {
-        const group = idsOnce(given), { quote } = entriesOf(group), marked = says(group) !== plain(says(group));
-        const kept = notKeptNote(!group.message && group.noMessage), repeated = kept && says(group).includes(kept.replace(/^The error text |\.$/g, ""));
-        const note = [quote && !marked && `${sentenceCase(quote)}${/[.!?]"$/.test(quote) ? "" : "."}`, !repeated && kept].filter(Boolean).join(" ");
+        const group = idsOnce(given), note = leftOutThenQuoted(group);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
             + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, says(group))}${says(group)}${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
             + ((group.requestAgain ?? group.request) ? ` · Request: ${group.requestAgain ?? group.request}` : "")

@@ -240,11 +240,11 @@ test("the WIRE agent gets the card's own Problem sentences, word for word", { ti
     assert.ok(insightsInWire.length > 0);
     assert.deepEqual(facts.shown.failures.filter(entry => entry.toolCallIds.some(id => ids.includes(id)))
         .flatMap(entry => entry.insights.map(({ lead, text }) => `${lead}: ${text}`)).sort(), insightsInWire.map(text => text.trim()).sort());
-    // Each wording, with its verb: a recurring share, "The one other …" and "None of the other N …".
+    // Each wording, with its verb: a recurring share, "in the one other …" and "among the other N …".
     const all = shownInWire.join("\n");
     assert.match(run, /^Tool calls completed in this request: 25% \(1 of 4\)\.$/);
     assert.match(all, /Of the workiq-ask calls WIRE kept since \w+ \d+, 100% \(2 of 2\) timed out, in 2 requests/);
-    assert.match(all, /The one other workiq-retrieve call WIRE kept since \w+ \d+ didn’t fail this way\./);
-    assert.match(all, /None of the other 2 workiq-fetch calls WIRE kept since \w+ \d+ failed this way\./);
+    assert.match(all, /WIRE found no recorded match for this failure in the one other workiq-retrieve call WIRE kept since \w+ \d+\./);
+    assert.match(all, /WIRE found no recorded match for this failure among the other 2 workiq-fetch calls WIRE kept since \w+ \d+\./);
     assert.doesNotMatch(all, /workiq-fetch calls WIRE kept since \w+ \d+, \d/, "a first-time failure isn't presented as a recurring share");
 });

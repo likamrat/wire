@@ -58,7 +58,7 @@ test("failure facts count the run, each recorded reason, this request's siblings
         "Of the workiq-ask calls WIRE kept since 11-09, 60% (3 of 5) timed out, in 2 requests from 11-09 to 12-03."]);
     assert.deepEqual(results.failureFacts(run, ["r1"], { day }).slice(0, 1), ["1 of the 2 other workiq-ask calls in this request completed."]);
     assert.deepEqual(results.failureFacts(run, ["r6"], { day }), ["The other workiq-fetch_blob call in this request completed.",
-        "The one other workiq-fetch_blob call WIRE kept since 11-09 didn’t fail this way."]);
+        "WIRE found no recorded match for this failure in the one other workiq-fetch_blob call WIRE kept since 11-09."]);
     assert.equal(results.failureFacts(run, ["r2"]), null, "a completed call has no failure facts");
 });
 
@@ -266,6 +266,7 @@ async function routes(t, requests, change = snapshot => snapshot) {
         list: await ask("wire_find_failures", { ...day, asked: ["list"] }, "List my failures on Dec 20", "findFailures"),
         reasons: await ask("wire_find_failures", { ...day, asked: ["overview"] }, "Where do my failures come from on Dec 20?", "findFailures"),
         counts: await ask("wire_query", { ...day, asked: ["count", "failures"] }, "How many calls failed on Dec 20 and why?", "query"),
+        breakdown: await ask("wire_query", { ...day, groupBy: "tool", asked: ["breakdown", "failures"] }, "How many calls failed on Dec 20 by tool, and why?", "query"),
         again: await ask("wire_eval_patterns", { ...day, asked: ["retry", "calls"] }, "Was the failed call on Dec 20 tried again?", "evalPatterns") };
 }
 const ROUTES = ["card", "byCard", "byDate", "list", "reasons", "again"];
@@ -276,6 +277,7 @@ test("every route says whether to repeat a failed lookup or check first, whateve
         ["ask with a blank question", [attempt("ask", 0, slow, { requestArgs: { question: " " } })], CHECK],
         ["ask with an argument WIRE doesn't know", [attempt("ask", 0, slow, { requestArgs: { question: "Invented question", agentName: "invented" } })], CHECK],
         ["a send told not to contact support", [attempt("do_action", 0, { code: "failure", message: "There is no need to contact support. Ask your administrator." })], CHECK],
+        ["a send told it needn't do any of several things", [attempt("do_action", 0, { code: "failure", message: "There is no need to retry, contact support or sign in." })], CHECK],
         ["a send with a condition on contacting support", [attempt("do_action", 0, { code: "failure", message: "Contact support unless the next try works." })], CHECK],
         ["a refused change", [attempt("do_action", 0, { code: "accessDenied", message: "Access denied.", statusCode: 403 })], CHECK],
         ["a lookup after a send that worked", [attempt("do_action", 0, null), attempt("fetch", 5, slow)], LOOKUP]);
@@ -291,6 +293,17 @@ test("every route says whether to repeat a failed lookup or check first, whateve
     assert.equal(callAdvice({ tool: "workiq-invented", requestArgs: REQUESTS.fetch }).repeat, "check", "a tool WIRE doesn't know");
     const older = await routes(t, [[attempt("fetch", 0, slow)]], snapshot => JSON.parse(JSON.stringify(snapshot, (key, value) => key === "advice" ? undefined : value)));
     for (const route of ROUTES.filter(route => route !== "reasons")) assert.ok(older[route].text.includes(CHECK), route);
+});
+
+test("Work IQ's instruction to contact support gets a condition only when its message has one", async t => {
+    const direct = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "For assistance, contact support with this reference." })]]);
+    for (const route of ROUTES) {
+        assert.match(direct[route].text, /Contact (?:Work IQ )?support with the/, route);
+        assert.doesNotMatch(direct[route].text, /repeat only this lookup|fails again/, `${route}: no condition the message doesn't have`);
+    }
+    const conditional = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "The lookup timed out. If this continues, contact support." })]]);
+    assert.equal(conditional.card.text, `${LOOKUP} A narrower request, such as fewer items or a shorter period, is more likely to finish. If it fails again, contact Work IQ support with the time the call started, shown in Call details.`);
+    for (const route of ROUTES.filter(route => route !== "card")) assert.match(conditional[route].text, /repeat only this lookup, not the whole request\. If it fails again, contact support with/, route);
 });
 
 test("a group of failures checks first when any member might have acted, whichever comes first, and no failure goes unmentioned", async t => {
@@ -354,6 +367,38 @@ test("words kept in a detail, the result or a returned entry are quoted as their
             assert.doesNotMatch(read[route].text + read[route].closing, /"(?:Recorded |No error code|no message)|Never shown/, `${name}, ${route}: only recorded words are quoted`);
         }
     }
+});
+
+test("counts say whose error text was left out before quoting a returned entry's error", async t => {
+    const withheld = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "sensitive-excluded", diagnostic: { version: 1, source: "completion-error", status: "sensitive-excluded", code: "failure" } };
+    const { counts } = await routes(t, [[attempt("fetch", 0, { code: "failure" }, { failureEvidence: withheld,
+        apiResults: [{ index: 0, statusCode: 423, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", message: "The invented entry was locked." } }] })]]);
+    const lines = counts.text.split("\n").filter(line => line.startsWith("- **workiq-fetch"));
+    assert.ok(lines.length);
+    for (const line of lines) {
+        assert.match(line, /the call's own error text was excluded for privacy.*the returned entry's error: "The invented entry was locked\."/i);
+        assert.equal(line.match(/excluded for privacy/g).length, 1, line);
+    }
+});
+
+test("a breakdown of failures says whose error text was left out and quotes the returned entry's error", async t => {
+    const tooLong = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "size-excluded", diagnostic: { version: 1, source: "completion-error", status: "size-excluded", code: "failure" } };
+    const { breakdown, reasons } = await routes(t, [[attempt("fetch", 0, { code: "failure" }, { failureEvidence: tooLong,
+        apiResults: [{ index: 0, statusCode: 423, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", message: "Folder is read-only." } }] }), attempt("ask", 5, slow)]]);
+    const lines = breakdown.text.split("\n").filter(line => line.startsWith("- **workiq-fetch"));
+    assert.ok(lines.length);
+    for (const line of lines) {
+        assert.match(line, /the call's own error text exceeded the saving limit.*the returned entry's error: "Folder is read-only\."/i);
+        assert.equal(line.match(/exceeded the saving limit/g).length, 1, line);
+    }
+    assert.match(reasons.text, /WIRE's note: The call's own error text exceeded the saving limit\./, "the list of failures names the owner too");
+});
+
+test("why a request failed says only that no match was recorded when another call's reason or result is missing", async t => {
+    const several = await routes(t, [[attempt("ask", 0, slow)], [attempt("ask", 60, null), attempt("ask", 120, { code: "failure" }), attempt("ask", 180, null), attempt("ask", 240, null)]]);
+    assert.ok(several.byCard.text.includes("WIRE found no recorded match for this failure among the other 4 workiq-ask calls WIRE kept since Dec 20."), several.byCard.text);
+    const one = await routes(t, [[attempt("ask", 0, slow)], [attempt("ask", 60, null, { toolSucceeded: null, reportedOutcome: null, completionEventId: null, durationMs: null })]]);
+    assert.ok(one.byCard.text.includes("WIRE found no recorded match for this failure in the one other workiq-ask call WIRE kept since Dec 20."), one.byCard.text);
 });
 
 test("why a request failed also gives a later completed call's start and how the request ended, never as proof of recovery", async t => {
