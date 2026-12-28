@@ -4,7 +4,7 @@
 // detail only for the patterns asked for. Eval cases are written by the agent as generalized scenarios;
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
-import { denial, plain, pointed, reasoned } from "./wire-entry-errors.mjs";
+import { denial, inRoomOf, NO_EFFORT, plain, pointed, reasoned } from "./wire-entry-errors.mjs";
 import { safeView, views } from "./wire-views.mjs";
 import { ADVICE, callTiming, dayLabel, entriesOf, groupAdvice, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, supportStep, WORDS } from "./wire-guidance.mjs";
 
@@ -546,6 +546,10 @@ const ASKED_AGAIN_ROOM = 2400;
 // kind, the facts the others don't share, and its link. Facts all of them share are said once, above the list.
 function askedAgainList(calls, items, analysis, origin) {
     const entries = calls.map(call => ({ call, facts: analysis.facts(call) ?? {}, kind: kindLabel(items.find(entry => entry.call === call)?.kind ?? "unclassified") }));
+    // Requests that differ only in what's known of their efforts still share one line, which then gives none: a line each could push requests out.
+    const modelOf = ({ facts }) => facts.firstUnknown ?? facts.model, [model] = entries.map(modelOf);
+    if (entries.some(({ facts }) => facts.model !== entries[0].facts.model) && entries.every(entry => modelOf(entry) === model))
+        for (const entry of entries) entry.facts = { ...entry.facts, model: model.replace(NO_EFFORT, inRoomOf("effort not shown")) };
     const same = new Set(entries.length > 1 ? ["author", "model", "chat", "surface"].filter(key => entries.every(entry => entry.facts[key] && entry.facts[key] === entries[0].facts[key])) : []);
     const first = entries[0].facts, own = key => !same.has(key);
     const shared = [same.has("author") && (first.author === "author not recorded" ? "with no author recorded" : first.author),

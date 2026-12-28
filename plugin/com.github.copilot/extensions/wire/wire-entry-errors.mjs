@@ -17,6 +17,20 @@ const codeOf = mark => mark.slice(1).replace(new RegExp(`[^${CODE}]`, "g"), "").
 const marks = new Map();
 let made = 0;
 
+/** What a request line says without an effort, and words that take its room until the answer is final, so it's sized and cut as with these. */
+export const NO_EFFORT = "effort unavailable for this request";
+export const inRoomOf = words => words.padEnd(NO_EFFORT.length, DEL);
+const ROOM = new RegExp(`(?<=effort|details in WIRE|not shown)${DEL}+`, "g");
+/** A finished answer without that room, in place. */
+export function closeRoom(value, seen = new Set()) {
+    if (typeof value === "string") return value.replace(ROOM, "");
+    if (value && typeof value === "object" && !seen.has(value)) {
+        seen.add(value);
+        for (const key of Reflect.ownKeys(value)) { const now = closeRoom(value[key], seen); if (now !== value[key]) value[key] = now; }
+    }
+    return value;
+}
+
 /** Every error a call kept, with whose it is, so words from a detail, the result or an entry are never taken for the call's own.
  * WIRE's screens have the same rule (web/recorded-results.mjs), which the plugin can't load; one test runs both. */
 export function keptWords(call) {

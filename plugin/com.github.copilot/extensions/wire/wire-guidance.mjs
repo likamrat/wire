@@ -5,7 +5,7 @@
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
 // - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
-import { beforeMark, denial, entriesSaid, errorIn, HIDDEN_NOTE, inQuotes, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unsaid } from "./wire-entry-errors.mjs";
+import { beforeMark, closeRoom, denial, entriesSaid, errorIn, HIDDEN_NOTE, inQuotes, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unsaid } from "./wire-entry-errors.mjs";
 import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -2591,6 +2591,9 @@ function preparedResult(tool, input, guided, note) {
 // The chat's name and the missing notes give way: the result is built again without them, and given so when they newly take it over the
 // limit, change its ready text or cost it anything else it had.
 export async function toolResult(tool, input, run, options) {
+    return closeRoom(await laidOut(tool, input, run, options));
+}
+async function laidOut(tool, input, run, options) {
     let facts;
     const result = await built(tool, input, async () => facts = await run(), options), chat = facts?.requestContext;
     if (!facts || !input?.requestContextAsked && !result.guided?.callLines?.includes(NO_NOTE)) return result;

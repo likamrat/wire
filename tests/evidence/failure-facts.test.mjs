@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
@@ -836,4 +839,128 @@ test("a new findings deck keeps the same advice and owners, even for an error th
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
     for (const [source, said] of [[hidden, false], [partly, false]])
         assert.equal(/never.called.again|wasn't called again/.test(straight(renderDeck(await collectFindings(source, day, new Date("2026-12-21T03:00:00Z")), await loadAssets(), { nextSteps: true }).html)), said, "a later call completed, visible or hidden");
+});
+
+// Failed requests saved with what Copilot recorded about their model calls, read by card and by day. Every request names the same reply model.
+async function effortOf(t, kinds, modelNames, evalDirectory) {
+    const minute = i => String(i).padStart(2, "0"), model = "invented-model-a", timeContext = { timeZone: "UTC", locale: "en-US" }, day = { from: "2026-12-20", to: "2026-12-20" };
+    const records = kinds.map((kind, i) => {
+        const failed = attempt("fetch", i * 60, { code: "failure", message: `Invented failure ${i}.` }, { requestArgs: { entityUrls: [["/me/messages", "/me/events", "/me/chats"][i % 3]] } });
+        const receipt = (n, effort, change = {}) => ({ receiptId: `receipt-${i}-${n}`, apiCallId: `model-call-${i}-${n}`, at: `2026-12-20T18:${minute(i)}:0${n}.000Z`, model, tokens: { freshInput: 20, cacheRead: 0, cacheWrite: 0, output: 3 }, effort: { status: "recorded", value: effort }, ...(n === 1 && { linkedToolStarts: [failed.startEventId] }), ...change });
+        return { ...fixture(`request-${i}`), sourceSessionId: `invented-chat-${i}`, capturedAt: failed.startedAt, toolCalls: [failed], userPrompt: { ...fixture().userPrompt, text: `Invented request ${i}`, sourceEventId: `prompt-${i}` },
+            // The reply names its model, but not which model call it came from, so WIRE can't tell which of them was first.
+            originalModelEvidence: { version: 1, sourceSessionId: `invented-chat-${i}`, promptEventId: `prompt-${i}`, promptMessageId: `message-${i}`, partial: false, ambiguous: false, responses: [{ eventId: `reply-${i}`, apiCallId: null, at: `2026-12-20T18:${minute(i)}:09.000Z`, turnId: `turn-${i}`, model, modelStatus: "recorded" }] },
+            ...kind(receipt) };
+    });
+    const { context } = await privateFixture(t, records), snapshot = await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all" }, limit: 100, timeContext });
+    if (modelNames) snapshot.modelNames = modelNames;
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }), evalDirectory: () => evalDirectory,
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
+    const lineOf = (text, i) => new RegExp(`"Invented request ${i}\\\\?" · author not recorded · (model [^·]+ · [^·]+) · Copilot app`).exec(text)?.[1];
+    const ask = async (tool, asked, words, run) => { const input = calendarWeek(tool, askedAbout(tool, asked), words, evidence); return (await toolResult(tool, input, () => evidence[run](input))).guided.parts.map(part => part.line).join("\n"); };
+    const byDay = await ask("wire_find_failures", { ...day, asked: ["list"] }, "Why did these fail on Dec 20?", "findFailures");
+    return { snapshot, evidence, readings: snapshot.scenarios.map(item => item.runFactsReading.requestEffort),
+        byCard: await Promise.all(kinds.map(async (_kind, i) => lineOf(await ask("wire_get_interaction", { interactionId: `request-${i}`, about: ["failure"] }, "Why did this fail?", "getInteraction"), i))), byDay: kinds.map((_kind, i) => lineOf(byDay, i)) };
+}
+
+test("a request whose first model call is unknown still says the effort WIRE recorded for all of them, by card and by day", async t => {
+    const { readings, byCard, byDay } = await effortOf(t, [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] }), receipt => ({ requestEfforts: [{ first: false, ...receipt(2, "high") }] }), () => ({})]);
+    assert.deepEqual(readings.map(reading => reading && [reading.first, reading.partial, reading.requests.map(request => [request.model, request.effort])]),
+        [[null, false, [["invented-model-a", "high"], ["invented-model-a", "high"]]], [null, true, [["invented-model-a", "high"]]], null], "what WIRE recorded: all of it, part of it, none");
+    const expected = ["High effort", "Effort recorded; details in WIRE", "effort unavailable for this request"].map(words => `model invented-model-a · ${words}`);
+    assert.deepEqual({ byCard, byDay }, { byCard: expected, byDay: expected });
+});
+
+test("one effort is given for a request only when every model call has it, on the model the line names", async t => {
+    const other = { model: "invented-model-b" }, gap = status => ({ effort: { status } }), A = "model invented-model-a", some = "Effort recorded; details in WIRE", none = "effort unavailable for this request";
+    const cases = {
+        "extra high": [receipt => ({ usageCalls: [receipt(1, "xhigh"), receipt(2, "xhigh")] }), `${A} · Extra high effort`],
+        "two efforts": [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "medium")] }), `${A} · ${some}`],
+        "a model call on another model": [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high", other)] }), `${A} · ${some}`],
+        "every model call on another model": [receipt => ({ usageCalls: [receipt(1, "high", other), receipt(2, "high", other)] }), `${A} · ${some}`],
+        "no model on the line": [receipt => ({ originalModelEvidence: undefined, usageCalls: [receipt(1, "high"), receipt(2, "high")] }), `model not recorded · ${some}`],
+        "an effort not recorded": [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high", gap("not-recorded"))] }), `${A} · ${some}`],
+        "an effort WIRE can't read": [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high", gap("unreadable"))] }), `${A} · ${some}`],
+        "an effort WIRE didn't keep": [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high", { effort: undefined })] }), `${A} · ${some}`],
+        "no effort recorded on any": [receipt => ({ usageCalls: [receipt(1, "high", gap("not-recorded")), receipt(2, "high", gap("not-recorded"))] }), `${A} · ${none}`],
+    };
+    const wrong = [];
+    for (const [name, [kind, words]] of Object.entries(cases)) {
+        const { byCard: [card], byDay: [day] } = await effortOf(t, [kind]);
+        for (const [place, said] of Object.entries({ card, day })) if (said !== words) wrong.push(`${name}, ${place}: ${said}`);
+    }
+    assert.deepEqual(wrong, []);
+    // Two models WIRE shows under one name are still two models.
+    const named = await effortOf(t, [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high", other)] })], { "invented-model-a": "Invented Model", "invented-model-b": "Invented Model" });
+    assert.deepEqual([named.byCard, named.byDay], [[`model Invented Model · ${some}`], [`model Invented Model · ${some}`]]);
+    // Two records of the same model call that disagree leave that call's effort unknown.
+    const disputed = await effortOf(t, [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] }), receipt => ({ sourceSessionId: "invented-chat-0", requestEfforts: [{ first: false, ...receipt(1, "medium", { apiCallId: "model-call-0-2", receiptId: "receipt-0-2" }) }] })]);
+    assert.deepEqual(disputed.readings[0].requests.map(request => request.status), ["recorded", "conflicting"]);
+    assert.deepEqual([disputed.byCard[0], disputed.byDay[0]], [`${A} · ${some}`, `${A} · ${some}`]);
+    // Copilot can record an effort name of up to 32 letters. One that would make the line longer than today's words points to the card.
+    const long = await effortOf(t, [28, 29, 32].map(letters => receipt => ({ usageCalls: [receipt(1, "x".repeat(letters)), receipt(2, "x".repeat(letters))] })));
+    const words = [`${A} · X${"x".repeat(27)} effort`, `${A} · ${some}`, `${A} · ${some}`];
+    assert.deepEqual([long.byCard, long.byDay], [words, words]);
+});
+
+test("the list of requests asked again says model and effort once where it did, and keeps every request it listed", async t => {
+    const listOf = async kinds => {
+        const { snapshot, evidence } = await effortOf(t, kinds), input = { from: "2026-12-20", to: "2026-12-20" };
+        // The person wrote again in each request after its failure.
+        for (const { userPrompt, ...scenario } of snapshot.scenarios) Object.assign(snapshot.scenarios.find(item => item.scenarioId === scenario.scenarioId), { userPrompt: { ...userPrompt, authorship: { actor: "user" } },
+            followUpPrompts: [{ requestRelation: "same-request", provenance: "human-authored", authorship: { actor: "user" }, sourceTimestamp: "2026-12-20T19:00:00.000Z" }] });
+        return (await toolResult("wire_eval_patterns", input, () => evidence.evalPatterns(input))).guided.askedAgain.split("\n");
+    };
+    const all = receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] }), medium = receipt => ({ usageCalls: [receipt(1, "medium"), receipt(2, "medium")] }), part = receipt => ({ requestEfforts: [{ first: false, ...receipt(2, "high") }] }), none = () => ({});
+    const lead = words => `All with no author recorded, with model invented-model-a · ${words}, in the Copilot app:`;
+    assert.equal((await listOf([none, none]))[0], lead("effort unavailable for this request"));
+    assert.equal((await listOf([all, all]))[0], lead("High effort"));
+    for (const kinds of [[all, medium], [all, part, none]]) {
+        const [first, ...rows] = await listOf(kinds);
+        assert.equal(first, lead("effort not shown"));
+        assert.deepEqual(rows.map(row => /"Invented request \d+"/.exec(row)[0]), kinds.map((_kind, i) => `"Invented request ${i}"`));
+        assert.ok(rows.every(row => !/effort|model/i.test(row)), rows.join("\n"));
+    }
+    // More requests than the list has room for: the same ones stay in it.
+    const asked = rows => rows.map(row => /"Invented request \d+"|\d+ more in this period/.exec(row)?.[0] ?? row), many = Array.from({ length: 16 }, (_, i) => [all, medium, part, none][i % 4]);
+    const [, ...before] = await listOf(many.map(() => none)), [, ...now] = await listOf(many);
+    assert.match(before.at(-1), /more in this period/);
+    assert.deepEqual(asked(now), asked(before));
+});
+
+test("saying the recorded effort changes nothing else in an answer, at any size up to the limit", async t => {
+    const all = receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] }), part = receipt => ({ requestEfforts: [{ first: false, ...receipt(2, "high") }] }), none = () => ({});
+    // Seven requests with a failed call each, then one request with eight.
+    const eight = receipt => ({ toolCalls: Array.from({ length: 8 }, (_, i) => attempt("fetch", i * 60, { code: "failure", message: `Invented failure ${i}.` }, { requestArgs: { entityUrls: [["/me/messages", "/me/events", "/me/chats"][i % 3]] } })), usageCalls: [receipt(1, "high"), receipt(2, "high")] });
+    const day = { from: "2026-12-20", to: "2026-12-20" }, wrong = [], room = [];
+    for (const [kinds, asks] of [[[all, part, none, all, part, all, part], [["wire_query", { ...day, asked: ["count", "failures"] }, "query"], ["wire_find_failures", { ...day, asked: ["list"] }, "findFailures"], ["wire_find_failures", { ...day, asked: ["list"], page: 2 }, "findFailures"], ["wire_find_failures", { ...day, asked: ["report"] }, "findFailures"]]],
+        [[eight], [["wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "getInteraction"], ["wire_get_interaction", { interactionId: "request-0", about: ["ending"] }, "getInteraction"], ["wire_find_failures", { ...day, asked: ["list"] }, "findFailures"]]]]) {
+        const { snapshot, evidence } = await effortOf(t, kinds), readings = snapshot.scenarios.map(item => item.runFactsReading);
+        // Without its effort records, each request gets the words it had before.
+        const answer = async ([tool, asked, run], known) => {
+            snapshot.scenarios.forEach((item, i) => { item.runFactsReading = known ? readings[i] : { ...readings[i], requestEffort: null }; });
+            const input = calendarWeek(tool, askedAbout(tool, asked), "Why did these fail on Dec 20?", evidence), { textResultForLlm: sent, guided } = await toolResult(tool, input, () => evidence[run](input));
+            assert.ok(!/\x7f|\\u007f/.test(sent + JSON.stringify(guided)), "a mark WIRE sizes answers with is never sent");
+            return sent.replace(/"generatedAt":"[^"]*"/, "");
+        };
+        for (let length = 1; length <= 660; length += length < 590 ? 19 : 1) for (const ask of asks) {
+            for (const scenario of snapshot.scenarios) scenario.sourceSessionName = "n".repeat(length);
+            const was = await answer(ask, false), now = await answer(ask, true);
+            room.push(18000 - Buffer.byteLength(was));
+            if (now.replace(/(?<= · )(?:High effort|Effort recorded; details in WIRE)(?= · )/g, "effort unavailable for this request") !== was) wrong.push(`${ask[0]} ${JSON.stringify(ask[1])}, ${length}`);
+        }
+    }
+    assert.ok(room.some(bytes => bytes >= 0 && bytes < 20), `no answer within 20 bytes of the limit: ${room}`);
+    assert.deepEqual(wrong, []);
+});
+
+test("a saved eval case says the effort in the words alone", async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-effort-")); t.after(() => rm(directory, { recursive: true, force: true }));
+    const { evidence } = await effortOf(t, [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] })], undefined, directory), period = { from: "2026-12-20", to: "2026-12-20" };
+    const { patterns: [{ id }] } = await evidence.evalPatterns(period);
+    const { file, problems } = await evidence.saveEvalCases({ userAgreed: true, cases: { schema: "wire.eval-cases", version: 1, source: { period }, limits: [], cases: [{ id: "C1", status: "suggested", title: "Reads a mailbox", intentCategory: "Read mail",
+        failureClass: "failed-call", severity: "high", scenario: "A read of messages failed.", input: { promptTemplate: "Show my {kind}.", placeholders: { kind: "Any kind of item" } }, preconditions: ["The mailbox holds items."],
+        expectedBehavior: "Returns the items.", passCriteria: [{ check: "The call completes.", grader: "code" }], observedFailure: "The call failed.", evidence: { patternIds: [id] } }] } });
+    assert.equal(problems, undefined);
+    assert.match(await readFile(file, "utf8"), /model invented-model-a · High effort · /);
 });

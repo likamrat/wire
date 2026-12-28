@@ -1,4 +1,4 @@
-import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, keptWords, pointed, summaryOf } from "./wire-entry-errors.mjs";
+import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, keptWords, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
 import { ADVICE, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
@@ -841,13 +841,14 @@ function chatDayScope(scenario, sessionId, context, timeZone) {
 }
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
 // A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
-// With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once.
+// With parts: true, the same facts come back one by one ({ asked, author, model, chat, surface }), so a list can say shared ones once. When the
+// first model request is unknown but some effort is recorded, `firstUnknown` is the model as said without that effort.
+const rawModel = (scenario, row = {}) => row?.responseModel ?? (["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null);
 function recordedModel(scenario, names, row = {}) {
-    const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
-    const model = row?.responseModel ?? recorded;
+    const model = rawModel(scenario, row);
     return model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
 }
-export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null, parts = false } = {}) {
+export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null, parts = false, held = false } = {}) {
     if (!scenario) return null;
     const prompt = scenario.userPrompt ?? {};
     const text = String(prompt.text ?? "").replace(/\s+/g, " ").trim();
@@ -860,12 +861,21 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     // Never the chat's starting setting: every prompt has its own.
     const receipt = scenario.runFactsReading?.requestEffort;
     const ran = receipt && Object.hasOwn(receipt, "first") ? receipt.first : promptModelRequests(receipt, names)[0];
-    const effort = !ran ? "effort unavailable for this request" : ran.status === "recorded" && ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
+    // With the first request unknown, one effort speaks for the prompt only when the record is complete and every model call has it, on the model
+    // this line names. Otherwise the card has what was recorded.
+    const all = receipt?.first === null ? receipt.requests ?? [] : [], model = rawModel(scenario, row);
+    const some = all.some(request => request.status === "recorded"), same = some && model && receipt.partial === false
+        && all.every(request => request.status === "recorded" && request.effort === all[0].effort && request.model === model);
+    // Neither is ever longer than the words it stands in for. An answer still being laid out (`held`) keeps the room those took.
+    const one = same && effortWords(all[0].effort), known = one && one.length <= NO_EFFORT.length ? one : "Effort recorded; details in WIRE";
+    const effort = some ? held ? inRoomOf(known) : known
+        : !ran ? NO_EFFORT : ran.status === "recorded" && ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
     const surface = SURFACES[chatOrigin(scenario)] ?? null;
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
-    if (parts) return { asked, author, model: `${named ? `model ${named}` : "model not recorded"}${effort ? ` · ${effort}` : ""}`, chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
+    const answered = named ? `model ${named}` : "model not recorded";
+    if (parts) return { asked, author, model: `${answered}${effort ? ` · ${effort}` : ""}`, ...(some && { firstUnknown: `${answered} · ${NO_EFFORT}` }), chat: scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat` : null, surface };
     // Only a prompt timestamp can identify when the request was made.
-    return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", effort, chat, when && `asked ${when}`].filter(Boolean).join(" · ");
+    return [excerpt && asked, author, answered, effort, chat, when && `asked ${when}`].filter(Boolean).join(" · ");
 }
 
 // Calls in one request whose result was too large to hand to the model (Copilot gave it a file instead), each with how full the
@@ -1781,7 +1791,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             request: (call, options) => {
                 const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
                 const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-                return scenario ? requestOf(scenario, row, null, { ...options, names: snapshot.data.modelNames }) : null;
+                // A line without its excerpt is for a saved file, which is written as it is.
+                return scenario ? requestOf(scenario, row, null, { ...options, names: snapshot.data.modelNames, held: options?.excerpt !== false }) : null;
             } });
         return { snapshot, analysis, period };
     }
@@ -2144,7 +2155,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
         const when = timed && Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp)) ? cardTime(snapshot, scenario, []).recorded : null;
-        return scenario ? requestOf(scenario, row, when, { excerpt, names: snapshot.data.modelNames }) : null;
+        return scenario ? requestOf(scenario, row, when, { excerpt, names: snapshot.data.modelNames, held: true }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
     // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
