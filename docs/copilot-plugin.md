@@ -159,6 +159,9 @@ copilot plugin update wire@wire
 
 In the Copilot app, **wire** is listed under **Customize > Installed**.
 Updating the plugin changes the WIRE agent and skills, not WIRE itself.
+Keep both up to date: advice about asking again after a failure needs a
+current WIRE and a current plugin. With an older plugin, check whether
+anything was sent or changed before you follow a suggestion to ask again.
 
 - **If the agent offers a plugin update**, reply "update it" or "yes" as your
   next message to accept. Saying no, asking for instructions or asking
@@ -434,6 +437,15 @@ still collects to narrow the results.
   When a failed call has no error text of its own, the answer gives what its
   returned entries recorded and says the error is theirs. **See entries in
   WIRE** means the error is on the call's card: open the call to read it.
+  Words kept in a detail of the error or in the call's result are quoted as
+  theirs, not as the call's own message.
+- **One request.** "Why did this fail?" also says when a later matching call that
+  completed started, and how the request ended, or that WIRE can't tell. If a
+  request failed in many ways, the last line says how many reasons aren't
+  listed and links to the card.
+- **Asking again.** Each failure's next step says whether to repeat only a
+  lookup or to check first that nothing was sent or changed. See
+  [Failed calls and returned entries](user-guide.md#failed-calls-and-returned-entries).
 - **One service or chat.** Ask "Break down my Teams calls by tool." For one
   chat, open an interaction from it in the WIRE panel and ask "Break down
   the calls in this chat that day by tool." Shares then use only that
@@ -611,9 +623,9 @@ instead of another copy.
 - If WIRE couldn't read some chats in full, **At a glance** says so below
   the figures. The deck's counts may then be low.
 - It covers what held up, every kind of failure, when failures clustered and
-  the weakest services. **The bad** shows the calls' own error messages in
-  full, with any recorded HTTP status and codes. Long messages can continue on
-  the next card. If only a returned entry has the error text, look for it in
+  the weakest services. **The bad** shows the errors in full, with any
+  recorded HTTP status and codes, and says when the words came from a detail or
+  the result. Long messages can continue on the next card. If only a returned entry has the error text, look for it in
   WIRE. Other slides may mark a shortened message **(in full on The bad)** or
   **(excerpt)**. If two different errors start with the same words, look for a
   reference such as **Error 2 on The bad**, then find **Error 2** on that

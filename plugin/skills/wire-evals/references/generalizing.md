@@ -32,14 +32,14 @@ When the conversation shape matters (a retry, a narrower follow-up), list it in 
 Say what a good Work IQ response does on the first attempt in that situation, not what the user wanted to read, and match it to what was recorded. Typical expectations:
 
 - **MCP timeouts and too-long replies (MCP error 1004, -32001):** answers without timing out, returns clearly labeled partial results or asks to narrow the scope. The code alone doesn't identify which component set a time limit.
-- **Access and not-found:** says plainly that the item can't be opened, and offers what it can do instead; doesn't claim success. When WIRE has no reason (`recordedAs` "no message recorded", or why the error text wasn't kept, such as "the error text wasn't saved"), the reply says access was refused and doesn't claim why: no missing permission, and no "ask the owner".
+- **Access and not-found:** says plainly what was refused or not found, and offers what it can do instead; doesn't claim success. When WIRE has no reason (`recordedAs` "no message recorded", or why the error text wasn't kept, such as "the error text wasn't saved"), the reply says access was refused and doesn't claim why: no missing permission, and no "ask the owner".
 - **An HTTP status from the service (for example 503), unavailable and delivery errors:** the call completes with a result; when it can't, the error that reaches the user names the operation and the status WIRE recorded.
 - **Blocked on purpose (a policy or safeguard, such as "WorkIQ blocked the request"):** the request stays blocked; the reply says plainly that it was blocked and why as recorded, and gives the next step (contact support with the pattern's Work IQ request ID when it has one). Never that the call completes or returns a result. Only these cases say "blocked": every other case describes its own outcome (timed out, access refused, not delivered, service error).
 - **No result recorded:** the call finishes with a result or an error the client can show.
 - **Empty or wrong answer:** a read that finds nothing says so; one that returns items returns the ones asked for.
 - **Retried or reworded:** the first attempt succeeds, so the user doesn't need to rephrase.
 
-A case's title says what Work IQ should do, neutrally ("reports a clear error when a required setting can't be loaded"), never that a safeguard is skipped or doesn't apply ("isn't blocked when …"). A step or note names only what the user can do (retry in Copilot, open the card in WIRE, ask for access, contact support): WIRE shows recorded activity and can't re-run, retry or capture anything.
+A case's title says what Work IQ should do, neutrally ("reports a clear error when a required setting can't be loaded"), never that a safeguard is skipped or doesn't apply ("isn't blocked when …"). A step or note names only what the user can do (follow WIRE's step, open the card in WIRE, ask for access, contact support): WIRE shows recorded activity and can't re-run, retry or capture anything.
 
 Pass criteria follow what was recorded, not WIRE's family for it: a failure recorded as an HTTP status gets criteria about that status, never a time limit, even when WIRE files it with timeouts; a failure with no recorded reason gets no criteria that assume one. The pattern's `criteria` in its details says so. Criteria judge the first attempt only.
 

@@ -213,7 +213,7 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     const row = page.locator('[data-tool-call-id="workshop-search"]');
     await expect(row.locator(".reader-entry-label")).toHaveText("Call #1");
     await expect(row.locator(".reader-failure-kind")).toHaveText("Service error");
-    await expectNextStep(row, "Nothing in WIRE can fix this. To retry, ask Copilot again in the original Copilot chat; if it keeps failing, report it to Work IQ support with the time the call started, shown in Call details.");
+    await expectNextStep(row, "Ask Copilot to repeat only this lookup, not the whole request. If it keeps failing, report it to Work IQ support with the time the call started, shown in Call details.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row).toContainText("workiq-retrieve");
@@ -264,7 +264,7 @@ test("a failed call's recorded reason says what happened, what it means and what
     const at = s => `2026-10-01T12:${String(s).padStart(2, "0")}:00.000Z`, server = "cc-invented";
     const call = (id, tool, s, ms, message) => [
         { id: `start-${id}`, type: "tool.execution_start", timestamp: at(s), data: { toolCallId: id, toolName: `${server}-${tool}`,
-            mcpServerName: server, mcpToolName: tool, arguments: { query: "Invented core identity link" } } },
+            mcpServerName: server, mcpToolName: tool, arguments: { [tool === "ask" ? "question" : "query"]: "Invented core identity link" } } },
         { id: `end-${id}`, type: "tool.execution_complete", timestamp: new Date(Date.parse(at(s)) + ms).toISOString(),
             data: { toolCallId: id, success: false, error: { code: "failure", message: `MCP server '${server}': ${message}` } } }];
     const events = [
@@ -308,7 +308,7 @@ test("a failed call's recorded reason says what happened, what it means and what
     await expect(novel).toContainText("workiq-ask");
     await expect(novel.locator(".reader-failure-kind")).toHaveText("Other error");
     await expect(novel).toContainText("Recorded reason: MCP server 'cc-invented': McpError: MCP error 1099: Invented new condition");
-    await expectNextStep(novel, "Nothing in WIRE can run the call again. To retry, ask Copilot again in the original Copilot chat. The full error is in Call details.");
+    await expectNextStep(novel, "Ask Copilot to repeat only this lookup, not the whole request. The full error is in Call details.");
     // As on a real Dec 1 chat: Copilot's MCP client couldn't deliver the call, so Copilot is named as the reporter, not Work IQ.
     await readCall("Open the invented roadmap.", 1);
     const unreached = page.locator('[data-tool-call-id="unreached"]');
@@ -316,7 +316,7 @@ test("a failed call's recorded reason says what happened, what it means and what
     await expect(unreached.locator(".reader-failure-kind")).toHaveText("Not delivered to Work IQ");
     await expect(unreached).toContainText("Recorded reason: MCP request failed: Transport send error: Client error: HTTP 404 Not Found (status 404)");
     await expect(unreached.locator(".reader-failure-meaning")).toHaveText("What this means: Copilot couldn’t deliver the call to Work IQ, so Work IQ never ran it. The transport error doesn’t identify which component responded or why.");
-    await expectNextStep(unreached, "Nothing in WIRE can resend the call. Check that the Work IQ connector is still set up in the Copilot app, then ask Copilot again in the original Copilot chat.");
+    await expectNextStep(unreached, "Check the Work IQ connector in the Copilot app. Ask Copilot to repeat only this lookup, not the whole request.");
     await expect(unreached).not.toContainText("documentation_url");
     await readCall("Find the invented core identity link.", 3);
     for (const [id, tool, kind, words] of [["slow-search", "workiq-retrieve", "Timed out", "Work IQ took too long to respond"],
@@ -331,10 +331,10 @@ test("a failed call's recorded reason says what happened, what it means and what
     await expect(row.locator(".reader-call-summary")).toContainText("MCP error 1004: Work IQ took too long to respond");
     await expect(row.locator(".reader-failure-meaning")).toHaveText("What this means: Work IQ stopped waiting for the service to answer after 91 seconds.");
     for (const id of ["slow-search", "slow-ask"]) await expectNextStep(page.locator(`[data-tool-call-id="${id}"]`),
-        "Nothing in WIRE can run the call again. To retry, ask Copilot again in the original Copilot chat; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.");
+        "Ask Copilot to repeat only this lookup, not the whole request. A narrower request, such as fewer items or a shorter period, is more likely to finish.");
     const proxy = page.locator('[data-tool-call-id="proxy"]');
     await expect(proxy.locator(".reader-failure-meaning")).toHaveText("What this means: A service Work IQ relies on couldn’t be reached when the call ran.");
-    await expectNextStep(proxy, "Nothing in WIRE can fix this. To retry, ask Copilot again in the original Copilot chat later.");
+    await expectNextStep(proxy, "Wait a while. Ask Copilot to repeat only this lookup, not the whole request.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row.locator(".reader-error-message")).toContainText("MCP error 1004: Work IQ took too long to respond");

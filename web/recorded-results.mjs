@@ -140,6 +140,10 @@ export function createRecordedResults({ screen = false } = {}) {
         const evidence = call?.failureEvidence;
         if (evidence?.version !== 1) return "Failure reason was not saved";
         const diagnostic = evidence.diagnostic;
+        const kept = screen && result?.diagnostic?.version === 1 ? result.diagnostic.status : null;
+        if (kept === "sensitive-excluded") return "Error details excluded for privacy";
+        if (kept === "size-excluded") return "Error details exceeded the saving limit";
+        if (kept === "unsupported-format") return "WIRE could not extract a readable reason from the recorded error";
         if (diagnostic?.version === 1) {
             if (genericMessage(diagnostic)) return "The source supplied only a generic failure message";
             if (diagnostic.status === "not-supplied") return "The source did not supply error details";
@@ -168,9 +172,15 @@ export function createRecordedResults({ screen = false } = {}) {
         return [head.trim() || leading, "...", tail.trim() || trailing].join(" ");
     }
     function diagnosticSummary(value, returnedStatus) {
-        const parts = [{ ...value, statusCode: value.statusCode ?? returnedStatus }, ...(value.details ?? [])];
-        const unique = new Map(parts.map(part => [JSON.stringify([part.message, part.code, part.statusCode]), part]));
-        return [...unique.values()].map(part => diagnosticPart(part)).filter(Boolean).join("\n");
+        const withheld = value.status === "sensitive-excluded";
+        const parts = [{ ...value, ...(withheld && { message: null }), statusCode: value.statusCode ?? returnedStatus }, ...(withheld ? [] : value.details ?? [])];
+        const seen = new Set();
+        return parts.flatMap((part, index) => {
+            const key = JSON.stringify([part.message, part.code, part.statusCode]), text = diagnosticPart(part);
+            if (!text || seen.has(key)) return [];
+            seen.add(key);
+            return [screen && index ? `Detail: ${text}` : text];
+        }).join("\n");
     }
     function callDiagnosticSummary(call, diagnostic, status) {
         const result = call?.resultEvidence;
@@ -196,15 +206,64 @@ export function createRecordedResults({ screen = false } = {}) {
         return message ? (screen ? message : sourceExcerpt(message)) + (qualifiers.length ? ` (${qualifiers.join("; ")})` : "")
             : qualifiers.join("; ");
     }
+    // Every error a call kept, with whose it is, so words from a detail, the result or an entry are never taken for the call's own.
+    // The Copilot plugin has the same rule (wire-entry-errors.mjs), because it can't load this file; one test runs both.
+    function keptWords(call) {
+        const read = (diagnostic, owner, entry) => {
+            if (diagnostic?.version !== 1) return [];
+            // Withheld words are never read. That the call had a message of its own is all that's said.
+            if (diagnostic.status === "sensitive-excluded") return owner === "call" ? [{ owner, text: null, code: null, status: null, gap: diagnostic.status }] : [];
+            const partial = ["size-excluded", "unsupported-format"].includes(diagnostic.status);
+            const words = (value, owner) => {
+                const text = typeof value.message === "string" && value.message.trim().toLowerCase() !== "failure" ? value.message.trim() : "";
+                const code = value.code != null && value.code !== "failure" ? String(value.code) : null;
+                const status = Number.isInteger(value.statusCode) ? value.statusCode : null;
+                const gap = partial && owner === "call" && !text;
+                return text || code || status !== null || gap ? [{ owner, ...(entry && { entry }), text: text || null, code, status,
+                    ...(diagnostic.status === "redacted" && { redacted: true }), ...(partial && { partial: true }), ...(gap && { gap: diagnostic.status }) }] : [];
+            };
+            return [...words(diagnostic, owner), ...(diagnostic.details ?? []).flatMap(detail => words(detail, owner === "call" ? "detail" : `${owner}-detail`))];
+        };
+        const own = call?.failureEvidence?.version === 1 ? call.failureEvidence.diagnostic : null;
+        const result = call?.resultEvidence?.version === 1 ? call.resultEvidence.diagnostic : null;
+        return [...read(own, "call"), ...(JSON.stringify(result) === JSON.stringify(own) ? [] : read(result, "result")),
+            ...(Array.isArray(call?.apiResults) ? call.apiResults : []).flatMap((entry, index) => read(entry?.errorDiagnostic, "entry", index + 1))];
+    }
+    const ownerSays = { detail: "A detail of its error says", result: "Its result says", "result-detail": "A detail of its result’s error says" };
+    // Why there's nothing to quote from the call itself, when its details or result have words.
+    const ownGap = call => ({ "sensitive-excluded": "WIRE left the call’s own message out because it was marked sensitive.", "size-excluded": "The call’s own message exceeded the saving limit.",
+        "unsupported-format": "WIRE couldn’t read the call’s own message." })[keptWords(call).find(word => word.gap)?.gap] ?? "The call has no message of its own.";
+    const missingRest = word => word?.partial ? " WIRE doesn’t have the rest of this error." : "";
+    // The call's own level only: what an entry says stays with the entry.
+    const callWords = call => keptWords(call).filter(word => word.text && !word.entry);
+    // What the call's details and result say that its own message doesn't, each with its owner.
+    function saidElsewhere(words) {
+        const seen = new Set(words.filter(word => word.owner === "call").map(word => word.text));
+        return words.filter(word => !seen.has(word.text) && seen.add(word.text))
+            .map(word => `${ownerSays[word.owner]} “${sourceExcerpt(word.text)}”${word.code && !word.text.includes(word.code) ? ` (${word.code}).` : /[.!?]$/.test(word.text) ? "" : "."}${missingRest(word)}`).join(" ");
+    }
+    // Whether asking again could repeat something, as the server decided it (lib/call-advice.mjs). Without that, it might.
+    const repeatSentence = {
+        lookup: "Ask Copilot to repeat only this lookup, not the whole request.",
+        check: "Before asking again, check whether anything was already sent or changed. If you can’t tell, don’t repeat the request.",
+    };
+    const repeatOf = call => call?.advice?.repeat === "lookup" ? "lookup" : "check";
+    // One call standing for a group: its advice is safe for every member, whichever comes first.
+    function groupCall(calls) {
+        const subject = calls[0]?.advice?.subject;
+        return { ...calls[0], advice: { repeat: calls.every(call => repeatOf(call) === "lookup") ? "lookup" : "check",
+            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", later: calls.every(call => call?.advice?.later === true) } };
+    }
     // The returned entries that answered with an error: their status, code, readable message and Work IQ request ID.
     function returnedErrors(call) {
-        return (Array.isArray(call?.apiResults) ? call.apiResults : []).flatMap(entry => {
+        const words = keptWords(call);
+        return (Array.isArray(call?.apiResults) ? call.apiResults : []).flatMap((entry, index) => {
             const diagnostic = entry?.errorDiagnostic?.version === 1 ? entry.errorDiagnostic : {};
             const status = [entry?.statusCode, diagnostic.statusCode].find(value => Number.isInteger(value) && value >= 100 && value <= 599) ?? null;
             const code = [diagnostic.code, entry?.errorCode].find(value => value != null && value !== "failure");
-            const message = ["recorded", "redacted"].includes(diagnostic.status) && typeof diagnostic.message === "string"
-                && !genericMessage(diagnostic) ? diagnostic.message.trim() : null;
-            return status >= 400 || code != null || message ? [{ status, code: code == null ? null : String(code), message,
+            const said = words.find(word => word.entry === index + 1 && word.text);
+            return status >= 400 || code != null || said ? [{ entry: index + 1, status, code: code == null ? null : String(code), message: said?.text ?? null,
+                fromDetail: said?.owner === "entry-detail",
                 requestId: typeof diagnostic.requestId === "string" ? diagnostic.requestId : null }] : [];
         });
     }
@@ -508,6 +567,12 @@ export function createRecordedResults({ screen = false } = {}) {
         const list = Array.isArray(reasons) ? reasons.filter(reason => words[reason]) : [];
         return list.length ? ` (${list.map(reason => `${words[reason]}: ${reason}`).join("; ")})` : "";
     }
+    // The step for a failure without a guide. Beside returned entries, which carry their own errors, only the caution is needed.
+    function failedStep(calls, rows, entries = 0) {
+        const repeat = repeatOf(groupCall(calls));
+        return rows.every(row => row.outcome === "failure") && (!entries || repeat === "check") ? repeatSentence[repeat] : null;
+    }
+    const stoppedStep = call => `WIRE has no result to recover. ${repeatSentence[repeatOf(call)]}`;
     // What happened, why as far as the evidence goes, and what the person can do: separate parts for ux.problemMessage.
     function missingResultMessage(call, name = "this call", calls = 1) {
         const read = historyRead(call), one = calls === 1, entries = n => `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
@@ -519,7 +584,7 @@ export function createRecordedResults({ screen = false } = {}) {
             return { what: `The request was stopped before ${name} finished.`,
                 why: stop.reason === "user_initiated" ? `Copilot recorded that the request was stopped from the chat (user_initiated)${after}, so the tool didn’t return a result.`
                     : `Copilot recorded that it stopped the request${stop.reason ? ` (${stop.reason})` : ""}${after}, so the tool didn’t return a result.`,
-                next: `There’s no result to recover. To get ${one ? "it" : "them"}, ask Copilot again in that chat.` };
+                next: stoppedStep(call) };
         }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
@@ -720,14 +785,16 @@ export function createRecordedResults({ screen = false } = {}) {
             group.rows.push(row); groups.set(key, group);
         }
         const failed = group => group.rows.every(row => row.outcome === "failure") && !group.entries.length;
+        const groupOf = group => groupCall(group.rows.map(callFor));
         return [...groups.values()].map(({ missing, ...group }) => missing
-            ? { ...group, detail: missingResultCue(missing, group.rows.length), recordedCause: false, resultIssue: false,
-                message: name => missingResultMessage(missing, name, group.rows.length), tone: "unknown" }
-            : failed(group) && !distinctResultCause(callFor(group.rows[0])) && failureMessage(callFor(group.rows[0]), undefined, group.rows.length)
-                ? { ...group, message: name => failureMessage(callFor(group.rows[0]), name, group.rows.length), tone: "failure" }
+            ? { ...group, detail: missingResultCue(groupOf(group), group.rows.length), recordedCause: false, resultIssue: false,
+                message: name => missingResultMessage(groupOf(group), name, group.rows.length), tone: "unknown" }
+            : failed(group) && !distinctResultCause(callFor(group.rows[0])) && failureMessage(groupOf(group), undefined, group.rows.length)
+                ? { ...group, message: name => failureMessage(groupOf(group), name, group.rows.length), tone: "failure" }
                 // A separate result error keeps its own lines; the call's recorded reason still says what the person can do.
-                : failed(group) && failureGuide(callFor(group.rows[0]), group.rows.length)
-                    ? { ...group, next: failureGuide(callFor(group.rows[0]), group.rows.length).next } : group);
+                : { ...group, next: failed(group) && failureGuide(groupOf(group), group.rows.length)?.step
+                    // No reason to explain, or the reasons are its entries': asking again can still repeat something.
+                    || failedStep(group.rows.map(callFor), group.rows, group.entries.length) });
     }
     // What a recorded failure means and what the person can do. Known signals, codes, statuses and messages get their
     // own words; any other recorded reason is quoted as recorded, with what is still possible. Screen only.
@@ -737,7 +804,7 @@ export function createRecordedResults({ screen = false } = {}) {
         delivery: "Not delivered to Work IQ", "sign-in": "Sign-in needed", access: "Access refused", timeout: "Timed out",
         unavailable: "Service unreachable", "too-large": "Too large to return", throttled: "Throttled", "not-found": "Not found",
         invalid: "Rejected as invalid", service: "Service error", unknown: "Other error", withheld: "Error text withheld as sensitive",
-        "not-kept": "Error text not kept", unreadable: "Error WIRE couldn’t read", "not-recorded": "Source gave no reason",
+        "not-kept": "Error text not kept", unreadable: "Error WIRE couldn’t read", "not-recorded": "No reason recorded",
     };
     function failureKindTitle(kind) { return Object.hasOwn(failureKindTitles, kind) ? failureKindTitles[kind] : null; }
     // One failed call's place in "Why calls failed" and every failure reader: its kind, the row's words, and the code or
@@ -748,7 +815,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const display = (codes, status) => codes.length ? codes.join(" · ") : status != null ? `HTTP ${status}` : null;
         if (guide) {
             const code = display(guide.codes, guide.status), quote = guide.quote && Array.from(guide.quote);
-            const title = guide.kind === "unknown" && quote ? `“${quote.length <= 80 ? guide.quote : quote.slice(0, 77).join("").trimEnd() + "..."}”` : guide.title;
+            const title = guide.kind === "unknown" && quote ? `${guide.quoteOwner}“${quote.length <= 80 ? guide.quote : quote.slice(0, 77).join("").trimEnd() + "..."}”` : guide.title;
             return { kind: guide.kind, title, code: code && !title.includes(code) ? code : null, basis: guide.basis, requestId: guide.requestId };
         }
         const code = display(reading?.codes ?? [], reading?.status ?? null), message = reading?.message?.replace(/\s+/g, " ").trim();
@@ -758,7 +825,7 @@ export function createRecordedResults({ screen = false } = {}) {
                 code: code ?? (reading.mcpError ? `MCP error ${reading.mcpError}` : null), basis: "call", requestId: reading.requestId };
         }
             const kind = missingReason(call);
-            return { kind, title: failureKindTitles[kind], code: null, basis: "call", requestId: reading?.requestId ?? null };
+            return { kind, title: kind === "not-recorded" && sourceGaveNone(call) ? "Source gave no reason" : failureKindTitles[kind], code: null, basis: "call", requestId: reading?.requestId ?? null };
     }
     // Why a failed call has no readable reason, from what WIRE kept about its error; "not-recorded" only when the source sent none.
     function missingReason(call) {
@@ -767,6 +834,12 @@ export function createRecordedResults({ screen = false } = {}) {
             return states.includes("sensitive-excluded") ? "withheld" : states.includes("unsupported-format") ? "unreadable"
             : states.includes("size-excluded") || evidence && !evidence.diagnostic && (evidence.messageStatus === "text-excluded"
                 || ["error-details-excluded", "result-content-excluded"].includes(evidence.reason)) ? "not-kept" : "not-recorded";
+    }
+    // Only a source that sent an error without text gave no reason. Otherwise all WIRE knows is that it has none.
+    function sourceGaveNone(call) {
+        const evidence = call?.failureEvidence?.version === 1 ? call.failureEvidence : null;
+        return !keptWords(call).some(word => word.text)
+            && (evidence?.messageStatus === "not-supplied" || ["not-supplied", "recorded"].includes(evidence?.diagnostic?.status));
     }
     const missingReasonText = {
             withheld: "The source sent an error message, but WIRE left its text out because it was marked sensitive.",
@@ -780,8 +853,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const cause = failureCause(call, true, false), result = call?.resultEvidence?.version === 1 ? call.resultEvidence : null;
         const diagnostic = evidence.diagnostic?.version === 1 ? evidence.diagnostic : null;
         const typedStatus = [diagnostic?.statusCode, result?.statusConflict ? null : result?.statusCode].find(Number.isInteger) ?? null;
-        const messages = [diagnostic, ...diagnostic?.details ?? [], result?.diagnostic].map(part => part?.message)
-            .filter(message => typeof message === "string" && message.trim() && message.trim().toLowerCase() !== "failure");
+        const words = callWords(call), messages = words.map(word => word.text), ownWords = words[0]?.owner === "call";
         const text = messages.join("\n"), mcp = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
         // A status the service answered with, quoted in the message ("HTTP 503 Service Unavailable", "failed with status 503"), is recorded evidence too.
         const ownStatus = typedStatus ?? (Number(/\b(?:HTTP|status)\s+([1-5]\d\d)\b/i.exec(text)?.[1] ?? NaN) || null);
@@ -837,73 +909,81 @@ export function createRecordedResults({ screen = false } = {}) {
         const entryCodes = basis === "returned-entry" ? [...new Set(entries.map(entry => entry.code).filter(Boolean))] : [];
         const refs = [mcp && `MCP error ${mcp}`, ...new Set([...codes, ...entryCodes].filter(value => !first?.includes(value))),
             status != null && !first?.includes(String(status)) && `HTTP ${status}`].filter(Boolean);
+        // An entry's code or status stays the entry's beside words of the call's own.
+        const entryRefs = basis === "returned-entry" ? refs.filter(ref => entryCodes.includes(ref) || ownStatus == null && ref === `HTTP ${status}`) : [];
+        const elsewhereCodes = keptWords(call).filter(word => !word.entry && word.owner !== "call" && word.code !== evidence.code && word.code !== diagnostic?.code).map(word => word.code);
+        const ownRefs = refs.filter(ref => !entryRefs.includes(ref) && !(first && elsewhereCodes.includes(ref)));
         const quoted = plain && sourceExcerpt(plain);
-        const entryText = entries.find(entry => entry.message)?.message, total = call.apiResults?.length ?? 0;
+        const said = entries.find(entry => entry.message), several = new Set(entries.map(entry => entry.message)).size > 1, total = call.apiResults?.length ?? 0;
         const returnedReport = basis === "returned-entry" && !plain ? `${subject} returned an error for ${entries.length === total
             ? total === 1 ? "the entry it asked for" : `all ${total} entries it asked for` : `${entries.length} of the ${total} entries it asked for`}`
-            + (entryText ? `: “${sourceExcerpt(entryText)}”` : "") + (refs.length ? ` (${refs.join(", ")})` : "") : null;
-        const reported = returnedReport ?? (first && cause && !cause.includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
-            : plain ? `${subject} reported “${quoted}”${refs.length ? ` (${refs.join(", ")})` : ""}`
+            + (said ? `${several ? `; ${said.fromDetail ? "a detail of " : ""}entry ${said.entry} says ` : said.fromDetail ? "; a detail of it says " : ": "}“${sourceExcerpt(said.message)}”` : "") + (refs.length ? ` (${refs.join(", ")})` : "") : null;
+        const reported = returnedReport ?? (first && !ownWords ? `${ownGap(call)} ${saidElsewhere(words)}${ownRefs.length ? ` Recorded with it: ${ownRefs.join(", ")}.` : ""}` : first && cause && !cause.replace(/\s+/g, " ").includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
+            : plain ? `${subject} reported “${quoted}”${ownRefs.length ? ` (${ownRefs.join(", ")})` : ""}`
             : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`);
         const after = calls === 1 && Number.isFinite(call.durationMs) && call.durationMs > 0 ? ` after ${secondsText(call.durationMs)}` : "";
-        const again = "ask Copilot again in that chat";
         // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
         const reference = [diagnostic?.requestId, result?.diagnostic?.requestId, ...entries.map(entry => entry.requestId)].find(value => typeof value === "string");
         const support = reference ? `request ID ${reference}` : `the time ${it} started, shown in Call details`;
-        const copy = {
-            delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The transport error doesn’t identify which component responded or why.`,
-                `Nothing in WIRE can resend ${it}. Check that the Work IQ connector is still set up in the Copilot app, then ${again}.`],
-            "sign-in": [`${subject} needed you to sign in again when ${it} ran.`,
-                `Sign in to Work IQ again when Copilot asks, then ${again}. WIRE can’t sign in for you.`],
-            access: [`The service refused access to what ${it} asked for.`,
-                `Nothing in WIRE can change access. If you need it, ask the item’s owner or your administrator, then ${again}.`],
-            timeout: [`${subject} stopped waiting for the service to answer${after}.`,
-                `Nothing in WIRE can run ${it} again. To retry, ${again}; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.`],
-            unavailable: [status === 503 ? `${unavailable503} was unavailable (HTTP 503) when ${it} ran.`
+        const meaning = {
+            delivery: `Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The transport error doesn’t identify which component responded or why.`,
+            "sign-in": `${subject} needed you to sign in again when ${it} ran.`,
+            access: `The service refused access to what ${it} asked for.`,
+            timeout: `${subject} stopped waiting for the service to answer${after}.`,
+            unavailable: status === 503 ? `${unavailable503} was unavailable (HTTP 503) when ${it} ran.`
                 : `A service ${subject === "Copilot" ? "Work IQ" : subject} relies on couldn’t be reached when ${it} ran.`,
-                `Nothing in WIRE can fix this. To retry, ${again} later.`],
-            "too-large": [`What ${it} asked for was larger than the service returns.`,
-                `Nothing in WIRE can get it. In that chat, ask Copilot for a smaller item or part of it.`],
-            throttled: [`The service turned the request away because too many requests were being made.`,
-                `Nothing in WIRE can retry it. Wait a few minutes, then ${again}.`],
-            "not-found": [`The service couldn’t find what ${it} asked for, such as an item, path or tool.`,
-                `Nothing in WIRE can resend it. Check that the item still exists, then ${again} and name it more precisely.`],
-            invalid: [`The service rejected the request Copilot sent as invalid.`,
-                `Nothing in WIRE can correct the request. To retry, ${again}, rephrased if needed.`],
-            service: [`The service hit an error of its own while handling ${it}.`,
-                `Nothing in WIRE can fix this. To retry, ${again}; if it keeps failing, report it to Work IQ support with ${support}.`],
-            unknown: [`WIRE doesn’t recognize this error.`,
-                `Nothing in WIRE can run ${it} again. To retry, ${again}. The full error is in Call details.`],
+            "too-large": `What ${it} asked for was larger than the service returns.`,
+            throttled: "The service turned the request away because too many requests were being made.",
+            "not-found": `The service couldn’t find what ${it} asked for, such as an item, path or tool.`,
+            invalid: "The service rejected the request Copilot sent as invalid.",
+            service: `The service hit an error of its own while handling ${it}.`,
+            unknown: "WIRE doesn’t recognize this error.",
         }[kind];
-        // The card's row: what happened, and the one thing to try. The reader keeps the full sentences above.
-        const title = kind === "unavailable" && status === 503 ? "Service unavailable (HTTP 503)" : failureKindTitles[kind], step = {
-            delivery: `Check the Work IQ connector in the Copilot app, then ${again}.`,
-            "sign-in": `Sign in to Work IQ when Copilot asks, then ${again}.`,
-            access: "Ask the item’s owner or your administrator for access, then ask Copilot again.",
-            timeout: `Ask Copilot again in that chat; a narrower request is more likely to finish.`,
-            unavailable: `Ask Copilot again in that chat later.`,
-            "too-large": "In that chat, ask Copilot for a smaller item or part of it.",
-            throttled: `Wait a few minutes, then ${again}.`,
-            "not-found": "Check that the item still exists, then ask Copilot again and name it precisely.",
-            invalid: `Ask Copilot again in that chat, rephrased if needed.`,
-            service: `Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support${reference ? ` with request ID ${reference}` : ""}.`,
-            unknown: `Ask Copilot again in that chat. The full error is in Call details.`,
+        const title = kind === "unavailable" && status === 503 ? "Service unavailable (HTTP 503)" : failureKindTitles[kind];
+        // The one step for the card and the reader. Whatever helps with this kind of failure goes around the sentence about asking
+        // again, and never replaces it.
+        const { subject: asked = "call", later } = call.advice ?? {}, lookup = repeatOf(call) === "lookup";
+        const before = {
+            delivery: "Check the Work IQ connector in the Copilot app.",
+            "sign-in": "Sign in to Work IQ when Copilot asks.",
+            access: asked === "item" ? "Ask the item’s owner or your administrator for access."
+                : `Check your access to ${asked === "lookup" ? "this lookup" : "what this call asked for"}. If you should have access, report the tool, operation, time and error.`,
+            unavailable: "Wait a while.",
+            throttled: "Wait a few minutes.",
+            "not-found": `Check that ${asked === "item" ? "the item" : "what this call asked for"} still exists.`,
         }[kind];
-        const end = /[.!?]”$/.test(reported) ? "" : ".";
+        const following = {
+            timeout: lookup && "A narrower request, such as fewer items or a shorter period, is more likely to finish.",
+            "too-large": lookup && "Ask for a smaller item or part of it.",
+            "not-found": lookup && "Name it more precisely.",
+            invalid: lookup && "Rephrase it if needed.",
+            service: `If it keeps failing, report it to Work IQ support with ${support}.`,
+            unknown: "The full error is in Call details.",
+        }[kind];
+        // A message that asks for support directly is followed as it is, with no attempt to ask again first.
+        // The plugin reads the same instruction (wire-guidance.mjs).
+        const direct = messages.some(text => /(?:^|[.!?:;\n]\s*)(?:please )?contact support\b(?![^.!?\n]*\b(?:if|unless|when|once|after)\b)/i.test(text));
+        const step = direct ? `Contact Work IQ support with ${support}.` : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
+        const end = /[.!?]”?$/.test(reported) ? "" : ".";
         // What the record can't show, only where it changes what to do next; otherwise nothing.
-        const writes = ["workiq-do_action", "workiq-create_entity", "workiq-update_entity", "workiq-delete_entity"].includes(call.tool);
-        const unknown = kind === "access" ? "The error doesn’t say which permission was missing, so ask for access to the item itself."
-            : kind === "timeout" && writes ? `It doesn’t show whether the change was made before the wait ended, so check the item before asking again.`
-            : null;
-        return { kind, title, step, subject, quote: reported.startsWith(`${subject} reported “`) ? quoted : null, refs, basis,
-            status, codes: [...new Set([...codes, ...entryCodes])], requestId: reference ?? null,
-            reported: reported + end, meaning: copy[0], unknown, why: `${reported}${end} ${copy[0]}`, next: copy[1] };
+        const unknown = kind !== "access" ? null
+            : `The error doesn’t say which permission was missing${asked === "item" ? ", so ask for access to the item itself" : ""}.`;
+        const quote = reported.startsWith(`${subject} reported “`) || first && !ownWords && !returnedReport ? quoted : null;
+        const also = (ownWords ? missingRest(words[0]) + (words.length > 1 && saidElsewhere(words) ? ` ${saidElsewhere(words)}` : "") : "")
+            + (!first && keptWords(call).some(word => word.gap) ? ` ${ownGap(call)}` : "")
+            + (first && entryRefs.length ? ` ${entries.length === 1 ? "A returned entry" : "Its returned entries"} recorded ${entryRefs.join(", ")}.` : "");
+        const quoteOwner = ownWords ? "" : words[0]?.owner === "detail" ? "Detail: " : "Result: ";
+        // The card's one short line: the first words with whose they are, unless several have to be told apart.
+        const line = quote && (ownWords || words.length === 1) ? `${quoteOwner || `${subject}: `}“${quote}”${ownWords ? also : missingRest(words[0])}` : reported + end + also;
+        return { kind, title, step, line, quote, quoteOwner, refs, basis,
+            status, codes: [...new Set([...codes, ...entryCodes])], requestId: reference ?? null, also,
+            reported: reported + end + also, meaning, unknown, why: `${reported}${end}${also} ${meaning}` };
     }
     // Failures whose reason WIRE didn't keep, and failures whose recorded reason it can explain or at least quote.
     function failureMessage(call, name = "This call", calls = 1) {
         if (returnedErrorSummary(call)) return null;
         const guide = failureGuide(call, calls);
-        if (guide) return { what: `${name} failed.`, why: guide.why, next: guide.next };
+        if (guide) return { what: `${name} failed.`, why: guide.why, next: guide.step };
         if (failureCause(call) || call?.resultEvidence?.statusCode != null || calls !== 1) return null;
         const reason = failureReason(call, { contextual: true, includeReturned: false });
         const why = reason === "WIRE could not extract a readable reason from the recorded error"
@@ -919,7 +999,7 @@ export function createRecordedResults({ screen = false } = {}) {
                 "Error text exceeded the saving limit": "The error was too large for WIRE to save." }[reason];
         if (!why) return null;
         return { what: `${name} failed.`, why,
-            next: "WIRE can’t recover the reason from what it kept. The call’s details still show when it ran and what it requested." };
+            next: `WIRE can’t recover the reason from what it kept. The call’s details still show when it ran and what it requested. ${repeatSentence[repeatOf(call)]}` };
     }
     function returnedCoverage(call) {
         const result = call?.resultEvidence, retained = call?.apiResults?.length ?? 0;
@@ -1183,36 +1263,39 @@ export function createRecordedResults({ screen = false } = {}) {
         } else if (seen.toolCalls > n) {
             const rest = seen.toolCalls - n;
             lines.push(rest === 1 ? `The one other ${tool} call WIRE kept${since} didn’t fail this way.`
-                : `None of the other ${count(rest)} ${tool} calls WIRE kept${since} ${many}.`);
+                : `None of the other ${count(rest)} ${tool} calls WIRE kept${since} failed this way.`);
         }
         return lines.length ? lines : null;
     }
     // Further counted facts about a failure group, each under its own lead, and only where WIRE has the fact.
-    function failureInsights(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }) } = {}) {
+    // `moment` writes a start with its date and time zone.
+    function failureInsights(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }), moment = value => new Date(value).toLocaleString() } = {}) {
         if (facts?.version !== 1 || !toolCallIds?.length) return [];
         const entry = facts.failures.find(item => toolCallIds.every(id => item.toolCallIds.includes(id)));
         if (!entry) return [];
         const out = [], n = toolCallIds.length, tool = entry.tool ?? "this tool", count = value => value.toLocaleString();
         const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
         const these = n > 1 ? "these" : "this one", calls = value => `${tool} ${value === 1 ? "call" : "calls"}${entry.operation ? ` to ${entry.operation}` : ""}`;
-        const later = entry.laterInChat;
+        const later = entry.laterInChat, anchor = entry.toolCallIds.length > 1 ? "the first failed call in this group" : "the failed call";
+        // The exact start of the earliest completed match, and the rounded gap to it when WIRE has both times.
+        const startOf = many => !later?.firstCompletedAt ? "" : ` ${many ? "Of the later matching calls that completed, the earliest start was" : "It started"} ${moment(later.firstCompletedAt)}`
+            + (Number.isFinite(later.firstCompletedAfterMs) ? `, about ${elapsed(later.firstCompletedAfterMs)} after ${anchor} started.` : ".");
+        // Several failures: a call that completed between them says nothing about the last one.
+        const between = later?.firstCompletedAt && entry.toolCallIds.length > 1 && !later.completedAfterAll
+            ? " No call that started after the last failure in this group completed." : "";
         if (entry.laterOperationUnknown) {
-            const known = later?.confirmed ? `At least one later ${calls(1)} ${later.completionConfirmed ? "completed" : "was recorded"}. ` : "";
+            const known = later?.confirmed ? `At least one later ${calls(1)} ${later.completionConfirmed ? "completed" : "was recorded"}.${startOf(false)}${between} ` : "";
             out.push({ key: "later", lead: "Later in this chat", text: known + "A missing path prevents WIRE from checking every later call to the same tool against this operation." });
         } else if (later) {
             const repeats = later.repeats ?? 0, m = later.calls - repeats, k = later.completed;
-            const anchor = entry.toolCallIds.length > 1 ? "the first failed call in this group" : "the failed call";
-            const start = m === 1 ? "It started" : "Among those that completed, the earliest start was";
-            const when = k && Number.isFinite(later.firstCompletedAfterMs)
-                ? `. ${start} ${elapsed(later.firstCompletedAfterMs)} after ${anchor} started` : "";
             const path = later.sameTarget ? ", on the same path" : "";
             // A group's own repeats are calls made again, said first, so "no later call" never hides them.
             const again = repeats ? `Called again ${repeats === 1 ? "once" : `${count(repeats)} times`} after the first of these, failing the same way` : "";
             const rest = !m ? (repeats ? `no other ${calls(1)} followed` : `WIRE kept no later ${calls(1)}`)
                 : !k ? (m === 1 ? `the one ${repeats ? "other " : ""}later ${calls(1)} didn’t complete either` : `none of the ${count(m)} ${repeats ? "other " : ""}later ${calls(m)} completed`)
-                : m === 1 ? `${repeats ? "one other" : "a later"} ${calls(1)} completed${when}${path}`
-                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed${when}${path}`;
-            const text = again ? `${again}; ${rest}.` : `${rest[0].toUpperCase()}${rest.slice(1)}.`;
+                : m === 1 ? `${repeats ? "one other" : "a later"} ${calls(1)} completed${path}`
+                : `${share(k, m)} (${count(k)} of ${count(m)}) of the ${repeats ? "other " : ""}later ${calls(m)} completed${path}`;
+            const text = (again ? `${again}; ${rest}.` : `${rest[0].toUpperCase()}${rest.slice(1)}.`) + (k ? startOf(k > 1) + between : "");
             out.push({ key: "later", lead: "Later in this chat", text });
         }
         const args = entry.arguments;
@@ -1285,21 +1368,28 @@ export function createRecordedResults({ screen = false } = {}) {
                 { status: Number.isInteger(entry.statusCode) ? entry.statusCode : null, code: real(entry.errorCode) ? String(entry.errorCode) : null }])).values()];
         const mcpError = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
         const signal = evidence.messageSignal ?? null;
-        const message = diagnostic && ["recorded", "redacted"].includes(diagnostic.status) ? diagnostic.message : null;
+        // The call's own message, or null: what a detail or the result says is never put here. A message kept from a partly saved error is still the call's.
+        const message = diagnostic && diagnostic.status !== "sensitive-excluded" ? diagnostic.message : null;
+        const elsewhere = keptWords(call).filter(word => !word.entry && word.owner !== "call");
         // A returned entry adds what the call itself didn't say: its code when not already listed, its HTTP status when it differs.
         const parts = [codes.length && `error code ${codes.join(", ")}`, mcpError && `MCP error ${mcpError}`, status != null && `HTTP ${status}`,
             ...new Set(returned.map(entry => ({ code: entry.code && !codes.includes(entry.code) ? entry.code : null, status: entry.status !== status ? entry.status : null }))
                 .filter(entry => entry.code || entry.status != null)
-                .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`))].filter(Boolean);
+                .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`)),
+            ...new Set(elsewhere.filter(word => word.code && !codes.includes(word.code) || word.status !== null && word.status !== status)
+                .map(word => `${{ detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result’s error" }[word.owner]} with ${[word.code, word.status !== null && `HTTP ${word.status}`].filter(Boolean).join(", ")}`))].filter(Boolean);
         const requestId = [diagnostic?.requestId, result?.diagnostic?.requestId,
             ...(Array.isArray(call.apiResults) ? call.apiResults : []).map(entry => entry?.errorDiagnostic?.requestId)].find(value => typeof value === "string") ?? null;
-        const summary = (parts.length ? `Recorded ${parts.join("; ")}.`
+        const said = !message && elsewhere.some(word => word.text) ? ` ${ownGap(call)} ${saidElsewhere(callWords(call))}` : "";
+        const summary = (parts.length ? `Recorded ${parts.join("; ")}.${said}`
             : failureSignals[signal] ? `${failureSignals[signal]}. No error code was recorded.`
             : message ? "No error code was recorded; the recorded message is the only detail."
-            : `No error code was recorded. ${missingReasonText[missingReason(call)]}`)
+            : said ? `No error code was recorded.${said}`
+            : `No error code was recorded. ${missingReason(call) === "not-recorded" && !sourceGaveNone(call) ? "WIRE has no error message for this call." : missingReasonText[missingReason(call)]}`)
             + (requestId ? ` Work IQ request ID for support: ${requestId}.` : "");
         return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
-            messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
+            // With no words anywhere, a result whose error WIRE left out says why.
+            messageStatus: !message && !elsewhere.some(word => word.text) && ["sensitive-excluded", "size-excluded", "unsupported-format"].find(status => status === result?.diagnostic?.status) || (diagnostic?.status ?? evidence.messageStatus ?? null), codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failedStep, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, keptWords, groupCall, repeatOf, repeatSentence, stoppedStep, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

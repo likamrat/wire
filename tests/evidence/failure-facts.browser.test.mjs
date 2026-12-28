@@ -73,7 +73,7 @@ test("a failure group's counted facts appear once in the reader, on its first ca
         + "Of the workiq-ask calls WIRE kept since Nov 9, 75% (3 of 4) timed out, in 2 requests from Nov 9 to Nov 20.");
     // Further counted facts follow, each under its own lead, only where WIRE has them: no operation, so no Arguments line.
     await expect(page.locator('[data-tool-call-id="pair-call-0"] .reader-failure-insight')).toHaveText([
-        "Later in this chat: Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 20 seconds after the first failed call in this group started.",
+        "Later in this chat: Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started Nov 20, 2026, 5:00:21 PM, UTC, about 20 seconds after the first failed call in this group started.",
         "Timing: None of the 2 other workiq-ask calls WIRE kept since Nov 9 ran longer than these and completed."]);
 });
 
@@ -104,7 +104,7 @@ test("a failure its returned entries explain keeps WIRE's counted facts in the r
     await expect(call.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText(/^The other workiq-fetch call in this request completed\. Of the workiq-fetch calls WIRE kept since Nov 9, .+ \(2 of 3\) .+, in 2 requests from Nov 9 to Nov 20\.$/);
     // The further counted lines follow the same facts when returned entries explain the failure.
     await expect(call.locator(".reader-failure-insight")).toHaveText([
-        "Later in this chat: A later workiq-fetch call to /me/calendarView completed. It started 10 seconds after the failed call started, on the same path.",
+        "Later in this chat: A later workiq-fetch call to /me/calendarView completed, on the same path. It started Nov 20, 2026, 5:00:11 PM, UTC, about 10 seconds after the failed call started.",
         "Arguments: The one completed workiq-fetch call to /me/calendarView WIRE kept since Nov 9 asked for the same fields and arguments as this one, with its own values."]);
 });
 
@@ -114,11 +114,11 @@ test("the failure list and card reader use the same start-to-start gap and withh
     // The call starting at :21 finishes at :46, after the :31 call finishes at :39.
     Object.assign(mixed.toolCalls[2], { completedAt: "2026-11-20T17:00:46.000Z", durationMs: 25000 });
     const cases = [
-        [mixed, "66.7% (2 of 3) of the later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the failed call started."],
+        [mixed, "66.7% (2 of 3) of the later workiq-ask calls completed. Of the later matching calls that completed, the earliest start was Nov 20, 2026, 5:00:21 PM, UTC, about 20 seconds after the failed call started."],
         [chat("pair", 21, [["workiq-ask", timeout], ["workiq-ask", timeout], ["workiq-ask"]])[0],
-            "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 20 seconds after the first failed call in this group started."],
+            "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started Nov 21, 2026, 5:00:21 PM, UTC, about 20 seconds after the first failed call in this group started."],
         [chat("single", 22, [["workiq-ask", timeout], ["workiq-ask"]])[0],
-            "A later workiq-ask call completed. It started 10 seconds after the failed call started."],
+            "A later workiq-ask call completed. It started Nov 22, 2026, 5:00:11 PM, UTC, about 10 seconds after the failed call started."],
         [chat("empty", 23, [["workiq-ask", timeout]])[0], "WIRE kept no later workiq-ask call."],
         [chat("unknown", 24, [["workiq-fetch", timeout], ["workiq-fetch"]])[0],
             "A missing path prevents WIRE from checking every later call to the same tool against this operation."],

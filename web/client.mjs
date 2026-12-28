@@ -6539,7 +6539,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return ({
                 stopped: { what: `The request was stopped before ${of(k)} finished.`,
                     why: `Copilot recorded that ${one ? "the request was" : "the requests were"} stopped${group.rows.every(row => sourceCallFor(row)?.stoppedEvidence?.reason === "user_initiated") ? " from the chat (user_initiated)" : ""}, so the tool didn’t return a ${result}.`,
-                    next: `There’s no ${result} to recover. To get ${it}, ask Copilot again in ${group.chats.size === 1 ? "that chat" : "those chats"}.` },
+                    next: results.stoppedStep(results.groupCall(group.rows.map(sourceCallFor))) },
                 oversized: { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
                     why: `The Copilot history in ${chats(group)} has entries over 1 MiB, which WIRE skips during normal collection. The ${result} may be in them.`,
                     next: `Copilot’s reply in ${group.chats.size === 1 ? "that chat" : "those chats"} may show what the tool returned.` },
@@ -7212,7 +7212,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             let previousTool, previousTitle;
             for (const group of shown) {
                 const first = group.rows[0], tool = first.tool || "Tool not recorded", failed = group.rows.every(r => r.outcome === "failure");
-                const label = callsOf(group), guide = failed && !group.entries.length ? results.failureGuide(sourceCallFor(first), group.rows.length) : null;
+                const label = callsOf(group), guide = failed && !group.entries.length ? results.failureGuide(results.groupCall(group.rows.map(sourceCallFor)), group.rows.length) : null;
                 const message = group.message?.(label ?? "this call");
                 const kind = titleOf(group, guide), repeated = tool === previousTool && kind === previousTitle;
                 if (tool !== previousTool) rowsList.append(el("dt", "card-problem-tool", tool));
@@ -7220,7 +7220,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const cause = el("dd", "card-problem-cause");
                 cause.dataset.problemTone = group.tone === "unknown" ? "unknown" : failed ? "failure" : "returned";
                 const what = el("p", "card-problem-what"), why = !message ? null
-                    : guide?.quote ? `${guide.subject}: “${guide.quote}”` : guide ? guide.reported : message.why;
+                    : guide ? guide.line : message.why;
                 // Neighbouring calls of one tool with the same outcome name it once; each keeps its call number.
                 if (!repeated) what.append(el("span", "card-problem-kind", kind));
                 const codes = (guide?.refs ?? []).filter(code => !why?.includes(code));
@@ -7268,9 +7268,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const rest = el("dd", "card-problem-cause card-problem-overflow");
                 rest.append(overflow.map(group => {
                     const guide = group.rows.every(r => r.outcome === "failure") && !group.entries.length
-                        ? results.failureGuide(sourceCallFor(group.rows[0]), group.rows.length) : null;
+                        ? results.failureGuide(results.groupCall(group.rows.map(sourceCallFor)), group.rows.length) : null;
                     return `${group.rows[0].tool || "Tool not recorded"} (${[callsOf(group), titleOf(group, guide).toLowerCase()].filter(Boolean).join(", ")})`;
                 }).join(", ") + ".");
+                // A folded reason's restriction still shows: the steps above can be about lookups only.
+                const folded = results.groupCall(overflow.flatMap(group => group.rows).map(sourceCallFor));
+                if (results.repeatOf(folded) === "check") rest.append(el("p", "card-problem-next", results.repeatSentence.check));
                 rowsList.append(el("dt", "card-problem-more", overflow.length === 1 ? "1 more reason" : `${count(overflow.length)} more reasons`), rest);
             }
             const feedback = el("div", "card-feedback");
@@ -8447,7 +8450,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value));
             const facts = owner ? results.failureFacts(scenario.failureFacts, group.toolCallIds, { day: factDay }) : null;
             // Further counted facts, each under its own lead, only where WIRE has them.
-            const insights = owner ? results.failureInsights(scenario.failureFacts, group.toolCallIds, { day: factDay }) : [];
+            const insights = owner ? results.failureInsights(scenario.failureFacts, group.toolCallIds, { day: factDay, moment: value => time.formatStart(value, timeContext) }) : [];
             const factsLine = () => {
                 // Combine the two comparisons only when every other call was timed and the populations match.
                 if (owner && group.kind === "timeout" && group.toolCallIds.length === 1 && group.recurrence.failed === 1
@@ -8493,17 +8496,19 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     note.append(meaning);
                 }
                 const next = el("p", "reader-next-step");
-                const advice = timeout && tool.tool === "workiq-fetch"
-                    ? "In the original Copilot chat, ask for fewer items or a shorter period. WIRE can’t retry."
-                    : guide.next.replace("in that chat", "in the original Copilot chat");
-                next.append(el("strong", "", "What you can do:"), el("span", "", advice));
+                next.append(el("strong", "", "What you can do:"), el("span", "", guide.step));
                 if (guide.unknown) next.lastElementChild.append(" " + guide.unknown);
                 note.append(next, ...factsLine());
                 item.append(note);
-            } else if (facts || insights.length) {
-                const note = el("div", "reader-call-evidence reader-failure-guide");
+            } else {
+                const step = row && results.failedStep([tool], [row], apiRows?.length), note = el("div", "reader-call-evidence reader-failure-guide");
+                if (step) {
+                    const next = el("p", "reader-next-step");
+                    next.append(el("strong", "", "What you can do:"), el("span", "", step));
+                    note.append(next);
+                }
                 note.append(...factsLine());
-                item.append(note);
+                if (note.childElementCount) item.append(note);
             }
             callDetails(item, heading, key, groupVisibility, row?.id, visibility => {
             const expert = el("div", "reader-call-detail");

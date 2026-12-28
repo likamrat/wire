@@ -94,7 +94,7 @@ test("failure reasons group failed calls by tool and the card's own reason, and 
     const all = buildActivityAnalytics(records, options);
     assert.deepEqual(all.failureReasons.map(({ id, title, calls, interactions }) => ({ id, title, calls, interactions })), [
         { id: "workiq-fetch|access", title: "Access refused", calls: 2, interactions: 2 },
-        { id: "workiq-fetch|not-recorded", title: "Source gave no reason", calls: 1, interactions: 1 },
+        { id: "workiq-fetch|not-recorded", title: "No reason recorded", calls: 1, interactions: 1 },
     ]);
     assert.equal(all.failureReasons.reduce((sum, group) => sum + group.calls, 0), all.totals.failure);
     const chosen = buildActivityAnalytics(records, { ...options, filters: { scope: "all", failureReasons: ["workiq-fetch|access"] } });

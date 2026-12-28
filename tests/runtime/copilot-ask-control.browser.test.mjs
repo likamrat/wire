@@ -245,6 +245,6 @@ test("the WIRE agent gets the card's own Problem sentences, word for word", { ti
     assert.match(run, /^Tool calls completed in this request: 25% \(1 of 4\)\.$/);
     assert.match(all, /Of the workiq-ask calls WIRE kept since \w+ \d+, 100% \(2 of 2\) timed out, in 2 requests/);
     assert.match(all, /The one other workiq-retrieve call WIRE kept since \w+ \d+ didn’t fail this way\./);
-    assert.match(all, /None of the other 2 workiq-fetch calls WIRE kept since \w+ \d+ couldn’t reach the service\./);
+    assert.match(all, /None of the other 2 workiq-fetch calls WIRE kept since \w+ \d+ failed this way\./);
     assert.doesNotMatch(all, /workiq-fetch calls WIRE kept since \w+ \d+, \d/, "a first-time failure isn't presented as a recurring share");
 });

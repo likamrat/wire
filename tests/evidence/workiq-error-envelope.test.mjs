@@ -506,8 +506,8 @@ test("a Work IQ error keeps its own request ID for support, and only a UUID", as
     assert.equal(failureMetadata(failed("not a request id, maybe private text"), server).diagnostic.requestId, undefined);
     const results = createRecordedResults({ screen: true }), call = { tool: "workiq-retrieve", failureEvidence: evidence };
     assert.match(results.recordedFailure(call).summary, /Work IQ request ID for support: 85faf28c-7ca7-46a2-9892-0afec750a5e7\./);
-    assert.match(results.failureGuide(call).next, /report it to Work IQ support with request ID 85faf28c/);
-    assert.doesNotMatch(results.failureGuide({ ...call, failureEvidence: { ...evidence, diagnostic: { ...evidence.diagnostic, requestId: undefined } } }).next,
+    assert.match(results.failureGuide(call).step, /report it to Work IQ support with request ID 85faf28c/);
+    assert.doesNotMatch(results.failureGuide({ ...call, failureEvidence: { ...evidence, diagnostic: { ...evidence.diagnostic, requestId: undefined } } }).step,
         /request ID/);
     // A fetch batch's request ID belongs to the call; each failing entry keeps it, a successful entry keeps nothing.
     const { completionResultMetadata } = await import("../../lib/history.mjs");
@@ -528,8 +528,8 @@ test("a failure says what the record can't show only when it changes the next st
     assert.equal(read.kind, "timeout");
     assert.equal(read.meaning, "Work IQ stopped waiting for the service to answer after 90 seconds.");
     assert.equal(read.unknown, null, "a timed-out read has nothing more to say: asking again is the step");
-    assert.match(results.failureGuide(failed("workiq-update_entity", "MCP error 1004: Work IQ took too long to respond")).unknown,
-        /doesn’t show whether the change was made.*check the item before asking again/);
+    assert.equal(results.failureGuide(failed("workiq-update_entity", "MCP error 1004: Work IQ took too long to respond")).step,
+        "Before asking again, check whether anything was already sent or changed. If you can’t tell, don’t repeat the request.");
     assert.match(results.failureGuide(failed("workiq-fetch", "Access denied")).unknown, /doesn’t say which permission/);
     for (const kind of ["sign-in", "unknown"]) assert.doesNotMatch(JSON.stringify(results.failureGuide(failed("workiq-fetch",
         kind === "sign-in" ? "Re-authentication required" : "Something unusual happened"))), /doesn’t show whether you’re signed in|can’t say more/);
@@ -549,14 +549,14 @@ test("a retained transport status identifies the delivery failure, not the respo
         assert.ok(guide.reported.includes(message));
         assert.match(guide.meaning, /couldn.t deliver.*doesn.t identify.*responded.*why/i);
         assert.doesNotMatch(guide.meaning, /connector answered|item.*not found/i);
-        assert.match(guide.next, /check.*connector.*ask Copilot again/i);
+        assert.match(guide.step, /check.*connector.*before asking again, check/i);
         assert.equal(JSON.stringify(call), retained);
     }
     const item = results.failureGuide({ tool: "workiq-fetch", failureEvidence: { version: 1, code: "failure" },
         resultEvidence: { version: 1, source: "sdk-result", statusCode: 404 } });
     assert.equal(item.kind, "not-found");
     assert.match(item.meaning, /couldn.t find/i);
-    assert.doesNotMatch(item.next, /connector/);
+    assert.doesNotMatch(item.step, /connector/);
 });
 
 test("a 502 or 503 quoted in the error is a service the call couldn't reach, even when its text says connection timeout", () => {

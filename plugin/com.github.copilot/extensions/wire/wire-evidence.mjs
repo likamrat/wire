@@ -1,5 +1,5 @@
-import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, entryNote, entryNoteOf, failureTotals, failuresByReason, historyOf, holdsErrors, messageStatusOf, missingText, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, keptWords, pointed, summaryOf } from "./wire-entry-errors.mjs";
+import { ADVICE, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -527,7 +527,7 @@ function index(scenarios) {
 export function failureDetail(call, row = {}) {
     const reading = row.failureReading, failure = call?.failureEvidence;
     if (!reading && !failure) return null;
-    const diagnostic = failure?.diagnostic;
+    const diagnostic = failure?.diagnostic, words = keptWords(call);
     const codes = reading ? [...(reading.codes ?? [])]
         : [...new Set([failure?.code, diagnostic?.code].filter(code => code && code !== "failure"))];
     return {
@@ -540,7 +540,7 @@ export function failureDetail(call, row = {}) {
         signal: reading ? reading.signalText ?? null : failure?.messageSignal ?? null,
         message: reading ? reading.message ?? null : diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
         messageStatus: reading?.messageStatus ?? diagnostic?.status ?? failure?.messageStatus ?? null,
-        ...entryErrors(call), ...entriesInOrder(call),
+        ...entryErrors(call), ...entriesInOrder(call), ...(words.length && { [WORDS]: words }),
         ...(reading && { codeRecorded: reading.codeRecorded === true }),
     };
 }
@@ -600,7 +600,7 @@ function returnedError(entry) {
     const diagnostic = entry.errorDiagnostic;
     if (diagnostic?.version !== 1) return result;
     const { status, details } = diagnostic;
-    if (SHOWN_MESSAGE.has(status)) result.diagnostic = { status, ...fields(diagnostic),
+    if (SHOWN_MESSAGE.has(status) || ["unsupported-format", "size-excluded"].includes(status) && (diagnostic.message || details?.some(detail => detail.message))) result.diagnostic = { status, ...fields(diagnostic),
         ...(Array.isArray(details) && details.length && { details: details.map(fields) }) };
     else if (["not-supplied", "unsupported-format", "size-excluded", "sensitive-excluded"].includes(status)) result.diagnostic = { status };
     return result;
@@ -740,6 +740,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}, repe
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
         failure: row.outcome === "failure" ? failureDetail(call, row) : null,
+        ...(row.advice && { [ADVICE]: row.advice }),
         ...(row.outcome === "failure" && call?.apiResults?.length && { [returnedFacts]: entryFacts(call) }),
         // Copilot's own record of the call as WIRE kept it (saved to a file, how full the context was, Copilot's failure type and step),
         // beside WIRE's own reading and never instead of it. null: WIRE didn't keep these for the call; a null field: not recorded, never 0.
@@ -986,6 +987,14 @@ const setupOf = setup => setup ? { copilotVersion: setup.copilotVersion ?? null,
     effort: effortWords(setup.reasoningEffort) ?? "Effort not recorded", version: setup.copilotVersion ?? "Not recorded" }
     : { effort: "Effort not kept", version: "Not kept" };
 
+// How one request ended, as one sentence for "why did this fail?". A restart, the next prompt or a gap shows no ending.
+export function endingOf(run) {
+    const { kind, text } = run?.kept ? run.ending ?? {} : {}, said = text?.slice(text.indexOf(": ") + 2);
+    if (kind === "finished") return "Copilot sent its final reply.";
+    if (text?.startsWith("Stopped: ")) return `The request was stopped. ${said[0].toUpperCase()}${said.slice(1)}.`;
+    const stop = /[.!?]$/.test(text ?? "") ? "" : ".";
+    return ["error", "timeout", "limit"].includes(kind) ? `The request ended with an error. ${text}${stop}` : ["crash", "closed"].includes(kind) ? `${text}${stop}` : "WIRE can't tell how this request ended.";
+}
 // How one request ran, from WIRE's run reading (the snapshot's `runFactsReading`), as ready lines: how it ended and who ended it
 // (only what Copilot recorded), each history trim with the Work IQ calls that came after it, and each model switch, with times.
 // A reading WIRE doesn't have is "not kept", never "none".
@@ -1537,7 +1546,8 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
     const sentencesOf = key => (cards.get(key)?.failureFacts?.shown?.failures ?? []).find(item => item.toolCallIds?.includes(key.slice(key.indexOf("\n") + 1)))?.sentences;
     // WIRE's card sentences about the rest of that request ("Both other workiq-retrieve calls in this request completed."), so an
     // answer about one failure says whether the request's other calls worked.
-    const inRequestOf = key => groups.length > 3 ? null : sentencesOf(key)?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
+    const whole = new Set(groups.flatMap(group => (group.members ?? []).map(call => call.interactionId))).size === 1, few = whole || groups.length <= 3;
+    const inRequestOf = key => !few ? null : sentencesOf(key)?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ") || null;
     const meanings = {};
     const named = groups.map(({ callIds: _callIds, members = [], requestBrief: _brief, ...group }) => {
         const key = members.map(call => ref(call.interactionId, call.toolCallId)).find(item => facts.has(item));
@@ -1546,23 +1556,25 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
         // A group from one request also carries that request's share of calls that completed, its card and its link. A group from
         // several requests never carries one request's sentences or card.
         const single = members.length && new Set(members.map(call => call.interactionId)).size === 1;
-        const oneRequest = single && key && groups.length <= 3;
+        const oneRequest = single && key && few;
+        // Every call here has to have a later match before "check its result" is said of the group.
+        const later = !hiding && members.length > 0 && members.every(call => facts.get(ref(call.interactionId, call.toolCallId))?.laterInChat?.completedAfterAll === true);
         const history = oneRequest && !hiding ? historyOf(cards.get(key).failureFacts, members.map(call => call.toolCallId)) : null;
         const inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
         const link = single && (members[0].evidenceUrl ?? evidenceUrl(origin, cards.get(key)));
-        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }), [entryNote]: entryNoteOf(group, members) };
+        return { ...group, [ADVICE]: groupAdvice(members, later), ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }), [entryNote]: entryNoteOf(group, members) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note }, i, _all, request = full + i < moved ? whole : groups[full + i].requestBrief ?? whole) => ({
-        tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note, [WORDS]: words, [MORE]: more, [ADVICE]: advice }, i, _all, request = full + i < moved ? whole : groups[full + i].requestBrief ?? whole) => ({
+        [WORDS]: words, [MORE]: more, [ADVICE]: advice, tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
         ...(request === whole && requestId && { requestId }), ...(request === whole && requestIds?.length > 1 && { requestIds }), ...(request !== whole && requestId && { requestIdElsewhere: true }), ...(modelSplit && { modelSplit }), ...(request && { request }), ...(requestAgain && { requestAgain }), ...(link && { evidenceUrl: link }), [entryNote]: note,
-        // A group moved off the first page for want of room keeps what its line said there.
-        ...(full + i < moved && { ...(inRequest && { inRequest }), ...(history && { history }) }) }));
+        // A group moved off the first page for want of room keeps what its line said there, and one request's failures all keep theirs.
+        ...((whole || full + i < moved) && { ...(inRequest && { inRequest }), ...(history && { history }) }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
@@ -1596,7 +1608,7 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
             affected: { tool: group.tool, operation: group.operation, service: joined(members.map(call => call.service)),
                 source: joined(members.map(call => SURFACES[call.source])) },
             ...(group.request && { request: group.request }),
-            recorded: { message: group.message ?? (!group[asBefore] && errorIn(missingText(members[0].failure?.messageStatus), members) || denial(missingText(members[0].failure?.messageStatus), members)), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
+            recorded: { message: group.message ?? saidOf(group) ?? (!group[asBefore] && errorIn(missingText(members[0].failure?.messageStatus), members) || denial(missingText(members[0].failure?.messageStatus), members)), code: joined((group.codes ?? []).filter(code => code !== "failure")), httpStatus: group.httpStatus ?? null,
                 mcpError: joined(members.map(call => call.failure?.mcpError)), ...(!perCall && { requestId: ids[0] ?? null }) },
             ...((inMessage || group.returnedStatuses?.length) && { derived: { statusInMessage: inMessage, returnedEntryStatuses: group.returnedStatuses ?? [] } }),
             counts: { failed: group.count, of, unit: `${tool ?? "Work IQ tool"} calls in this period${service ? ` (${service} only)` : ""}` },
@@ -1610,25 +1622,26 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
 }
 
 // The same groups with each call's own day, WIRE's kind of failure and every note WIRE gave those calls, before any are shortened or paged.
-function withFacts(groups, data, timeZone, years) {
+function withFacts(groups, data, timeZone, years, hiding = false) {
     const facts = new Map((data?.scenarios ?? []).flatMap(scenario => (scenario.failureFacts?.failures ?? []).flatMap(entry => (entry.toolCallIds ?? []).map(id => [`${scenario.scenarioId}\n${id}`, entry]))));
     return groups.map(group => { const entries = group.members.map(call => facts.get(`${call.interactionId}\n${call.toolCallId}`)), kind = entries.find(entry => entry?.kind)?.kind;
         const days = group.members.map(call => call.startedAt ? civilDay(new Date(call.startedAt), timeZone) : null), dated = years || new Set(days.filter(Boolean).map(day => day.slice(0, 4))).size > 1;
-        return { ...group, members: group.members.map((call, i) => ({ ...call, day: dayLabel(days[i], dated) })), ...(kind && { kind }), limits: [...new Set(entries.map(entry => entry?.limit ?? null))] }; });
+        return { ...group, [ADVICE]: groupAdvice(group.members, !hiding && entries.length > 0 && entries.every(entry => entry?.laterInChat?.completedAfterAll === true)),
+            members: group.members.map((call, i) => ({ ...call, day: dayLabel(days[i], dated) })), ...(kind && { kind }), limits: [...new Set(entries.map(entry => entry?.limit ?? null))] }; });
 }
 
 function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
-    const groups = new Map();
+    const groups = new Map(), elsewhere = failure => failure && !failure.message ? (failure[WORDS] ?? []).filter(word => word.text && !word.entry) : [];
     for (const call of calls) {
         // Calls that recorded different messages, or a message and none, are never one group, even with the same status or signal: each
         // group's message and count are its own calls'. Its HTTP status and codes are too: a group keyed by WIRE's signal never shows one
         // call's status or code for calls that recorded another. WIRE's own reason (reasonKey) is unchanged for other uses.
         // Calls WIRE classed as different failures, or lacks the text of for different reasons, are separate too.
         const key = JSON.stringify([call.tool, call.operation, reasonKey(call), call.failure?.message ?? missingText(call.failure?.messageStatus), call[KIND], call.failureTitle, call.failure?.mcpError, call.httpStatus,
-            call.failure?.codes, call.failure?.returnedStatuses?.toSorted((a, b) => a - b)]);
+            call.failure?.codes, call.failure?.returnedStatuses?.toSorted((a, b) => a - b), elsewhere(call.failure)]);
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
-            message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],
+            message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && !elsewhere(call.failure).length && { noMessage: missingText(call.failure.messageStatus) }), models: [],
             ...(call.failureTitle && { kindTitle: call.failureTitle }), count: 0, earliest: null, latest: null, callIds: [], members: [] };
         // Every distinct status and Work IQ request ID the group's calls recorded; absent (never null) when none did.
         if (group.httpStatus == null && call.httpStatus != null) group.httpStatus = call.httpStatus;
@@ -1653,7 +1666,7 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const day = iso => civilDay(new Date(iso), timeZone);
     const days = (first, last) => first === last ? dayLabel(first, years) : spanEnds(first, last, years).join("–");
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, models, requestIds, byModel, each = [], copilot = [], ...group }) => ({ ...group, ...(group.noMessage && { noMessage: denial(group.noMessage, group.members) }), ...(group.summary && { summary: summaryOf(group.summary, group.members) }), ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
+        .map(({ earliest, models, requestIds, byModel, each = [], copilot = [], ...group }) => ({ ...group, ...(group.noMessage && { noMessage: denial(group.noMessage, group.members) }), ...(group.summary && { summary: summaryOf(group.summary, group.members) }), ...groupWords(group.members), [ADVICE]: groupAdvice(group.members), ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
             // Copilot's own record of the failure, in WIRE's words, beside WIRE's reading: only when every call in the group says the same.
             ...(copilot[0] && copilot.every(text => text === copilot[0]) && { copilotFailure: copilot[0] }),
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
@@ -1818,12 +1831,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // wrote it, the model and the chat), the rest in brief with the same facts, then WIRE's list of them all.
         const own = groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) });
         const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, own, false, versions), data, session.origin, 7, { hiding: anyHidden() });
-        const named = failuresByReason("wire_query", input, withFacts(own, data, session.context.timeZone, yearLong(filters?.from, filters?.to)), { room: 6 * 1024, ...(input.byService && { serviceName: id => data.analytics?.serviceReadings?.[id]?.label ?? id ?? "service not recorded" }), versionOf: call => setupOf((data.scenarios ?? []).find(item => item.scenarioId === call.interactionId)?.chatSetup)?.version ?? "not recorded" });
+        const named = failuresByReason("wire_query", input, withFacts(own, data, session.context.timeZone, yearLong(filters?.from, filters?.to), anyHidden()), { room: 6 * 1024, ...(input.byService && { serviceName: id => data.analytics?.serviceReadings?.[id]?.label ?? id ?? "service not recorded" }), versionOf: call => setupOf((data.scenarios ?? []).find(item => item.scenarioId === call.interactionId)?.chatSetup)?.version ?? "not recorded" });
         // Smaller groups in brief while they fit (a usage answer stays short); any left are counted with WIRE's link to them all.
         let room = 1024;
         const brief = (otherGroups ?? []).filter(group => (room -= JSON.stringify(group).length + 160) >= 0);
-        const left = (otherGroups?.length ?? 0) - brief.length;
-        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(brief.length && { otherGroups: brief }), ...(left && { moreGroups: left }), ...(named && { [reasonLines]: named }),
+        const unlisted = (otherGroups ?? []).filter(group => !brief.includes(group)), left = unlisted.length;
+        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(brief.length && { otherGroups: brief }), ...(left && { moreGroups: left, ...(unlisted.some(group => group[ADVICE].repeat === "check") && { moreMayAct: true }) }), ...(named && { [reasonLines]: named }),
             wireUrl: `${session.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}` } };
     }
     function refuseHidden(data, id) {
@@ -2370,7 +2383,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
             // Listed by reason, every failure fits this one result beside its guidance and that summary, so there are no pages.
-            const named = split ? null : failuresByReason("wire_find_failures", input, withFacts(own, snapshot.data, context.timeZone, yearLong(period.from, period.to)), { room: RESULT_BUDGET - GUIDANCE_ROOM - 2 * size(failedByTool), byTool: failedByTool });
+            const named = split ? null : failuresByReason("wire_find_failures", input, withFacts(own, snapshot.data, context.timeZone, yearLong(period.from, period.to), hiding), { room: RESULT_BUDGET - GUIDANCE_ROOM - 2 * size(failedByTool), byTool: failedByTool });
             const compact = overviewAsked && !details && !findings && !named && groups.length > 7 ? overviewSizes(grouped, failed.length) : null;
             const lineSize = group => (compact?.brief.get(group) ?? size(group) + 190) + (findings ? findingCost(findingAt.get(group), true) : 0);
             const firstRoom = RESULT_BUDGET - (compact ? GUIDANCE_ROOM + compact.full : GUIDE_FIRST + 2 * size(grouped.groups)) - (details ? 4096 : 0) - whereRoom
@@ -2454,6 +2467,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     }
                 }
             }
+            // Asked why one thing failed, and every failure found is from one request: say how that request ended.
+            if (input.failureScope === "one" && at === 1 && new Set(failed.map(call => call.interactionId)).size === 1)
+                result[ENDING] = endingOf(snapshot.data.scenarios?.find(item => item.scenarioId === failed[0].interactionId)?.runFactsReading?.run);
             const incident = singleFailureGroup(input, result);
             if (incident && failed.length === 1) {
                 const [call] = failed;
@@ -2603,6 +2619,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 // The chat's Copilot version and reasoning effort from its start record; null: WIRE didn't keep them for this interaction.
                 setup: scenario.chatSetup ? setupOf(scenario.chatSetup) : null, ...(!scenario.chatSetup && { setupWords: setupOf(null) }),
+                [ENDING]: endingOf(reading?.run),
                 runLines: runLinesOf(reading, own, local), ...(reading?.run?.kept && reading.run.plain?.ending && { runEnding: reading.run.plain.ending }),
                 calls: ran.map(call => kept[call.toolCallId]?.text ? { ...call, copilotIntention: kept[call.toolCallId].text
                     + (kept[call.toolCallId].completeness === "bounded-fragment" ? "…" : "") } : call),

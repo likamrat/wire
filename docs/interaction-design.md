@@ -146,8 +146,8 @@ workspace width, never sideways.
   - A call's recorded code or status names its kind; when the call itself has
     none, the error its returned entries answered with does. A reason that's
     missing says why: **Error text withheld as sensitive**, **Error text not
-    kept**, **Error WIRE couldn't read**, or **Source gave no reason** only when
-    the source sent none. Grouping never infers a cause the reader doesn't state.
+    kept**, **Error WIRE couldn't read**, **No reason recorded**, or **Source
+    gave no reason** only when the source sent none. Grouping never infers a cause the reader doesn't state.
   - While a tool is open, one quiet line says when chats behind these failures
     weren't fully read, so the counts may be low.
   - Three tools show at first, plus the tool of a chosen reason; **Show N more

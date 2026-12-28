@@ -4,7 +4,7 @@
 const ENTRY_ERRORS = Symbol("what a failed call's returned entries recorded");
 // How WIRE's own summary of a call says it, after this opening.
 const NO_CODE = "No error code was recorded. ";
-const SUMMARY = ["The source sent an error message, but WIRE didn’t keep its text.", "The source sent no message either; it only marked the call as failed."];
+const SUMMARY = ["The source sent an error message, but WIRE didn’t keep its text.", "The source sent no message either; it only marked the call as failed.", "WIRE has no error message for this call."];
 // True of the call, but left out beside its entry's quoted error.
 const CALL_ONLY = "the call's own error text wasn't saved";
 const DENIALS = [...SUMMARY, "the error text wasn't saved", "the error text isn't available", "WIRE has no reason", "no message recorded", CALL_ONLY];
@@ -17,17 +17,47 @@ const codeOf = mark => mark.slice(1).replace(new RegExp(`[^${CODE}]`, "g"), "").
 const marks = new Map();
 let made = 0;
 
-// Follows a redacted message's closing quote. The mark for it is this run's own, so no message can hold it.
-const NOTE = " (identifying details hidden; who hid them isn't recorded)", HIDDEN = `\u0000${Math.random()}`;
+/** Every error a call kept, with whose it is, so words from a detail, the result or an entry are never taken for the call's own.
+ * WIRE's screens have the same rule (web/recorded-results.mjs), which the plugin can't load; one test runs both. */
+export function keptWords(call) {
+    const read = (diagnostic, owner, entry) => {
+        if (diagnostic?.version !== 1) return [];
+        // Withheld words are never read. That the call had a message of its own is all that's said.
+        if (diagnostic.status === "sensitive-excluded") return owner === "call" ? [{ owner, text: null, code: null, status: null, gap: diagnostic.status }] : [];
+        const partial = ["size-excluded", "unsupported-format"].includes(diagnostic.status);
+        const words = (value, owner) => {
+            const text = typeof value.message === "string" && value.message.trim().toLowerCase() !== "failure" ? value.message.trim() : "";
+            const code = value.code != null && value.code !== "failure" ? String(value.code) : null;
+            const status = Number.isInteger(value.statusCode) ? value.statusCode : null;
+            const gap = partial && owner === "call" && !text;
+            return text || code || status !== null || gap ? [{ owner, ...(entry && { entry }), text: text || null, code, status,
+                ...(diagnostic.status === "redacted" && { redacted: true }), ...(partial && { partial: true }), ...(gap && { gap: diagnostic.status }) }] : [];
+        };
+        return [...words(diagnostic, owner), ...(diagnostic.details ?? []).flatMap(detail => words(detail, owner === "call" ? "detail" : `${owner}-detail`))];
+    };
+    const own = call?.failureEvidence?.version === 1 ? call.failureEvidence.diagnostic : null;
+    const result = call?.resultEvidence?.version === 1 ? call.resultEvidence.diagnostic : null;
+    return [...read(own, "call"), ...(JSON.stringify(result) === JSON.stringify(own) ? [] : read(result, "result")),
+        ...(Array.isArray(call?.apiResults) ? call.apiResults : []).flatMap((entry, index) => read(entry?.errorDiagnostic, "entry", index + 1))];
+}
+
+// What follows an entry's quoted error. The marks for these notes are this run's own, so no message can hold them.
+export const HIDDEN_NOTE = " (identifying details hidden; who hid them isn't recorded)";
+const NOTES = { hidden: HIDDEN_NOTE, detail: " (from a detail of the entry's error)", partial: " (WIRE doesn't have the rest of this error)" };
+const TAG = `\u0000${Math.random()}:`, tagged = (text, names) => names.length ? `${text}${TAG}${names.join(",")}` : text;
 const isLong = message => Buffer.byteLength(message) > 240;
-// An error's message and its note. One of 240 bytes or less still ends at its first NUL.
-const parts = error => { const noted = error.endsWith(HIDDEN), message = noted ? error.slice(0, -HIDDEN.length) : error;
-    if (isLong(message)) return [message, noted ? NOTE : ""];
-    const [first, rest = ""] = error.split("\u0000"); return [first, `\u0000${rest}` === HIDDEN ? NOTE : rest]; };
-export const permitted = entry => { const error = entry?.errorDiagnostic, message = typeof error?.message === "string" ? error.message.trim() : "";
-    return error?.version === 1 && ["recorded", "redacted"].includes(error.status) && message && message.toLowerCase() !== "failure" ? [`${message}${error.status === "redacted" ? HIDDEN : ""}`] : []; };
-/** What a failed call's returned entries recorded, to carry on its `failure`. */
-export const entryErrors = call => { const said = (call?.apiResults ?? []).flatMap(permitted); return said.length ? { [ENTRY_ERRORS]: [...new Set(said)].filter(error => !said.includes(error + HIDDEN)) } : {}; };
+// An error's message and its notes. One of 240 bytes or less still ends at its first NUL.
+const parts = error => { const at = error.lastIndexOf(TAG), message = at < 0 ? error : error.slice(0, at);
+    const notes = at < 0 ? "" : error.slice(at + TAG.length).split(",").map(name => NOTES[name]).join("");
+    if (isLong(message)) return [message, notes];
+    const [first, rest = ""] = message.split("\u0000"); return [first, notes || rest]; };
+const textOf = error => { const at = error.lastIndexOf(TAG); return at < 0 ? error : error.slice(0, at); };
+// The words one returned entry kept, each with its notes.
+export const permitted = entry => keptWords({ apiResults: [entry] }).filter(word => word.text)
+    .map(word => tagged(word.text, [word.redacted && "hidden", word.owner === "entry-detail" && "detail", word.partial && "partial"].filter(Boolean)));
+/** What a failed call's returned entries recorded, to carry on its `failure`. The same message with and without a note is one error, with the note. */
+export const entryErrors = call => { const said = [...new Set((call?.apiResults ?? []).flatMap(permitted))]; return said.length
+    ? { [ENTRY_ERRORS]: said.filter(error => error !== textOf(error) || !said.some(other => other !== error && textOf(other) === error)) } : {}; };
 
 const IN_ORDER = Symbol("the same, every copy in the entries' order");
 /** The same with every copy in the entries' order, for a suggested test case's reasons. */
@@ -39,14 +69,14 @@ export const onOneLine = text => typeof text === "string" ? text.replace(/[\p{Cc
  * Alike ones are given once, where the first was, with any note that details were hidden or that the text wasn't kept. */
 export function entryFacts(call) {
     const facts = new Map();
-    for (const entry of call?.apiResults ?? []) {
-        const error = entry?.errorDiagnostic?.version === 1 ? entry.errorDiagnostic : {}, [said] = permitted({ errorDiagnostic: { ...error, message: onOneLine(error.message) } }), text = said?.replace(HIDDEN, "");
+    for (const entry of call?.apiResults ?? []) for (const said of permitted(entry).map(error => tagged(onOneLine(textOf(error)), error.slice(textOf(error).length + TAG.length).split(",").filter(Boolean))).concat(permitted(entry).length ? [] : [undefined])) {
+        const error = entry?.errorDiagnostic?.version === 1 ? entry.errorDiagnostic : {}, text = said && textOf(said);
         const at = entry?.statusCode ?? null, status = error.statusCode ?? at, says = `its ${text ? "message" : "error"} says `, note = /excluded|unsupported|unqualified/.test(error.status) && error.status;
         const codes = [...new Set([entry?.errorCode, error.code].filter(code => code != null && code !== "failure").map(String))];
         if (!text && !codes.length && !(at >= 400) && error.statusCode == null && !note) continue;
         const from = [at !== null && `HTTP ${at}`, status !== at && `${text || at !== null ? says : ""}HTTP ${status}`, ...codes.map((code, i) => `${i ? says : ""}code ${code}`)].filter(Boolean).join(", ");
         const key = JSON.stringify([text, from]), fact = facts.get(key) ?? { text: said, from, notes: new Set() };
-        if (said?.endsWith(HIDDEN)) fact.text = said;
+        if (said && said !== text) fact.text = said;
         if (note) fact.notes.add(note);
         facts.set(key, fact);
     }
@@ -67,7 +97,7 @@ export function denial(text, calls) {
 export const plain = text => String(text ?? "").replace(MARK, mark => mark[0] + (marks.get(codeOf(mark))?.text ?? mark).slice(1));
 /** The words that these calls' own text is missing with their returned errors marked, in their place or after why it was left out; null with none. */
 export const errorIn = (missing, calls) => { const was = plain(missing), text = denial(was, calls), mark = denial("no message recorded", calls);
-    return text !== was ? text : mark !== plain(mark) ? `${was}. ${mark}` : null; };
+    return text !== was ? text : mark !== plain(mark) ? [was, mark].filter(Boolean).join(". ") : null; };
 /** The text up to its first mark, for a check that the finished line has it. */
 export const beforeMark = text => text.split(new RegExp(MARK.source))[0];
 /** WIRE's summary of a call or a group of them, its denial marked. */
@@ -87,7 +117,7 @@ const upTo = (characters, room) => { let end = 0;
     for (let at = end, near = 40; near >= 0; near -= Buffer.byteLength(characters[--at])) if (characters[at] === " ") return characters.slice(0, at);
     return characters.slice(0, end); };
 /** An error in quotes. A long one keeps its start and its end, as what went wrong can be in either, on one line. */
-export const quoted = said => { const [message, hidden] = parts(said), line = isLong(message) ? onOneLine(message) : message;
+export const quoted = said => { const [message, hidden] = parts(said), line = onOneLine(message);
     if (!isLong(line)) return `"${line}"${hidden}`;
     const characters = line.match(/\[redacted\]|./gsu);
     return `"${upTo(characters, 100).join("").trim()} … ${upTo(characters.reverse(), 130).reverse().join("").trim()}" (shortened; full text in WIRE)${hidden}`; };
@@ -115,7 +145,7 @@ const outline = text => [...new Set([...text.matchAll(MARK)].flatMap(([mark]) =>
 // Which of these calls' entry errors the same item already lists as the entries' own, word for word.
 const listed = (text, own, at, calls) => { const find = (words, from, none = own.length) => { const found = own.indexOf(words, from); return found < 0 ? none : found; };
     const end = find("\n- ", at), start = find(", not the call's: ", Math.max(0, own.lastIndexOf("\n- ", at))), list = text.slice(start, Math.min(end, find("\n  - ", start)));
-    return messages(calls).map(error => list.includes(`"${error}"`)); };
+    return messages(calls).map(error => list.includes(`"${onOneLine(error)}"`)); };
 // The finished text with every mark replaced: by the error in WIRE's own line about the failure, by a pointer in any other copy.
 const settle = (text, quotes, finding = false) => { const told = new Set(), own = outline(text); return text.replace(new RegExp(`(\\n {2}- WIRE's note: )?(${MARK.source})(\\.?)( · | )?`, "g"), (all, lead = "", mark, stop, next = "", at) => {
     if (!marks.has(codeOf(mark))) return all;
@@ -141,9 +171,9 @@ export const pointed = value => walk(value, new Set());
 function reasons(calls = []) {
     const found = new Map(), of = count => ` (${count} call${count === 1 ? "" : "s"})`, none = calls.filter(call => !call.failure?.[IN_ORDER]).length;
     for (const call of calls) for (const error of call.failure?.[IN_ORDER] ?? []) {
-        const noted = error.endsWith(HIDDEN), message = noted ? error.slice(0, -HIDDEN.length) : error;
+        const message = textOf(error);
         if (!found.has(message)) found.set(message, { quote: quoted(message.replaceAll("\u0000", " ")), note: "", calls: new Set() });
-        if (noted) found.get(message).note = NOTE;
+        if (message !== error) found.get(message).note = parts(error)[1];
         found.get(message).calls.add(call);
     }
     const errors = [...found.values()], one = calls.length === 1, same = errors.length === 1 && !none, more = errors.length - 4;

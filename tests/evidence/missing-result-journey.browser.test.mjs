@@ -164,7 +164,7 @@ test("missing results keep the recorded reason and prior checks without offering
     await read(stopped, 1);
     await expect(callOf("call-5")).toContainText("The request was stopped before this call finished.");
     await expect(callOf("call-5")).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
-    await expect(callOf("call-5")).toContainText("There’s no result to recover. To get it, ask Copilot again in that chat.");
+    await expect(callOf("call-5")).toContainText("WIRE has no result to recover. Ask Copilot to repeat only this lookup, not the whole request.");
     await expect(lookOf(reader)).toHaveCount(0);
     await close();
     await read(plan, 1);

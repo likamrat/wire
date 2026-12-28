@@ -70,8 +70,9 @@ function labelOf(group, text) {
 // an older record has only its line of text to go by.
 export function messageOf(group) {
     const own = "message" in group;
-    const text = cleanRecorded(own ? group.message : group.recorded);
-    if (!text || NOTE.test(text) || (!own && (/^(code [^;]*;|Recorded )/i.test(text) || missingOf(group)))) return null;
+    const text = cleanRecorded(group.elsewhere ?? (own ? group.message : group.recorded));
+    // Only an older line of text is read by its wording: a real error can read like one of WIRE's notes.
+    if (!text || !own && !group.quoted && (NOTE.test(text) || /^(code [^;]*;|Recorded )/i.test(text) || missingOf(group))) return null;
     // Line breaks read as spaces on a slide.
     return text.replace(/\s+/g, " ");
 }
@@ -85,7 +86,7 @@ export function reasonOf(group) {
     const recordedAs = group.recordedAs?.replace(/^signal /, "");
     if (recordedAs && !/message only/i.test(recordedAs) && !NOTE.test(recordedAs)) return recordedAs;
     const message = messageOf(group);
-    if ("message" in group ? !message : !text || NOTE.test(text)) return null;
+    if ("message" in group || group.quoted ? !message : !text || NOTE.test(text)) return null;
     return labelOf(group, message ?? text) ?? shortMessage(message ?? text);
 }
 // A recorded message longer than a summary slide holds keeps its first sentences whole, up to about two lines, and points
@@ -122,14 +123,15 @@ function referenceErrors(groups) {
         return errorRef ? { ...group, errorRef } : group;
     });
 }
-const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no error text( or code)? recorded)\.?$/i;
+const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no message of its own|no error text( or code)? recorded)\.?$/i;
 export const noteOf = group => {
     if (group.entryNote) return group.entryNote;
-    const text = `${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
+    const text = `${group.noMessage ?? ""} ${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
     return /wasn['’]t saved/i.test(text) ? "Error text wasn’t saved" : /excluded for privacy/i.test(text) ? "Error text excluded for privacy" : "No error text or code recorded";
 };
 // What a record with a code or status says about its missing text, or null when WIRE kept the text.
 export const missingOf = group => {
+    if (group.message || group.elsewhere || group.quoted) return null;
     const text = `${group.noMessage ?? ""} ${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
     if (/wasn['’]t saved/i.test(text)) return group.entryNote ?? "Error text wasn’t saved";
     if (/excluded for privacy/i.test(text)) return "Error text excluded for privacy";

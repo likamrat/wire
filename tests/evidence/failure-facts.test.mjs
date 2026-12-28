@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
-import { fixture } from "../support/helpers.mjs";
+import { fixture, privateFixture } from "../support/helpers.mjs";
+import { callAdvice } from "../../lib/call-advice.mjs";
+import { failureMetadata } from "../../lib/history.mjs";
+import { currentStatePayload } from "../../lib/server.mjs";
+import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { askedAbout } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
+import { closingOf, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { keptWords } from "../../plugin/com.github.copilot/extensions/wire/wire-entry-errors.mjs";
+import { collectFindings } from "../../plugin/skills/wire-findings-deck/deck/collect.mjs";
+import { loadAssets, renderDeck } from "../../plugin/skills/wire-findings-deck/deck/render.mjs";
 
 const timeout = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null,
     diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure",
@@ -93,21 +102,21 @@ test("failure insights say what came later in the chat, which names only failed 
             call("a3", "workiq-ask", "2026-11-11T09:05:00.000Z", 30000)]),
     ]).get("first");
     const results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
-    const lines = ids => results.failureInsights(facts, ids, { day }).map(({ lead, text }) => `${lead}: ${text}`);
+    const lines = ids => results.failureInsights(facts, ids, { day, moment: value => value }).map(({ lead, text }) => `${lead}: ${text}`);
     // The later completed call used the same path; only the failed call asked for attachments.
     assert.deepEqual(lines(["f1"]), [
-        "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed. It started 4 minutes after the failed call started, on the same path.",
+        "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed, on the same path. It started 2026-11-10T19:51:00.000Z, about 4 minutes after the failed call started.",
         "Arguments: None of the 2 completed workiq-fetch calls to /chats/{id}/messages WIRE kept since 11-10 asked for attachments in $select; this one did."]);
     // A timeout has no operation to compare arguments with; WIRE counts calls of the tool that ran longer and completed.
     assert.deepEqual(lines(["a1"]), [
-        "Later in this chat: A later workiq-ask call completed. It started 12 minutes after the failed call started.",
+        "Later in this chat: A later workiq-ask call completed. It started 2026-11-10T20:00:00.000Z, about 12 minutes after the failed call started.",
         "Timing: 33.3% (1 of 3) of the workiq-ask calls WIRE kept since 11-10 ran longer than this one and still completed, the longest for 120 seconds."]);
     // Nothing later to the same operation is a kept absence; with no completed call to compare, there is no Arguments line.
     assert.deepEqual(lines(["d1"]), ["Later in this chat: WIRE kept no later workiq-fetch call to /shares/{id}/driveItem."]);
     assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
     facts.failures.find(entry => entry.toolCallIds.includes("f1")).laterInChat.firstCompletedAfterMs = null;
-    assert.equal(lines(["f1"])[0], "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed, on the same path.");
+    assert.equal(lines(["f1"])[0], "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed, on the same path. It started 2026-11-10T19:51:00.000Z.");
 });
 
 test("timeout comparisons explain which calls had a recorded duration in the reader and agent", () => {
@@ -172,7 +181,7 @@ test("a missing fetch path proves neither a later match nor its absence", () => 
 
 test("a group's own repeats count as calls made again, the same rule as the agent's eval patterns", () => {
     const results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
-    const insight = (records, id, ids) => results.failureInsights(buildFailureFacts(records).get(id), ids, { day }).find(row => row.key === "later").text;
+    const insight = (records, id, ids) => results.failureInsights(buildFailureFacts(records).get(id), ids, { day, moment: value => value }).find(row => row.key === "later").text;
     const facts = (records, id) => buildFailureFacts(records).get(id).failures[0].laterInChat;
     // Three timeouts in a row and nothing after: called again, never "no later call".
     const repeated = [chat("three", "chat-r", [call("t1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
@@ -182,8 +191,8 @@ test("a group's own repeats count as calls made again, the same rule as the agen
     // A completed call between two failures of the group is a later call to it, timed from the first failure.
     const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
-    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, sameTarget: false });
-    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 3 minutes after the first failed call in this group started.");
+    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, firstCompletedAfterMs: 180000, firstCompletedAt: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: false });
+    assert.equal(insight(between, "between", ["b1", "b3"]), "Called again once after the first of these, failing the same way; one other workiq-ask call completed. It started 2026-11-10T19:03:00.000Z, about 3 minutes after the first failed call in this group started. No call that started after the last failure in this group completed.");
 });
 
 test("later history measures the earliest start among completed matches, even with tied starts", () => {
@@ -194,13 +203,13 @@ test("later history measures the earliest start among completed matches, even wi
         const facts = buildFailureFacts([request("run", calls)]).get("run");
         const group = facts.failures.find(entry => entry.toolCallIds.includes("a"));
         assert.equal(group.laterInChat.firstCompletedAfterMs, 20000);
-        return createRecordedResults({ screen: true }).failureInsights(facts, group.toolCallIds).find(row => row.key === "later").text;
+        return createRecordedResults({ screen: true }).failureInsights(facts, group.toolCallIds, { moment: value => value }).find(row => row.key === "later").text;
     };
-    const expected = "66.7% (2 of 3) of the later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the failed call started.";
+    const expected = "66.7% (2 of 3) of the later workiq-ask calls completed. Of the later matching calls that completed, the earliest start was 2026-11-10T19:00:21.000Z, about 20 seconds after the failed call started.";
     assert.equal(history([...failures, fast, slow]), expected);
     assert.equal(history([...failures, { ...fast, startedAt: slow.startedAt }, slow]), expected);
     assert.equal(history([...failures, slow, fast, ask("repeat", "41", 4000, timeout)]),
-        "Called again once after the first of these, failing the same way; 66.7% (2 of 3) of the other later workiq-ask calls completed. Among those that completed, the earliest start was 20 seconds after the first failed call in this group started.");
+        "Called again once after the first of these, failing the same way; 66.7% (2 of 3) of the other later workiq-ask calls completed. Of the later matching calls that completed, the earliest start was 2026-11-10T19:00:21.000Z, about 20 seconds after the first failed call in this group started. No call that started after the last failure in this group completed.");
 });
 
 test("two other calls read as both or neither, never all 2 or none of the 2", () => {
@@ -221,4 +230,152 @@ test("calls under a second read in tenths, never as 0 seconds", () => {
     assert.equal(results.failureFacts(run, ["r1", "r3"], { day })[0], "They ran for 0.4 and under 0.1 seconds.");
     run.failures[0].durationsMs = [1000, 8460];
     assert.equal(results.failureFacts(run, ["r1", "r3"], { day })[0], "They ran for 1 and 8.5 seconds.");
+});
+
+// The advice, words, later calls and endings below are read through the real store, server payload and plugin, on every route that explains a failure.
+const LOOKUP = "Ask Copilot to repeat only this lookup, not the whole request.";
+const CHECK = "Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request.";
+const straight = value => String(value ?? "").replaceAll("’", "'").replaceAll("“", '"').replaceAll("”", '"');
+const slow = { code: "failure", message: "MCP error 1004: Work IQ took too long to respond" };
+const REQUESTS = { fetch: { entityUrls: ["/me/messages/INVENTED"] }, fetch_blob: { path: "/drives/INVENTED/content" }, retrieve: { query: "invented" }, search_paths: { query: "invented" },
+    get_schema: { path: "/me/messages" }, list_agents: {}, call_function: { functionUrl: "/me/reminderView" }, ask: { question: "Invented question" },
+    do_action: { actionUrl: "/me/sendMail" }, create_entity: { parentUrl: "/me/events" }, update_entity: { entityUrl: "/me/events/INVENTED" }, delete_entity: { entityUrl: "/me/events/INVENTED" } };
+function attempt(name, second, error, change = {}) {
+    const requestArgs = change.requestArgs ?? REQUESTS[name] ?? {};
+    return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
+        requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
+}
+async function routes(t, requests, change = snapshot => snapshot) {
+    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: "invented-chat", capturedAt: calls[0].startedAt, toolCalls: calls }));
+    const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale: "en-US" };
+    const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all" }, limit: 100, timeContext }));
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }),
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
+    const day = { from: "2026-12-20", to: "2026-12-20" };
+    const ask = async (tool, asked, words, run) => {
+        const input = calendarWeek(tool, askedAbout(tool, asked), words, evidence), { textResultForLlm: sent, guided } = await toolResult(tool, input, () => evidence[run](input));
+        const lines = [guided.answerBlock, ...(guided.failuresByReason ?? []), ...(guided.parts ?? []).map(part => part.line), ...(guided.otherParts ?? []), guided.retryLines];
+        return { text: lines.filter(Boolean).join("\n"), closing: closingOf(tool, guided, input), sent, pages: guided.pages };
+    };
+    const results = createRecordedResults({ screen: true }), first = snapshot.scenarios.find(item => item.scenarioId === "request-0");
+    const failed = first.toolCalls.filter(item => item.toolSucceeded === false);
+    return { snapshot, evidence, results, day, failed,
+        card: { text: straight(results.failureGuide(results.groupCall(failed), failed.length)?.step ?? results.failureMessage(failed[0])?.next) },
+        byCard: await ask("wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "Why did this fail?", "getInteraction"),
+        byDate: await ask("wire_find_failures", { ...day, asked: ["one"] }, "Why did this fail on Dec 20?", "findFailures"),
+        list: await ask("wire_find_failures", { ...day, asked: ["list"] }, "List my failures on Dec 20", "findFailures"),
+        reasons: await ask("wire_find_failures", { ...day, asked: ["overview"] }, "Where do my failures come from on Dec 20?", "findFailures"),
+        again: await ask("wire_eval_patterns", { ...day, asked: ["retry", "calls"] }, "Was the failed call on Dec 20 tried again?", "evalPatterns") };
+}
+const ROUTES = ["card", "byCard", "byDate", "list", "reasons", "again"];
+
+test("every route says whether to repeat a failed lookup or check first, whatever the tool, and an older WIRE's answer checks first", async t => {
+    const cases = Object.keys(REQUESTS).map(name => [name, [attempt(name, 0, slow)], ["do_action", "create_entity", "update_entity", "delete_entity"].includes(name) ? CHECK : LOOKUP]);
+    cases.push(["ask to a chosen agent", [attempt("ask", 0, slow, { requestArgs: { question: "Invented question", agentId: "invented-agent" } })], CHECK],
+        ["ask with a blank question", [attempt("ask", 0, slow, { requestArgs: { question: " " } })], CHECK],
+        ["ask with an argument WIRE doesn't know", [attempt("ask", 0, slow, { requestArgs: { question: "Invented question", agentName: "invented" } })], CHECK],
+        ["a send told not to contact support", [attempt("do_action", 0, { code: "failure", message: "There is no need to contact support. Ask your administrator." })], CHECK],
+        ["a send with a condition on contacting support", [attempt("do_action", 0, { code: "failure", message: "Contact support unless the next try works." })], CHECK],
+        ["a refused change", [attempt("do_action", 0, { code: "accessDenied", message: "Access denied.", statusCode: 403 })], CHECK],
+        ["a lookup after a send that worked", [attempt("do_action", 0, null), attempt("fetch", 5, slow)], LOOKUP]);
+    for (const [name, calls, expected] of cases) {
+        const read = await routes(t, [calls]), other = expected === CHECK ? LOOKUP : CHECK;
+        for (const route of ROUTES) if (read[route].text || route !== "reasons") {
+            assert.ok(read[route].text.includes(expected), `${name}, ${route}: ${read[route].text}`);
+            assert.ok(!read[route].text.includes(other) && !/ask (?:Copilot )?again in/i.test(read[route].text), `${name}, ${route}`);
+        }
+    }
+    const direct = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "Contact support with the request ID." })]]);
+    for (const route of ROUTES) assert.ok(/Contact (?:Work IQ )?support with/.test(direct[route].text) && !direct[route].text.includes(LOOKUP), `${route}: the service's own direct instruction stands alone`);
+    assert.equal(callAdvice({ tool: "workiq-invented", requestArgs: REQUESTS.fetch }).repeat, "check", "a tool WIRE doesn't know");
+    const older = await routes(t, [[attempt("fetch", 0, slow)]], snapshot => JSON.parse(JSON.stringify(snapshot, (key, value) => key === "advice" ? undefined : value)));
+    for (const route of ROUTES.filter(route => route !== "reasons")) assert.ok(older[route].text.includes(CHECK), route);
+});
+
+test("a group of failures checks first when any member might have acted, whichever comes first, and no failure goes unmentioned", async t => {
+    const results = createRecordedResults({ screen: true }), member = repeat => ({ tool: "workiq-fetch", failureEvidence: timeout, advice: { repeat, subject: "lookup" } });
+    for (const order of [["lookup", "check"], ["check", "lookup"]]) assert.equal(straight(results.failureGuide(results.groupCall(order.map(member)), 2).step), CHECK);
+    const both = await routes(t, [[attempt("fetch", 0, slow), attempt("do_action", 5, slow)]]);
+    assert.ok(both.again.text.includes(CHECK) && !both.again.text.includes(LOOKUP), "one closing line for both calls");
+    for (const count of [5, 40]) {
+        const names = ["fetch", "retrieve", "do_action", "create_entity"];
+        const { byCard, byDate, evidence, day } = await routes(t, [Array.from({ length: count }, (_, i) => attempt(names[i % 4], i, { code: `Code${i}`, message: `Invented failure ${i}.` }))]);
+        const listed = new Set([...byCard.text.matchAll(/"Invented failure (\d+)\."/g)].map(match => match[1])).size, rest = /(\d+) more reasons? \(\d+ failed calls?\)[^\n]*Open in WIRE[^\n]*\n[^\n]*Before asking again/.exec(byCard.text);
+        assert.equal(listed + Number(rest?.[1] ?? 0), count, "listed or counted");
+        assert.ok(Buffer.byteLength(byCard.sent) <= 18000);
+        const dated = [byDate.text];
+        for (let page = byDate.pages?.next; page; page = dated.at(-1).next) {
+            const input = { ...calendarWeek("wire_find_failures", askedAbout("wire_find_failures", { ...day, asked: ["one"] }), "Why did this fail on Dec 20?", evidence), page };
+            const { guided } = await toolResult("wire_find_failures", input, () => evidence.findFailures(input));
+            dated.push(Object.assign(new String([...(guided.parts ?? []).map(part => part.line), ...(guided.otherParts ?? [])].join("\n")), { next: guided.pages?.next }));
+        }
+        const lines = [...new Set(dated.join("\n").split(/\n(?=- )/).filter(line => /"Invented failure \d+\."/.test(line)))];
+        assert.equal(new Set(lines.map(line => /Invented failure (\d+)/.exec(line)[1])).size, count, "every page's failures together");
+        for (const line of lines) assert.ok(line.includes(/^- \*\*workiq-(?:do_action|create_entity)/.test(line) ? CHECK : LOOKUP), line);
+    }
+});
+
+test("words kept in a detail, the result or a returned entry are quoted as theirs, and nothing kept is called missing", async t => {
+    const diagnostic = (source, change) => ({ version: 1, source, status: "recorded", ...change });
+    const result = change => ({ resultEvidence: { version: 1, source: "sdk-result", applicationError: true, statusCode: null, resultCount: null, contentStatus: "body-excluded", diagnostic: diagnostic("result-error", change) } });
+    const cases = {
+        own: [attempt("fetch", 0, { code: "failure", message: "The invented folder is locked." }), [["call", "The invented folder is locked."]]],
+        detail: [attempt("create_entity", 0, { details: [{ code: "QuotaLimit", message: "The invented mailbox is full." }] }), [["detail", "The invented mailbox is full."]]],
+        "own and detail": [attempt("fetch", 0, { code: "failure", message: "The invented folder is locked.", details: [{ code: "LockHeld", message: "Another person has it open." }] }), [["call", "The invented folder is locked."], ["detail", "Another person has it open."]]],
+        result: [attempt("retrieve", 0, { code: "failure" }, result({ message: "The invented index is rebuilding." })), [["result", "The invented index is rebuilding."]]],
+        entry: [attempt("fetch", 0, { code: "failure" }, { apiResults: [{ index: 0, statusCode: 500, errorDiagnostic: diagnostic("result-error", { details: [{ message: "The invented entry was locked." }] }) }] }), [["entry-detail", "The invented entry was locked."]]],
+        partial: [attempt("fetch", 0, { code: "failure" }, result({ status: "size-excluded", message: "The invented reply began." })), [["result", "The invented reply began."]]],
+        "own withheld, result kept": [attempt("fetch", 0, { code: "failure" }, { ...result({ message: "The invented folder moved." }), failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "sensitive-excluded",
+            diagnostic: { version: 1, source: "completion-error", status: "sensitive-excluded", code: "failure" } } }), [["result", "The invented folder moved."]]],
+        "two lines": [attempt("fetch", 0, { code: "failure", message: "The invented folder is locked.\nTry again now." }), [["call", "The invented folder is locked."]]],
+        withheld: [attempt("fetch", 0, { code: "failure" }, result({ status: "sensitive-excluded", message: "Never shown." })), []],
+        none: [attempt("fetch", 0, { code: "failure" }), []],
+    };
+    const says = { call: '"', detail: 'a detail of its error says "', result: 'its result says "', "entry-detail": 'a detail of it says "' };
+    const screen = createRecordedResults({ screen: true });
+    for (const [name, [failed, expected]] of Object.entries(cases)) {
+        assert.deepEqual(screen.keptWords(failed), keptWords(failed), `${name}: the screen and the plugin read the same words`);
+        assert.deepEqual(keptWords(failed).filter(word => word.text).map(word => [word.owner, word.text.split("\n")[0]]), expected, name);
+        const read = await routes(t, [[failed]]), guide = screen.failureGuide(read.failed[0]);
+        if (name === "own withheld, result kept") assert.doesNotMatch(straight(guide.reported) + read.byCard.text + read.byDate.text, /no message of its own/i, "WIRE left that message out");
+        for (const [owner, words] of expected) {
+            assert.ok(straight(guide.reported).toLowerCase().includes(says[owner] + words.toLowerCase()), `${name} on the card: ${guide.reported}`);
+            assert.ok(read.byCard.text.includes(says[owner] + words), `${name} by card: ${read.byCard.text}`);
+        }
+        for (const route of ["byCard", "byDate", "list", "again"]) {
+            if (expected.length) assert.doesNotMatch(read[route].text + read[route].closing, /sent no message|didn['’]t supply|WIRE has no reason|WIRE has no error message/, `${name}, ${route}`);
+            assert.doesNotMatch(read[route].text + read[route].closing, /"(?:Recorded |No error code|no message)|Never shown/, `${name}, ${route}: only recorded words are quoted`);
+        }
+    }
+});
+
+test("why a request failed also gives a later completed call's start and how the request ended, never as proof of recovery", async t => {
+    const later = await routes(t, [[attempt("do_action", 0, slow)], [attempt("do_action", 180, null)]]);
+    for (const route of ["byCard", "byDate"]) {
+        assert.match(later[route].text, /A later workiq-do_action call to \/me\/sendMail completed, on the same path\. It started Dec 20, 2026, 6:03:00.PM, UTC, about 3 minutes after the failed call started\./, route);
+        assert.ok(later[route].text.includes(`A later matching call completed. Check its result in the original chat first. ${CHECK}`), route);
+        assert.match(later[route].text, /WIRE can't tell how this request ended\./, route);
+    }
+    assert.doesNotMatch(later.list.text, /this request ended/, "a list says nothing about endings");
+    const between = await routes(t, [[attempt("fetch", 0, slow), attempt("fetch", 60, null), attempt("fetch", 120, slow)]]);
+    assert.match(between.byCard.text, /No call that started after the last failure in this group completed\./);
+    assert.doesNotMatch(between.byCard.text, /Check its result in the original chat first/, "a completion before the last failure isn't its outcome");
+    const ended = ending => snapshot => ({ ...snapshot, scenarios: snapshot.scenarios.map(scenario => ({ ...scenario, runFactsReading: { version: 1, calls: {}, run: { kept: true, ending } } })) });
+    for (const [ending, said] of [[{ kind: "finished", text: "Finished: Copilot sent its final reply" }, "Copilot sent its final reply."],
+        [{ kind: "stopped", text: "Stopped: you stopped it" }, "The request was stopped. You stopped it."],
+        [{ kind: "no-recorded-end", text: "No end recorded" }, "WIRE can't tell how this request ended."]]) {
+        const read = await routes(t, [[attempt("fetch", 0, slow)]], ended(ending));
+        for (const route of ["byCard", "byDate"]) assert.ok(read[route].text.includes(said), `${ending.kind}, ${route}: ${read[route].text}`);
+        assert.ok(!read.list.text.includes(said));
+    }
+});
+
+test("a new findings deck keeps the same advice and owners, even for an error that reads like one of WIRE's notes", async t => {
+    const { evidence, day } = await routes(t, [[attempt("fetch", 0, slow), attempt("do_action", 5, slow), attempt("retrieve", 10, { code: "failure", message: "No message recorded" }),
+        attempt("create_entity", 15, { details: [{ message: "The invented mailbox is full." }] })]]);
+    const html = straight(renderDeck(await collectFindings(evidence, day, new Date("2026-12-21T03:00:00Z")), await loadAssets(), { nextSteps: true }).html.replace(/<[^>]+>/g, " ").replaceAll("&#39;", "'").replaceAll("&quot;", '"').replace(/\s+/g, " "));
+    assert.ok(html.includes(CHECK), "What you can do");
+    assert.doesNotMatch(html, /ask again in the original/i);
+    assert.match(html, /No message recorded/);
+    assert.match(html, /a detail of its error says "The invented mailbox is full\."/);
 });

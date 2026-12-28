@@ -246,9 +246,9 @@ test("partial completion and code-only details keep their own facts without an i
     const [shown] = results.explainedEntries("tool", [{ id: "partial", outcome: "partial" }], () => partial).filter(entry => entry.reason);
     assert.equal(shown.key, "partial");
     assert.match(shown.reason, /^Tool partly completed;/);
-    assert.match(shown.reason, /FirstMissing\nSecondMissing; status 409/);
+    assert.match(shown.reason, /Detail: FirstMissing\nDetail: SecondMissing; status 409/);
     const failure = { failureEvidence: { version: 1, diagnostic: partial.resultEvidence.diagnostic } };
-    assert.equal(results.failureReason(failure), "Recorded error: FirstMissing\nSecondMissing; status 409");
+    assert.equal(results.failureReason(failure), "Recorded error: Detail: FirstMissing\nDetail: SecondMissing; status 409");
     const prefix = "A repeated boundary ".repeat(5), suffix = "An unchanged diagnostic tail ".repeat(7);
     const diagnostics = { version: 1, status: "recorded", message: prefix + "FIRST distinct middle " + suffix,
         details: [{ message: prefix + "SECOND distinct middle " + suffix }] };
@@ -362,7 +362,7 @@ test("grouped screen reasons keep parent outcomes, partial coverage and conflict
     assert.match(missing.find(item => item.interpretation).text, /error details are missing/);
     const parent = { failureEvidence: { version: 1, diagnostic: { version: 1, source: "completion-error",
         status: "recorded", message: "The batch was rejected.", details: [{ message: "The version is stale." }] } } };
-    assert.deepEqual(results.callReasonItems(parent, "failure").map(item => item.text), ["The batch was rejected.", "The version is stale."]);
+    assert.deepEqual(results.callReasonItems(parent, "failure").map(item => item.text), ["The batch was rejected.", "Detail: The version is stale."]);
     for (const ordinal of [0, -1, 1.5, null, "6"]) assert.throws(() => results.callLabel(ordinal), /positive ordinal/);
 });
 

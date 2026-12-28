@@ -234,7 +234,20 @@ For a request with failed calls, the reader shows:
 - How many of the request's tool calls completed, for example **Tool calls
   completed in this request: 25% (1 of 4)**.
 - For each failure, the reason Work IQ recorded, with its code, what it means
-  and what you can do. Usually that's asking Copilot again in that chat.
+  and what you can do. If the call kept no message of its own, the reader
+  says so and names where the words came from, such as a detail or the result.
+- Whether asking again is safe:
+  - After a lookup, such as opening a file or searching: **Ask Copilot to
+    repeat only this lookup, not the whole request.** Repeating the whole
+    request repeats everything in it.
+  - After a call that can send, create, change or delete something, or one WIRE
+    doesn't recognize: **Before asking again, check whether anything was already
+    sent or changed. If you can't tell, don't repeat the request.** A failed or
+    timed-out call can still have done its work.
+  - If a later matching call completed: check its result first.
+
+  WIRE sees only the supported Work IQ calls it recorded. The same request may
+  have done other work.
 - What WIRE counted about that failure: how long the calls ran when several
   failed the same way, how the request's other calls to that tool did, and how
   often that tool failed the same way across everything WIRE kept. For example:
@@ -249,12 +262,15 @@ For a request with failed calls, the reader shows:
   - **Later in this chat**: whether a later call to the same tool and operation
     completed. WIRE compares start times, even if another call finished
     sooner. For example: "100% (3 of 3) of the later workiq-fetch calls to
-    /chats/{id}/messages completed. Among those that completed, the earliest
-    start was 4 minutes after the failed call started, on the same path."
+    /chats/{id}/messages completed, on the same path. Of the later matching
+    calls that completed, the earliest start was Nov 10, 2026, 11:51:00 AM, Los
+    Angeles time, about 4 minutes after the failed call started."
     For a group of failures, WIRE measures from the first failed call's
     start: "Called again once after the first of these, failing the same way;
-    one other workiq-ask call completed. It started 3 minutes after the
-    first failed call in this group started." If the line says no other call
+    one other workiq-ask call completed. It started Nov 10, 2026, 11:03:00 AM,
+    Los Angeles time, about 3 minutes after the first failed call in this group
+    started." If no call that started after the last failure completed, the
+    line says so. If the line says no other call
     followed, WIRE kept none. There may be calls it didn't read.
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
@@ -288,7 +304,7 @@ failure. The reader says which case applies:
 
 | Message | What it means |
 | --- | --- |
-| **The request was stopped before this call finished.** | Copilot recorded the stop. Ask Copilot again in that chat. |
+| **The request was stopped before this call finished.** | Copilot recorded the stop. WIRE has no result to recover, and can't tell whether the call did anything first. Follow the step shown before asking again. |
 | **Copilot hasn't saved the result yet** or **WIRE hasn't read the result yet** | The result may arrive in a later check. |
 | **Copilot didn't record a result for this call.** | WIRE read the whole chat; there's nothing to recover. |
 | **WIRE couldn't read**, **doesn't have** or **couldn't use the result of this call** | The entry may be too large or may not match its call. Copilot's reply in that chat may show what the tool returned. See [Large results](collection.md#large-results). |

@@ -1268,7 +1268,7 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     const incident = (await read(question)).split(DATA_MARK)[0];
     assert.match(incident, /\n\*\*Tried again, and the first repeat completed\.\*\*.*What failed:\*\* workiq-fetch.*\/register.*HTTP 503.*The equipment register/is);
     assert.ok(incident.includes("RegistryBusy") && incident.includes("00000000-0000-4000-8000-000000000000"));
-    assert.match(incident, /original Copilot chat.*conveyor inventory.*Open in WIRE/s);
+    assert.match(incident, /A later matching call completed\. Check its result in the original chat first\. Before asking again, check.*conveyor inventory.*Open in WIRE/s);
     assert.doesNotMatch(incident, /```chart|%|1 of 1|was retried/);
     assert.equal(incident.split(bookmark).length, 2);
     for (const measure of ["Show the rates.", "Draw a chart."]) {
@@ -1564,7 +1564,7 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         for (const { line, closingSentence } of await read(status, code, message)) {
             assert.match(line, /workiq-fetch \/me\/messages.*returned entry.*not a confirmed cause/i);
             assert.ok(line.includes(title) && line.includes(code) && line.includes(`HTTP ${status}`));
-            assert.match(line, /no call HTTP status.*original Copilot chat/s);
+            assert.match(line, /no call HTTP status.*Check the affected entry in WIRE\. Ask Copilot to repeat only this lookup, not the whole request\./s);
             assert.doesNotMatch(line, /Sign in to Work IQ|reconnect Work IQ/i);
             assert.match(closingSentence, /workiq-fetch \/me\/messages.*returned entry.*not a confirmed cause/i);
         }
@@ -1621,7 +1621,7 @@ test("a failure whose returned entry has an error gives that error as the entry'
                 // A bug report copies its finding, so the error is there; elsewhere it's in the line. Either way it's said once.
                 if (sent.parts) assert.equal(JSON.stringify([sent.parts, sent.reportFindings]).split("The invented folder is locked.").length, 2);
                 if (sent.reportFindings) assert.equal(sent.reportFindings[0].recorded.message, "The returned entry's error: \"The invented folder is locked.\"");
-                else if (sent.parts) assert.ok(sent.parts[0].line.includes(`"No error code was recorded. The returned entry's error: "The invented folder is locked." Work IQ request ID for support: ${supportId(1)}."`), sent.parts[0].line);
+                else if (sent.parts) assert.ok(sent.parts[0].line.includes(`Recorded: No error code was recorded. The returned entry's error: "The invented folder is locked." Work IQ request ID for support: ${supportId(1)}. (`), sent.parts[0].line);
             }
             // Listed by reason, WIRE says it twice in one line: the error, then a pointer.
             const listed = (await two.ask("wire_find_failures", { ...threeDays, overviewAsked: true, asked: ["overview"] })).sent.failuresByReason.join("\n");
@@ -1916,30 +1916,31 @@ test("a failure that quotes its returned entry's error doesn't add that the call
     try {
         const { sent } = await wire.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true });
         const lineFor = path => sent.parts.find(part => part.line.includes(path)).line;
-        assert.ok(lineFor("/me/messages").includes("\n  - WIRE's note: The error doesn’t say which permission was missing, so ask for access to the item itself. · Tool calls completed"), lineFor("/me/messages"));
+        assert.ok(lineFor("/me/messages").includes("\n  - WIRE's note: The error doesn’t say which permission was missing. · Tool calls completed"), lineFor("/me/messages"));
         assert.ok(lineFor("/me/chats").includes("\n  - Tool calls completed in this request: 0% (0 of 4)."), lineFor("/me/chats"));
         for (const path of ["/me/events", "/me/contacts"]) assert.ok(lineFor(path).includes("\n  - WIRE's note: The call's own error text wasn't saved. · Tool calls completed"), lineFor(path));
     } finally { await wire.close(); }
 });
 
-test("an entry's error with lines, bullets or WIRE's own separators in it is still quoted once and whole", async () => {
+test("an entry's error with lines, bullets or WIRE's own separators in it is still quoted once and whole, on one line so none of it reads as WIRE's own", async () => {
     for (const error of ["Required fields are missing:\n- Subject\n- Start time", "Required fields are missing:\n  - Subject\n  - Start time", "The invented form is incomplete.\nAdd a subject.\n\nThen try again.",
         "Required fields:\r\n- Subject\r\n  - Start time", "The invented form is incomplete.\r\nAdd a subject.\r\n\r\nThen try again.", "Missing fields:\n Subject\n\tStart time\nEnd time",
         "This is the item’s status, not the call's: Forbidden", "Field \"Subject\" is missing.\n  - WIRE's note: try another field.\n- Start time"]) {
+        const said = error.replace(/[\r\n\t]+/g, " ");
         const read = failedRead(1, [error], { plain: true }), denied = failedRead(2, ["The invented folder is private."], { path: "/me/chats" });
         const alone = await wireWith([[read]]), both = await wireWith([[read, denied]]);
         try {
             const { failureContext } = (await alone.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true, failureOffsetAsked: true })).sent;
             assert.ok(failureContext.includes(": No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), failureContext);
-            assert.ok(failureContext.endsWith("\nIt returned 1 entry, with its own status, not the call's: no HTTP status recorded, \"" + error + "\"."), failureContext);
-            assert.equal(failureContext.split(error).length, 2, failureContext);
+            assert.ok(failureContext.endsWith("\nIt returned 1 entry, with its own status, not the call's: no HTTP status recorded, \"" + said + "\"."), failureContext);
+            assert.equal(failureContext.split(said).length, 2, failureContext);
             const lines = (await both.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true })).sent.parts.map(part => part.line), line = lines.find(text => text.includes("/me/messages"));
-            assert.ok(line.includes(" · Recorded: \"No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), line);
-            assert.ok(line.includes(", not the call's: no HTTP status recorded, \"" + error + "\". [Open in WIRE]"), line);
-            assert.equal(line.split(error).length, 2, line);
+            assert.ok(line.includes(" · Recorded: No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), line);
+            assert.ok(line.includes(", not the call's: no HTTP status recorded, \"" + said + "\". [Open in WIRE]"), line);
+            assert.equal(line.split(said).length, 2, line);
             for (const text of lines) {
                 // WIRE reads "Forbidden" as refused access and keeps its advice about that.
-                const advice = text.includes("Forbidden") ? "WIRE's note: The error doesn’t say which permission was missing, so ask for access to the item itself. · " : "";
+                const advice = text.includes("Forbidden") ? "WIRE's note: The error doesn’t say which permission was missing. · " : "";
                 assert.ok(text.includes(`\n  - ${advice}Tool calls completed in this request: 0% (0 of 2).`), text);
                 assert.ok(!text.includes("The call's own error text wasn't saved"), text);
             }
@@ -2254,7 +2255,7 @@ test("where and version questions name each failure once under its reason; anyth
     const id = i => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, card = i => `record=interaction-bookmark-v2-${String(i).padStart(32, "0")}`;
     const failure = (i, change = {}) => { const [kind, title, code] = kinds[i % 3];
         return { scenarioId: `s${i}`, sourceSessionId: `c${i % 2}`, toolCallId: `t${i}`, tool: "workiq-fetch", endpoint: { path: `/p${i}` }, outcome: "failure", startedAt: `2026-12-11T10:${String(i).padStart(2, "0")}:00Z`, endedAt: `2026-12-11T10:${String(i).padStart(2, "0")}:05Z`,
-            status: 500, failureReason: kind, failureTitle: title, ...(code && { failureCode: code }), failureReading: { status: 500, message: `Invented reason ${i % 3}.`, ...(code && { codes: [code], requestId: id(i) }) }, ...change }; };
+            status: 500, advice: { repeat: "lookup", subject: "lookup" }, failureReason: kind, failureTitle: title, ...(code && { failureCode: code }), failureReading: { status: 500, message: `Invented reason ${i % 3}.`, ...(code && { codes: [code], requestId: id(i) }) }, ...change }; };
     const source = failures => { const rows = [...failures, { ...failure(99), startedAt: "2026-12-11T11:00:00Z", endedAt: "2026-12-11T11:00:05Z", endpoint: { path: "/fine" }, outcome: "success", status: 200, failureReason: undefined, failureTitle: undefined, failureReading: undefined }], count = failures.length;
         return createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone, locale: "en-US" }), now: () => new Date("2026-12-16T03:00:00Z"),
             fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? { revision: 1,
@@ -2284,7 +2285,7 @@ test("where and version questions name each failure once under its reason; anyth
     // Different errors with one next step: the step is given once and says which errors it covers.
     const errors = await find(several(12).filter((_row, i) => i % 3 === 1).map((row, i) => ({ ...row, failureReading: { ...row.failureReading, message: `Invented detail ${i}.` } })), { asked: ["overview"] });
     assert.equal(times(errors.text, "What you can do"), 1);
-    assert.match(errors.text, /What you can do about this and the 3 errors above: Ask again/);
+    assert.match(errors.text, /What you can do about this and the 3 errors above: Ask Copilot to repeat only this lookup/);
     // Different days, and an ID only one call recorded: each stays beside its own card.
     const spread = await find([failure(1, { endpoint: { path: "/same" }, failureReading: { status: 500, message: "Invented reason 1." } }),
         failure(4, { endpoint: { path: "/same" }, failureCode: undefined, startedAt: "2026-12-12T10:00:00Z", endedAt: "2026-12-12T10:00:05Z", failureReading: { status: 500, message: "Invented reason 1.", requestId: id(4) } })], { asked: ["overview"] });
@@ -2317,7 +2318,7 @@ test("where and version questions name each failure once under its reason; anyth
         assert.equal((await find([{ ...change, failureReading: { ...change.failureReading, ...(requestId && { requestId }) } }, read], { asked: ["overview"] })).short, false); }
     // A status only the returned entry recorded is never said as the call's own.
     const entry = await find([failure(1, { status: null, failureReading: { message: "Invented reason 1.", codes: ["InternalError"], returned: [{ status: 503 }] } }), failure(0)], { asked: ["overview"] });
-    assert.match(entry.text, /a returned entry with HTTP 503, "Invented reason 1\."/);
+    assert.match(entry.text, /a returned entry with HTTP 503; the call says "Invented reason 1\."/);
     assert.equal((await find([], { asked: ["overview"] })).sent.totals.failed, 0, "no failures is still an answer");
     // Too much for one result, per-call details, any other question or nothing declared: the full record.
     for (const count of [1, 50]) assert.equal((await find(several(count), { asked: ["overview"] })).short, false);
