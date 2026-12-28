@@ -1552,7 +1552,9 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
     const named = groups.map(({ callIds: _callIds, members = [], requestBrief: _brief, ...group }) => {
         const key = members.map(call => ref(call.interactionId, call.toolCallId)).find(item => facts.has(item));
         const entry = key ? facts.get(key) : null;
-        if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
+        // The note a call's own words about support go with, when any call here has some: it adds no step of its own.
+        const pointed = members.filter(call => call[ADVICE]?.support).map(call => facts.get(ref(call.interactionId, call.toolCallId))).find(Boolean), limit = (pointed ?? entry)?.limit;
+        if (entry?.kind && limit && (pointed || !meanings[entry.kind])) meanings[entry.kind] = limit;
         // A group from one request also carries that request's share of calls that completed, its card and its link. A group from
         // several requests never carries one request's sentences or card.
         const single = members.length && new Set(members.map(call => call.interactionId)).size === 1;

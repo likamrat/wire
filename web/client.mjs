@@ -7261,7 +7261,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             const shared = new Set(steps.map(([, next]) => next));
             if (steps.length > 1 && shared.size === 1 && steps.length === shown.length) {
-                rowsList.append(el("dt", "card-problem-more", "What you can do"), el("dd", "card-problem-cause", [...shared][0]));
+                const rows = shown.flatMap(group => group.rows), calls = rows.map(sourceCallFor), together = results.groupCall(calls);
+                rowsList.append(el("dt", "card-problem-more", "What you can do"), el("dd", "card-problem-cause",
+                    together.advice.support && (results.failureGuide(together, calls.length)?.step ?? results.failedStep(calls, rows)) || [...shared][0]));
                 rowsList.lastChild.classList.add("card-problem-next");
             } else for (const [cause, next] of steps) cause.append(el("p", "card-problem-next", next));
             if (overflow.length) {

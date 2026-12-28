@@ -289,21 +289,59 @@ test("every route says whether to repeat a failed lookup or check first, whateve
         }
     }
     const direct = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "Contact support with the request ID." })]]);
-    for (const route of ROUTES) assert.ok(/Contact (?:Work IQ )?support with/.test(direct[route].text) && !direct[route].text.includes(LOOKUP), `${route}: the service's own direct instruction stands alone`);
+    for (const route of ROUTES) assert.ok(/Follow what the error (?:in Call details|recorded in WIRE) says about contacting support/.test(direct[route].text) && !direct[route].text.includes(LOOKUP), `${route}: the service's own words, not WIRE's order`);
     assert.equal(callAdvice({ tool: "workiq-invented", requestArgs: REQUESTS.fetch }).repeat, "check", "a tool WIRE doesn't know");
     const older = await routes(t, [[attempt("fetch", 0, slow)]], snapshot => JSON.parse(JSON.stringify(snapshot, (key, value) => key === "advice" ? undefined : value)));
     for (const route of ROUTES.filter(route => route !== "reasons")) assert.ok(older[route].text.includes(CHECK), route);
 });
 
-test("Work IQ's instruction to contact support gets a condition only when its message has one", async t => {
-    const direct = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "For assistance, contact support with this reference." })]]);
+const MAY_REPEAT = "Asking for the whole request again could repeat anything it sent or changed.";
+const RETRY_ORDER = /repeat only this lookup|try later|wait (?:a|until)|smaller|narrower|rephrase|if it (?:fails again|keeps failing)/i;
+
+test("a failed lookup whose error mentions contacting support points to those words and never orders a retry", async t => {
+    const read = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "If you are unsure whether to retry, contact support first." })]]);
+    assert.equal(read.card.text, `Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. ${MAY_REPEAT}`);
     for (const route of ROUTES) {
-        assert.match(direct[route].text, /Contact (?:Work IQ )?support with the/, route);
-        assert.doesNotMatch(direct[route].text, /repeat only this lookup|fails again/, `${route}: no condition the message doesn't have`);
+        if (route !== "card") assert.ok(read[route].text.includes(`Follow what the error recorded in WIRE says about contacting support. If you contact them, give them the available details (tool, operation, time and error). ${MAY_REPEAT}`), `${route}: ${read[route].text}`);
+        assert.doesNotMatch(read[route].text, RETRY_ORDER, route);
     }
-    const conditional = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "The lookup timed out. If this continues, contact support." })]]);
-    assert.equal(conditional.card.text, `${LOOKUP} A narrower request, such as fewer items or a shorter period, is more likely to finish. If it fails again, contact Work IQ support with the time the call started, shown in Call details.`);
-    for (const route of ROUTES.filter(route => route !== "card")) assert.match(conditional[route].text, /repeat only this lookup, not the whole request\. If it fails again, contact support with/, route);
+});
+
+test("a failed send whose error mentions contacting support points to those words, then checks first", async t => {
+    const read = await routes(t, [[attempt("do_action", 0, { code: "failure", message: "If you are unsure whether to retry, contact support first." })]]);
+    assert.equal(read.card.text, `Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. ${CHECK}`);
+    for (const route of ROUTES.filter(route => route !== "card")) assert.ok(read[route].text.includes(`about contacting support. If you contact them, give them the available details (tool, operation, time and error). ${CHECK}`), `${route}: ${read[route].text}`);
+});
+
+test("an item too large to return whose error mentions contacting support isn't asked for in parts", async t => {
+    const { card } = await routes(t, [[attempt("fetch_blob", 0, { code: "failure", message: "HTTP 413. Do not request this file in parts. Contact support for a copy." })]]);
+    assert.match(card.text, /^Follow what the error in Call details says about contacting support\./);
+    assert.doesNotMatch(card.text, RETRY_ORDER);
+});
+
+test("several failures point to each call's own words about support when any one mentions it, never with the first call's ID", async t => {
+    const first = attempt("fetch", 0, { code: "failure", message: "The invented index is rebuilding." }), id = "11111111-2222-4333-8444-555555555555";
+    first.failureEvidence.diagnostic.requestId = id;
+    const { card, again } = await routes(t, [[first, attempt("fetch", 5, { code: "failure", message: "Contact Work IQ support before asking for this again." })]]);
+    const each = `For each affected call, follow what its recorded error in WIRE says about contacting support. If you contact support, use that call's own reference. ${MAY_REPEAT}`;
+    assert.equal(card.text, each);
+    assert.ok(again.text.split("\n").includes(each), again.text);
+});
+
+test("after a later matching call completed, its result is checked once support's words are followed and before asking again", async t => {
+    const read = await routes(t, [[attempt("do_action", 0, { code: "failure", message: "If you are unsure whether to retry, contact support first." })], [attempt("do_action", 180, null)]]);
+    for (const route of ROUTES) assert.match(read[route].text, /says about contacting support\. If you contact them, give them [^.]+\. A later matching call completed\. Before asking again, check its result in the original chat\. Before asking again, check whether/, route);
+});
+
+test("a call with a returned entry's error still points to its own words about support on the card", async t => {
+    const { results, failed } = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "If you are unsure whether to retry, contact support first." },
+        { apiResults: [{ index: 0, statusCode: 423, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", message: "The invented entry was locked." } }] })]]);
+    assert.equal(straight(results.failedStep(failed, [{ outcome: "failure" }], 1)), `Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. ${MAY_REPEAT}`);
+});
+
+test("a timeout whose error mentions contacting support keeps only the tip that can help it finish", async t => {
+    const { card } = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "The lookup timed out. If this continues, contact support." })]]);
+    assert.equal(card.text, `Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. ${MAY_REPEAT} A narrower request, such as fewer items or a shorter period, is more likely to finish.`);
 });
 
 test("a group of failures checks first when any member might have acted, whichever comes first, and no failure goes unmentioned", async t => {

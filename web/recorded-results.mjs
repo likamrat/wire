@@ -251,12 +251,21 @@ export function createRecordedResults({ screen = false } = {}) {
         lookup: "Ask Copilot to repeat only this lookup, not the whole request.",
         check: "Before asking again, check whether anything was already sent or changed. If you can’t tell, don’t repeat the request.",
     };
+    // The Work IQ request ID a call recorded: its own, its result's, or else a returned entry's.
+    const requestIdOf = call => [call?.failureEvidence?.version === 1 && call.failureEvidence.diagnostic, call?.resultEvidence?.version === 1 && call.resultEvidence.diagnostic, ...returnedErrors(call)]
+        .find(value => typeof value?.requestId === "string")?.requestId;
+    // An error that mentions contacting support already says when to. The step points to those words, and never turns them into an order.
+    function supportStep(call, reference, tip, calls = 1) {
+        return [calls > 1 ? "For each affected call, follow what its recorded error in WIRE says about contacting support. If you contact support, use that call’s own reference."
+            : `Follow what the error in Call details says about contacting support. If you contact them, give them ${reference ? `request ID ${reference}` : "the time the call started"}.`,
+            call.advice.later && "A later matching call completed. Before asking again, check its result in the original chat.", repeatOf(call) === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : repeatSentence.check, tip].filter(Boolean).join(" ");
+    }
     const repeatOf = call => call?.advice?.repeat === "lookup" ? "lookup" : "check";
     // One call standing for a group: its advice is safe for every member, whichever comes first.
     function groupCall(calls) {
-        const { subject, support } = calls[0]?.advice ?? {};
+        const { subject } = calls[0]?.advice ?? {};
         return { ...calls[0], advice: { repeat: calls.every(call => repeatOf(call) === "lookup") ? "lookup" : "check",
-            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", ...(support && calls.every(call => call?.advice?.support === support) && { support }), later: calls.every(call => call?.advice?.later === true) } };
+            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", ...(calls.some(call => call?.advice?.support) && { support: true }), later: calls.every(call => call?.advice?.later === true) } };
     }
     // The returned entries that answered with an error: their status, code, readable message and Work IQ request ID.
     function returnedErrors(call) {
@@ -571,10 +580,12 @@ export function createRecordedResults({ screen = false } = {}) {
         const list = Array.isArray(reasons) ? reasons.filter(reason => words[reason]) : [];
         return list.length ? ` (${list.map(reason => `${words[reason]}: ${reason}`).join("; ")})` : "";
     }
-    // The step for a failure without a guide. Beside returned entries, which carry their own errors, only the caution is needed.
+    // The step for a failure without a guide. Beside returned entries, which carry their own errors, only the caution is needed, or what
+    // the call's own error says about support.
     function failedStep(calls, rows, entries = 0) {
-        const repeat = repeatOf(groupCall(calls));
-        return rows.every(row => row.outcome === "failure") && (!entries || repeat === "check") ? repeatSentence[repeat] : null;
+        const call = groupCall(calls), repeat = repeatOf(call);
+        if (!rows.every(row => row.outcome === "failure")) return null;
+        return call.advice.support ? supportStep(call, requestIdOf(call), null, calls.length) : !entries || repeat === "check" ? repeatSentence[repeat] : null;
     }
     const stoppedStep = call => `WIRE has no result to recover. ${repeatSentence[repeatOf(call)]}`;
     // What happened, why as far as the evidence goes, and what the person can do: separate parts for ux.problemMessage.
@@ -926,7 +937,7 @@ export function createRecordedResults({ screen = false } = {}) {
             : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`);
         const after = calls === 1 && Number.isFinite(call.durationMs) && call.durationMs > 0 ? ` after ${secondsText(call.durationMs)}` : "";
         // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
-        const reference = [diagnostic?.requestId, result?.diagnostic?.requestId, ...entries.map(entry => entry.requestId)].find(value => typeof value === "string");
+        const reference = requestIdOf(call);
         const support = reference ? `request ID ${reference}` : `the time ${it} started, shown in Call details`;
         const meaning = {
             delivery: `Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The transport error doesn’t identify which component responded or why.`,
@@ -963,13 +974,11 @@ export function createRecordedResults({ screen = false } = {}) {
             service: `If it keeps failing, report it to Work IQ support with ${support}.`,
             unknown: "The full error is in Call details.",
         }[kind];
-        // A message that asks for support directly is followed as it is, with no attempt to ask again first.
-        const again = call.advice?.support === "again" && kind !== "service" && `If it fails again, contact Work IQ support with ${support}.`;
-        const step = call.advice?.support === "direct" ? `Contact Work IQ support with ${support}.` : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following, again].filter(Boolean).join(" ");
+        const step = call.advice?.support ? supportStep(call, reference, kind === "timeout" && following, calls) : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
         const end = /[.!?]”?$/.test(reported) ? "" : ".";
         // What the record can't show, only where it changes what to do next; otherwise nothing.
         const unknown = kind !== "access" ? null
-            : `The error doesn’t say which permission was missing${asked === "item" ? ", so ask for access to the item itself" : ""}.`;
+            : `The error doesn’t say which permission was missing${asked === "item" && !call.advice?.support ? ", so ask for access to the item itself" : ""}.`;
         const quote = reported.startsWith(`${subject} reported “`) || first && !ownWords && !returnedReport ? quoted : null;
         const also = (ownWords ? missingRest(words[0]) + (words.length > 1 && saidElsewhere(words) ? ` ${saidElsewhere(words)}` : "") : "")
             + [!first && gapsOf(call, true), gapsOf(call, false)].filter(Boolean).map(text => ` ${text}`).join("")

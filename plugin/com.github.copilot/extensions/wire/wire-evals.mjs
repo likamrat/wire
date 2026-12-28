@@ -6,7 +6,7 @@
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { denial, plain, pointed, reasoned } from "./wire-entry-errors.mjs";
 import { safeView, views } from "./wire-views.mjs";
-import { ADVICE, callTiming, dayLabel, entriesOf, groupAdvice, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, WORDS } from "./wire-guidance.mjs";
+import { ADVICE, callTiming, dayLabel, entriesOf, groupAdvice, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, supportStep, WORDS } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -719,6 +719,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         requests.set(key, requests.size + 1);
         return ` · Request ${requests.get(key)}: ${[entry.started, entry.request].filter(Boolean).join(" · ")} [Open in WIRE](${origin}${entry.wireView})`;
     }).join("");
+    const advice = groupAdvice(items.map(item => item.call));
     return {
         ...base, classes,
         // Only for a question about who wrote the prompts; elsewhere the line reads as part of every answer.
@@ -753,7 +754,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
                     : !again ? `not called again${of > 1 ? " in any of its interactions" : ""}` : done ? `called again and a later call completed${share(done, of)}` : `called again${share(again, of)}, and no later call completed`)
                 + (recorded ? `. Recorded: ${recorded}` : "") + (ids.length ? ` · Work IQ request ID${ids.length > 1 ? "s" : ""} ${ids.join(", ")}` : "") + retryEvidence(pattern);
         }).concat(ranked.length > 8 ? [`- ${ranked.length - 8} more ${ranked.length === 9 ? "pattern" : "patterns"}: ask about one tool or kind to list them.`] : [],
-            [`${perCall ? "\n" : "These counts don't distinguish another call in the same request from one in a later request in that chat. "}${REPEAT[groupAdvice(items.map(item => item.call)).repeat]}`]).join("\n") }),
+            [`${perCall ? "\n" : "These counts don't distinguish another call in the same request from one in a later request in that chat. "}${advice.support ? supportStep(advice) : REPEAT[advice.repeat]}`]).join("\n") }),
         // Every request where you wrote again after a problem, ready to list: when, what was asked, the tool and kind, and its link; who wrote
         // them, the model and the chat said once above the list when every request shares them.
         // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.

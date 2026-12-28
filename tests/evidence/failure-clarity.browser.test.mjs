@@ -213,7 +213,7 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     const row = page.locator('[data-tool-call-id="workshop-search"]');
     await expect(row.locator(".reader-entry-label")).toHaveText("Call #1");
     await expect(row.locator(".reader-failure-kind")).toHaveText("Service error");
-    await expectNextStep(row, "Ask Copilot to repeat only this lookup, not the whole request. If it keeps failing, report it to Work IQ support with the time the call started, shown in Call details.");
+    await expectNextStep(row, "Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. Asking for the whole request again could repeat anything it sent or changed.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row).toContainText("workiq-retrieve");

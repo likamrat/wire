@@ -126,16 +126,17 @@ export function laterOf(item) {
 // operation weren't called again (`notAgain`), those called again with none completed (`againFailed`) and those WIRE said neither of (`noLater`).
 function stepsOf(groups, patterns, kinds) {
     const label = kind => kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
-    const steps = new Map();
+    const steps = new Map(), sharedStep = item => kindStep(item, false, true);
     for (const group of groups) {
-        const step = kindStep(group), entry = steps.get(step) ?? { step, calls: 0, kinds: [], notAgain: 0, againFailed: 0, noLater: 0 };
+        const step = sharedStep(group), entry = steps.get(step) ?? { step: kindStep(group), calls: 0, kinds: [], notAgain: 0, againFailed: 0, noLater: 0 };
         entry.calls += group.count ?? 0;
+        if (entry.calls > 1) entry.step = step;
         if (!entry.kinds.includes(label(group.kind))) entry.kinds.push(label(group.kind));
         steps.set(step, entry);
     }
     for (const item of patterns) {
         const after = laterOf(item);
-        if (after && steps.has(kindStep(item))) steps.get(kindStep(item))[{ none: "notAgain", failed: "againFailed" }[after.later] ?? "noLater"] += item.calls ?? 0;
+        if (after && steps.has(sharedStep(item))) steps.get(sharedStep(item))[{ none: "notAgain", failed: "againFailed" }[after.later] ?? "noLater"] += item.calls ?? 0;
     }
     return [...steps.values()].sort((a, z) => z.calls - a.calls || a.step.localeCompare(z.step));
 }
