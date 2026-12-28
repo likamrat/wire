@@ -1716,7 +1716,7 @@ test("results whose ready text would be the whole answer send the agent parts to
         lines: ["- workiq-ask · Sep 8, 9:48 AM · in the content · \"…Work IQ took too long to respond\" · [Open in WIRE](http://127.0.0.1:4000/request?record=y)"] }]);
     // Each failure reaches the agent as one ready line holding its error, what was asked and by whom, its step and link.
     assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" (no HTTP status or Work IQ request ID recorded) [Open in WIRE](http://127.0.0.1:4000/request?record=x)\n"
-        + "  - What you can do: Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request. If it fails again, report the available details (tool, operation, time and error).\n  - Request: \"Find the notes\" · written by you" });
+        + "  - What you can do: Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request. If it fails again, report the tool, operation, time and error.\n  - Request: \"Find the notes\" · written by you" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
     // Every group, the fourth too, is a full line with what was asked; a group past the parts (none here) would keep its own error.
     const http404 = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
@@ -1731,7 +1731,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
     // A failure of no known kind still says to check before asking again, never to repeat it "in WIRE".
     const unknownKind = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[0], kind: "unknown", message: "Recorded error code BadRequest." }] });
-    assert.match(unknownKind.parts[0].line, /What you can do: Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\. If it fails again, report the available details \(tool, operation, time and error\)\./);
+    assert.match(unknownKind.parts[0].line, /What you can do: Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\. If it fails again, report the tool, operation, time and error\./);
     // "Errors" read as failed calls: the answer's reading line names the other reading itself, not only a follow-up.
     const errors = guide("wire_find_failures", { days: 7, errorsAsked: true }, four);
     assert.equal(errors.reading.interpretation, 'Failed Work IQ tool calls, Dec 3, UTC ("last 7 days" counts today as one of them; the other reading is the previous calendar week Nov 23 to Nov 29). The other reading is interactions with any problem.');
@@ -3088,7 +3088,7 @@ test("failure advice keeps each recorded escalation beside its own link and dist
     }));
     assert.match(resultData(single.textResultForLlm).parts[0].line, /Transport send error: Client error: HTTP 404 Not Found.*doesn't identify.*responded.*why.*reconnect Work IQ.*record=plan/is);
     assert.match(otherParts[0], /check.*if you should have access.*report.*record=access/i);
-    assert.match(otherParts[1], /"Contact support with the request ID\.".*If you contact them, give them the available details.*record=plan/);
+    assert.match(otherParts[1], /"Contact support with the request ID\.".*If you contact them, give them the tool, operation, time and error.*record=plan/);
     assert.doesNotMatch(otherParts.join(" "), /retry|ask again|plan-id/i);
     for (const input of [{ supportId: true, valueAsked: ["requestId"] }, { failureScope: "one" }]) {
         const response = await toolResult("wire_find_failures", input, () => ({
@@ -3100,7 +3100,7 @@ test("failure advice keeps each recorded escalation beside its own link and dist
         assert.match(text, /read \/plans.*PlanError.*Open in WIRE.*record=plan/s);
         assert.match(text, /Apr 3, 11:21 AM/);
         assert.match(text, /no HTTP status or Work IQ request ID recorded/);
-        assert.match(text, /If you contact them, give them the available details \(tool, operation, time and error\)/);
+        assert.match(text, /If you contact them, give them the tool, operation, time and error/);
         assert.doesNotMatch(text, /card's link|report .*link|ask again|Work IQ request ID for support:/i);
     }
 });
@@ -3549,7 +3549,7 @@ test("the completion check never refuses and never appends: a summary stays one 
     assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
-    assert.match(withId.answerBlock, /What you can do: Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\. If it fails again, report the available details \(tool, operation, time and error\)\. Work IQ request ID for support: req-123\./);
+    assert.match(withId.answerBlock, /What you can do: Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\. If it fails again, report the tool, operation, time and error\. Work IQ request ID for support: req-123\./);
     // A message asking for a request ID WIRE didn't record never sends the user to look for one.
     const noId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ [ADVICE]: { repeat: "check", subject: "call", support: true }, tool: "workiq-ask", kind: "service", message: "Tenant source policy could not be loaded. Contact support with the request ID.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
@@ -3563,7 +3563,7 @@ test("the completion check never refuses and never appends: a summary stays one 
         calls: [...twice.calls, { toolCallId: "c-3", started: "Nov 9, 7:14:00 AM", failure: {} }] });
     assert.match(mixedTimes.parts[0].head, /7:13:05 AM \(2 calls at the same displayed second.*7:14:00 AM \(3 calls\)$/);
     assert.match(noId.parts[0].line, /\(no HTTP status or Work IQ request ID recorded\)/, "N3: that no request ID was recorded is said once, in the line");
-    assert.equal(noId.parts[0].nextStep, "Follow what the error recorded in WIRE says about contacting support. If you contact them, give them the available details (tool, operation, time and error). Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request.");
+    assert.equal(noId.parts[0].nextStep, "Follow what the error recorded in WIRE says about contacting support. If you contact them, give them the tool, operation, time and error. Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request.");
     assert.doesNotMatch(noId.parts[0].nextStep, /request ID/, "and not again in the step");
     // WIRE's card sentence on how often this tool failed this way stays with a single failure (3b).
     const history = "Of the workiq-ask calls WIRE kept since Oct 2, 2.5% (3 of 122) failed this way, in 2 requests from Nov 9 to Dec 3.";
@@ -3751,11 +3751,15 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             assert.equal(Boolean(payload.reportHeader), Boolean(input.reportAsked && !value.pages?.next));
             if (value.pages?.next) assert.ok(payload.continueWith.includes(`page ${page + 1}`) && !payload.reply);
             assert.ok(sent <= 14 * 1024, `part ${page}: ${sent} bytes is over the 14 KB budget`);
+            for (const list of [payload.parts.map(part => part.line), payload.otherParts ?? []].map(list => list.join("\n")))
+                assert.equal(list.indexOf("repeat only this lookup"), list.indexOf("repeat only this lookup, not the whole request"), `part ${page}: its first lookup has the whole warning`);
             all.push(...value.groups, ...(value.otherGroups ?? []));
             lines.push(...payload.parts.map(part => part.line), ...(payload.otherParts ?? []));
             if (!value.pages?.next) return { all, pages: value.pages, lines, sizes, ms: performance.now() - start }; } };
         const { all: every, pages, lines } = await partsOf({ days: 30, limit: 1 });
-        assert.deepEqual((await partsOf({ days: 30, limit: 1, reportAsked: true })).lines, lines);
+        // A report's parts break elsewhere, so other lines open them with the whole lookup warning.
+        const alike = list => list.map(line => line.replace("this lookup, not the whole request.", "this lookup."));
+        assert.deepEqual(alike((await partsOf({ days: 30, limit: 1, reportAsked: true })).lines), alike(lines));
         const overview = await partsOf({ days: 30, overviewAsked: true });
         t.diagnostic(`Overview bytes delivered to the agent per page: ${overview.sizes.join(", ")}; offline read and serialization: ${overview.ms.toFixed(1)} ms`);
         assert.equal(overview.sizes.length, 3, "all 40 compact lines, each with its whole step, fit in three bounded reads");

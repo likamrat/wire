@@ -1559,12 +1559,10 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
         // several requests never carries one request's sentences or card.
         const single = members.length && new Set(members.map(call => call.interactionId)).size === 1;
         const oneRequest = single && key && few;
-        // Every call here has to have a later match before "check its result" is said of the group.
-        const later = !hiding && members.length > 0 && members.every(call => facts.get(ref(call.interactionId, call.toolCallId))?.laterInChat?.completedAfterAll === true);
         const history = oneRequest && !hiding ? historyOf(cards.get(key).failureFacts, members.map(call => call.toolCallId)) : null;
         const inRequest = single ? (oneRequest ? withCompletion(cards.get(key).failureFacts, inRequestOf(key)) : inRequestOf(key)) : null;
         const link = single && (members[0].evidenceUrl ?? evidenceUrl(origin, cards.get(key)));
-        return { ...group, [ADVICE]: groupAdvice(members, later), ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }), [entryNote]: entryNoteOf(group, members) };
+        return { ...group, [ADVICE]: groupAdvice(members), ...(entry?.kind && { kind: entry.kind }), ...(inRequest && { inRequest }), ...(history && { history }), ...(link && { evidenceUrl: link }), [entryNote]: entryNoteOf(group, members) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
@@ -1624,11 +1622,11 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
 }
 
 // The same groups with each call's own day, WIRE's kind of failure and every note WIRE gave those calls, before any are shortened or paged.
-function withFacts(groups, data, timeZone, years, hiding = false) {
+function withFacts(groups, data, timeZone, years) {
     const facts = new Map((data?.scenarios ?? []).flatMap(scenario => (scenario.failureFacts?.failures ?? []).flatMap(entry => (entry.toolCallIds ?? []).map(id => [`${scenario.scenarioId}\n${id}`, entry]))));
     return groups.map(group => { const entries = group.members.map(call => facts.get(`${call.interactionId}\n${call.toolCallId}`)), kind = entries.find(entry => entry?.kind)?.kind;
         const days = group.members.map(call => call.startedAt ? civilDay(new Date(call.startedAt), timeZone) : null), dated = years || new Set(days.filter(Boolean).map(day => day.slice(0, 4))).size > 1;
-        return { ...group, [ADVICE]: groupAdvice(group.members, !hiding && entries.length > 0 && entries.every(entry => entry?.laterInChat?.completedAfterAll === true)),
+        return { ...group, [ADVICE]: groupAdvice(group.members),
             members: group.members.map((call, i) => ({ ...call, day: dayLabel(days[i], dated) })), ...(kind && { kind }), limits: [...new Set(entries.map(entry => entry?.limit ?? null))] }; });
 }
 
@@ -1833,7 +1831,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // wrote it, the model and the chat), the rest in brief with the same facts, then WIRE's list of them all.
         const own = groupFailures(failed, session.context.timeZone, { years: yearLong(filters?.from, filters?.to) });
         const { groups, otherGroups } = kindsOf(requestsOnce(snapshot, own, false, versions), data, session.origin, 7, { hiding: anyHidden() });
-        const named = failuresByReason("wire_query", input, withFacts(own, data, session.context.timeZone, yearLong(filters?.from, filters?.to), anyHidden()), { room: 6 * 1024, ...(input.byService && { serviceName: id => data.analytics?.serviceReadings?.[id]?.label ?? id ?? "service not recorded" }), versionOf: call => setupOf((data.scenarios ?? []).find(item => item.scenarioId === call.interactionId)?.chatSetup)?.version ?? "not recorded" });
+        const named = failuresByReason("wire_query", input, withFacts(own, data, session.context.timeZone, yearLong(filters?.from, filters?.to)), { room: 6 * 1024, ...(input.byService && { serviceName: id => data.analytics?.serviceReadings?.[id]?.label ?? id ?? "service not recorded" }), versionOf: call => setupOf((data.scenarios ?? []).find(item => item.scenarioId === call.interactionId)?.chatSetup)?.version ?? "not recorded" });
         // Smaller groups in brief while they fit (a usage answer stays short); any left are counted with WIRE's link to them all.
         let room = 1024;
         const brief = (otherGroups ?? []).filter(group => (room -= JSON.stringify(group).length + 160) >= 0);
@@ -2385,7 +2383,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // What the guidance around a first part takes (reading, layout, phrases, chart, prompts and where failures came from: about
             // 9 KB), and around a later part (about 2.5 KB).
             // Listed by reason, every failure fits this one result beside its guidance and that summary, so there are no pages.
-            const named = split ? null : failuresByReason("wire_find_failures", input, withFacts(own, snapshot.data, context.timeZone, yearLong(period.from, period.to), hiding), { room: RESULT_BUDGET - GUIDANCE_ROOM - 2 * size(failedByTool), byTool: failedByTool });
+            const named = split ? null : failuresByReason("wire_find_failures", input, withFacts(own, snapshot.data, context.timeZone, yearLong(period.from, period.to)), { room: RESULT_BUDGET - GUIDANCE_ROOM - 2 * size(failedByTool), byTool: failedByTool });
             const compact = overviewAsked && !details && !findings && !named && groups.length > 7 ? overviewSizes(grouped, failed.length) : null;
             const lineSize = group => (compact?.brief.get(group) ?? size(group) + 190) + (findings ? findingCost(findingAt.get(group), true) : 0);
             const firstRoom = RESULT_BUDGET - (compact ? GUIDANCE_ROOM + compact.full : GUIDE_FIRST + 2 * size(grouped.groups)) - (details ? 4096 : 0) - whereRoom

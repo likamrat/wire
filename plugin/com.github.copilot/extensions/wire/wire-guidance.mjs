@@ -90,12 +90,12 @@ export function groupWords(calls) {
 }
 /** One advice for these calls, safe for every one of them whichever comes first. Without WIRE's decision, or without every call (`all`),
  * asking again might repeat something. */
-export function groupAdvice(calls, later = false, all = true) {
+export function groupAdvice(calls, all = true) {
     const [first] = calls, every = read => all && calls.length > 0 && calls.every(read);
     return { repeat: every(call => call?.[ADVICE]?.repeat === "lookup") ? "lookup" : "check",
         subject: every(call => call?.[ADVICE]?.subject === first?.[ADVICE]?.subject) ? first[ADVICE]?.subject ?? "call" : "call",
         ...(calls.some(call => call?.[ADVICE]?.support) && { support: true }), several: !all || calls.length > 1,
-        entry: every(call => call?.failureBasis === "returned-entry"), later };
+        entry: every(call => call?.failureBasis === "returned-entry") };
 }
 // Why there's nothing to quote from the call itself, when its details or result have words.
 const noOwnMessage = item => { const gap = callWords(item).find(word => word.gap && word.owner === "call")?.gap;
@@ -1247,16 +1247,17 @@ export function selectedFailureFor(input, interactionId, calls) {
     return { id, call: matches.length === 1 && matches[0].outcome === "failure" ? matches[0] : null };
 }
 function callContext(result, failed, shownIds) {
+    const said = lookupsSaid();
     const lines = failed.map(call => {
         const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
         const message = call.failure?.message ?? fact?.message;
-        const item = { message, [ADVICE]: groupAdvice([call], fact?.laterInChat?.completedAfterAll === true), ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes,
+        const item = { message, [ADVICE]: groupAdvice([call]), ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes,
             requestId: call.failure?.requestId ?? (fact?.toolCallIds?.length === 1 ? fact.requestId : null),
             recorded: message ?? call.failure?.summary ?? denial(missingText(call.failure?.messageStatus ?? fact?.messageStatus), [call]), kind: fact?.kind };
         const value = says(item);
         const start = !call.ended && call.started && shownIds && shownIds.includes(`- ${call.tool}, ${call.started}: `) ? null : callTiming(call);
         return `- ${[call.tool, call.operation, start, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
-            + `${codesBefore(item, value)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(value) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item)}`;
+            + `${codesBefore(item, value)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(value) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item, said(item))}`;
     });
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
 }
@@ -3549,31 +3550,34 @@ const VARIANTS = {
 // The only sentences about asking again. A lookup can be repeated alone; anything else may already have happened.
 export const REPEAT = { lookup: "Ask Copilot to repeat only this lookup, not the whole request.",
     check: "Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request." };
-const SUPPORT_DETAILS = "the available details (tool, operation, time and error)";
+// For the lookups after the first in one printed list, which says it in full.
+const LOOKUP_AGAIN = "Ask Copilot to repeat only this lookup.";
+const lookupsSaid = () => { let said = false; return item => { const { repeat, support } = item[ADVICE] ?? {}, again = said;
+    return repeat === "lookup" && !support && (said = true) && again; }; };
+const SUPPORT_DETAILS = "the tool, operation, time and error";
 // What a request's failures may take of a result, beside its own record.
 const ONE_REQUEST_ROOM = 6500;
 const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 // An error that mentions contacting support already says when to. The step points to those words, and never turns them into an order.
-export function supportStep({ repeat, several, later }) {
+export function supportStep({ repeat, several }) {
     return [several ? "For each affected call, follow what its recorded error in WIRE says about contacting support. If you contact support, use that call's own reference."
         : `Follow what the error recorded in WIRE says about contacting support. If you contact them, give them ${SUPPORT_DETAILS}.`,
-        later && "A later matching call completed. Before asking again, check its result in the original chat.", repeat === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : REPEAT.check].filter(Boolean).join(" ");
+        repeat === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : REPEAT.check].join(" ");
 }
 const entryFinding = (failed, title) => `${failed}; ${title ? `the failure kind (${title}) describes a returned entry` : "the returned entry shows an error"}, not a confirmed cause.`;
 // The card's access note recommends requesting permission to the target. An entry may refer to a different item.
 const entryLimit = item => item.kind === "access" && item.limit ? "The entry alone doesn't show whether the call needed different permissions." : item.limit;
 // What helps with this kind of failure goes around the sentence about asking again and never replaces it.
-// `shared`: printed once for more than one failure.
-export function kindStep(item, compact = false, shared = false) {
-    const details = compact ? "the tool, operation, time and error" : SUPPORT_DETAILS;
-    const { repeat, subject, support, entry, later } = item[ADVICE] ?? groupAdvice([]), lookup = repeat === "lookup";
+// `shared`: printed once for more than one failure. `again`: an earlier line of the same list has the full lookup sentence.
+export function kindStep(item, compact = false, shared = false, again = false) {
+    const { repeat, subject, support, entry } = item[ADVICE] ?? groupAdvice([]), lookup = repeat === "lookup";
     if (support) return supportStep({ ...item[ADVICE], several: shared || item[ADVICE].several });
     const kind = entry || item.failureBasis === "returned-entry" ? "entry" : item.kind;
     const before = {
         entry: "Check the affected entry in WIRE.",
         "sign-in": "Sign in to Work IQ again in Copilot.",
-        access: subject === "item" ? `${compact ? "Check your access" : "Check that you can open the item yourself"}; if you should have access, report ${details}.`
-            : `Check your access to ${subject === "lookup" ? "this lookup" : "what this call asked for"}. If you should have access, report the tool, operation, time and error.`,
+        access: subject === "item" ? `${compact ? "Check your access" : "Check that you can open the item yourself"}; if you should have access, report ${SUPPORT_DETAILS}.`
+            : `Check your access to ${subject === "lookup" ? "this lookup" : "what this call asked for"}. If you should have access, report ${SUPPORT_DETAILS}.`,
         invalid: `The service didn't accept the request Work IQ sent. Report ${SUPPORT_DETAILS}.`,
         throttled: "Wait a few minutes.",
         unavailable: "Wait a while.",
@@ -3581,11 +3585,11 @@ export function kindStep(item, compact = false, shared = false) {
     }[kind];
     const after = kind === "delivery" ? "If it keeps failing, reconnect Work IQ in Copilot."
         : kind === "timeout" ? lookup && "Try later, or with a smaller question." : kind === "invalid" ? lookup && "Rephrase it if needed."
-        : (!before || ["unavailable", "not-found"].includes(kind)) && `If it fails again, report ${details}.`;
-    return [later && "A later matching call completed. Check its result in the original chat first.", before, REPEAT[lookup ? "lookup" : "check"], after].filter(Boolean).join(" ");
+        : (!before || ["unavailable", "not-found"].includes(kind)) && `If it fails again, report ${SUPPORT_DETAILS}.`;
+    return [before, !lookup ? REPEAT.check : again ? LOOKUP_AGAIN : REPEAT.lookup, after].filter(Boolean).join(" ");
 }
-const stepFor = item => kindStep(item) + supportIds(item);
-const briefStep = item => kindStep(item, true);
+const stepFor = (item, again = false) => kindStep(item, false, false, again) + supportIds(item);
+const briefStep = (item, again) => kindStep(item, true, false, again);
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several
@@ -3696,13 +3700,13 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
             cards.map(([link], i) => `${beside[i] ? `${beside[i]} ` : ""}[Open in WIRE${cards.length > 1 ? ` ${i + 1}` : ""}](${link})`).join(beside.some(Boolean) ? "; " : " ")].filter(Boolean).join(" · ");
     };
     // Reasons with the same next step sit together, and the step (with WIRE's note, when it has one) follows the last of them.
-    const stepOf = (group, shared) => withIds ? [kindStep(recordedOf(group), false, shared), group.limits[0]].filter(Boolean).join(" ") : "", sharedStep = group => stepOf(group, true);
+    const stepOf = (group, shared, again) => withIds ? [kindStep(recordedOf(group), false, shared, again), group.limits[0]].filter(Boolean).join(" ") : "", sharedStep = group => stepOf(group, true);
     // One error whose calls need different steps (a timed-out change and a timed-out read) keeps the full record, never the error twice.
     // So do separate failures whose returned errors can't be told apart once merged.
     if (Map.groupBy(groups, group => plain(reasonOf(group))).values().some(own => new Set(own.map(sharedStep)).size > 1 || tool === "wire_find_failures" && own.length > 1 && unsaid(together(own.map(group => reasonOf(group)))))) return null;
     const steps = Map.groupBy(groups, sharedStep);
-    const listed = services => [...steps].flatMap(([shared, all]) => {
-        const step = all.length > 1 ? shared : stepOf(all[0], false);
+    const listed = (services, said = lookupsSaid()) => [...steps.values()].flatMap(all => {
+        const step = stepOf(all[0], all.length > 1, said(recordedOf(all[0])));
         const reasons = [...Map.groupBy(all, group => plain(reasonOf(group))).values()], others = reasons.length - 1;
         const label = !others ? "What you can do" : `What you can do about this and the ${others === 1 ? "error" : `${others} errors`} above`;
         return reasons.map((own, i) => {
@@ -3721,7 +3725,7 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
 
 // Compact pages send only the finished lines, not a duplicate of each group's data.
 export function overviewSizes({ groups, otherGroups = [] }, failed) {
-    const answer = failureAnswer({ groups, otherGroups, totals: { failed } }, null, [], true);
+    const answer = failureAnswer({ groups, otherGroups, totals: { failed } }, null, [], true, true);
     return { full: Buffer.byteLength(JSON.stringify(answer.parts.map(({ line }) => ({ line })))),
         brief: new Map(otherGroups.map((group, i) => [group, Buffer.byteLength(JSON.stringify(answer.otherParts[i])) + 1])) };
 }
@@ -3738,7 +3742,8 @@ export function callTimings(calls) {
 
 // A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
-function failureAnswer(result, reading, suggestions, overview = false) {
+// `sizing`: any line may come to open a page, so each is measured with the full lookup sentence.
+function failureAnswer(result, reading, suggestions, overview = false, sizing = false) {
     // A call with no message text says why when WIRE kept it back, next to WIRE's note.
     const noted = (phrase, limit, note) => [note ?? notKeptNote(phrase), limit].filter(Boolean).join(" ") || null;
     // One request's failures take WIRE's summary of the call and its Work IQ request ID from the call they came from.
@@ -3770,7 +3775,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
                 : entry.message ?? (call?.summary && own.length === count ? summaryOf(call.summary, own) : call?.summary) ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded;
             // A call the result doesn't carry can't be judged, so the group's advice stays careful.
             return { head, failureBasis: entry.failureBasis, separate, recorded, message: entry.message ?? (separate ? call?.message : null), ...groupWords(own),
-                [ADVICE]: groupAdvice(own, entry.laterInChat?.completedAfterAll === true, own.length === count), mcpError: entry.mcpError ?? call?.mcpError, limit: entry.limit,
+                [ADVICE]: groupAdvice(own, own.length === count), mcpError: entry.mcpError ?? call?.mcpError, limit: entry.limit,
                 codes: entry.codes ?? (separate ? call?.codes : null) ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(callText, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
                 entries: entries?.text ?? null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
@@ -3785,15 +3790,15 @@ function failureAnswer(result, reading, suggestions, overview = false) {
     const more = rest.length, paged = result.pages ?? null, later = (paged?.page ?? 1) > 1;
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const compact = overview && all > 7;
-    const brief = group => lineOf({ message: group.message ?? (group.messageRecorded ? group.recorded : null), [WORDS]: group[WORDS], [MORE]: group[MORE], [ADVICE]: group[ADVICE], head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
+    const brief = (group, again) => lineOf({ message: group.message ?? (group.messageRecorded ? group.recorded : null), [WORDS]: group[WORDS], [MORE]: group[MORE], [ADVICE]: group[ADVICE], head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, requestIdElsewhere: group.requestIdElsewhere, link: group.evidenceUrl ?? null, count: group.count ?? 1, timing: group.timing, modelSplit: group.modelSplit ?? null,
         request: group.requestAgain ?? group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1, group),
-        meaning: result.reportFindings ? null : group[entryNote], inRequest: group.inRequest, history: group.history });
+        meaning: result.reportFindings ? null : group[entryNote], inRequest: group.inRequest, history: group.history }, again);
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // when it was asked and then the call's recorded boundaries,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
-    const lineOf = given => {
+    const lineOf = (given, again) => {
         const item = idsOnce(given);
         const source = item.separate ? { codes: item.codes, httpStatus: item.httpStatus } : item;
         const mcp = item.separate && item.mcpError && !item.recorded?.includes(`MCP error ${item.mcpError}`) ? `MCP error ${item.mcpError}, ` : "";
@@ -3802,7 +3807,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
             const missing = unrecordedOf(item);
             return "- " + [`**${item.head}**`, item.share?.replace(/ of failures$/, ""), item.kindTitle, item.copilotFailure,
                 recorded + (missing ? ` (${missing})` : ""), item.entries, /^\d+: /.test(item.request) ? `Request ${item.request}` : item.request, item.timing,
-                item.modelSplit, item.meaning, item.inRequest, item.history, briefStep(item) + supportIds(item) + (item.link ? ` [Open in WIRE](${item.link})` : "")]
+                item.modelSplit, item.meaning, item.inRequest, item.history, briefStep(item, again) + supportIds(item) + (item.link ? ` [Open in WIRE](${item.link})` : "")]
                 .filter(Boolean).join(" · ");
         }
         // What failed, its status and recorded reason (with each returned entry's own status) and its link lead; the step, the request with its two times side by side (asked,
@@ -3812,7 +3817,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
         const asked = [item.request && `Request: ${item.request}`, item.timing, item.modelSplit && `Each failure and its model: ${item.modelSplit}`].filter(Boolean);
         return [`- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""}${item.copilotFailure ? ` · ${item.copilotFailure}` : ""} · ${labelled(item.separate ? "Call" : "Recorded", recorded)}`
             + `${unrecordedOf(item) ? ` (${unrecordedOf(item)})` : ""}${item.entries ? ` · ${item.entries}` : ""}${item.link ? ` [Open in WIRE](${item.link})` : ""}`,
-        `  - What you can do: ${stepFor(item)}`,
+        `  - What you can do: ${stepFor(item, again)}`,
         item.ending && `  - ${item.ending}`,
         asked.length && `  - ${asked.join(" · ")}`,
         context && `  - ${context}`,
@@ -3820,16 +3825,17 @@ function failureAnswer(result, reading, suggestions, overview = false) {
     };
     // One request can hold more failures than a result has room for. The rest are counted, never dropped without a word, and any that
     // could repeat something still say so.
-    const lines = failures.map(lineOf), unlisted = [];
+    const inOrder = (items, write, said = lookupsSaid()) => items.map(item => write(item, !sizing && said(item)));
+    const lines = inOrder(failures, lineOf), others = inOrder(rest, brief), unlisted = [];
     if (result.failureFacts) while (lines.length > 4 && lines.reduce((sum, line) => sum + Buffer.byteLength(line), 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
     if (unlisted.length) {
         const calls = unlisted.reduce((sum, item) => sum + item.count, 0), more = `${unlisted.length} more reason${unlisted.length === 1 ? "" : "s"}`;
         lines.push([`- **${more} (${calls} failed call${calls === 1 ? "" : "s"}) in this request aren't listed here.** [Open in WIRE](${result.evidenceUrl})`,
             unlisted.some(item => item[ADVICE].repeat === "check") && `  - What you can do: ${REPEAT.check}`].filter(Boolean).join("\n"));
     }
-    const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...rest.map(brief), ""] : [reading ? `${reading}` : "<how you read the question>", "",
+    const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...others, ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...lines, "",
-        ...(more ? ["**The other failure groups:**", ...rest.map(brief), ""] : [])])
+        ...(more ? ["**The other failure groups:**", ...others, ""] : [])])
         .concat(more && !paged?.next ? [allFailedLink(result.wireUrl, `All ${all} failure groups`), ""] : [],
             !later && suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : []).join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
@@ -3845,7 +3851,7 @@ function failureAnswer(result, reading, suggestions, overview = false) {
     const parts = failures.slice(0, lines.length - (unlisted.length ? 1 : 0)).map((item, index) => ({ line: lines[index], head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", message: item.message, [WORDS]: item[WORDS], ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
     if (unlisted.length) parts.push({ line: lines.at(-1) });
-    return { answerBlock: block, parts, ...(more && { otherParts: rest.map(brief), more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), pagedOverview: compact, mustContain: [...new Set(mustContain)].map(text => changed.get(text) ?? text) };
+    return { answerBlock: block, parts, ...(more && { otherParts: others, more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), pagedOverview: compact, mustContain: [...new Set(mustContain)].map(text => changed.get(text) ?? text) };
 }
 
 // Why a count's failed calls failed, one line per group, ready to paste: what WIRE recorded word for word, the next step and the
@@ -3854,10 +3860,10 @@ function failureLines(failures) {
     const all = [...(failures?.groups ?? []).map(group => recordedOf(ownedGap(group))), ...(failures?.otherGroups ?? [])];
     if (!all.length) return null;
     if (failures[reasonLines]) return [...failures[reasonLines], ...(failures.wireUrl ? ["", allFailedLink(failures.wireUrl)] : [])].join("\n");
-    const line = given => {
+    const said = lookupsSaid(), line = given => {
         const group = idsOnce(given), note = leftOutThenQuoted(group);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
-            + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, says(group))}${says(group)}${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
+            + `${group.kindTitle ? `${group.kindTitle}. ` : ""}${group.copilotFailure ? `${group.copilotFailure}. ` : ""}${codesBefore(group, says(group))}${says(group)}${unrecordedOf(group) ? ` (${unrecordedOf(group)})` : ""}${note ? ` ${note}` : ""}${group.modelSplit ? ` Each failure and its model: ${group.modelSplit}.` : ""} ${stepFor(group, said(group))}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
             + ((group.requestAgain ?? group.request) ? ` · Request: ${group.requestAgain ?? group.request}` : "")
             + (group.timing ? ` · ${group.timing}` : "");
     };
@@ -3913,7 +3919,7 @@ function incidentAnswer(result, item, input = {}) {
     const note = !added.length && !saidOf(item) && /^Recorded /.test(recorded) && notKeptNote(item.noMessage ?? missingText(item.messageStatus));
     const reason = sentenceCase(entries + recorded) + (missing ? ` (${missing})` : "") + (note ? ` ${note}` : "");
     const later = result.afterFailedCalls;
-    const action = kindStep({ ...item, [ADVICE]: { ...(item[ADVICE] ?? groupAdvice([])), later: item[ADVICE]?.later || Boolean(later?.completed) } });
+    const action = kindStep(item);
     const request = [item.request, item.evidenceUrl && `[Open in WIRE](${item.evidenceUrl})`].filter(Boolean).join(" · ");
     // Asked whether it was tried again, that answer leads; the failure it follows comes next, with its reason.
     const lead = item.later ? [`**${item.later}**`, `This counts later calls to the same tool and operation in this chat, ${chartRange(result)}${later.readThrough ? ` and after it through ${label(later.readThrough)}` : ""}`

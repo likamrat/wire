@@ -258,14 +258,14 @@ export function createRecordedResults({ screen = false } = {}) {
     function supportStep(call, reference, tip, calls = 1) {
         return [calls > 1 ? "For each affected call, follow what its recorded error in WIRE says about contacting support. If you contact support, use that call’s own reference."
             : `Follow what the error in Call details says about contacting support. If you contact them, give them ${reference ? `request ID ${reference}` : "the time the call started"}.`,
-            call.advice.later && "A later matching call completed. Before asking again, check its result in the original chat.", repeatOf(call) === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : repeatSentence.check, tip].filter(Boolean).join(" ");
+            repeatOf(call) === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : repeatSentence.check, tip].filter(Boolean).join(" ");
     }
     const repeatOf = call => call?.advice?.repeat === "lookup" ? "lookup" : "check";
     // One call standing for a group: its advice is safe for every member, whichever comes first.
     function groupCall(calls) {
         const { subject } = calls[0]?.advice ?? {};
         return { ...calls[0], advice: { repeat: calls.every(call => repeatOf(call) === "lookup") ? "lookup" : "check",
-            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", ...(calls.some(call => call?.advice?.support) && { support: true }), later: calls.every(call => call?.advice?.later === true) } };
+            subject: calls.every(call => call?.advice?.subject === subject) ? subject : "call", ...(calls.some(call => call?.advice?.support) && { support: true }) } };
     }
     // The returned entries that answered with an error: their status, code, readable message and Work IQ request ID.
     function returnedErrors(call) {
@@ -956,7 +956,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const title = kind === "unavailable" && status === 503 ? "Service unavailable (HTTP 503)" : failureKindTitles[kind];
         // The one step for the card and the reader. Whatever helps with this kind of failure goes around the sentence about asking
         // again, and never replaces it.
-        const { subject: asked = "call", later } = call.advice ?? {}, lookup = repeatOf(call) === "lookup";
+        const { subject: asked = "call" } = call.advice ?? {}, lookup = repeatOf(call) === "lookup";
         const before = {
             delivery: "Check the Work IQ connector in the Copilot app.",
             "sign-in": "Sign in to Work IQ when Copilot asks.",
@@ -974,7 +974,7 @@ export function createRecordedResults({ screen = false } = {}) {
             service: `If it keeps failing, report it to Work IQ support with ${support}.`,
             unknown: "The full error is in Call details.",
         }[kind];
-        const step = call.advice?.support ? supportStep(call, reference, kind === "timeout" && following, calls) : [later && "A later matching call completed. Check its result in the original chat first.", before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
+        const step = call.advice?.support ? supportStep(call, reference, kind === "timeout" && following, calls) : [before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
         const end = /[.!?]”?$/.test(reported) ? "" : ".";
         // What the record can't show, only where it changes what to do next; otherwise nothing.
         const unknown = kind !== "access" ? null

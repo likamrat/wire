@@ -1268,7 +1268,7 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     const incident = (await read(question)).split(DATA_MARK)[0];
     assert.match(incident, /\n\*\*Tried again, and the first repeat completed\.\*\*.*What failed:\*\* workiq-fetch.*\/register.*HTTP 503.*The equipment register/is);
     assert.ok(incident.includes("RegistryBusy") && incident.includes("00000000-0000-4000-8000-000000000000"));
-    assert.match(incident, /A later matching call completed\. Check its result in the original chat first\. Before asking again, check.*conveyor inventory.*Open in WIRE/s);
+    assert.match(incident, /\*\*Next step:\*\* (?:(?!check its result).)*Before asking again, check whether.*conveyor inventory.*Open in WIRE/si);
     assert.doesNotMatch(incident, /```chart|%|1 of 1|was retried/);
     assert.equal(incident.split(bookmark).length, 2);
     for (const measure of ["Show the rates.", "Draw a chart."]) {
