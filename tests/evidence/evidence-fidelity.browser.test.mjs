@@ -46,7 +46,8 @@ test("cards, reader and author filters explain fresh and retained failures witho
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.evaluate(() => document.fonts.ready);
     const card = id => page.locator(`.request-row[data-view-key="request:${id}"]`);
-    const reason = "Work IQ reported HTTP 503 (Service unavailable). No further error details are retained.";
+    // The status is all these calls recorded: its usual name is WIRE's, never part of what was reported.
+    const reason = "Recorded HTTP 503. No further error details are retained.";
     for (const [index, actor] of ["user", "agent", "unknown"].entries()) {
         // Copilot recorded no agent marker for the sourceless message, so a person sent it.
         await expect(card(records[index].scenarioId)).toContainText({ user: "Human prompt", agent: "Agent prompt", unknown: "Human prompt" }[actor]);
@@ -75,7 +76,7 @@ test("cards, reader and author filters explain fresh and retained failures witho
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     }
     for (const [id, label, expectedReason] of [
-        ["invented-legacy", "WIRE couldn't read who sent this prompt.", "The tool reported HTTP 503 (Service unavailable). No further error details are retained."],
+        ["invented-legacy", "WIRE couldn't read who sent this prompt.", reason],
         [records[1].scenarioId, "Agent prompt", reason],
         [records[2].scenarioId, "Human prompt", reason],
     ]) {
@@ -83,6 +84,7 @@ test("cards, reader and author filters explain fresh and retained failures witho
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
         await expect(page.locator("#requestContent")).toContainText(label);
         await expect(page.locator("#requestContent")).toContainText(expectedReason);
+        await expect(page.locator("#requestContent")).not.toContainText("(Service unavailable)");
         await expect(page.locator("#requestContent")).not.toContainText(/unsupported format|Request timed out|try again/i);
         await page.locator("#closeContextSidebar").click();
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
