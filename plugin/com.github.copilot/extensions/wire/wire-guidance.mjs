@@ -2748,8 +2748,8 @@ const FIGURE = /\d+(?:\.\d+)?%/g, HAS_FIGURE = /\d+(?:\.\d+)?% \(/;
 const NAMING = new Set("a an and any as by call client contact copilot correlation error failed failure for give id identifier ids include iq is its number of or please provide quote reference report request support the this to trace tracking use was with work your".split(" "));
 const onlyNames = text => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every(word => NAMING.has(word));
 // A message without the call's own request IDs, and without a clause that only introduces one; "…" stands where each was.
-const withoutIds = (text, ids) => ids.reduce((left, id) => { for (let at; (at = left.toLowerCase().indexOf(id.toLowerCase())) >= 0;) {
-    const before = left.slice(0, at).replace(/[\s:#=([-]+$/, ""), clause = /[^.,;:!?([]*$/.exec(before)[0], after = left.slice(at + id.length).replace(/^[\s.,;:!?)\]-]+/, "");
+const withoutIds = (text, ids) => ids.reduce((left, id) => { const own = new RegExp(id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); for (let found; (found = own.exec(left));) {
+    const before = left.slice(0, found.index).replace(/[\s:#=([-]+$/, ""), clause = /[^.,;:!?([]*$/.exec(before)[0], after = left.slice(found.index + found[0].length).replace(/^[\s.,;:!?)\]-]+/, "");
     left = [onlyNames(clause) ? before.slice(0, before.length - clause.length).replace(/[\s,;:([-]+$/, "") : before, "…", after].filter(Boolean).join(" ");
 } return left; }, text);
 const requestIdsOf = item => [...new Set([...(item.requestIds ?? []), item.requestId].filter(Boolean))];
