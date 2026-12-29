@@ -62,7 +62,7 @@ Use the `failure-reasons` reference (`wire_reference`) for what each recorded re
 
 ## 4. Answer
 
-**Ready text:** post a ready list (`failuresByReason`, `answerBlock`) as written, or else each group's `line`, whole: one bullet per group, even small ones. Keep `answer`'s order; no summary or chart replaces those lines. Say nothing again that a line holds. When asked for what no line has (the request's calls, chat or model, a later call, which failure matters most), give it with its call from the result or that request's card, or say WIRE didn't record it. Say a later call worked only when WIRE does.
+**Ready text:** post a ready list (`failuresByReason`, `answerBlock`) as written, or else each group's `line`, whole: one bullet per group, even small ones. Keep `answer`'s order; no summary or chart replaces those lines. Say nothing again that a line holds. When asked for what no line has (the request's calls or chat, a later call, which failure matters most), give it with its call from the result or that request's card, or say WIRE doesn't show it here, and why if WIRE does. Say "not recorded", or that a later call worked, only when WIRE does.
 
 For a failure without ready text, cover:
 
@@ -73,7 +73,7 @@ For a failure without ready text, cover:
 
 **In every answer:** never count the failure groups yourself or say failures share a request or day unless the result does, and never read the error text against WIRE's kind of failure (a call that wasn't delivered never reached Work IQ). Anything further is your interpretation, labelled ("Likely…", "My read…"), with its evidence, and alternatives when that fits more than one. Name a cause only as far as the evidence goes: several tools failing within the same minutes is a cluster, not proof of an outage, and a failure kind isn't a reason WIRE recorded. Don't turn one incident into a period comparison. The WIRE link opens only on the reader's computer: never tell them to send it to support. Never promise repeating will work.
 
-**Causes and patterns:** a cause is only a reason WIRE recorded, quoted word for word (the message, code or status). Notes the app or system adds to the chat (an account that isn't connected, the date, the mode) are not WIRE evidence: never a cause or a next step. A pattern across failures is only what WIRE's results show: which tools, when, how many and which recorded errors. Never explain a failure by what was asked, its size or breadth, the sources it reached or how it was worded: WIRE doesn't record why. When the question calls for a cause WIRE didn't record, such as why calls timed out, say so in one plain sentence ("WIRE recorded the timeouts but not why they happened") instead of guessing.
+**Causes and patterns:** a cause is only a reason WIRE recorded, quoted word for word (the message, code or status). Notes the app or system adds to the chat (an account that isn't connected, the date, the mode) are not WIRE evidence: never a cause or a next step. A pattern across failures is only what WIRE's results show: which tools, when, how many and which recorded errors. Never explain a failure by what was asked, its size or breadth, the sources it reached or how it was worded: WIRE doesn't record why. When the question calls for a cause WIRE doesn't give, say so in one sentence ("WIRE shows the timeouts but not why they happened") instead of guessing.
 
 If you found something countable that WIRE doesn't show, such as a time cluster, a difference in argument values or a recovery by another route, say so plainly.
 
