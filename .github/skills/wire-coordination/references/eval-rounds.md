@@ -223,9 +223,8 @@ Never hand-edit or invent exclusions.
 - Graded = Pass + Partial + Fail. Pass rate = passes / graded; coverage =
   graded / planned. Sum counts, never average percentages. No grades means
   **Not graded**, not zero. Keep coverage provisional until reconciled.
-  Follow [export rules](eval-results.md#what-to-export). Show known and
-  hidden rates side by side per model; compare within capabilities before
-  inferring tuning. Report hidden misses only by capability and visible
+  Show known and hidden rates side by side per model; compare within
+  capabilities before inferring tuning. Report hidden misses only by capability and visible
   problem. Request quick-test coverage in the report; replace missed hidden
   questions next round.
 - Match completed calibrated rounds on template, round type, questions, setup,

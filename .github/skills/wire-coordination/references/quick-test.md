@@ -12,14 +12,15 @@ separate authority.
 
 ## Keep one private question set
 
-Keep about 30 questions: affected cases, every real miss and working controls,
-each in multiple natural phrasings. From evals use reported capabilities and
+Choose questions by risk: every real miss in scope, each affected behavior,
+working controls and unfamiliar situations, each in multiple natural phrasings.
+Name known misses left untested. From evals use reported capabilities and
 problems only. Never request or use hidden questions from evals.
 
 Before each nomination the independent [inventory reviewer](nomination.md#review-the-whole-inventory),
-never the fixer, writes and protects several unseen questions per weak
-capability from its description. Vary decisions, not just wording. Cover
-distinct incidents where possible; never generalize from one.
+never the fixer, confirms risk coverage, then writes and protects several
+unseen questions per weak capability from its description. Vary decisions,
+not just wording. Cover distinct incidents where possible; never generalize from one.
 
 Freeze questions and **repeated** or **new** labels before testing.
 Keep labels across builds, models and retries. Exposed questions never

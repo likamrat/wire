@@ -1,8 +1,7 @@
 # WIRE evaluation results
 
-Adopt only for new private rounds. Never migrate active rounds or change
-sealed results. [Eval rounds](eval-rounds.md) governs approval, calibration
-and grading. The offline checker doesn't start WIRE, run tests or grade.
+Never migrate active rounds or change sealed results.
+[Eval rounds](eval-rounds.md) governs approval, calibration and grading. The offline checker doesn't start WIRE, run tests or grade.
 
 ## Start with the decision
 
@@ -11,7 +10,7 @@ Open **results** first. Keep the [template](../assets/round-results-template.md)
 1. **The answer:** up to three plain bullets on what works, the biggest
    obstacle and its consequence. Improvement alone doesn't prove the task.
 2. **Scores:** pass rates by setting, known and hidden rates, percentage-point
-   change from the last comparable round. Show coverage separately.
+   change from the last comparable round.
 3. **What's still wrong:** up to eight causes by affected answers, one example
    question each. For hidden cases give only capability and visible problem.
 4. **What got better:** up to five whole-plan improvements.
@@ -65,11 +64,11 @@ File checks prove neither rendering nor freshness.
 
 ## What to export
 
-**Plan:** exact `build` tag including suffix, positive `round`, approved
+**Plan:** exact `build` tag including suffix, `round`, approved
 `models` in display order with effort where needed. Freeze `planned` at the
 [agreed slots](eval-rounds.md#agree-on-one-round).
 
-**Rows:** keep `prompts` in plan order with unique positive `number`,
+**Rows:** keep `prompts` in plan order with unique `number`,
 `kind` (`known` or `hidden`) and `grades` keyed by every exact model label.
 Only known rows have a short plain `prompt`. Never export hidden wording
 or private excerpts, even in reasons. Use `pending`, `pass` or an object
