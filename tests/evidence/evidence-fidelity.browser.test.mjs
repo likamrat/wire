@@ -47,7 +47,7 @@ test("cards, reader and author filters explain fresh and retained failures witho
     await page.evaluate(() => document.fonts.ready);
     const card = id => page.locator(`.request-row[data-view-key="request:${id}"]`);
     // The status is all these calls recorded: its usual name is WIRE's, never part of what was reported.
-    const reason = "Recorded HTTP 503. No further error details are retained.";
+    const reason = "HTTP 503. No further error details are retained.";
     for (const [index, actor] of ["user", "agent", "unknown"].entries()) {
         // Copilot recorded no agent marker for the sourceless message, so a person sent it.
         await expect(card(records[index].scenarioId)).toContainText({ user: "Human prompt", agent: "Agent prompt", unknown: "Human prompt" }[actor]);
@@ -84,7 +84,7 @@ test("cards, reader and author filters explain fresh and retained failures witho
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
         await expect(page.locator("#requestContent")).toContainText(label);
         await expect(page.locator("#requestContent")).toContainText(expectedReason);
-        await expect(page.locator("#requestContent")).not.toContainText("(Service unavailable)");
+        await expect(page.locator("#requestContent")).not.toContainText(/\(Service unavailable\)|Recorded HTTP 503\. No further/);
         await expect(page.locator("#requestContent")).not.toContainText(/unsupported format|Request timed out|try again/i);
         await page.locator("#closeContextSidebar").click();
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);

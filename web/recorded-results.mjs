@@ -120,7 +120,7 @@ export function createRecordedResults({ screen = false } = {}) {
     }
     function reportedStatus(status, subject = "The tool") {
         // A status alone doesn't show who sent it, and its usual name isn't what was recorded. Prepared reports keep their words.
-        if (screen) return `Recorded HTTP ${status}`;
+        if (screen) return `HTTP ${status}`;
         const name = { 400: "Bad request", 401: "Unauthorized", 403: "Forbidden", 404: "Not found",
             408: "Request timeout", 409: "Conflict", 412: "Precondition failed", 429: "Too many requests",
             500: "Internal server error", 502: "Bad gateway", 503: "Service unavailable", 504: "Gateway timeout" }[status];
