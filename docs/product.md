@@ -14,8 +14,8 @@ Work IQ with evidence people choose to share:
 
 - A [report](reporting.md) of what failed.
 - [Request IDs](copilot-plugin.md#contact-work-iq-support) for Work IQ support.
-- [Suggested test cases](user-guide.md#suggest-work-iq-eval-cases) that make a
-  recurring failure repeatable, alongside synthetic ones.
+- [Suggested test cases](user-guide.md#suggest-work-iq-eval-cases) that turn
+  recurring failures into scenarios to test again, alongside synthetic ones.
   [Testing the WIRE agent](evaluations.md) is separate.
 
 WIRE prepares these. [Saving a report](copilot-plugin.md#what-it-asks-first),
@@ -41,5 +41,5 @@ They judge what they see: the whole reply with its closing and links, or the
 whole [screen](design.md). A wrong time in the reply is wrong even when WIRE has
 the right one, and could send Work IQ support to the wrong call.
 
-In our tests of the WIRE agent, an accurate answer with something missing earns
-Partial. [One false or unsupported claim earns Fail](evaluations.md#what-earns-each-rating).
+[What earns each rating](evaluations.md#what-earns-each-rating) sets the rules
+for testing the WIRE agent.
