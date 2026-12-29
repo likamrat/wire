@@ -1190,7 +1190,7 @@ export function repeatReading(item) {
     const { match, success } = item;
     const timing = ({ run, tied, ended }, started, afterPeriod) => [
         run && `run ${run}`, tied ? `starts tied at ${started}` : `started ${started}`,
-        ended && `ended ${ended}`, afterPeriod && "after the period asked about",
+        ended ? `ended ${ended}` : !tied && "finish unknown", afterPeriod && "after the period asked about",
     ].filter(Boolean).join(", ");
     const label = match.tied ? "First confirmed matches" : item.firstRepeat === "unknown" ? "First confirmed match" : "First match";
     const outcome = item.firstRepeat === "unknown" ? "first outcome unknown" : item.firstRepeat;
@@ -1198,7 +1198,7 @@ export function repeatReading(item) {
     if (success?.sameStart) {
         if (!match.tied) return `${first} This match completed.`;
         if (success.tied) return `${first} Multiple matches at that time completed.`;
-        return `${first} ${success.run ? `Run ${success.run}` : "One match"} at that time completed${success.ended ? ` (ended ${success.ended})` : ""}.`;
+        return `${first} ${success.run ? `Run ${success.run}` : "One match"} at that time completed (${success.ended ? `ended ${success.ended}` : "finish unknown"}).`;
     }
     if (success) {
         const qualifier = success.orderUnknown ? "confirmed " : "";
@@ -2372,17 +2372,22 @@ const LEFT_OUT = "Lists ending in a leftOut count are only their first part, so 
 // The line a first cut leaves at the end says how many are gone; a second cut removes it without counting it as one of them.
 const MORE_LEFT = /^- \d+ more not listed here\. /;
 function halveLargest(copy) {
-    let best = null;
+    let best = null, spare = null;
     const shown = text => [copy.answerBlock, copy.listBlock].some(block => typeof block === "string" && block.includes(text));
     const walk = (holder, depth) => { for (const [key, value] of Object.entries(holder)) {
         if (depth === 0 && key === "opening" && copy.afterFailedCalls?.each) continue;
         if (depth === 0 && NEVER_CUT.has(key) || key.endsWith("Omitted") || key.endsWith("LeftOut") || typeof value === "string" && shown(value)) continue;
         const lines = typeof value === "string" ? value.split("\n").filter(line => line.startsWith("- ")) : null;
-        const size = Array.isArray(value) && value.length > 1 || lines?.length > 3 ? JSON.stringify(value).length : 0;
+        const whole = Array.isArray(value) && value.length > 1 || lines?.length > 3 ? JSON.stringify(value).length : 0;
+        // Support IDs give way later than another list as long, but not Copilot's chat errors after them: a failure without a line of its
+        // own has its ID only there.
+        const support = key === "idLines" && !lines?.some(line => line.startsWith("- Copilot chat error at ")), size = support ? whole / 2 : whole;
         if (size > (best?.size ?? 600)) best = { holder, key, size };
+        else if (support && whole > 600) spare = { holder, key, size };
         if (value && typeof value === "object" && depth < 3) walk(value, depth + 1);
     } };
     walk(copy, 0);
+    best ??= spare;
     if (!best) return false;
     const { holder, key } = best, value = holder[key], before = holder[`${key}LeftOut`] ?? 0;
     if (Array.isArray(value)) {
@@ -2438,6 +2443,16 @@ export function fitted(sent, { tool, input = {} } = {}) {
         }
         if (fits()) return out;
     }
+    // What a failure's own line gives word for word, its error and card sentences, is sent once before anything is left out.
+    if (tool === "wire_get_interaction" && copy.parts) {
+        const lines = copy.parts.map(part => part?.line).join("\n"), given = text => typeof text === "string" && text.length > IN_PARTS.length && lines.includes(text);
+        for (const item of [...copy.failureFacts?.failures ?? [], ...(copy.calls ?? []).map(call => call?.failure)]) if (given(item?.message)) item.message = IN_PARTS;
+        for (const card of copy.failureFacts?.shown?.failures ?? []) {
+            card.sentences = card.sentences?.filter(text => !given(text));
+            card.insights = card.insights?.filter(insight => !given(insight?.text));
+        }
+        if (fits()) return out;
+    }
     // The bulkiest day-by-day series first, largest first.
     const found = [];
     const walk = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value))
@@ -2452,6 +2467,20 @@ export function fitted(sent, { tool, input = {} } = {}) {
         return true;
     });
     if (tool === "wire_eval_patterns") {
+        // The complete timed lines are already in the answer. Keep the anchor and run references together rather than halving the
+        // list of matches: first on its own, when that makes the answer fit, and otherwise once the ranked patterns are gone.
+        const timed = () => {
+            const later = copy.afterFailedCalls;
+            if (!input.repeatTimes || !later?.each?.length || !(copy.answerBlock ?? copy.opening)?.includes(repeatLines(later))) return false;
+            copy.afterFailedCalls = { ...later, details: SHOWN, each: later.each.map(({ timing, run, tried, firstRepeat, laterCompleted, match, success }) => ({
+                timing, run, tried, firstRepeat, laterCompleted, matchRun: match?.run,
+                completedRun: firstRepeat === "completed" ? match?.run : success?.run,
+            })) };
+            return true;
+        };
+        const whole = copy.afterFailedCalls;
+        if (timed() && fits()) return out;
+        copy.afterFailedCalls = whole;
         if (copy.details?.length && copy.present?.startsWith(EVAL_ANSWER)) steps.push(() => {
             // Keep the selected evidence before repeating the skill's full case-writing rules.
             copy.present = "Use wire-evals and its case format. Keep each caseId with its own pattern IDs, severity, strength, recorded errors, criteria and links. Never quote prompts in cases or save without consent."
@@ -2489,17 +2518,7 @@ export function fitted(sent, { tool, input = {} } = {}) {
             copy.leftOut = LEFT_OUT;
             return true;
         });
-        if (input.repeatTimes && copy.afterFailedCalls?.each?.length) steps.push(() => {
-            // The complete timed lines are already in the answer. Keep the anchor and
-            // run references together rather than halving the list of matches.
-            const later = copy.afterFailedCalls;
-            if (!(copy.answerBlock ?? copy.opening)?.includes(repeatLines(later))) return false;
-            later.each = later.each.map(({ timing, run, tried, firstRepeat, laterCompleted, match, success }) => ({
-                timing, run, tried, firstRepeat, laterCompleted, matchRun: match?.run,
-                completedRun: firstRepeat === "completed" ? match?.run : success?.run, details: SHOWN,
-            }));
-            return true;
-        });
+        steps.push(timed);
     }
     steps.push(() => {
         if (!groups().some(group => GROUP_PROSE.some(key => key in group))) return false;
@@ -3578,7 +3597,8 @@ const lookupsSaid = () => { let said = false; return item => { const { repeat, s
     return repeat === "lookup" && !support && (said = true) && again; }; };
 const SUPPORT_DETAILS = "the tool, operation, time and error";
 // What a request's failures may take of a result, beside its own record.
-const ONE_REQUEST_ROOM = 6500;
+// When the later call finished isn't counted, so saying it never leaves a failure out.
+const ONE_REQUEST_ROOM = 6500, FINISH = / (?:That \w+ call finished [^.]+|WIRE doesn’t know when that \w+ call finished)\./;
 const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 // An error that mentions contacting support already says when to. The step points to those words, and never turns them into an order.
 export function supportStep({ repeat, several }) {
@@ -3848,7 +3868,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     // could repeat something still say so.
     const inOrder = (items, write, said = lookupsSaid()) => items.map(item => write(item, !sizing && said(item)));
     const lines = inOrder(failures, lineOf), others = inOrder(rest, brief), unlisted = [];
-    if (result.failureFacts) while (lines.length > 4 && lines.reduce((sum, line) => sum + Buffer.byteLength(line), 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
+    if (result.failureFacts) while (lines.length > 4 && lines.reduce((sum, line) => sum + Buffer.byteLength(line.replace(FINISH, "")), 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
     if (unlisted.length) {
         const calls = unlisted.reduce((sum, item) => sum + item.count, 0), more = `${unlisted.length} more reason${unlisted.length === 1 ? "" : "s"}`;
         lines.push([`- **${more} (${calls} failed call${calls === 1 ? "" : "s"}) in this request aren't listed here.** [Open in WIRE](${result.evidenceUrl})`,

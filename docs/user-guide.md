@@ -269,16 +269,19 @@ For a request with failed calls, the reader shows:
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
     completed. WIRE compares start times, even if another call finished
-    sooner. For example: "100% (3 of 3) of the later workiq-fetch calls to
+    sooner, and gives that call's own finish or says it doesn't know it. For
+    example: "100% (3 of 3) of the later workiq-fetch calls to
     /chats/{id}/messages completed. Of the later matching calls that completed,
     the earliest start was Nov 10, 2026, 11:51:00 AM, Los Angeles time, about 4
-    minutes after the failed call started."
+    minutes after the failed call started. That earliest call finished Nov 10,
+    2026, 11:51:03 AM, Los Angeles time."
     For a group of failures, WIRE measures from the first failed call's
     start: "50% (1 of 2) of the calls in this request's failure group started
     after another call in the group had failed. One later workiq-ask call
     outside this group completed. It started Nov 10, 2026, 11:03:00 AM, Los
     Angeles time, about 3 minutes after the first failed call in this group
-    started." The first sentence compares recorded times. It doesn't mean that
+    started. That later call finished Nov 10, 2026, 11:03:30 AM, Los Angeles
+    time." The first sentence compares recorded times. It doesn't mean that
     Copilot tried the same thing again. WIRE leaves it out if no call started
     after a failure, or if it can't use one of the start or end times.
     If WIRE doesn't know how a later call ended, the line says that WIRE didn't
