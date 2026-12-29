@@ -1129,7 +1129,7 @@ test("a call that recorded only HTTP 503 never takes the words, or Copilot's not
 test("an answer about one failure, or one call of several, says once whose name \"Service unavailable\" is, and its closing gives what was recorded", async t => {
     const silent = attempt("fetch", 0, { code: "failure", statusCode: 503 }), recorded = "Recorded HTTP 503. (no error message or Work IQ request ID recorded)", first = text => unlinked(text).split("\n- ")[0];
     const { byCard, byDate, again } = await routes(t, [[silent]]), operation = "workiq-fetch /me/messages/{id}";
-    assert.equal(unlinked(resultData(byCard.sent).parts[0].line).split("\n")[0], `- **${operation}, started Dec 20, 6:00:00 PM** · ${recorded} [Open in WIRE](link)`);
+    assert.equal(unlinked(resultData(byCard.sent).parts[0].line).split("\n")[0], `- **${operation}, started Dec 20, 6:00:00 PM** · WIRE calls this Service unavailable · ${recorded} [Open in WIRE](link)`);
     assert.equal(unlinked(byCard.closing), "workiq-fetch, started Dec 20, 6:00:00 PM: recorded HTTP 503.");
     assert.ok(unlinked(byDate.text).startsWith(`**${operation} failed (HTTP 503); WIRE calls this Service unavailable.** Started Dec 20, 6:00:00 PM, UTC\n\n${recorded}\n`), first(byDate.text));
     assert.equal(unlinked(byDate.closing), `${operation} failed (HTTP 503).`);
@@ -1359,16 +1359,16 @@ test("a request's five failures all stay listed, each with its whole line, when 
   - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/messages completed, on the same path. It started Dec 20, 2026, 6:01:40 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:00 p.m., UTC.`,
 `- **workiq-fetch /me/contacts, started Dec 20, 6:00:12 p.m., ended Dec 20, 6:00:14 p.m.** · Recorded: code InventedCode4, "Invented failure 4. ${long}" (no HTTP status recorded) [Open in WIRE](link)
   - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000004-0000-4000-8000-000000000000.
-  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/contacts completed, on the same path. It started Dec 20, 2026, 6:01:52 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:04 p.m., UTC.`,
+  - None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/contacts completed, on the same path. It started Dec 20, 2026, 6:01:52 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:04 p.m., UTC.`,
 `- **workiq-fetch /me/events, started Dec 20, 6:00:03 p.m., ended Dec 20, 6:00:05 p.m.** · Recorded: code InventedCode1, "Invented failure 1. ${long}" (no HTTP status recorded) [Open in WIRE](link)
   - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000001-0000-4000-8000-000000000000.
-  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/events completed, on the same path. It started Dec 20, 2026, 6:01:43 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:01 p.m., UTC.`,
+  - None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/events completed, on the same path. It started Dec 20, 2026, 6:01:43 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:01 p.m., UTC.`,
 `- **workiq-fetch /me/chats, started Dec 20, 6:00:06 p.m., ended Dec 20, 6:00:08 p.m.** · Recorded: code InventedCode2, "Invented failure 2. ${long}" (no HTTP status recorded) [Open in WIRE](link)
   - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000002-0000-4000-8000-000000000000.
-  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/chats completed, on the same path. It started Dec 20, 2026, 6:01:46 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:02 p.m., UTC.`,
+  - None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/chats completed, on the same path. It started Dec 20, 2026, 6:01:46 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:02 p.m., UTC.`,
 `- **workiq-fetch /me/people, started Dec 20, 6:00:09 p.m., ended Dec 20, 6:00:11 p.m.** · Recorded: code InventedCode3, "Invented failure 3. ${long}" (no HTTP status recorded) [Open in WIRE](link)
   - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000003-0000-4000-8000-000000000000.
-  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/people completed, on the same path. It started Dec 20, 2026, 6:01:49 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:03 p.m., UTC.`,
+  - None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/people completed, on the same path. It started Dec 20, 2026, 6:01:49 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:03 p.m., UTC.`,
     ]);
     assert.ok(Buffer.byteLength(sent) <= 18000, `${Buffer.byteLength(sent)} bytes`);
 });
@@ -1396,6 +1396,40 @@ test("asked how many calls failed on a day and why, the one failure's reason, co
     assert.deepEqual(Object.fromEntries(Object.keys(expected).map(fact => [fact, places(fact)])), expected);
     // How many, then why and what to do, then the shares and the chart: the reason never comes last.
     assert.deepEqual([...new Set(answer.match(/`(?:opening|parts|whereLine|chartBlock)`/g))], ["`opening`", "`parts`", "`whereLine`", "`chartBlock`"]);
+});
+
+// What instructions ask Copilot to write itself about a failure, by kind of fact. Only the part of a sentence that points at a ready line, or
+// at what no line has, isn't asking: "post the line, then close with the step" still asks for the step.
+const FAILURE_FACTS = { "an opening": /\blead with\b|requested finding|\bopening\b|\bsummar/i, "WIRE's label": /`kindTitle`|kind of failure|what (?:it|they) means?/i, "the reason or error": /\berrors?\b|\breasons?\b|what WIRE recorded/i, "a code": /\bcodes?\b/i,
+    "the step": /\bsteps?\b|what (?:the user|you|they) can do|what to do/i, "a support ID": /\bIDs?\b|`idLines`|\bidentifiers?\b/, "the link": /\b(?:its|their|each|evidence|own) links?\b|\[Open in WIRE\]/i, "a later call": /\blater calls?\b|`laterInChat`/i };
+const VERBS = "give|say|write|state|cover|lead|start|open|close|end|finish|include|explain|quote|name|mention|repeat|restate|recap|add|put|tell";
+const askedFor = text => [...new Set(text.split(/(?<=\.)\s+(?=[A-Z`])/).flatMap(sentence => {
+    const parts = sentence
+        // When a question calls for something isn't what to write.
+        .replace(/\b(?:when|if) (?:the|a) (?:question|user)\b[^;:.]*?(?=:|,? (?:give|say|write|use|answer)\b)/gi, "")
+        .split(new RegExp(`[,;:()]|\\bthen\\b|\\band (?=(?:${VERBS})\\b)`, "i"))
+        // What's forbidden isn't asked for.
+        .map(part => part.replace(/^.*\b(?:is|are) (?:never|not)\b.*$/i, "").replace(new RegExp(`\\b(?:(?:${VERBS}) )?(?:never|no(?! (?:posted )?line)|don't|not)\\b.*$`, "i"), ""))
+        .filter(part => /\b(?:again|repeat|restate|recap)\b/i.test(part) || !/`(?:parts|line|otherParts|more|nextBlock|runLines|fetchPattern|idLines)\b|\b(?:no|each|every|the|that|a|own|ready|posted) (?:posted |ready )?lines? (?:already )?(?:has|have|holds?|gives?|says?|lacks?|records?)\b/i.test(part));
+    return new RegExp(`\\b(?:required|${VERBS})\\b`, "i").test(parts.join(" | ")) ? Object.keys(FAILURE_FACTS).filter(fact => parts.some(part => FAILURE_FACTS[fact].test(part))) : [];
+}))];
+
+test("asked why calls in one request failed and what to do, each failure's own line has every fact about it once, and nothing asks Copilot to write one again", async t => {
+    const failing = (name, second, code, message, requestArgs, support) => { const failed = attempt(name, second, { code, message, statusCode: 503 }, { requestArgs }); failed.failureEvidence.diagnostic.requestId = support; return failed; };
+    const ids = ["10000000-0000-4000-8000-000000000000", "20000000-0000-4000-8000-000000000000"], [lookup, send] = ["workiq-fetch /me/messages", "workiq-do_action /me/sendMail"];
+    // Both have the same WIRE label. Their reasons, codes, support IDs and steps differ: one may be repeated, the other may already have sent something.
+    const busy = failing("fetch", 0, "InventedBusy", "The invented index is rebuilding.", { entityUrls: ["/me/messages"] }, ids[0]), closed = failing("do_action", 5, "InventedClosed", "The invented gateway is closed.", { actionUrl: "/me/sendMail" }, ids[1]);
+    const facts = { [lookup]: ["WIRE: Service unavailable; error code InventedBusy, HTTP 503, \"The invented index is rebuilding.\"", LOOKUP, `Work IQ request ID for support: ${ids[0]}.`, "WIRE kept no later workiq-fetch call to /me/messages."],
+        [send]: ["WIRE: Service unavailable; error code InventedClosed, HTTP 503, \"The invented gateway is closed.\"", CHECK, `Work IQ request ID for support: ${ids[1]}.`, "WIRE kept no later workiq-do_action call to /me/sendMail."] };
+    const found = {}, expected = {};
+    // How the request went is one figure, given with its first failure only.
+    for (const [name, calls, own, completed] of [["two failures", [busy, closed], [lookup, send], "0% (0 of 2)"], ["one failure", [busy], [lookup], "0% (0 of 1)"]]) {
+        const { ask } = await routes(t, [calls]), { parts, answer, present } = resultData((await ask("wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "Why did my Work IQ calls fail in this request, and what should I do?", "getInteraction")).sent);
+        const lines = parts.map(({ line }) => [/\*\*(.+?), started/.exec(line)[1], unlinked(line)]), places = fact => lines.flatMap(([about, line]) => Array(line.split(fact).length - 1).fill(about)).sort();
+        found[name] = { ...Object.fromEntries(own.flatMap(call => facts[call]).map(fact => [fact, places(fact)])), "Service unavailable": places("Service unavailable"), "[Open in WIRE](link)": places("[Open in WIRE](link)"), [completed]: places(completed), "in the first line": lines[0][1].includes(`Tool calls completed in this request: ${completed}.`), "asked for again": askedFor([answer, present].join(" ")) };
+        expected[name] = { ...Object.fromEntries(own.flatMap(call => facts[call].map(fact => [fact, [call]]))), "Service unavailable": [...own].sort(), "[Open in WIRE](link)": [...own].sort(), [completed]: [lines[0][0]], "in the first line": true, "asked for again": [] };
+    }
+    assert.deepEqual(found, expected);
 });
 
 test("an older WIRE's start and gap get names that say what they hold, with no end", async t => {
@@ -1438,21 +1472,18 @@ test("a failure whose own row was cut from a long answer keeps the later call's 
     assert.deepEqual([gapMs, runSpan], [45345, "2026-12-20T18:00:55.482Z/2026-12-20T18:01:40.906Z"]);
 });
 
-test("explaining failures asks for each one's recorded Work IQ request ID with its step, and names only fields Copilot was sent", async t => {
+test("each failure's own line gives its step with its recorded Work IQ request ID, and the instructions beside it name only fields Copilot was sent", async t => {
     const failures = [["/me/messages", 0, "The invented index is rebuilding.", "11111111-2222-4333-8444-555555555555"], ["/me/events", 5, "The invented calendar is locked.", "66666666-7777-4888-9999-000000000000"]];
     const calls = failures.map(([path, second, message, requestId]) => { const failed = attempt("fetch", second, { code: "failure", message }, { requestArgs: { entityUrls: [path] } }); failed.failureEvidence.diagnostic.requestId = requestId; return failed; });
     const { byCard, byDate } = await routes(t, [calls]), found = {};
     for (const [name, { sent }] of Object.entries({ "one request": byCard, "a day": byDate })) {
-        const { present, ...data } = resultData(sent), step = /what the user can do next[^;]*/.exec(present)[0];
-        // A guard, true before this rule changed: each ID is in its own failure's line and never in the other's.
-        for (const [at, [, , message, id]] of failures.entries()) {
-            const lines = data.parts.map(part => part.line).filter(line => line.includes(message));
-            assert.deepEqual(lines.map(line => [line.includes(id), line.includes(failures[1 - at][3])]), [[true, false]], `guard, ${name}`);
-        }
-        found[name] = { "named but not sent": [...step.matchAll(/`(\w+)`/g)].map(([, field]) => field).filter(field => !JSON.stringify(data).includes(`"${field}":`)),
-            "asks for a concrete step with each one's recorded ID": /\bone concrete step per failure or group, with recorded Work IQ request IDs\b/.test(step) };
+        const { present, ...data } = resultData(sent);
+        found[name] = { "named but not sent": [...(/Each failure's ready line already has.*?Never say what a result left out\./.exec(present)?.[0] ?? "`none`").matchAll(/`(\w+)`/g)].map(([, field]) => field).filter(field => !JSON.stringify(data).includes(`"${field}":`)),
+            // Each ID is in its own failure's step and never in the other's line.
+            "its step with its own ID": failures.map(([, , message, id], at) => data.parts.map(part => part.line).filter(line => line.includes(message))
+                .map(line => [/\n  - What you can do: [^\n]*/.exec(line)?.[0].includes(id), line.includes(failures[1 - at][3])])) };
     }
-    const right = { "named but not sent": [], "asks for a concrete step with each one's recorded ID": true };
+    const right = { "named but not sent": [], "its step with its own ID": [[[true, false]], [[true, false]]] };
     assert.deepEqual(found, { "one request": right, "a day": right });
 });
 

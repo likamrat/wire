@@ -2425,7 +2425,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const chartBars = ranked.length > 8 ? [...ranked.slice(0, 7), { label: "Other", count: ranked.slice(7).reduce((sum, bar) => sum + bar.count, 0) }] : ranked;
             const paging = pageCount > 1 ? { pages: { page: at, of: pageCount, groups: groupCount, ...(at < pageCount && { next: at + 1 }) }, ...(at === 1 && { chartBars }) } : {};
             // What the whole list says, so no page repeats another's.
-            const allPages = pageCount > 1 && { [ALL_PAGES]: { byTool: failedByTool, codes: [...grouped.groups, ...(grouped.otherGroups ?? [])].flatMap(group => [...(group.codes ?? []), ...(group.httpStatus ? [`HTTP ${group.httpStatus}`] : [])]) } };
+            const allPages = pageCount > 1 && { [ALL_PAGES]: { byTool: failedByTool, groups: [...grouped.groups, ...(grouped.otherGroups ?? [])] } };
             const pageFindings = findings && [...(at === 1 ? findings.slice(0, grouped.groups.length) : []), ...pages[at - 1].map(group => findings[findingAt.get(group)])];
             grouped = at === 1 ? { ...grouped, otherGroups: pages[0] } : { groups: [], otherGroups: pages[at - 1], ...(grouped.kinds && { kinds: grouped.kinds }) };
             if (!grouped.otherGroups.length) delete grouped.otherGroups;

@@ -1920,10 +1920,11 @@ test("a failure that quotes its returned entry's error doesn't add that the call
     const wire = await wireWith([[denied, busy, bare, past]]);
     try {
         const { sent } = await wire.ask("wire_get_interaction", { interactionId: "card-0", failureAsked: true });
-        const lineFor = path => sent.parts.find(part => part.line.includes(path)).line;
-        assert.ok(lineFor("/me/messages").includes("\n  - WIRE's note: The error doesn’t say which permission was missing. · Tool calls completed"), lineFor("/me/messages"));
-        assert.ok(lineFor("/me/chats").includes("\n  - Tool calls completed in this request: 0% (0 of 4)."), lineFor("/me/chats"));
-        for (const path of ["/me/events", "/me/contacts"]) assert.ok(lineFor(path).includes("\n  - WIRE's note: The call's own error text wasn't saved. · Tool calls completed"), lineFor(path));
+        // How the request went is said with its first failure only.
+        const lineFor = path => sent.parts.find(part => part.line.includes(path)).line, others = "None of the 3 other workiq-fetch calls in this request completed.";
+        assert.ok(lineFor("/me/messages").includes(`\n  - WIRE's note: The error doesn’t say which permission was missing. · Tool calls completed in this request: 0% (0 of 4). ${others}`), lineFor("/me/messages"));
+        assert.ok(lineFor("/me/chats").includes(`\n  - ${others}`), lineFor("/me/chats"));
+        for (const path of ["/me/events", "/me/contacts"]) assert.ok(lineFor(path).includes(`\n  - WIRE's note: The call's own error text wasn't saved. · ${others}`), lineFor(path));
     } finally { await wire.close(); }
 });
 
@@ -1943,10 +1944,10 @@ test("an entry's error with lines, bullets or WIRE's own separators in it is sti
             assert.ok(line.includes(" · Recorded: No error code was recorded. See entries in WIRE. Work IQ request ID for support: "), line);
             assert.ok(line.includes(", not the call's: no HTTP status recorded, " + quoted + ". [Open in WIRE]"), line);
             assert.equal(line.split(said).length, 2, line);
-            for (const text of lines) {
+            for (const [at, text] of lines.entries()) {
                 // WIRE reads "Forbidden" as refused access and keeps its advice about that.
                 const advice = text.includes("Forbidden") ? "WIRE's note: The error doesn’t say which permission was missing. · " : "";
-                assert.ok(text.includes(`\n  - ${advice}Tool calls completed in this request: 0% (0 of 2).`), text);
+                assert.ok(text.includes(`\n  - ${advice}${at ? "" : "Tool calls completed in this request: 0% (0 of 2). "}The other workiq-fetch call in this request didn’t complete.`), text);
                 assert.ok(!text.includes("The call's own error text wasn't saved"), text);
             }
         } finally { await alone.close(); await both.close(); }

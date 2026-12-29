@@ -1796,7 +1796,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.match(delivered.present, /^A failure with a code or message is never "unrecognized"/);
     assert.equal(delivered.say.phrases.failed, "33.3% (1 of 3 Work IQ tool calls) failed", "a failures answer opens with the failure rate, percentage first");
     assert.match(delivered.answer, /each entry in `parts`, in order, as its `line` written whole.*never contradicted/);
-    assert.match(delivered.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
+    assert.match(delivered.present, /ready line already has .*WIRE's kind of failure.*don't say any of them again/);
     // Groups WIRE gave in brief get the same complete line (kind, error, request, step, link), under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...four, groups: four.groups.slice(0, 3),
         otherGroups: [{ tool: "workiq-search_paths", kind: "delivery", kindTitle: "Not delivered to Work IQ", when: "Dec 3", count: 1, recorded: http404, messageRecorded: true, request: "\"Prompt 3\" · written by an agent · model GPT-6 Astra", evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
@@ -2970,9 +2970,13 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [{ tool: "workiq-fetch", codes: ["accessDenied"], httpStatus: null, signal: null, message: null, count: 1 }, { tool: "workiq-ask", codes: [], message: "Work IQ took too long to respond", count: 1 }] });
     assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
         "a failure without message text says so instead of null");
-    assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
-    assert.match(failed.present, /one concrete step per failure or group, with recorded Work IQ request IDs, even in comparisons or unexplained/, "no failure group goes without a next step");
-    assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
+    for (const { line } of failed.parts) assert.match(line, /\n  - What you can do: \S/, "every failure's own line gives the user's next step");
+    // A result without ready lines still asks for every part of a diagnosis.
+    const unlined = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 2 } });
+    assert.match(unlined.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
+    assert.match(unlined.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
+    assert.match(unlined.present, /one concrete step per failure or group, with recorded Work IQ request IDs, even in comparisons or unexplained/, "no failure group goes without a next step");
+    for (const { present } of [failed, unlined]) assert.match(present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
     const transport = guide("wire_find_failures", { days: 7 }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 1 },
         groups: [{ tool: "workiq-fetch", codes: [], httpStatus: null, message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", count: 1 }] });
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
