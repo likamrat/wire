@@ -120,7 +120,7 @@ test("failure insights say what came later in the chat, which names only failed 
     assert.deepEqual(lines(["d1"]), ["Later in this chat: WIRE kept no later workiq-fetch call to /shares/{id}/driveItem."]);
     assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
-    facts.failures.find(entry => entry.toolCallIds.includes("f1")).laterInChat.firstCompletedAfterMs = null;
+    facts.failures.find(entry => entry.toolCallIds.includes("f1")).laterInChat.laterCallStartAfterMs = null;
     assert.equal(lines(["f1"])[0], "Later in this chat: A later workiq-fetch call to /chats/{id}/messages completed, on the same path. It started 2026-11-10T19:51:00.000Z.");
 });
 
@@ -191,12 +191,12 @@ test("a group's own repeats count as later calls, the same rule as the agent's e
     // Three timeouts in a row and nothing after: the group's own later calls, never "no later call".
     const repeated = [chat("three", "chat-r", [call("t1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("t2", "workiq-ask", "2026-11-10T19:02:00.000Z", 90000, timeout), call("t3", "workiq-ask", "2026-11-10T19:04:00.000Z", 90000, timeout)])];
-    assert.deepEqual(facts(repeated, "three"), { calls: 2, repeats: 2, completed: 0, firstCompletedAfterMs: null, sameTarget: null });
+    assert.deepEqual(facts(repeated, "three"), { calls: 2, repeats: 2, completed: 0, laterCallStartAfterMs: null, sameTarget: null });
     assert.equal(insight(repeated, "three", ["t1", "t2", "t3"]), "WIRE recorded no later workiq-ask calls outside this group.");
     // A completed call between two failures of the group is a later call to it, timed from the first failure.
     const between = [chat("between", "chat-s", [call("b1", "workiq-ask", "2026-11-10T19:00:00.000Z", 90000, timeout),
         call("b2", "workiq-ask", "2026-11-10T19:03:00.000Z", 30000), call("b3", "workiq-ask", "2026-11-10T19:05:00.000Z", 90000, timeout)])];
-    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, unknownResults: false, firstCompletedAfterMs: 180000, firstCompletedAt: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: null });
+    assert.deepEqual(facts(between, "between"), { calls: 2, repeats: 1, completed: 1, unknownResults: false, laterCallStartAfterMs: 180000, laterCallStarted: "2026-11-10T19:03:00.000Z", completedAfterAll: false, sameTarget: null });
     assert.equal(insight(between, "between", ["b1", "b3"]), "One later workiq-ask call outside this group completed. It started 2026-11-10T19:03:00.000Z, about 3 minutes after the first failed call in this group started. No call that started after the last failure in this group completed.");
 });
 
@@ -207,7 +207,7 @@ test("later history measures the earliest start among completed matches, even wi
     const history = calls => {
         const facts = buildFailureFacts([request("run", calls)]).get("run");
         const group = facts.failures.find(entry => entry.toolCallIds.includes("a"));
-        assert.equal(group.laterInChat.firstCompletedAfterMs, 20000);
+        assert.equal(group.laterInChat.laterCallStartAfterMs, 20000);
         return createRecordedResults({ screen: true }).failureInsights(facts, group.toolCallIds, { moment: value => value }).find(row => row.key === "later").text;
     };
     const expected = "66.7% (2 of 3) of the later workiq-ask calls completed. Of the later matching calls that completed, the earliest start was 2026-11-10T19:00:21.000Z, about 20 seconds after the failed call started.";
@@ -1084,4 +1084,63 @@ test("WIRE's label, a call's own error and Copilot's record each have an owner i
     for (const route of ["byDate", "list", "breakdown"]) assert.deepEqual(await linesOf(route, calls), [...owned.map(([, now]) => now), ...kept].sort(), route);
     // Two failures under one reason share its line, which stays as it was.
     assert.deepEqual(await linesOf("breakdown", ["/me/chats", "/me/events"].map((path, i) => at(path, i * 60, slow))), ["  - chats: ", "  - events: ", `- Timed out · Recorded: "MCP error 1004: Work IQ took too long to respond" ${both}`]);
+});
+
+test("Copilot gets the real end of the later call that completed, and never its start as the time it finished", async t => {
+    const lookup = (start, end, error = null) => attempt("fetch", start, error, { requestArgs: { entityUrls: ["/me/messages"] }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, end)).toISOString(), durationMs: (end - start) * 1000 });
+    // The failure, then two later requests in the same chat: the first starts at 15 seconds and ends at 100, the second starts at 30 and ends at 40.
+    const { byCard } = await routes(t, [[lookup(0, 2, slow)], [lookup(15, 100)], [lookup(30, 40)]]), { runSpan, gapMs, ...rest } = resultData(byCard.sent).failureFacts.failures[0].laterInChat;
+    const [started, ended] = runSpan?.split("/") ?? [], others = Object.entries(rest).filter(([, value]) => /^2026-/.test(value) || Number(value) >= 1000);
+    assert.deepEqual({ started, ended, gapMs, others }, { started: "2026-12-20T18:00:15.000Z", ended: "2026-12-20T18:01:40.000Z", gapMs: 15000, others: [] });
+});
+
+// A lookup of messages in the invented chat, from and to these seconds, or with its times as given.
+const mailLookup = (start, end, error = null, change = {}) => attempt("fetch", start, error, { requestArgs: { entityUrls: ["/me/messages"] }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, end)).toISOString(), durationMs: (end - start) * 1000, ...change });
+// What "Why did this fail?" gives for the later call, in the text Copilot gets, in the completion check's copy and in WIRE's own line.
+async function laterGiven(t, requests, { change = snapshot => snapshot, group = 0 } = {}) {
+    const about = { interactionId: "request-0", about: ["failure"] }, { evidence } = await routes(t, requests, change), input = calendarWeek("wire_get_interaction", askedAbout("wire_get_interaction", about), "Why did this fail?", evidence);
+    const { textResultForLlm: text, guided } = await toolResult("wire_get_interaction", input, () => evidence.getInteraction(input)), sent = resultData(text);
+    const times = ({ calls: _calls, repeats: _repeats, completed: _completed, unknownResults: _unknown, sameTarget: _same, completedAfterAll: _after, startedAfterFailure: _started, confirmed: _confirmed, completionConfirmed: _completion, ...given }) => given;
+    assert.deepEqual(times(guided.failureFacts.failures[group].laterInChat), times(sent.failureFacts.failures[group].laterInChat), "both copies give the same");
+    return { text, sent, given: times(sent.failureFacts.failures[group].laterInChat), line: /WIRE's history: .*/.exec(guided.parts[group].line)?.[0] };
+}
+
+test("an older WIRE's start and gap get names that say what they hold, with no end", async t => {
+    const failed = mailLookup(0, 2, slow), older = values => snapshot => { snapshot.scenarios.find(item => item.failureFacts).failureFacts.failures[0].laterInChat = { calls: 1, repeats: 0, completed: 1, ...values }; return snapshot; };
+    for (const [sent, given] of [[{ firstCompletedAfterMs: 15000, firstCompletedAt: "2026-12-20T18:00:15.000Z" }, { laterCallStartAfterMs: 15000, laterCallStarted: "2026-12-20T18:00:15.000Z" }],
+        [{ firstCompletedAfterMs: 15000 }, { laterCallStartAfterMs: 15000 }], [{ firstCompletedAfterMs: null }, { laterCallStartAfterMs: null }]])
+        assert.deepEqual((await laterGiven(t, [[failed], [mailLookup(15, 100)]], { change: older(sent) })).given, given);
+});
+
+test("an end that's missing, unreadable, before its start or shared by two different ones isn't given, while the exact start and gap still are", async t => {
+    const START = "2026-12-20T18:00:15.000Z", END = "2026-12-20T18:01:40.000Z", first = mailLookup(0, 2, slow), later = change => mailLookup(15, 100, null, change), tied = change => later({ toolCallId: "tied", startEventId: "start-tied", completionEventId: "end-tied", ...change });
+    const span = { gapMs: 15000, runSpan: `${START}/${END}` }, start = { laterCallStartAfterMs: 15000, laterCallStarted: START };
+    const cases = { recorded: [[later()], span], missing: [[later({ completedAt: null })], start], unreadable: [[later({ completedAt: "2026-12-20 18:01:40" })], start], "before its start": [[later({ completedAt: "2026-12-20T18:00:05.000Z" })], start],
+        "another offset, earlier as text": [[later({ completedAt: "2026-12-20T13:01:40.000-05:00" })], span], "another offset, before its start but later as text": [[later({ completedAt: "2026-12-20T19:00:05.000+01:00" })], start],
+        "two that started together and ended apart": [[later(), tied({ completedAt: "2026-12-20T18:00:40.000Z" })], start], "two that started and ended together": [[later(), tied()], span] };
+    for (const [name, [calls, expected]] of Object.entries(cases)) {
+        const { given, line } = await laterGiven(t, [[first], calls]);
+        assert.deepEqual(given, expected, name);
+        assert.match(line, /(?:It started|the earliest start was) Dec 20, 2026, 6:00:15\sPM, UTC, about 15 seconds after the failed call started\./, name);
+    }
+    // Another later call whose path wasn't recorded could have been this operation too, so only the start is given.
+    assert.deepEqual((await laterGiven(t, [[first], [later()], [attempt("fetch", 200, null, { requestArgs: {}, requestedApiPath: null })]])).given, { laterCallStarted: START });
+    assert.deepEqual((await laterGiven(t, [[first], [mailLookup(15, 100, slow)]])).given, { laterCallStartAfterMs: null });
+});
+
+test("the card says when the later call started, and that none after the last failure completed, whether or not its end is known", async t => {
+    const failures = [mailLookup(0, 2, slow), mailLookup(60, 62, slow)];
+    for (const completedAt of ["2026-12-20T18:00:50.000Z", null]) {
+        const { line } = await laterGiven(t, [failures, [mailLookup(15, 50, null, { completedAt })]]);
+        assert.match(line, /It started Dec 20, 2026, 6:00:15\sPM, UTC, about 15 seconds after the first failed call in this group started\. No call that started after the last failure in this group completed\./);
+    }
+});
+
+test("a failure whose own row was cut from a long answer keeps the later call's exact start, gap and end, to the millisecond", async t => {
+    const other = (path, i) => attempt("fetch", 20 + i, { code: "failure", message: `Invented fault ${i}.` }, { requestArgs: { entityUrls: [path] } });
+    const request = [attempt("fetch", 0, { code: "failure", message: "Invented fault." }, { requestArgs: { entityUrls: ["/me/events"] } }), mailLookup(10, 12, slow, { startedAt: "2026-12-20T18:00:10.137Z" }), ...["/me/chats", "/me/people", "/me/contacts"].map(other)];
+    const { text, sent } = await laterGiven(t, [request, [mailLookup(55, 100, null, { startedAt: "2026-12-20T18:00:55.482Z", completedAt: "2026-12-20T18:01:40.906Z" })]]), rows = sent.calls.map(call => call.operation);
+    assert.ok(sent.callsLeftOut && !rows.includes("/me/messages") && Buffer.byteLength(text) <= 18000, `${rows}, ${Buffer.byteLength(text)} bytes`);
+    const { gapMs, runSpan } = sent.failureFacts.failures.find(entry => entry.operation === "/me/messages").laterInChat;
+    assert.deepEqual([gapMs, runSpan], [45345, "2026-12-20T18:00:55.482Z/2026-12-20T18:01:40.906Z"]);
 });

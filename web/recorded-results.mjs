@@ -1289,10 +1289,11 @@ export function createRecordedResults({ screen = false } = {}) {
         const these = n > 1 ? "these" : "this one", calls = value => `${tool} ${value === 1 ? "call" : "calls"}${entry.operation ? ` to ${entry.operation}` : ""}`;
         const later = entry.laterInChat, anchor = entry.toolCallIds.length > 1 ? "the first failed call in this group" : "the failed call";
         // The exact start of the earliest completed match, and the rounded gap to it when WIRE has both times.
-        const startOf = many => !later?.firstCompletedAt ? "" : ` ${many ? "Of the later matching calls that completed, the earliest start was" : "It started"} ${moment(later.firstCompletedAt)}`
-            + (Number.isFinite(later.firstCompletedAfterMs) ? `, about ${elapsed(later.firstCompletedAfterMs)} after ${anchor} started.` : ".");
+        const started = later?.runSpan?.split("/")[0] ?? later?.laterCallStarted, gap = later?.gapMs ?? later?.laterCallStartAfterMs;
+        const startOf = many => !started ? "" : ` ${many ? "Of the later matching calls that completed, the earliest start was" : "It started"} ${moment(started)}`
+            + (Number.isFinite(gap) ? `, about ${elapsed(gap)} after ${anchor} started.` : ".");
         // Several failures: a call that completed between them says nothing about the last one.
-        const between = later?.firstCompletedAt && entry.toolCallIds.length > 1 && later.completedAfterAll === false
+        const between = started && entry.toolCallIds.length > 1 && later.completedAfterAll === false
             ? " No call that started after the last failure in this group completed." : "";
         if (entry.laterOperationUnknown) {
             const known = later?.confirmed ? `At least one later ${calls(1)} ${later.completionConfirmed ? "completed" : "was recorded"}.${startOf(false)}${between} ` : "";
