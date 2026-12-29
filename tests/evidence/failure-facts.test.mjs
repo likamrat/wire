@@ -1197,6 +1197,24 @@ test("a failed call kept under two different prompts is counted in at least the 
     assert.ok(!counts.some(count => /^in \d|"(?:interactions|requests)":\d/.test(count)), `no exact number of requests: ${counts}`);
 });
 
+test("a copy that shares only its start event with a failed call, and whose saved links disagree, leaves that call's request unproven", async t => {
+    const [first, second] = [asked("prompt-1", [mailLookup(0, 2, slow)]), asked("prompt-2", [mailLookup(100, 102, slow)])];
+    // The early copy has no call ID. WIRE knows it's the first call by the event that started it, so its conflict is about that call too.
+    const { toolCallId, ...copied } = structuredClone(first[0]);
+    const copy = asked("prompt-1", [{ ...copied, delegation: { version: 1, conflict: true } }], { isLegacy: true, evidenceLayer: "legacy-snapshot" });
+    const { said, counts } = await requestsSaid(t, [first, second, copy]);
+    // The sentence and the data behind it say the same, and neither gives an exact number.
+    assert.deepEqual({ said, counts }, { said: "Of the workiq-fetch calls WIRE kept since Dec 20, 100% (2 of 2) timed out, in at least 1 request on Dec 20.",
+        counts: ['"interactions":null', '"interactionsAtLeast":1', "in at least 1 request"] });
+});
+
+test("a failed call whose own link names a different prompt than the record it's kept in leaves its request unproven", async t => {
+    const linked = mailLookup(0, 2, slow, { promptLink: { version: 1, promptEventId: "prompt-9", requestEventId: "reply-9" } });
+    const { said, counts } = await requestsSaid(t, [asked("prompt-1", [linked]), asked("prompt-2", [mailLookup(100, 102, slow)])]);
+    assert.deepEqual({ said, counts }, { said: "Of the workiq-fetch calls WIRE kept since Dec 20, 100% (2 of 2) timed out, in at least 1 request on Dec 20.",
+        counts: ['"interactions":null', '"interactionsAtLeast":1', "in at least 1 request"] });
+});
+
 test("Copilot gets the real end of the later call that completed, and never its start as the time it finished", async t => {
     const lookup = (start, end, error = null) => attempt("fetch", start, error, { requestArgs: { entityUrls: ["/me/messages"] }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, end)).toISOString(), durationMs: (end - start) * 1000 });
     // The failure, then two later requests in the same chat: the first starts at 15 seconds and ends at 100, the second starts at 30 and ends at 40.
