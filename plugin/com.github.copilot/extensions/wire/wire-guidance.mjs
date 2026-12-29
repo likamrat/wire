@@ -76,7 +76,7 @@ const NOT_KEPT = { "text-excluded": "the error text wasn't saved", "sensitive-ex
 export const missingText = status => NOT_KEPT[status] ?? "no message recorded";
 // A failed call's kept words and WIRE's advice travel beside its other fields and never reach the agent as data: it gets them
 // only as finished text. `MORE`: calls in the group kept other words too.
-export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended"), UNCOUNTED = Symbol("bytes of WIRE's sentences that aren't counted against an answer's room for failures"), ALL_PAGES = Symbol("the shares by tool, and every failure group, over every page of a list"), SAID_FIRST = Symbol("what a failure's line would say about its whole request, already said with the request's first failure"), REASON_CODES = Symbol("the code or status WIRE's reason names for a failed call, whoever recorded it");
+export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended"), UNCOUNTED = Symbol("bytes of WIRE's sentences that aren't counted against an answer's room for failures"), ALL_PAGES = Symbol("the shares by tool, and every failure group, over every page of a list"), SAID_FIRST = Symbol("what a failure's line would say about its whole request, already said with the request's first failure"), REASON_CODES = Symbol("the code or status WIRE's reason names for a failed call, whoever recorded it"), RECORDED = Symbol("a failure's own codes, status and request IDs, for the closing");
 const OWNERS = { call: "the call", detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result's error" };
 const callWords = item => (item?.[WORDS] ?? []).filter(word => !word.entry);
 /** The words every one of these calls kept. A group never shows one call's words as all of theirs. */
@@ -2744,11 +2744,23 @@ async function unsettled(tool, input, run, { note = null } = {}) {
 // The one sentence task_complete closes with: the answer's main finding and its figure, percentage first, in the words of lines
 // the reply already has, so a closing summary is never empty, a side fact or a figure the reply doesn't give.
 const FIGURE = /\d+(?:\.\d+)?%/g, HAS_FIGURE = /\d+(?:\.\d+)?% \(/;
-// A failure's recorded error for the closing sentence: only the service's words are quoted, shortened by `cut`, with whose they are.
+// Words that only name an ID or say that something failed ("Work IQ request ID for support", "The request failed").
+const NAMING = new Set("a an and any as by call client contact copilot correlation error failed failure for give id identifier ids include iq is its number of or please provide quote reference report request support the this to trace tracking use was with work your".split(" "));
+const onlyNames = text => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every(word => NAMING.has(word));
+// A message without the call's own request IDs, and without a clause that only introduces one; "…" stands where each was.
+const withoutIds = (text, ids) => ids.reduce((left, id) => { for (let at; (at = left.toLowerCase().indexOf(id.toLowerCase())) >= 0;) {
+    const before = left.slice(0, at).replace(/[\s:#=([-]+$/, ""), clause = /[^.,;:!?([]*$/.exec(before)[0], after = left.slice(at + id.length).replace(/^[\s.,;:!?)\]-]+/, "");
+    left = [onlyNames(clause) ? before.slice(0, before.length - clause.length).replace(/[\s,;:([-]+$/, "") : before, "…", after].filter(Boolean).join(" ");
+} return left; }, text);
+const requestIdsOf = item => [...new Set([...(item.requestIds ?? []), item.requestId].filter(Boolean))];
+// A failure's finding for the closing sentence, never its support ID or step: the service's words, quoted, shortened by `cut`, with whose they are;
+// or, without any or with nothing but an ID in them, the code and status it recorded.
 function closingWords(item, cut) {
     const [first] = wordsText(item), word = callWords(item).find(word => word.text === first);
-    if (!first) return (item.recorded ?? item.summary ?? "no message recorded").replace(/^(?:Recorded|No) /, start => start.toLowerCase());
-    return !word || word.owner === "call" ? `recorded "${cut(first)}"` : `${noOwnMessage(item)}; ${OWNERS[word.owner]} says "${cut(first)}"`;
+    if (!first) return (item.recorded ?? item.summary ?? "no message recorded").replace(ONE_ID, "").replace(/\.$/, "").replace(/^(?:Recorded|No) /, start => start.toLowerCase());
+    const said = withoutIds(first, requestIdsOf(item)), facts = said !== first && onlyNames(said) && codesBefore(item, "", { quoted: true }).replace(/[,;] $/, "");
+    if (facts) return `recorded ${facts}`;
+    return !word || word.owner === "call" ? `recorded "${cut(said)}"` : `${noOwnMessage(item)}; ${OWNERS[word.owner]} says "${cut(said)}"`;
 }
 // WIRE's name for it is in the answer's own line, so a closing gives it only when the call recorded nothing to give.
 const closingOn = (kind, item, cut) => { const words = closingWords(item, cut); return kind && !words.startsWith("recorded ") ? `${labelOf(kind)}; ${words}` : words; };
@@ -2822,16 +2834,19 @@ export function closingOf(tool, out, input = {}) {
     // and the cut is marked.
     const quoted = text => { if (text.length <= 140) return text; const head = text.slice(0, 141), stop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
         return stop >= 40 ? `${text.slice(0, stop + 1).replace(/;$/, "")} …` : `${text.slice(0, 140).replace(/\s+\S*$/, "").replace(/[\s:;,]+$/, "")}…`; };
-    const oneFailure = onlyPart && (input.failureScope !== "period" || input.errorsAsked && !input.reportAsked) && `${onlyPart.head}: ${closingOn(onlyPart.kindTitle, onlyPart, quoted)}`;
+    const oneFailure = onlyPart && (input.failureScope !== "period" || input.errorsAsked && !input.reportAsked) && `${onlyPart.head}: ${closingOn(onlyPart.kindTitle, { ...onlyPart, ...onlyPart[RECORDED] }, quoted)}`;
     // A request read asked why it failed closes on what WIRE recorded for its failed calls, each kind once; asked about paging, on each
     // call's own page and repeat sentences; asked for IDs, on those `requestIds` picks from the list.
     const requestCalls = Array.isArray(out.calls) ? out.calls.filter(call => call && typeof call === "object") : [];
     const failedCalls = requestCalls.filter(call => call.outcome === "failure");
-    const failedKind = call => closingOn(call.failureTitle, { ...call.failure, ...groupWords([call]) }, quoted);
+    const failedKind = call => closingOn(call.failureTitle, { ...call.failure, ...groupWords([call]), httpStatus: call.httpStatus }, quoted);
+    // Failures that record the same but for a request ID the closing leaves out: one finding when they're all like that, still listed apart beside another.
+    const apart = call => { const [first] = wordsText({ ...call.failure, ...groupWords([call]) }), id = call.failure?.requestId ?? ""; return !first || first.toLowerCase().includes(id.toLowerCase()) ? id : ""; };
     const whyFailed = (() => {
         if (!failedCalls.length) return null;
         if (failedCalls.length === 1 && failedCalls[0].failureBasis === "returned-entry" && out.finding) return out.finding;
-        const kinds = [...new Map(failedCalls.map(call => [plain(failedKind(call)), call])).values()];
+        const alike = new Set(failedCalls.map(call => plain(failedKind(call)))).size === 1;
+        const kinds = [...new Map(failedCalls.map(call => [`${plain(failedKind(call))}\n${alike ? "" : apart(call)}`, call])).values()];
         const names = [...new Set(failedCalls.map(call => call.tool).filter(Boolean))];
         return kinds.length === 1 && failedCalls.length > 1 ? `${names.join(" and ")} failed in this request: ${together(failedCalls.map(failedKind))}`
             : kinds.slice(0, 3).map(call => `${[call.tool, call.started && `started ${call.started}`].filter(Boolean).join(", ")}: ${failedKind(call)}`).join("; ");
@@ -3939,7 +3954,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
         /Tool calls completed in this request: \d+(?:\.\d+)?% \(\d+ of \d+\)/.exec(item.inRequest ?? "")?.[0]]).filter(Boolean);
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
-    const parts = failures.slice(0, lines.length - (unlisted.length ? 1 : 0)).map((item, index) => ({ line: lines[index], head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", message: item.message, [WORDS]: item[WORDS], [SILENT]: item[SILENT], ...(item.kindTitle && { kindTitle: item.kindTitle }),
+    const parts = failures.slice(0, lines.length - (unlisted.length ? 1 : 0)).map((item, index) => ({ line: lines[index], head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", message: item.message, [WORDS]: item[WORDS], [SILENT]: item[SILENT], [RECORDED]: { codes: item.codes, httpStatus: item.httpStatus, requestId: item.requestId, requestIds: item.requestIds }, ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
     if (unlisted.length) parts.push({ line: lines.at(-1) });
     return { answerBlock: block, parts, ...(more && { otherParts: others, more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), pagedOverview: compact, mustContain: [...new Set(mustContain)].map(text => changed.get(text) ?? text) };

@@ -68,7 +68,7 @@ function suggestionSummary(suggestions, replies) {
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, with the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole) in `answer`'s order. "
-    + "Each line already holds its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, any Work IQ request IDs, the step and the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
+    + "Keep what a line holds, such as its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, request IDs, the step or the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
 // A turn that ended with no message the user can see (the answer only in the closing summary): the plugin's stop hook
 // (hooks/post-answer.*) sends this once, so the agent continues and posts it; nothing is refused. It arrives as a user message.
 export const UNPOSTED = routesFile.unposted;

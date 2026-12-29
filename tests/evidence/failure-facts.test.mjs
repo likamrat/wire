@@ -1454,6 +1454,18 @@ test("a failure's own line gives its recorded code and status once, whatever its
     assert.deepEqual(found, expected);
 });
 
+test("a failure without a message closes on what was recorded, without the support ID nobody asked for; asked for its IDs, it still gives it", async t => {
+    const id = "10000000-0000-4000-8000-000000000000", silent = attempt("fetch", 0, { code: "failure", statusCode: 503 }, { requestArgs: { entityUrls: ["/me/messages"] } }); silent.failureEvidence.diagnostic.requestId = id;
+    const { ask, day } = await routes(t, [[silent, attempt("search_paths", 40, null)]]), one = { interactionId: "request-0" }, times = text => text.split(id).length - 1;
+    const request = resultData((await ask("wire_get_interaction", { ...one, about: ["failure"] }, "Why did my call fail?", "getInteraction")).sent);
+    const onDay = resultData((await ask("wire_find_failures", { ...day, asked: ["overview"] }, "How many Work IQ calls failed on Dec 20, and why?", "findFailures")).sent);
+    const ids = await ask("wire_get_interaction", { ...one, about: ["ids"] }, "What are the request IDs?", "getInteraction");
+    assert.deepEqual({ "one request closes on": unlinked(request.closingSentence), "a day closes on": unlinked(onDay.closingSentence), "IDs in each one's line": [request, onDay].map(({ parts }) => times(parts.map(({ line }) => line).join("\n"))),
+        "asked for IDs, it closes on this one": ids.closing.includes(`Work IQ request ID for support: ${id}`), "and lists it": unlinked(ids.sent.split("\n\nWIRE's data behind this answer")[0]).split("\n").includes("- workiq-fetch, Dec 20, 6:00:00 PM: failed; /me/messages; HTTP 503; Work IQ request ID for support: 10000000-0000-4000-8000-000000000000") },
+    { "one request closes on": "workiq-fetch, started Dec 20, 6:00:00 PM: recorded HTTP 503.", "a day closes on": "workiq-fetch /me/messages, Dec 20: recorded HTTP 503.", "IDs in each one's line": [1, 1],
+        "asked for IDs, it closes on this one": true, "and lists it": true });
+});
+
 test("an older WIRE's start and gap get names that say what they hold, with no end", async t => {
     const failed = mailLookup(0, 2, slow), older = values => snapshot => { snapshot.scenarios.find(item => item.failureFacts).failureFacts.failures[0].laterInChat = { calls: 1, repeats: 0, completed: 1, ...values }; return snapshot; };
     for (const [sent, given] of [[{ firstCompletedAfterMs: 15000, firstCompletedAt: "2026-12-20T18:00:15.000Z" }, { laterCallStartAfterMs: 15000, laterCallStarted: "2026-12-20T18:00:15.000Z" }],
