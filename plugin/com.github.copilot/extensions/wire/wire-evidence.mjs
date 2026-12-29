@@ -1,5 +1,5 @@
 import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, kept, keptWords, laidOutFrom, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, REASON_CODES, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -754,6 +754,7 @@ function projectCall(row, evidence, origin, local = () => null, names = {}, repe
         ...(row.outcome === "failure" && row.failureTitle && !["unknown", "not-recorded"].includes(row.failureKind) && { failureTitle: row.failureTitle }),
         ...(row.failureBasis === "returned-entry" && { failureBasis: row.failureBasis }),
         ...(row.failureKind && { [KIND]: kindOfCall(row, call) }),
+        ...(row.outcome === "failure" && row.failureCode && { [REASON_CODES]: [row.failureCode] }),
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
@@ -1587,8 +1588,8 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note, [WORDS]: words, [MORE]: more, [SILENT]: silent, [ADVICE]: advice }, i, _all, request = full + i < moved ? whole : groups[full + i].requestBrief ?? whole) => ({
-        [WORDS]: words, [MORE]: more, [SILENT]: silent, [ADVICE]: advice, tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, copilotFailure, count, when, timing, models, modelSplit, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request: whole, requestAgain, evidenceUrl: link, inRequest, history, [entryNote]: note, [WORDS]: words, [MORE]: more, [SILENT]: silent, [ADVICE]: advice, [REASON_CODES]: reasonCodes }, i, _all, request = full + i < moved ? whole : groups[full + i].requestBrief ?? whole) => ({
+        [WORDS]: words, [MORE]: more, [SILENT]: silent, [ADVICE]: advice, [REASON_CODES]: reasonCodes, tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), ...(copilotFailure && { copilotFailure }), count, ...(when && { when }), ...(timing && { timing }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(message && { messageRecorded: true }), ...(codes?.length && { codes }),
         ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }),
         // A brief line naming only the latest request carries that request's IDs in it; the group's other IDs stay on their own cards.
@@ -1686,7 +1687,7 @@ function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const day = iso => civilDay(new Date(iso), timeZone);
     const days = (first, last) => first === last ? dayLabel(first, years) : spanEnds(first, last, years).join("–");
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, models, requestIds, byModel, each = [], copilot = [], ...group }) => ({ ...group, ...(group.noMessage && { noMessage: denial(group.noMessage, group.members) }), ...(group.summary && { summary: summaryOf(group.summary, group.members) }), ...groupWords(group.members), [ADVICE]: groupAdvice(group.members), ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
+        .map(({ earliest, models, requestIds, byModel, each = [], copilot = [], ...group }) => ({ ...group, ...(group.noMessage && { noMessage: denial(group.noMessage, group.members) }), ...(group.summary && { summary: summaryOf(group.summary, group.members) }), ...groupWords(group.members), [ADVICE]: groupAdvice(group.members), [REASON_CODES]: [...new Set(group.members.flatMap(call => call[REASON_CODES] ?? []))], ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
             // Copilot's own record of the failure, in WIRE's words, beside WIRE's reading: only when every call in the group says the same.
             ...(copilot[0] && copilot.every(text => text === copilot[0]) && { copilotFailure: copilot[0] }),
             // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.

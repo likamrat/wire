@@ -1432,6 +1432,28 @@ test("asked why calls in one request failed and what to do, each failure's own l
     assert.deepEqual(found, expected);
 });
 
+test("a failure's own line gives its recorded code and status once, whatever its message says, and nothing around it gives them again", async t => {
+    // One message has the code only inside a longer word. The other has the status's digits as a count.
+    const busy = [{ code: "Busy", message: "Quota for InventedBusy reached.", statusCode: 503 }, "\"Quota for InventedBusy reached.\"", ["HTTP 503", "code Busy"], /\b(?:Busy|503)\b/g,
+        "error code Busy, HTTP 503, \"Quota for InventedBusy reached.\"", "**workiq-fetch /me/messages failed (HTTP 503, code Busy);"];
+    const partial = [{ code: "InventedPartial", message: "Only 503 of 900 items were read.", statusCode: 503 }, "\"Only 503 of 900 items were read.\"", ["HTTP 503", "code InventedPartial"], /\b(?:InventedPartial|503)\b/g,
+        "error code InventedPartial, HTTP 503, \"Only 503 of 900 items were read.\"", "**workiq-fetch /me/messages failed (HTTP 503, code InventedPartial);"];
+    const slowSearch = attempt("retrieve", 20, { code: "failure", message: "Request timed out. took too long" }), found = {}, expected = {};
+    for (const [error, quote, facts, either, inLine, inHeading] of [busy, partial]) for (const [size, others] of [["one failure", []], ["two failures", [slowSearch]]]) {
+        const { ask, day } = await routes(t, [[attempt("fetch", 0, error, { requestArgs: { entityUrls: ["/me/messages"] } }), ...others, attempt("search_paths", 40, null)]]);
+        for (const [route, ...question] of [["one request", "wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "Why did my call fail?", "getInteraction"],
+            ["a day", "wire_find_failures", { ...day, asked: ["overview"] }, "How many Work IQ calls failed on Dec 20, and why?", "findFailures"], ["why on a day", "wire_find_failures", { ...day, asked: ["one"] }, "Why did this fail on Dec 20?", "findFailures"]]) {
+            const { opening, whereLine, parts = [], otherParts = [], failuresByReason = [] } = resultData((await ask(...question)).sent), lines = [...parts.map(({ line }) => line), ...otherParts, ...failuresByReason].map(unlinked);
+            const own = lines.filter(line => /^(?:- )?\*\*workiq-fetch \/me\/messages\b/.test(line)), rest = [opening, whereLine].filter(Boolean).map(unlinked).concat(lines.filter(line => !own.includes(line)));
+            // What the message says isn't WIRE giving a code or a status.
+            const unquoted = text => text.replace(/"[^"]*"/g, "\"\""), name = `${quote}, ${size}, ${route}`;
+            found[name] = { "its line has": [...unquoted(own.join("\n")).matchAll(/\bcode \w+|\bHTTP \d{3}\b/g)].map(([fact]) => fact).sort(), "its message, whole": own.join("\n").split(quote).length - 1, "as the call's own": own.length === 1 && own[0].split("\n")[0].includes(size === "one failure" && route === "why on a day" ? inHeading : inLine), "given again elsewhere": [...unquoted(rest.join("\n")).matchAll(either)].map(([fact]) => fact) };
+            expected[name] = { "its line has": facts, "its message, whole": 1, "as the call's own": true, "given again elsewhere": [] };
+        }
+    }
+    assert.deepEqual(found, expected);
+});
+
 test("an older WIRE's start and gap get names that say what they hold, with no end", async t => {
     const failed = mailLookup(0, 2, slow), older = values => snapshot => { snapshot.scenarios.find(item => item.failureFacts).failureFacts.failures[0].laterInChat = { calls: 1, repeats: 0, completed: 1, ...values }; return snapshot; };
     for (const [sent, given] of [[{ firstCompletedAfterMs: 15000, firstCompletedAt: "2026-12-20T18:00:15.000Z" }, { laterCallStartAfterMs: 15000, laterCallStarted: "2026-12-20T18:00:15.000Z" }],
