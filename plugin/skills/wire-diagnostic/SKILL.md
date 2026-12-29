@@ -62,9 +62,9 @@ Use the `failure-reasons` reference (`wire_reference`) for what each recorded re
 
 ## 4. Answer
 
-**Ready text is the answer:** post a ready list (`failuresByReason`, `answerBlock`) as written, or else each group's `line`, whole: one bullet per group, even small ones. Keep `answer`'s order; no summary or chart replaces those lines. They already hold the recorded error, WIRE's kind of failure, what was asked, author, model, chat, times, later calls, step, Work IQ request IDs and link: say none of it again. Write your own sentence only for what no line gives, such as which failure matters most.
+**Ready text:** post a ready list (`failuresByReason`, `answerBlock`) as written, or else each group's `line`, whole: one bullet per group, even small ones. Keep `answer`'s order; no summary or chart replaces those lines. Say nothing again that a line holds. When asked for what no line has (the request's calls, chat or model, a later call, which failure matters most), give it with its call from the result or that request's card, or say WIRE didn't record it. Say a later call worked only when WIRE does.
 
-Only for a failure without ready text, cover these parts:
+For a failure without ready text, cover:
 
 1. **What WIRE recorded:** the tool, operation, status, code and recorded reason, word for word, with the counted facts, call numbers and times, any later outcome, and the supporting request and link.
 2. **What it likely means:** start from WIRE's kind of failure for it (its `kindTitle`, such as "Not delivered to Work IQ") as given; without one, the failure is named by its recorded code or message, never "unrecognized" or "unknown" when WIRE recorded either.

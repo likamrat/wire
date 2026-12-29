@@ -1478,7 +1478,7 @@ test("each failure's own line gives its step with its recorded Work IQ request I
     const { byCard, byDate } = await routes(t, [calls]), found = {};
     for (const [name, { sent }] of Object.entries({ "one request": byCard, "a day": byDate })) {
         const { present, ...data } = resultData(sent);
-        found[name] = { "named but not sent": [...(/Each failure's ready line already has.*?Never say what a result left out\./.exec(present)?.[0] ?? "`none`").matchAll(/`(\w+)`/g)].map(([, field]) => field).filter(field => !JSON.stringify(data).includes(`"${field}":`)),
+        found[name] = { "named but not sent": [...(/Don't say again, .*?ready line already has.*?Never say what a result left out\./.exec(present)?.[0] ?? "`none`").matchAll(/`(\w+)`/g)].map(([, field]) => field).filter(field => !JSON.stringify(data).includes(`"${field}":`)),
             // Each ID is in its own failure's step and never in the other's line.
             "its step with its own ID": failures.map(([, , message, id], at) => data.parts.map(part => part.line).filter(line => line.includes(message))
                 .map(line => [/\n  - What you can do: [^\n]*/.exec(line)?.[0].includes(id), line.includes(failures[1 - at][3])])) };

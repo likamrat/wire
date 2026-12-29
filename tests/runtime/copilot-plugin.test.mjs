@@ -1796,7 +1796,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.match(delivered.present, /^A failure with a code or message is never "unrecognized"/);
     assert.equal(delivered.say.phrases.failed, "33.3% (1 of 3 Work IQ tool calls) failed", "a failures answer opens with the failure rate, percentage first");
     assert.match(delivered.answer, /each entry in `parts`, in order, as its `line` written whole.*never contradicted/);
-    assert.match(delivered.present, /ready line already has .*WIRE's kind of failure.*don't say any of them again/);
+    assert.match(delivered.present, /Don't say again, .*ready line already has \(.*WIRE's kind of failure/);
     // Groups WIRE gave in brief get the same complete line (kind, error, request, step, link), under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...four, groups: four.groups.slice(0, 3),
         otherGroups: [{ tool: "workiq-search_paths", kind: "delivery", kindTitle: "Not delivered to Work IQ", when: "Dec 3", count: 1, recorded: http404, messageRecorded: true, request: "\"Prompt 3\" · written by an agent · model GPT-6 Astra", evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
