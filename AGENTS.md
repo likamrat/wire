@@ -1,6 +1,6 @@
 # Working on WIRE
 
-- [What WIRE does](package.json): Work IQ Request Explorer, a [local server with a browser interface](docs/development.md#development) for inspecting Work IQ activity and preparing feedback reports.
+- Before choosing an approach, read [why WIRE exists and what finished answers need](docs/product.md). For privacy, consent or operations, follow [the rule that decides](SECURITY.md#find-the-rule-that-decides).
 - [Choose a development skill](.github/skills/README.md#wire-development-skills). Follow only this checkout's relevant references.
 - [Set up native Node.js](docs/development.md#run-locally) and run `npm ci`.
 - [Run a feature checkout](docs/development.md#run-a-feature-checkout-beside-main) with `npm run dev`, not `npm start`. Use the printed address. [Changing ports](docs/development.md#changing-the-local-port) doesn't isolate data.

@@ -17,7 +17,9 @@ Reconcile handoff, worker records, status and intake:
 
 - Priorities, product/design decisions, deferrals, original feedback, attachments,
   queued requests and visibility gaps.
-- Outcomes, owners, [attempt history](../../wire-review/SKILL.md), accepted inputs, proof, gaps and next actions.
+- Outcomes, owners, accepted inputs, proof, gaps and next actions.
+- [Attempt history](../../wire-review/SKILL.md): cause, failed assumption
+  and evidence, traced to original submissions under every name.
 - Uncommitted/paused work, integrated candidates, publication and running
   versions separately; custody and normal launch route.
 - Sourced grants, spent approvals, holds and how they clear,
@@ -35,7 +37,8 @@ stopping. Preserve drafts, intake and resources first. Stop or archive predecess
 only as authorized through supported controls. Workers and runtime need separate authority.
 
 Refresh facts and intake on activation. Record ownership before dispatch;
-resume on re-entry. Preserve agreement, phase, holds and newer decisions. Never renew
+resume on re-entry. Verify the sourced development agreement under any heading;
+preserve phase, holds and newer decisions. Never renew
 spent grants or replay uncertain actions. Schedule only requested continuing
 duties afresh; verify next wake. Report partial transfers and next steps.
 

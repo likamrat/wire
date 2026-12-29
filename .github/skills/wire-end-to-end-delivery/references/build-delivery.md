@@ -21,8 +21,7 @@ from the candidate root even for `[]`. Require exit zero, matching
 
 Run focused checks on the exact batch and shared paths. Exercise the requested
 action from its browser or canvas entry. Record server build, loaded client,
-renderer, access binding and store (fixture or authorized live). Health alone
-doesn't identify the client.
+renderer, access binding and store (fixture or authorized live).
 
 Before sealing resolve findings and include all installation and behavior
 dependencies, even for intermediate builds. Final evaluation also requires
@@ -40,13 +39,16 @@ letters, digits and single hyphens, at most 64 characters. Skill descriptions:
 
 Preflight the exact artifact in a disposable Copilot home. Require normal
 discovery of every name. Missing entries on a clean matching install block
-qualification; return the defect to its owner. Evals decides official
+qualification. Evals decides official
 [chat validity](../../wire-coordination/references/eval-rounds.md#what-counts-as-contamination)
 and retries.
 
 ## Install a test build
 
 1. Check [scope and custody](../../wire-coordination/references/nomination.md#check-custody-before-switching).
+   For answer changes, make the switch verify
+   [complete matched answers](../../wire-coordination/references/quick-test.md#compare-and-decide)
+   as it runs and refuse unexcused gaps.
    Take the next unused [test stamp](../../../../docs/development.md#test-a-build-on-an-existing-windows-installation).
    Record unstamped host parent, stamped revision and exact differences.
    [Preflight](#plugin-skills-and-agents-load) the stamp before pushing.
@@ -87,6 +89,5 @@ current state; otherwise preserve state and report the precise blocker.
 
 ## Finish
 
-Share the live address once with scope, version, refresh needs and an action
-to try. Give the coordinator proof without repeating the announcement or
-waiting for acknowledgment.
+Share the live address once with scope, version, refresh needs and action
+to try. Give the coordinator proof once without awaiting acknowledgment.

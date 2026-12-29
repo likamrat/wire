@@ -15,7 +15,7 @@ Record expected result, proof and permissions. Reuse evidence; ask only about co
 
 Trace the entry through validation, producer, storage and consumers.
 Find the first disagreement, missing contract and unobservable steps.
-Explain why the cause recurs and what would disprove the proposed fix.
+Explain why the cause recurs.
 Before coding, [challenge the design](../wire-review/SKILL.md).
 Make the smallest fix at the source, reusing existing code. Consult affected owners:
 
@@ -25,9 +25,8 @@ Make the smallest fix at the source, reusing existing code. Consult affected own
 - [Search corpus, matching, highlights, Open and invalidation](../wire-local-search/SKILL.md)
 - [Screen acceptance](../wire-ux-finish/SKILL.md)
 
-Check [access changes](../../../docs/runtime-access.md#check-an-access-change)
-across panels: admission, clearance and late responses. New access cannot
-authorize old work. Only proven pre-dispatch refusal means not started.
+Check [access changes](../../../docs/runtime-access.md#check-an-access-change).
+New access cannot authorize old work. Only proven pre-dispatch refusal means not started.
 Use [safe recovery](../wire-safe-recovery/SKILL.md) for Refresh, repair,
 recollection, deletion and uncertain effects. Never replay uncertain actions.
 
@@ -50,14 +49,17 @@ covering change and regressions. Expand for dependencies, failures or
 acceptance. Verify normal entry, not seeded state. Await matching reads
 before judging asynchronous results.
 
+Before claiming success prove each affected behavior's whole visible result
+against its records: complete reply or screen, with any closing, links,
+disclosures and effects. Reuse valid evidence or the first authorized
+opportunity. Fields and tests are local proof; unobserved results stay unverified.
+
 Audit passing tests. Add only for named gaps. Remove coverage only for
 retired behavior, vacuous assertions or an identified equivalent test
 that catches the same regression. Migrate obsolete routes. Keep assertions
 for defects and send reproductions to owners.
 
-Verify exact-case documentation and skill links, GitHub anchors and images.
-Use only necessary steps and invented [fixtures](../../../docs/development.md#capture-documentation-screenshots)
-for screenshots and control explanations.
+Follow [documentation checks](../wire-docs-writing/SKILL.md#3-check-the-rendered-page).
 
 Test mutations on invented records in disposable stores. Register cleanup
 immediately for pending requests, browsers and servers. No collection,
@@ -65,10 +67,10 @@ private reads, authentication, disclosure or destruction authorized.
 
 ## 4. Finish the owned outcome
 
-Verify results, errors and preserved behavior. Correct defects within limits.
+Verify errors and preserved behavior. Correct defects within limits.
 Report required full suites' unfiltered exit status on the exact combined
 revision. Separate focused, interrupted and qualification runs.
 
 Deliver within authority or give Build exact inputs, scope, proof, limits
 and next action. Keep logs and hashes. Report what works where and what's
-blocked. Leave untested data, screen and live criteria open.
+blocked.
