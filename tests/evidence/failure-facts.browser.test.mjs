@@ -137,7 +137,7 @@ test("the card and reader say once per failure that \"Service unavailable\" is W
     const [silent, worded] = ["run-call-0", "run-call-1"].map(id => page.locator(`[data-tool-call-id="${id}"]`));
     for (const call of [silent, worded]) await expect(call.locator(".reader-failure-kind")).toHaveText("WIRE calls this Service unavailable");
     // Result lists both failures: the name once, then what each call itself recorded.
-    await expect(page.locator(".reader-result-why")).toHaveText(["WIRE calls this Service unavailable. Work IQ reported HTTP 503; no error message was recorded.",
+    await expect(page.locator(".reader-result-why")).toHaveText(["WIRE calls this Service unavailable. Recorded HTTP 503; no error message was recorded.",
         "WIRE calls this Service unavailable. Work IQ reported “The invented gateway is closed.” (HTTP 503)."]);
     // Nowhere else on the card or in the reader does the name stand alone or hold the recorded status.
     const shown = (await page.locator("#activityList article, #requestContent").allInnerTexts()).join("\n").split("\n").filter(line => /Service unavailable/.test(line));

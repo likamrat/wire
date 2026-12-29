@@ -936,7 +936,8 @@ export function createRecordedResults({ screen = false } = {}) {
             + (said ? `${several ? `; ${said.fromDetail ? "a detail of " : ""}entry ${said.entry} says ` : said.fromDetail ? "; a detail of it says " : ": "}“${sourceExcerpt(said.message)}”` : "") + (refs.length ? ` (${refs.join(", ")})` : "") : null;
         const reported = returnedReport ?? (first && !ownWords ? `${ownGap(call)} ${saidElsewhere(words)}${ownRefs.length ? ` Recorded with it: ${ownRefs.join(", ")}.` : ""}` : first && cause && !cause.replace(/\s+/g, " ").includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
             : plain ? `${subject} reported “${quoted}”${ownRefs.length ? ` (${ownRefs.join(", ")})` : ""}`
-            : refs.length ? `${subject} reported ${refs.join(", ")}${missingReason(call) === "not-recorded" ? "; no error message was recorded" : ""}` : `${subject} reported: ${cause}`);
+            // A status alone doesn't show who sent it.
+            : refs.length ? `${refs.length === 1 && refs[0] === `HTTP ${status}` ? "Recorded" : `${subject} reported`} ${refs.join(", ")}${missingReason(call) === "not-recorded" ? "; no error message was recorded" : ""}` : `${subject} reported: ${cause}`);
         const after = calls === 1 && Number.isFinite(call.durationMs) && call.durationMs > 0 ? ` after ${secondsText(call.durationMs)}` : "";
         // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
         const reference = requestIdOf(call);
