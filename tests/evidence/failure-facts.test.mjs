@@ -852,14 +852,14 @@ async function effortOf(t, kinds, modelNames, evalDirectory) {
             originalModelEvidence: { version: 1, sourceSessionId: `invented-chat-${i}`, promptEventId: `prompt-${i}`, promptMessageId: `message-${i}`, partial: false, ambiguous: false, responses: [{ eventId: `reply-${i}`, apiCallId: null, at: `2026-12-20T18:${minute(i)}:09.000Z`, turnId: `turn-${i}`, model, modelStatus: "recorded" }] },
             ...kind(receipt) };
     });
-    const { context } = await privateFixture(t, records), snapshot = await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all" }, limit: 100, timeContext });
+    const { context } = await privateFixture(t, records), read = (dates = {}) => currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext }), snapshot = await read();
     if (modelNames) snapshot.modelNames = modelNames;
     const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }), evalDirectory: () => evalDirectory,
         fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
     const lineOf = (text, i) => new RegExp(`"Invented request ${i}\\\\?" · author not recorded · (model [^·]+ · [^·]+) · Copilot app`).exec(text)?.[1];
     const ask = async (tool, asked, words, run) => { const input = calendarWeek(tool, askedAbout(tool, asked), words, evidence); return (await toolResult(tool, input, () => evidence[run](input))).guided.parts.map(part => part.line).join("\n"); };
     const byDay = await ask("wire_find_failures", { ...day, asked: ["list"] }, "Why did these fail on Dec 20?", "findFailures");
-    return { snapshot, evidence, readings: snapshot.scenarios.map(item => item.runFactsReading.requestEffort),
+    return { snapshot, read, evidence, readings: snapshot.scenarios.map(item => item.runFactsReading.requestEffort),
         byCard: await Promise.all(kinds.map(async (_kind, i) => lineOf(await ask("wire_get_interaction", { interactionId: `request-${i}`, about: ["failure"] }, "Why did this fail?", "getInteraction"), i))), byDay: kinds.map((_kind, i) => lineOf(byDay, i)) };
 }
 
@@ -958,9 +958,93 @@ test("a saved eval case says the effort in the words alone", async t => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-effort-")); t.after(() => rm(directory, { recursive: true, force: true }));
     const { evidence } = await effortOf(t, [receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] })], undefined, directory), period = { from: "2026-12-20", to: "2026-12-20" };
     const { patterns: [{ id }] } = await evidence.evalPatterns(period);
-    const { file, problems } = await evidence.saveEvalCases({ userAgreed: true, cases: { schema: "wire.eval-cases", version: 1, source: { period }, limits: [], cases: [{ id: "C1", status: "suggested", title: "Reads a mailbox", intentCategory: "Read mail",
+    let saved;
+    await toolResult("wire_save_eval_cases", {}, async () => saved = await evidence.saveEvalCases({ userAgreed: true, cases: { schema: "wire.eval-cases", version: 1, source: { period }, limits: [], cases: [{ id: "C1", status: "suggested", title: "Reads a mailbox", intentCategory: "Read mail",
         failureClass: "failed-call", severity: "high", scenario: "A read of messages failed.", input: { promptTemplate: "Show my {kind}.", placeholders: { kind: "Any kind of item" } }, preconditions: ["The mailbox holds items."],
-        expectedBehavior: "Returns the items.", passCriteria: [{ check: "The call completes.", grader: "code" }], observedFailure: "The call failed.", evidence: { patternIds: [id] } }] } });
-    assert.equal(problems, undefined);
-    assert.match(await readFile(file, "utf8"), /model invented-model-a · High effort · /);
+        expectedBehavior: "Returns the items.", passCriteria: [{ check: "The call completes.", grader: "code" }], observedFailure: "The call failed.", evidence: { patternIds: [id] } }] } }));
+    assert.equal(saved.problems, undefined);
+    assert.match(await readFile(saved.file, "utf8"), /model invented-model-a · High effort · /);
+});
+
+test("a control character after \"effort\" in the person's own prompt stays in the failure list's request excerpt", async t => {
+    // One actual DEL in the first pair, none in the second: without it, the two words read alike.
+    const { evidence } = await effortOf(t, [() => ({ userPrompt: { ...fixture().userPrompt, text: "Compare effort\u007flevel with effortlevel", sourceEventId: "prompt-0" } })]);
+    const input = calendarWeek("wire_find_failures", askedAbout("wire_find_failures", { from: "2026-12-20", to: "2026-12-20", asked: ["list"] }), "List my failures on Dec 20", evidence);
+    const { textResultForLlm: sent, guided } = await toolResult("wire_find_failures", input, () => evidence.findFailures(input)), excerpt = text => /Request: \\?"([^"\\]*)/.exec(text)?.[1];
+    assert.deepEqual({ sent: excerpt(sent), checked: excerpt(guided.parts[0].line) }, { sent: "Compare effort\u007flevel with effortlevel", checked: "Compare effort\u007flevel with effortlevel" });
+});
+
+const ALL_HIGH = receipt => ({ usageCalls: [receipt(1, "high"), receipt(2, "high")] });
+test("words and control characters like WIRE's own stay as recorded in a prompt, a chat's name, an error and a returned entry, beside WIRE's effort words", async t => {
+    const like = "High effort\u007f\u007f and Effort recorded; details in WIRE\u007f", asked = `Compare ${like}`, failing = (second, error, change) => attempt("fetch", second, error, { requestArgs: { entityUrls: ["/me/messages"] }, ...change });
+    const { snapshot, evidence } = await effortOf(t, [receipt => ({ ...ALL_HIGH(receipt), userPrompt: { ...fixture().userPrompt, text: asked, sourceEventId: "prompt-0" }, toolCalls: [failing(0, { code: "failure", message: `Invented rule: ${like}.` }), failing(60, { code: "failure" }, { apiResults: [{ entityIndex: 0, status: "recorded", statusCode: 404, errorCode: "InventedNotFound", errorDiagnostic: { version: 1, source: "graph-entry", status: "recorded", code: "InventedNotFound", message: `Invented entry: ${like}.` } }] })] })]);
+    snapshot.scenarios[0].sourceSessionName = `Notes on ${like}`;
+    const readings = snapshot.scenarios[0].runFactsReading, both = async known => {
+        snapshot.scenarios[0].runFactsReading = known ? readings : { ...readings, requestEffort: null };
+        const asks = [["wire_find_failures", { from: "2026-12-20", to: "2026-12-20", asked: ["list"] }, "findFailures"], ["wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "getInteraction"], ["wire_query", { from: "2026-12-20", to: "2026-12-20", asked: ["count", "failures"] }, "query"]];
+        return Promise.all(asks.map(async ([tool, given, run]) => { const input = askedAbout(tool, given), { textResultForLlm: sent, guided } = await toolResult(tool, input, () => evidence[run](input)); return [sent, JSON.stringify(guided)]; }));
+    };
+    const now = await both(true), before = await both(false);
+    for (const text of now[0]) for (const words of [asked, `Notes on ${like}`, `Invented rule: ${like}.`]) assert.ok(text.includes(words), `${words}: ${text}`);
+    assert.ok(now.flat().every(text => text.includes(" · High effort · ")));
+    assert.deepEqual(now.map(texts => texts.map(text => text.replaceAll(" · High effort · ", " · effort unavailable for this request · "))), before, "nothing but WIRE's own words differs");
+});
+
+// The stand-ins WIRE chooses for its effort words while Math.random gives these letters. `drawn` says how many it made up.
+const RUNS = [["bcdfghjkvwx", "zvb", "kdgx", "jfwczhk"], ["zxwvkjhgfdc", "bgz", "hxcv", "kwbdjzf"], ["dkbxfwcjzgv", "hcd", "vjbk", "gxzhfcw"], ["vgzjcwfxbkd", "fhz", "cbjw", "xkgdvhb"]];
+const standIn = nth => `effort ${RUNS[nth].join(" ")}`;
+async function chosen(t, work) {
+    let draws = 0;
+    const random = t.mock.method(Math, "random", () => ("bcdfghjkvwxz".indexOf(RUNS.flat().join("")[draws++]) + 0.5) / 12);
+    try { return { value: await work(), drawn: draws / 25 }; } finally { random.mock.restore(); }
+}
+// Asked for Dec 20 alone, which has one failure, WIRE reads the last seven days too, after writing that failure's line.
+async function lateRead(t, { early = "Invented request 0", late = "Invented request 1", error = "Invented failure 1." } = {}) {
+    const prompt = (text, i) => ({ userPrompt: { ...fixture().userPrompt, text, sourceEventId: `prompt-${i}` } }), before = attempt("fetch", -200000, { code: "failure", message: error }, { requestArgs: { entityUrls: ["/me/events"] } });
+    const { read } = await effortOf(t, [receipt => ({ ...ALL_HIGH(receipt), ...prompt(early, 0) }), () => ({ capturedAt: before.startedAt, toolCalls: [before], ...prompt(late, 1) })]);
+    const day = { from: "2026-12-20", to: "2026-12-20" }, replies = { day: await read(day), week: await read({ from: "2026-12-15", to: "2026-12-21" }) }, log = [];
+    replies.day.scenarios = replies.day.scenarios.filter(item => item.scenarioId === "request-0");
+    const evidence = createWireEvidence({ findWire: async () => { log.push("find"); return { origin: "http://wire.invalid" }; }, now: () => { log.push("clock"); return new Date("2026-12-21T03:00:00Z"); }, timeContext: () => { log.push("zone"); return { timeZone: "UTC", locale: "en-US" }; },
+        hiddenCards: () => { log.push("hidden"); return { refs: new Set(), unknown: false }; }, fetchImpl: async (url, { body }) => { const { filters } = JSON.parse(body), kind = !url.endsWith("/api/snapshot") ? url.split("/").at(-1) : filters.from === day.from ? "day" : "week";
+            log.push(`read ${kind}`); return { ok: true, status: 200, json: async () => replies[kind] ?? { capability: "a".repeat(64) } }; } });
+    return { replies, log, ask: async () => { let ran = 0; log.length = 0;
+        const input = { ...askedAbout("wire_find_failures", { ...day, asked: ["list"] }), relative: true }, { textResultForLlm: sent, guided } = await toolResult("wire_find_failures", input, () => { ran++; return evidence.findFailures(input); });
+        return { sent, guided: JSON.stringify(guided), ran, log: [...log] }; } };
+}
+
+test("text read after WIRE's effort words were first written can hold the very stand-in WIRE chose, and nothing is read or run twice", async t => {
+    const { replies, log, ask } = await lateRead(t, { late: `Explain ${standIn(0).replaceAll(" ", " \n ")} please` }), was = structuredClone(replies);
+    const ordinary = await ask(), { value: forced, drawn } = await chosen(t, ask);
+    assert.equal(drawn, 2, "the first stand-in was in the later read, so WIRE chose another");
+    // Both copies, the reads in their order, the clock and hidden cards as often, and one run: all as with no match.
+    assert.deepEqual(forced, ordinary);
+    assert.equal(forced.ran, 1);
+    assert.deepEqual(forced.log.filter(entry => entry.startsWith("read")), ["read session", "read day", "read release", "read session", "read week", "read release"]);
+    for (const text of [forced.sent, forced.guided]) assert.ok(text.includes(`Explain ${standIn(0)} please`) && text.includes("model invented-model-a · High effort · "), text);
+    assert.deepEqual(replies, was, "the replies laid out again are as they were read");
+    assert.ok(log.length);
+});
+
+test("text read before WIRE's effort words, or that WIRE's own clean-up would join into a stand-in, is never taken for WIRE's", async t => {
+    const id = " Work IQ request ID for support: 00000000-0000-4000-8000-000000000001.", [long, a, b, last] = RUNS[0], halves = (run, at, between) => run.slice(0, at) + between + run.slice(at);
+    for (const [given, times] of [[{ early: `Explain ${standIn(0)} please` }, 2], [{ early: `Explain ${standIn(0).toUpperCase()} please` }, 2], [{ error: `Invented: effort ${halves(long, 5, "[x](y)")} ${a} ${b} ${halves(last, 4, "**[x](y)")}` }, 2], [{ error: `Invented: effort ${halves(long, 5, id)} ${a} ${b} ${halves(last, 3, "[x](y)")}` }, 2], [{ late: `Explain ${standIn(0)} and ${standIn(1)}` }, 3], [{}, 1]]) {
+        const { ask } = await lateRead(t, given), ordinary = await ask(), { value: forced, drawn } = await chosen(t, ask);
+        assert.equal(drawn, times, JSON.stringify(given));
+        assert.deepEqual(forced, ordinary, JSON.stringify(given));
+    }
+});
+
+test("two answers written at the same time each keep their own words and their own recorded text", async t => {
+    const [first, second] = await Promise.all([lateRead(t, { late: `Explain ${standIn(0)} please` }), lateRead(t, { early: `Explain ${standIn(1)} please` })]);
+    const alone = [await first.ask(), await second.ask()], { value: together } = await chosen(t, () => Promise.all([first.ask(), second.ask()]));
+    assert.deepEqual(together, alone);
+});
+
+test("a findings deck is made without stand-ins, the same with and without recorded efforts", async t => {
+    const { snapshot, evidence } = await effortOf(t, [ALL_HIGH, receipt => ({ requestEfforts: [{ first: false, ...receipt(2, "high") }] }), () => ({})]), now = new Date("2026-12-21T03:00:00Z");
+    const deck = async () => { let html; await toolResult("wire_save_findings_deck", {}, async () => { ({ html } = renderDeck(await collectFindings(evidence, { from: "2026-12-20", to: "2026-12-20" }, now), await loadAssets(), { nextSteps: true })); return { saved: true }; }); return html; };
+    const { value: made, drawn } = await chosen(t, deck);
+    assert.equal(drawn, 0);
+    for (const item of snapshot.scenarios) item.runFactsReading = { ...item.runFactsReading, requestEffort: null };
+    assert.equal(made, await deck());
 });

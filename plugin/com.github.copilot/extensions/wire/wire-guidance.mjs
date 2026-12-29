@@ -5,7 +5,7 @@
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
 // - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
-import { beforeMark, closeRoom, denial, entriesSaid, errorIn, HIDDEN_NOTE, inQuotes, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unsaid } from "./wire-entry-errors.mjs";
+import { beforeMark, denial, entriesSaid, errorIn, HIDDEN_NOTE, inQuotes, ONE_ID, oneAnswer, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unlinked, unsaid } from "./wire-entry-errors.mjs";
 import { failureResult } from "./wire-tool-error.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -2591,7 +2591,8 @@ function preparedResult(tool, input, guided, note) {
 // The chat's name and the missing notes give way: the result is built again without them, and given so when they newly take it over the
 // limit, change its ready text or cost it anything else it had.
 export async function toolResult(tool, input, run, options) {
-    return closeRoom(await laidOut(tool, input, run, options));
+    // A tool that saves a file writes it as it goes, so its words are the final ones from the start.
+    return tool.startsWith("wire_save_") ? laidOut(tool, input, run, options) : oneAnswer(input, () => laidOut(tool, input, run, options));
 }
 async function laidOut(tool, input, run, options) {
     let facts;
@@ -2701,7 +2702,7 @@ export function closingOf(tool, out, input = {}) {
     const sdk = input.sdkAsked ? out.workIq?.sdk ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? "")?.[1] ?? null : null;
     const when = out.period?.from && out.period?.to ? range(out.period, input.comparisonYears) : null;
     const lead = text => when ? `${when}${chatScope(out)}: ${text}` : text;
-    const clean = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
+    const clean = unlinked;
     // A failures reply opens with the failure rate (its `present` asks for it), so that phrase is in the reply too.
     const shown = [out.answerBlock, out.opening, tool === "wire_find_failures" && p.failed, out.partsReading, out.whereLine, out.groupLines, out.seriesLines, out.standout, out.askedLines, out.noneLine, out.fetchLines, out.runFactLines,
         ...(Array.isArray(out.parts) ? out.parts.map(part => part?.line) : [])].filter(text => typeof text === "string").join("\n");
@@ -3608,7 +3609,6 @@ const briefStep = (item, again) => kindStep(item, true, false, again);
 // to see them; one a message already quotes isn't repeated.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several
 // gives them all once, in its step, so that sentence comes out of the summary (a source's own message is never changed).
-const ONE_ID = /\s*Work IQ request ID for support: [0-9a-f-]{36}\./i;
 const idsOnce = item => [...new Set([...(item.requestIds ?? []), ...(item.requestId ? [item.requestId] : [])])].length > 1 && ONE_ID.test(item.recorded ?? "")
     ? { ...item, recorded: String(item.recorded).replace(ONE_ID, "") } : item;
 function supportIds(item) {

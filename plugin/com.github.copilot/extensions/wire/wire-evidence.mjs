@@ -1,4 +1,4 @@
-import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, keptWords, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
+import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, kept, keptWords, laidOutFrom, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
 import { ADVICE, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
@@ -848,7 +848,7 @@ function recordedModel(scenario, names, row = {}) {
     const model = rawModel(scenario, row);
     return model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
 }
-export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null, parts = false, held = false } = {}) {
+export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null, parts = false } = {}) {
     if (!scenario) return null;
     const prompt = scenario.userPrompt ?? {};
     const text = String(prompt.text ?? "").replace(/\s+/g, " ").trim();
@@ -866,9 +866,9 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true, nam
     const all = receipt?.first === null ? receipt.requests ?? [] : [], model = rawModel(scenario, row);
     const some = all.some(request => request.status === "recorded"), same = some && model && receipt.partial === false
         && all.every(request => request.status === "recorded" && request.effort === all[0].effort && request.model === model);
-    // Neither is ever longer than the words it stands in for. An answer still being laid out (`held`) keeps the room those took.
+    // Neither is ever longer than the words it stands in for, and takes their room while an answer is laid out.
     const one = same && effortWords(all[0].effort), known = one && one.length <= NO_EFFORT.length ? one : "Effort recorded; details in WIRE";
-    const effort = some ? held ? inRoomOf(known) : known
+    const effort = some ? inRoomOf(known)
         : !ran ? NO_EFFORT : ran.status === "recorded" && ran.effort ? effortWords(ran.effort) : `effort ${{ "not-kept": "not kept", unreadable: "not readable", conflicting: "conflicting" }[ran.status] ?? "not recorded"}`;
     const surface = SURFACES[chatOrigin(scenario)] ?? null;
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
@@ -1714,6 +1714,8 @@ function chatsCounted(data) {
 
 export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(), readWaitMs = READ_WAIT_MS,
     hiddenCards = () => ({ refs: new Set(), unknown: false }), evalDirectory = () => path.join(os.homedir(), "Documents", "WIRE eval cases") }) {
+    // Everything read from outside goes through these four, `post` and `withNames`, so an answer laid out again reads nothing new.
+    [findWire, timeContext, now, hiddenCards] = [findWire, timeContext, now, hiddenCards].map(kept);
     // Interactions the user hid in WIRE, by id (and their report aliases), using WIRE's own rule:
     // a card is hidden when its visibility reference is hidden, or every card when WIRE couldn't read
     // its hidden cards. Hidden interactions are never listed, read or quoted, and while any card is hidden
@@ -1791,8 +1793,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             request: (call, options) => {
                 const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
                 const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-                // A line without its excerpt is for a saved file, which is written as it is.
-                return scenario ? requestOf(scenario, row, null, { ...options, names: snapshot.data.modelNames, held: options?.excerpt !== false }) : null;
+                return scenario ? requestOf(scenario, row, null, { ...options, names: snapshot.data.modelNames }) : null;
             } });
         return { snapshot, analysis, period };
     }
@@ -1969,7 +1970,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // A read can take tens of seconds when the computer is busy (several chats starting at once); giving up sooner turns a slow
     // answer into a failed step, and a repeat adds the same read again. So a request waits up to READ_WAIT_MS, and one that
     // still runs out says so in words.
-    async function post(origin, path, body, capability, { waitMs = readWaitMs } = {}) {
+    const post = kept(async (origin, path, body, capability, { waitMs = readWaitMs } = {}) => {
         const call = READ_PATHS.has(path) ? `POST ${path}` : undefined;
         let response;
         try {
@@ -1996,7 +1997,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 next: "Your computer or WIRE is busy. Wait a minute, then ask again.",
             });
         }
-    }
+    });
     function refused(result, fallback) {
         const reason = result.body?.error || fallback;
         // WIRE turns work away while it has too many open connections; that's WIRE being busy, not a broken read.
@@ -2125,7 +2126,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     function snapshotOf(session, options) {
         const { filters = {}, ...rest } = options;
         return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "all", ...filters } },
-            "WIRE couldn't read your recorded activity.").then(withNames);
+            "WIRE couldn't read your recorded activity.").then(kept(withNames));
     }
     async function read(filters = {}) {
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
@@ -2155,7 +2156,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
         const when = timed && Number.isFinite(Date.parse(scenario?.userPrompt?.sourceTimestamp)) ? cardTime(snapshot, scenario, []).recorded : null;
-        return scenario ? requestOf(scenario, row, when, { excerpt, names: snapshot.data.modelNames, held: true }) : null;
+        return scenario ? requestOf(scenario, row, when, { excerpt, names: snapshot.data.modelNames }) : null;
     }
     // The IDs Copilot shows for one interaction (its session ID and each Work IQ call's model request), read on request for that
     // interaction only. A WIRE without this read (its unknown-route answer) gives none (null); any other failure is a read that didn't
@@ -2295,7 +2296,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return scenario;
     }
 
-    return {
+    const tools = {
         // The calendar week so far, Monday to today on WIRE's clock: what "this week" means before WIRE weighs the last 7 days.
         thisWeek() {
             const today = civilDay(now(), timeContext().timeZone), weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
@@ -3341,4 +3342,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
     };
+    // The four whose answers have request lines.
+    for (const name of ["findFailures", "getInteraction", "evalPatterns", "query"]) tools[name] = laidOutFrom(tools[name]);
+    return tools;
 }

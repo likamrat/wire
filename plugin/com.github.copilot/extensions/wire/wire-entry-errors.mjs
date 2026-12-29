@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 // A failed call can have no error text of its own while one of its returned entries has one. WIRE's words for the missing text are then
 // false. Each place WIRE writes them for such a call gets a mark instead, with exactly the same length, spaces and punctuation, so the
 // answer is grouped, sized and cut as it would have been. Once it's final, each mark becomes the entry's error or a pointer to it.
@@ -17,18 +19,64 @@ const codeOf = mark => mark.slice(1).replace(new RegExp(`[^${CODE}]`, "g"), "").
 const marks = new Map();
 let made = 0;
 
-/** What a request line says without an effort, and words that take its room until the answer is final, so it's sized and cut as with these. */
+/** What a request line says without an effort. Shorter words take its room until the answer is final, so it's sized and cut as with these. */
 export const NO_EFFORT = "effort unavailable for this request";
-export const inRoomOf = words => words.padEnd(NO_EFFORT.length, DEL);
-const ROOM = new RegExp(`(?<=effort|details in WIRE|not shown)${DEL}+`, "g");
-/** A finished answer without that room, in place. */
-export function closeRoom(value, seen = new Set()) {
-    if (typeof value === "string") return value.replace(ROOM, "");
-    if (value && typeof value === "object" && !seen.has(value)) {
-        seen.add(value);
-        for (const key of Reflect.ownKeys(value)) { const now = closeRoom(value[key], seen); if (now !== value[key]) value[key] = now; }
+/** The edits that take words out of recorded text: a line without its emphasis, bullet and links, and an error's support ID. */
+export const unlinked = text => String(text).replace(/\*\*/g, "").replace(/^[-•]\s*/, "").replace(/\s*\[[^\]]*\]\([^)]*\)/g, "").trim();
+export const ONE_ID = /\s*Work IQ request ID for support: [0-9a-f-]{36}\./i;
+// One answer being laid out: each wording's stand-in, and what it read, in order. Two answers at once never see each other's.
+const ANSWER = new AsyncLocalStorage(), LETTERS = "bcdfghjkvwxz";
+const strings = value => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, item]) => [key, ...strings(item)]) : [];
+// Whether text this answer read, as it is or after those edits, holds either long run of letters of one of these stand-ins.
+const inSource = ({ texts }, standIns) => { for (const [source, known] of texts) if (known === null) texts.set(source, strings(source).flatMap(text => [text, text.replace(ONE_ID, "")])
+    .flatMap(text => [text, unlinked(text)]).map(text => text.toLowerCase().replace(/[^a-z]/g, "")).join(" "));
+    return standIns.flatMap(standIn => [standIn.split(" ")[1], standIn.split(" ").at(-1)]).some(run => [...texts.values()].some(text => text.includes(run))); };
+/** These words, or their stand-in while an answer is laid out: as long as NO_EFFORT, the same all through that answer, and in nothing it read. */
+export function inRoomOf(words) {
+    const answer = ANSWER.getStore();
+    while (answer && !answer.made.has(words)) {
+        const standIn = NO_EFFORT.replace(/(?<= )\S+/g, word => word.replace(/./g, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]));
+        if (![...answer.made.values()].includes(standIn) && !inSource(answer, [standIn])) answer.made.set(words, standIn);
     }
-    return value;
+    return answer?.made.get(words) ?? words;
+}
+/** A function that reads from outside, its results kept in order for the answer being laid out. Laying it out again gets those, never a new read. */
+export const kept = read => (...args) => {
+    const answer = ANSWER.getStore();
+    if (!answer) return read(...args);
+    if (answer.at === answer.reads.length && !answer.again) {
+        const value = read(...args), keep = got => { if (got && typeof got === "object") answer.texts.set(got.body ?? got, null); };
+        answer.reads.push({ read, value });
+        if (value instanceof Promise) value.then(keep, () => {}); else keep(value);
+    }
+    if (answer.reads[answer.at]?.read !== read) throw new Error("WIRE's kept reads don't match this answer.");
+    return answer.reads[answer.at++].value;
+};
+/** A read whose lines can hold stand-ins. If text read after one was made holds it too, the lines are laid out again from the same reads. */
+export const laidOutFrom = read => async function (...args) {
+    const answer = ANSWER.getStore(), from = answer?.at;
+    let result = await read.apply(this, args);
+    while (answer?.made.size && inSource(answer, [...answer.made.values()])) {
+        answer.made.clear();
+        Object.assign(answer, { at: from, again: true });
+        result = await read.apply(this, args);
+    }
+    if (answer) Object.assign(answer, { checked: true, again: false });
+    return result;
+};
+/** One answer, its checked stand-ins turned into their words in the text and in the completion check's copy. */
+export async function oneAnswer(input, write) {
+    const answer = { made: new Map(), texts: new Map([[input, null]]), reads: [], at: 0 }, result = await ANSWER.run(answer, write);
+    if (!answer.checked || !answer.made.size) return result;
+    const pattern = new RegExp([...answer.made.values()].join("|"), "g"), words = new Map([...answer.made].map(([said, standIn]) => [standIn, said]));
+    // Only what holds a stand-in is copied; the rest is the same object it was.
+    const put = value => {
+        if (typeof value === "string") return value.replace(pattern, standIn => words.get(standIn));
+        if (!value || typeof value !== "object") return value;
+        const changed = Reflect.ownKeys(value).map(key => [key, put(value[key])]).filter(([key, now]) => !Object.is(now, value[key]));
+        return !changed.length ? value : Object.assign(Array.isArray(value) ? [...value] : Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(value)), Object.fromEntries(changed));
+    };
+    return Object.defineProperty({ ...result, textResultForLlm: put(result.textResultForLlm) }, "guided", { value: put(result.guided), enumerable: false });
 }
 
 /** Every error a call kept, with whose it is, so words from a detail, the result or an entry are never taken for the call's own.

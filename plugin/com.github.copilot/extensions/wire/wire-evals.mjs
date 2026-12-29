@@ -549,7 +549,7 @@ function askedAgainList(calls, items, analysis, origin) {
     // Requests that differ only in what's known of their efforts still share one line, which then gives none: a line each could push requests out.
     const modelOf = ({ facts }) => facts.firstUnknown ?? facts.model, [model] = entries.map(modelOf);
     if (entries.some(({ facts }) => facts.model !== entries[0].facts.model) && entries.every(entry => modelOf(entry) === model))
-        for (const entry of entries) entry.facts = { ...entry.facts, model: model.replace(NO_EFFORT, inRoomOf("effort not shown")) };
+        for (const entry of entries) entry.facts = { ...entry.facts, model: model.slice(0, -NO_EFFORT.length) + inRoomOf("effort not shown") };
     const same = new Set(entries.length > 1 ? ["author", "model", "chat", "surface"].filter(key => entries.every(entry => entry.facts[key] && entry.facts[key] === entries[0].facts[key])) : []);
     const first = entries[0].facts, own = key => !same.has(key);
     const shared = [same.has("author") && (first.author === "author not recorded" ? "with no author recorded" : first.author),
