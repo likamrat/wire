@@ -1616,7 +1616,7 @@ function findingsOf(groups, data, { of, tool, service, timeZone, hiding }) {
         const failure = kindOf.get(factKey(members[0])) ?? group.kindTitle ?? null;
         const recurrence = !hiding && seen?.toolCalls && known.every(item => JSON.stringify(item) === JSON.stringify(seen)) ? {
             failure: seen.kind === "unknown" ? "this same recorded error" : failure ?? seen.kind,
-            failed: seen.failed, of: seen.toolCalls, unit: `${group.tool} calls in WIRE's kept history, any outcome`, requests: seen.interactions,
+            failed: seen.failed, of: seen.toolCalls, unit: `${group.tool} calls in WIRE's kept history, any outcome`, requests: seen.interactions, ...(seen.interactionsAtLeast && { requestsAtLeast: seen.interactionsAtLeast }),
             historyFrom: day(seen.from), historyTo: day(seen.to), firstFailure: day(seen.firstAt), lastFailure: day(seen.lastAt) } : null;
         // Several support IDs, or one that not every call has, go beside their own calls, never as the group's.
         const ids = [...new Set(members.map(call => call.failure?.requestId).filter(Boolean))], inMessage = messageStatusOf(group);

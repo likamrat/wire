@@ -250,8 +250,9 @@ function attempt(name, second, error, change = {}) {
     return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
+// Each request is its calls; `record` on them changes the record they're kept in.
 async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = []) {
-    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls }));
+    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
     const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale: "en-US" };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
     if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
@@ -1171,6 +1172,29 @@ test("guard: beside a recorded HTTP 503, error text that's absent, left out or u
         expected[name] = [`- **workiq-fetch /me/messages/{id}, Dec 20** · WIRE calls this Service unavailable · ${recorded} [Open in WIRE](link)`, note];
     }
     assert.deepEqual(said, expected);
+});
+
+// Failed calls kept in their requests, and everything the answer says about how many requests those were.
+const asked = (prompt, calls, change = {}) => Object.assign(calls, { record: { userPrompt: { ...fixture().userPrompt, sourceEventId: prompt, sourceTimestamp: "2026-12-20T17:59:59.000Z" }, ...change } });
+const fourFailed = () => [asked("prompt-1", [mailLookup(0, 2, slow), mailLookup(10, 12, slow)]), asked("prompt-2", [mailLookup(100, 102, slow)]), asked("prompt-3", [mailLookup(200, 202, slow)])];
+async function requestsSaid(t, requests) {
+    const sent = straight((await routes(t, requests)).byCard.sent);
+    return { said: /Of the workiq-fetch calls WIRE kept.*? requests? on Dec 20\./.exec(sent)?.[0], counts: [...new Set(sent.match(/in (?:at least )?\d+ requests?\b|"(?:interactions|requests)\w*":[^,}]*/g))] };
+}
+
+test("four failed calls from three requests are counted in three, also when WIRE keeps an early copy of one of those requests", async t => {
+    // The first two failed calls share a request. The copy is of that request: the same chat, prompt and calls, kept by an early WIRE.
+    const copy = asked("prompt-1", fourFailed()[0].map(call => structuredClone(call)), { isLegacy: true, evidenceLayer: "legacy-snapshot" });
+    const three = { said: "Of the workiq-fetch calls WIRE kept since Dec 20, 100% (4 of 4) timed out, in 3 requests on Dec 20.", counts: ['"interactions":3', "in 3 requests"] };
+    assert.deepEqual(await requestsSaid(t, fourFailed()), three);
+    assert.deepEqual(await requestsSaid(t, [...fourFailed(), copy]), three);
+});
+
+test("a failed call kept under two different prompts is counted in at least the requests the other calls prove", async t => {
+    // The first call is also kept under a fourth prompt, and nothing says which of the two it belongs to.
+    const { said, counts } = await requestsSaid(t, [...fourFailed(), asked("prompt-4", [structuredClone(fourFailed()[0][0])])]);
+    assert.equal(said, "Of the workiq-fetch calls WIRE kept since Dec 20, 100% (4 of 4) timed out, in at least 3 requests on Dec 20.");
+    assert.ok(!counts.some(count => /^in \d|"(?:interactions|requests)":\d/.test(count)), `no exact number of requests: ${counts}`);
 });
 
 test("Copilot gets the real end of the later call that completed, and never its start as the time it finished", async t => {

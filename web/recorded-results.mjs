@@ -1272,8 +1272,9 @@ export function createRecordedResults({ screen = false } = {}) {
         const seen = entry.recurrence, many = failedAs[entry.kind] ?? failedAs.unknown;
         const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
         if (seen.failed > n) {
-            const from = day(seen.firstAt), to = day(seen.lastAt);
-            lines.push(`Of the ${tool} calls WIRE kept${since}, ${share(seen.failed, seen.toolCalls)} (${count(seen.failed)} of ${count(seen.toolCalls)}) ${many}, in ${count(seen.interactions)} ${seen.interactions === 1 ? "request" : "requests"}${from === to ? ` on ${from}` : ` from ${from} to ${to}`}.`);
+            const from = day(seen.firstAt), to = day(seen.lastAt), requests = seen.interactions ?? seen.interactionsAtLeast;
+            const inRequests = requests ? `${seen.interactions ? "" : "at least "}${count(requests)} ${requests === 1 ? "request" : "requests"}` : "an unknown number of requests";
+            lines.push(`Of the ${tool} calls WIRE kept${since}, ${share(seen.failed, seen.toolCalls)} (${count(seen.failed)} of ${count(seen.toolCalls)}) ${many}, in ${inRequests}${from === to ? ` on ${from}` : ` from ${from} to ${to}`}.`);
         } else if (seen.toolCalls > n) {
             const rest = seen.toolCalls - n;
             lines.push(rest === 1 ? `WIRE found no recorded match for this failure in the one other ${tool} call WIRE kept${since}.`

@@ -1485,6 +1485,11 @@ test("timed repeats identify the recorded runs, not the next displayed row or a 
     }
     const close = await read([a, row("close", "08T10:24:06.175", "08T10:24:08", "success")]);
     assert.match(close.lines[0], /10:24:06\.175 AM.*175 ms between starts/);
+    // The gap runs to the first match, here a failed one, and isn't cut down to whole minutes. One of exactly two minutes stays "2 min".
+    const gapTo = async (start, end) => (await read([a, row("again", start, end, "failure", "access"), row("worked", "08T10:40:00", "08T10:40:05", "success")]))
+        .lines[0].match(/\(([^()]*) between starts\); (\w+)\./)?.slice(1);
+    assert.deepEqual({ "1 min 59 s later": await gapTo("08T10:26:05", "08T10:26:07"), "2 min later": await gapTo("08T10:26:06", "08T10:26:08") },
+        { "1 min 59 s later": ["1 min 59 s", "failed"], "2 min later": ["2 min", "failed"] });
     const capped = await read([done, ...Array.from({ length: 12 }, (_, i) =>
         row(`many-${i}`, `08T10:${10 + i}:00.125`, `08T10:${10 + i}:09.250`, "failure", "timeout"))], { ...period, asked: ["calls", "retry"] });
     assert.equal(capped.counts.failed, 12);
