@@ -1258,7 +1258,7 @@ export function createRecordedResults({ screen = false } = {}) {
         if (!calls?.total) return null;
         return `Tool calls completed in this request: ${share(calls.completed, calls.total)} (${calls.completed.toLocaleString()} of ${calls.total.toLocaleString()}).`;
     }
-    function failureFacts(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }) } = {}) {
+    function failureFacts(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }), added = () => {} } = {}) {
         if (facts?.version !== 1 || !toolCallIds?.length) return null;
         const entry = facts.failures.find(item => toolCallIds.every(id => item.toolCallIds.includes(id)));
         if (!entry) return null;
@@ -1275,6 +1275,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
         if (seen.failed > n) {
             const from = day(seen.firstAt), to = day(seen.lastAt), requests = seen.interactions ?? seen.interactionsAtLeast;
+            if (!seen.interactions) requests ? added("at least ") : added("an unknown number of", "0");
             const inRequests = requests ? `${seen.interactions ? "" : "at least "}${count(requests)} ${requests === 1 ? "request" : "requests"}` : "an unknown number of requests";
             lines.push(`Of the ${tool} calls WIRE kept${since}, ${share(seen.failed, seen.toolCalls)} (${count(seen.failed)} of ${count(seen.toolCalls)}) ${many}, in ${inRequests}${from === to ? ` on ${from}` : ` from ${from} to ${to}`}.`);
         } else if (seen.toolCalls > n) {
@@ -1285,8 +1286,9 @@ export function createRecordedResults({ screen = false } = {}) {
         return lines.length ? lines : null;
     }
     // Further counted facts about a failure group, each under its own lead, and only where WIRE has the fact.
-    // `moment` writes a start with its date and time zone.
-    function failureInsights(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }), moment = value => new Date(value).toLocaleString() } = {}) {
+    // `moment` writes a start with its date and time zone. `added` is told what a sentence says that isn't counted against an answer's room
+    // for failures, and what it says that in place of, as it's written: no reader has to find those words again, in any language.
+    function failureInsights(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }), moment = value => new Date(value).toLocaleString(), added = () => {} } = {}) {
         if (facts?.version !== 1 || !toolCallIds?.length) return [];
         const entry = facts.failures.find(item => toolCallIds.every(id => item.toolCallIds.includes(id)));
         if (!entry) return [];
@@ -1296,10 +1298,14 @@ export function createRecordedResults({ screen = false } = {}) {
         const later = entry.laterInChat, anchor = entry.toolCallIds.length > 1 ? "the first failed call in this group" : "the failed call";
         // The exact start of the earliest completed match, and the rounded gap to it when WIRE has both times.
         const [started, ended] = later?.runSpan?.split("/") ?? [later?.laterCallStarted], gap = later?.gapMs ?? later?.laterCallStartAfterMs;
-        const startOf = many => !started ? "" : ` ${many ? "Of the later matching calls that completed, the earliest start was" : "It started"} ${moment(started)}`
-            + (Number.isFinite(gap) ? `, about ${elapsed(gap)} after ${anchor} started.` : ".")
+        const startOf = many => {
+            if (!started) return "";
             // Its own finish, or that WIRE doesn’t know it: a start alone gets read as the finish.
-            + (ended ? ` That ${many ? "earliest" : "later"} call finished ${moment(ended)}.` : ` WIRE doesn’t know when that ${many ? "earliest" : "later"} call finished.`);
+            const finish = ended ? ` That ${many ? "earliest" : "later"} call finished ${moment(ended)}.` : ` WIRE doesn’t know when that ${many ? "earliest" : "later"} call finished.`;
+            added(finish);
+            return ` ${many ? "Of the later matching calls that completed, the earliest start was" : "It started"} ${moment(started)}`
+                + (Number.isFinite(gap) ? `, about ${elapsed(gap)} after ${anchor} started.` : ".") + finish;
+        };
         // Several failures: a call that completed between them says nothing about the last one.
         const between = started && entry.toolCallIds.length > 1 && later.completedAfterAll === false
             ? " No call that started after the last failure in this group completed." : "";

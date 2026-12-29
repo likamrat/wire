@@ -251,9 +251,9 @@ function attempt(name, second, error, change = {}) {
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
 // Each request is its calls; `record` on them changes the record they're kept in.
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = []) {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US") {
     const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
-    const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale: "en-US" };
+    const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
     if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
         roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
@@ -1277,7 +1277,7 @@ test("asked when a failure was tried again, a repeat without a usable end has an
 });
 
 test("asked when a failure was tried again, repeats that started together without one shared end have an unknown finish", async t => {
-    const together = "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, finish unknown (15 s between starts); first outcome unknown. Multiple matches at that time completed.";
+    const together = "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, finish unknown (15 s between starts); first outcome unknown. Multiple matches at that time completed (finish unknown).";
     assert.deepEqual({ "different ends": await repeatsSaid(t, [mailLookup(15, 100), beside(15, 40)]), "one without an end": await repeatsSaid(t, [mailLookup(15, 100), beside(15, 40, null, { completedAt: null })]),
         "neither with an end": await repeatsSaid(t, [mailLookup(15, 100, null, { completedAt: null }), beside(15, 40, null, { completedAt: null })]) },
     { "different ends": together, "one without an end": together, "neither with an end": together });
@@ -1290,6 +1290,12 @@ test("asked when a failure was tried again, repeats that started together and en
             mailLookup(60, 100, null, { toolCallId: "later", startEventId: "start-later", completionEventId: "end-later" }), beside(60, 100, null, { toolCallId: "later-tied", startEventId: "start-later-tied", completionEventId: "end-later-tied" })]) },
     { "both completed": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, all ended Dec 20, 6:01:40 PM (15 s between starts); first outcome unknown. Multiple matches at that time completed.",
         "both failed, then two that completed together": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, all ended Dec 20, 6:00:40 PM (15 s between starts); first outcome unknown. Earliest matches that completed: starts tied at Dec 20, 6:01:00 PM, all ended Dec 20, 6:01:40 PM." });
+});
+
+test("asked when a failure was tried again, repeats that started together and completed together keep their finish beside one that failed later", async t => {
+    const third = mailLookup(15, 55, slow, { toolCallId: "third", startEventId: "start-third", completionEventId: "end-third" });
+    assert.equal(await repeatsSaid(t, [mailLookup(15, 40), beside(15, 40), third]),
+        "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, finish unknown (15 s between starts); first outcome unknown. Multiple matches at that time completed, all ended Dec 20, 6:00:40 PM.");
 });
 
 test("saying when a later call finished, or that no error message was recorded, leaves no failure or support ID out of an answer that was already full", async t => {
@@ -1316,6 +1322,37 @@ test("saying when a later call finished, or that no error message was recorded, 
     const { byCard: { sent: eight } } = await routes(t, [paths.slice(0, 8).map((path, i) => { const failed = attempt("fetch", i * 3, { code: "failure", statusCode: 503 }, path); failed.failureEvidence.diagnostic.requestId = id(i); return failed; })]);
     found["8 failures without a message"] = { missing: Array.from({ length: 8 }, (_, i) => id(i)).filter(own => !resultData(eight).parts.some(({ line }) => line.includes(own))), "over the limit": Buffer.byteLength(eight) > 18000 };
     for (const [name, result] of Object.entries(found)) assert.deepEqual(result, { missing: [], "over the limit": false }, name);
+});
+
+test("a request's five failures all stay listed, each with its whole line, when times are written as in Canadian English", async t => {
+    const paths = ["messages", "events", "chats", "people", "contacts"].map(name => ({ requestArgs: { entityUrls: [`/me/${name}`] } })), long = "x".repeat(320);
+    const at = second => new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString();
+    // Each failure has its own long error and support ID, and a later call that completed at a known time.
+    const { byCard: { sent } } = await routes(t, [paths.map((path, i) => {
+        const failed = attempt("fetch", i * 3, { code: `InventedCode${i}`, message: `Invented failure ${i}. ${long}` }, { ...path, completedAt: at(i * 3 + 2) });
+        failed.failureEvidence.diagnostic.requestId = `0000000${i}-0000-4000-8000-000000000000`;
+        return failed;
+    }), paths.map((path, i) => attempt("fetch", 100 + i * 3, null, { ...path, completedAt: at(300 + i) }))], undefined, undefined, undefined, undefined, "en-CA");
+    assert.deepEqual(resultData(sent).parts.map(part => unlinked(part.line)), [
+`- **workiq-fetch /me/messages, started Dec 20, 6:00:00 p.m., ended Dec 20, 6:00:02 p.m.** · Recorded: code InventedCode0, "Invented failure 0. ${long}" (no HTTP status recorded) [Open in WIRE](link)
+  - What you can do: Ask Copilot to repeat only this lookup, not the whole request. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000000-0000-4000-8000-000000000000.
+  - WIRE can't tell how this request ended.
+  - Request: "SYNTHETIC_PRIVATE_PROMPT owner: Example Person email@example.invalid" · author not recorded · model not recorded · effort unavailable for this request · Copilot app
+  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/messages completed, on the same path. It started Dec 20, 2026, 6:01:40 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:00 p.m., UTC.`,
+`- **workiq-fetch /me/contacts, started Dec 20, 6:00:12 p.m., ended Dec 20, 6:00:14 p.m.** · Recorded: code InventedCode4, "Invented failure 4. ${long}" (no HTTP status recorded) [Open in WIRE](link)
+  - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000004-0000-4000-8000-000000000000.
+  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/contacts completed, on the same path. It started Dec 20, 2026, 6:01:52 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:04 p.m., UTC.`,
+`- **workiq-fetch /me/events, started Dec 20, 6:00:03 p.m., ended Dec 20, 6:00:05 p.m.** · Recorded: code InventedCode1, "Invented failure 1. ${long}" (no HTTP status recorded) [Open in WIRE](link)
+  - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000001-0000-4000-8000-000000000000.
+  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/events completed, on the same path. It started Dec 20, 2026, 6:01:43 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:01 p.m., UTC.`,
+`- **workiq-fetch /me/chats, started Dec 20, 6:00:06 p.m., ended Dec 20, 6:00:08 p.m.** · Recorded: code InventedCode2, "Invented failure 2. ${long}" (no HTTP status recorded) [Open in WIRE](link)
+  - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000002-0000-4000-8000-000000000000.
+  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/chats completed, on the same path. It started Dec 20, 2026, 6:01:46 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:02 p.m., UTC.`,
+`- **workiq-fetch /me/people, started Dec 20, 6:00:09 p.m., ended Dec 20, 6:00:11 p.m.** · Recorded: code InventedCode3, "Invented failure 3. ${long}" (no HTTP status recorded) [Open in WIRE](link)
+  - What you can do: Ask Copilot to repeat only this lookup. If it fails again, report the tool, operation, time and error. Work IQ request ID for support: 00000003-0000-4000-8000-000000000000.
+  - Tool calls completed in this request: 0% (0 of 5). None of the 4 other workiq-fetch calls in this request completed. · WIRE's history: WIRE found no recorded match for this failure among the other 9 workiq-fetch calls WIRE kept since Dec 20. Later in this chat (same tool and operation): A later workiq-fetch call to /me/people completed, on the same path. It started Dec 20, 2026, 6:01:49 p.m., UTC, about 2 minutes after the failed call started. That later call finished Dec 20, 2026, 6:05:03 p.m., UTC.`,
+    ]);
+    assert.ok(Buffer.byteLength(sent) <= 18000, `${Buffer.byteLength(sent)} bytes`);
 });
 
 test("an older WIRE's start and gap get names that say what they hold, with no end", async t => {

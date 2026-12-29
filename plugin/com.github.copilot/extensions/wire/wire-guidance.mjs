@@ -76,7 +76,7 @@ const NOT_KEPT = { "text-excluded": "the error text wasn't saved", "sensitive-ex
 export const missingText = status => NOT_KEPT[status] ?? "no message recorded";
 // A failed call's kept words and WIRE's advice travel beside its other fields and never reach the agent as data: it gets them
 // only as finished text. `MORE`: calls in the group kept other words too.
-export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended");
+export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended"), UNCOUNTED = Symbol("bytes of WIRE's sentences that aren't counted against an answer's room for failures");
 const OWNERS = { call: "the call", detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result's error" };
 const callWords = item => (item?.[WORDS] ?? []).filter(word => !word.entry);
 /** The words every one of these calls kept. A group never shows one call's words as all of theirs. */
@@ -138,9 +138,11 @@ export const labelOf = kind => /^Error /.test(kind) ? `WIRE: ${kind}` : `WIRE ca
 // One failure's kind, its recorded error and Copilot's own record of it, each with its owner, for every line that says them. Copilot's sentence
 // comes last, so a status never reads as Copilot's. The call's own quoted words come right after WIRE's name for them.
 const ownWords = (item, text) => !item[ADVICE]?.entry && /^(?:(?:code [^\s",;]+|HTTP \d{3}), )*"/.test(text);
-const owned = (item, text, after, label = "Recorded") => {
-    const { kindTitle: kind, copilotFailure: copilot } = item;
-    return [...(kind && label === "Recorded" && ownWords(item, text) ? [`WIRE: ${kindName(kind)}; error ${text}${after}`] : [kind && labelOf(kind), labelled(label, text) + after]), copilot].filter(Boolean).join(" · "); };
+// `added` is told what the line says about whose the kind is, and what it says that in place of, as it's written.
+const owned = (item, text, after, label = "Recorded", added = () => {}) => {
+    const { kindTitle: kind, copilotFailure: copilot } = item, quotes = kind && label === "Recorded" && ownWords(item, text), name = kind && (quotes ? `WIRE: ${kindName(kind)}` : labelOf(kind));
+    if (kind) added(name, quotes ? `WIRE: ${kind}` : kind);
+    return [...(quotes ? [`${name}; error ${text}${after}`] : [name, labelled(label, text) + after]), copilot].filter(Boolean).join(" · "); };
 // The recorded codes (never Copilot's generic "failure" marker) and HTTP status a message doesn't already name ("code InternalError, "),
 // so a quoted message never hides them.
 const codesBefore = (item, recorded) => { const text = String(recorded ?? "");
@@ -1202,7 +1204,8 @@ export function repeatReading(item) {
     const first = `${label}: ${timing(match, item.repeatedAt, item.afterPeriod)} (${item.after} between starts); ${outcome}.`;
     if (success?.sameStart) {
         if (!match.tied) return `${first} This match completed.`;
-        if (success.tied) return `${first} Multiple matches at that time completed.`;
+        // The finish of the ones that completed, unless every match that started then shares the one already given.
+        if (success.tied) return `${first} Multiple matches at that time completed${match.ended ? "" : success.ended ? `, all ended ${success.ended}` : " (finish unknown)"}.`;
         return `${first} ${success.run ? `Run ${success.run}` : "One match"} at that time completed (${success.ended ? `ended ${success.ended}` : "finish unknown"}).`;
     }
     if (success) {
@@ -3604,8 +3607,7 @@ const lookupsSaid = () => { let said = false; return item => { const { repeat, s
     return repeat === "lookup" && !support && (said = true) && again; }; };
 const SUPPORT_DETAILS = "the tool, operation, time and error";
 // What a request's failures may take of a result, beside its own record.
-// When the later call finished, and that no error message was recorded, aren't counted, so saying them never leaves a failure out.
-const ONE_REQUEST_ROOM = 6500, UNCOUNTED = / (?:That \w+ call finished [^.]+|WIRE doesn’t know when that \w+ call finished)\.| \(no error message recorded\)|error message(?:,| or) /g;
+const ONE_REQUEST_ROOM = 6500;
 const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 // An error that mentions contacting support already says when to. The step points to those words, and never turns them into an order.
 export function supportStep({ repeat, several }) {
@@ -3666,6 +3668,7 @@ export function historyOf(facts, ids) {
 }
 // WIRE's card sentences on the rest of that request, led by its share of the request's calls that completed, so a line about one
 // request carries every WIRE line about it.
+const uncountedOf = (facts, ids) => (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)))?.[UNCOUNTED] ?? 0;
 const inRequestOf = (facts, ids) => { const own = (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)));
     return withCompletion(facts, own?.sentences?.filter(sentence => /\bin this request\b/.test(sentence) && !/WIRE kept/.test(sentence)).join(" ")); };
 export const withCompletion = (facts, said) => { const completion = typeof facts?.shown?.completion === "string" ? facts.shown.completion.trim() : "";
@@ -3674,11 +3677,13 @@ export const withCompletion = (facts, said) => { const completion = typeof facts
 // Work IQ request ID that none of its calls recorded, and that its message doesn't carry either.
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 // `requestIdElsewhere`: the line names one request of several, and another of them recorded an ID.
-export const unrecordedOf = item => {
+export const unrecordedOf = (item, added = () => {}) => {
     const text = `${says(item)} ${item.kindTitle ?? ""}`;
     const status = item.returnedStatuses?.length || callWords(item).some(word => word.status !== null) ? "call HTTP status" : !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status";
     const missing = [wordless(item) && "error message", item.httpStatus == null && status, !item.requestIdElsewhere && !item.requestId && !item.requestIds?.length && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
-    return missing.length ? `no ${[missing.slice(0, -1).join(", "), missing.at(-1)].filter(Boolean).join(" or ")} recorded` : null;
+    const said = names => names.length ? `no ${[names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" or ")} recorded` : null, bracketed = text => text ? ` (${text})` : "";
+    if (missing[0] === "error message") added(bracketed(said(missing)), bracketed(said(missing.slice(1))));
+    return said(missing);
 };
 
 // The shares by tool and reason above a failure list already give this group's share when the group is all of that tool's calls with that
@@ -3828,7 +3833,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
                 codes: entry.codes ?? (separate ? call?.codes : null) ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(callText, entry.limit), copilotFailure: copilot[0] && copilot.every(text => text === copilot[0]) ? copilot[0] : null,
                 entries: entries?.text ?? null,
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
-                count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds) };
+                count, inRequest: inRequestOf(result.failureFacts, entry.toolCallIds), history: historyOf(result.failureFacts, entry.toolCallIds), [UNCOUNTED]: uncountedOf(result.failureFacts, entry.toolCallIds) };
         }));
     // Said once, with the first failure, so it's there however many follow.
     if (failures.length && result[ENDING]) failures[0].ending = result[ENDING];
@@ -3847,7 +3852,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // when it was asked and then the call's recorded boundaries,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.
-    const lineOf = (given, again) => {
+    const lineOf = (given, again, added) => {
         const item = idsOnce(given);
         const source = item.separate ? { codes: item.codes, httpStatus: item.httpStatus } : item;
         const mcp = item.separate && item.mcpError && !item.recorded?.includes(`MCP error ${item.mcpError}`) ? `MCP error ${item.mcpError}, ` : "";
@@ -3863,7 +3868,8 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
         const note = item.separate && !saidOf(item) ? item.limit : item.meaning;
         const context = [note && `WIRE's note: ${note}`, item.inRequest, item.history && `WIRE's history: ${item.history}`].filter(Boolean).join(" · ");
         const asked = [item.request && `Request: ${item.request}`, item.timing, item.modelSplit && `Each failure and its model: ${item.modelSplit}`].filter(Boolean);
-        return [`- **${item.head}** · ${owned(item, recorded, unrecordedOf(item) ? ` (${unrecordedOf(item)})` : "", item.separate ? "Call" : "Recorded")}`
+        const missing = unrecordedOf(item, added);
+        return [`- **${item.head}** · ${owned(item, recorded, missing ? ` (${missing})` : "", item.separate ? "Call" : "Recorded", added)}`
             + `${item.entries ? ` · ${item.entries}` : ""}${item.link ? ` [Open in WIRE](${item.link})` : ""}`,
         `  - What you can do: ${stepFor(item, again)}`,
         item.ending && `  - ${item.ending}`,
@@ -3874,8 +3880,16 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     // One request can hold more failures than a result has room for. The rest are counted, never dropped without a word, and any that
     // could repeat something still say so.
     const inOrder = (items, write, said = lookupsSaid()) => items.map(item => write(item, !sizing && said(item)));
-    const lines = inOrder(failures, lineOf), others = inOrder(rest, brief), unlisted = [];
-    if (result.failureFacts) while (lines.length > 4 && lines.reduce((sum, line) => sum + Buffer.byteLength(line.replace(UNCOUNTED, "")), 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
+    // Saying when a later call finished, whose name a kind is, that no error message was recorded or how sure a count is never leaves a
+    // failure out: each line's room is what it takes without them.
+    const room = [], measured = (item, again) => {
+        let uncounted = item[UNCOUNTED] ?? 0;
+        const line = lineOf(item, again, (text, instead = "") => { uncounted += Buffer.byteLength(text) - Buffer.byteLength(instead); });
+        room.push(Buffer.byteLength(line) - uncounted);
+        return line;
+    };
+    const lines = inOrder(failures, measured), others = inOrder(rest, brief), unlisted = [];
+    if (result.failureFacts) while (lines.length > 4 && room.slice(0, lines.length).reduce((sum, bytes) => sum + bytes, 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
     if (unlisted.length) {
         const calls = unlisted.reduce((sum, item) => sum + item.count, 0), more = `${unlisted.length} more reason${unlisted.length === 1 ? "" : "s"}`;
         lines.push([`- **${more} (${calls} failed call${calls === 1 ? "" : "s"}) in this request aren't listed here.** [Open in WIRE](${result.evidenceUrl})`,

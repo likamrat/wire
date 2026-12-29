@@ -1,5 +1,5 @@
 import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, kept, keptWords, laidOutFrom, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { ADVICE, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { ADVICE, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1267,8 +1267,10 @@ const OLDER_LATER = { firstCompletedAfterMs: "laterCallStartAfterMs", firstCompl
 // which tools hidden activity used can't be told apart; the request's own counts stay.
 function visibleFacts(facts, hiding) {
     if (!facts) return null;
+    // The size WIRE gives with its sentences is for fitting them, never sent.
+    const sized = facts.shown?.failures && { shown: { ...facts.shown, failures: facts.shown.failures.map(({ uncounted, ...item }) => ({ ...item, ...(Number.isSafeInteger(uncounted) && { [UNCOUNTED]: uncounted }) })) } };
     // The finished line already says when every later result is known, so only an unknown one is sent as a value.
-    if (!hiding) return !facts.failures ? facts : { ...facts, failures: facts.failures.map(entry => {
+    if (!hiding) return !facts.failures ? facts : { ...facts, ...sized, failures: facts.failures.map(entry => {
         if (!entry.laterInChat) return entry;
         const given = Object.entries(entry.laterInChat).filter(([name, value]) => name !== "unknownResults" || value !== false);
         return { ...entry, laterInChat: Object.fromEntries(given.map(([name, value]) => [OLDER_LATER[name] ?? name, value])) };
