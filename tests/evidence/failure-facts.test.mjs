@@ -1048,3 +1048,40 @@ test("a findings deck is made without stand-ins, the same with and without recor
     for (const item of snapshot.scenarios) item.runFactsReading = { ...item.runFactsReading, requestEffort: null };
     assert.equal(made, await deck());
 });
+
+test("two different refusals under one WIRE label say the label is WIRE's and each error is its own", async t => {
+    const one = attempt("fetch", 0, { code: "accessDenied", message: "Invented rule A: this mailbox is closed.", statusCode: 403 });
+    const three = [600, 610, 620].map((second, i) => attempt("delete_entity", second, { code: "Forbidden", message: "Invented rule B: deleting is off.", statusCode: 403 }, { requestArgs: { entityUrl: `/me/events/INVENTED-${i}` } }));
+    const { byDate, list } = await routes(t, [[one], three]), access = "Check that you can open the item yourself; if you should have access, report the tool, operation, time and error.";
+    const asked = 'Request: "SYNTHETIC_PRIVATE_PROMPT owner: Example Person email@example.invalid" · author not recorded · model not recorded · effort unavailable for this request · Copilot app', later = "WIRE's history: Later in this chat (same tool and operation): WIRE";
+    // The whole answer, so nothing else in it changes: each error's code, status and words, its missing request ID, its step, its request and its history.
+    const expected = ["**100% (4 of 4 Work IQ tool calls) failed.** Failed Work IQ tool calls, Dec 20, UTC.", "",
+        '- **workiq-delete_entity /me/events/{id}, Dec 20 (3 calls)** · WIRE: Access refused; error code Forbidden, HTTP 403, "Invented rule B: deleting is off." (no Work IQ request ID recorded) [Open in WIRE](link)',
+        `  - What you can do: ${access} ${CHECK}`, `  - ${asked} · started Dec 20, 6:10:00 PM; started Dec 20, 6:10:10 PM; started Dec 20, 6:10:20 PM`,
+        `  - Tool calls completed in this request: 0% (0 of 3). · ${later} recorded no later workiq-delete_entity calls to /me/events/{id} outside this group.`,
+        '- **workiq-fetch /me/messages/{id}, Dec 20** · WIRE: Access refused; error code accessDenied, HTTP 403, "Invented rule A: this mailbox is closed." (no Work IQ request ID recorded) [Open in WIRE](link)',
+        `  - What you can do: ${access} ${LOOKUP}`, `  - ${asked} · started Dec 20, 6:00:00 PM`,
+        `  - Tool calls completed in this request: 0% (0 of 1). · ${later} kept no later workiq-fetch call to /me/messages/{id}.`];
+    const answerOf = ({ text }) => straight(text).replaceAll("\u202f", " ").replace(/\(http:[^)]*\)/g, "(link)").split("\n\n**You could ask next:**")[0].split("\n");
+    assert.deepEqual({ byDate: answerOf(byDate), list: answerOf(list) }, { byDate: expected, list: expected });
+});
+
+test("WIRE's label, a call's own error and Copilot's record each have an owner in the same bytes, and lines that can't stay as they were", async t => {
+    const at = (path, second, error, change) => attempt("fetch", second, error, { requestArgs: { entityUrls: [path] }, ...change }), copilot = "Copilot recorded a server error during the call", id = "(no Work IQ request ID recorded)", both = "(no HTTP status or Work IQ request ID recorded)";
+    const linesOf = async (route, calls) => {
+        const read = await routes(t, calls.map(call => [call]), snapshot => { for (const row of snapshot.analytics.calls) if (/messages|contacts/.test(JSON.stringify(row))) row.copilotFacts = { version: 1, kept: true, recorded: true, plain: { copilotFailure: copilot } }; return snapshot; });
+        return [...new Set(read[route].text.split("\n").filter(line => /^ *- (?!What you can do|Request|Tool calls)/.test(line) && /workiq-fetch|Recorded/.test(line) && !/ow did my/.test(line)))].map(line => straight(line).replace(/ (?:· )?\[Open in WIRE\]\([^)]*\)/, "").replace(/^( *- )\*\*workiq-fetch \/me\/(\w+), Dec 20\*\*(?: · )?/, "$1$2: ")).sort();
+    };
+    // Today's line, then the new one: a status first, the error's words alone, and both with and without Copilot's record.
+    const owned = [[`- chats: Timed out · Recorded: "MCP error 1004: Work IQ took too long to respond" ${both}`, `- chats: WIRE: Timed out; error "MCP error 1004: Work IQ took too long to respond" ${both}`],
+        [`- messages: Rejected as invalid · ${copilot} · Recorded: HTTP 400, "Invented rule: closed." ${id}`, `- messages: WIRE: Rejected as invalid; error HTTP 400, "Invented rule: closed." ${id} · ${copilot}`]];
+    for (const [was, now] of owned) assert.equal(Buffer.byteLength(now), Buffer.byteLength(was));
+    // A code or status alone, a returned entry and WIRE's own note keep today's words: with an owner they'd be shorter.
+    const kept = [`- contacts: Service error · ${copilot} · Recorded error code InternalServerError. ${both}`, `- people: Recorded: No error code was recorded. The source sent no message either; it only marked the call as failed. ${both}`,
+        `- photo: Not found · Recorded a returned entry with InventedNotFound, HTTP 404. (no call HTTP status or Work IQ request ID recorded)`];
+    const calls = [at("/me/chats", 0, slow), at("/me/messages", 60, { code: "failure", message: "Invented rule: closed.", statusCode: 400 }), at("/me/contacts", 120, { code: "InternalServerError" }), at("/me/people", 180, { code: "failure" }),
+        at("/me/photo", 240, { code: "failure" }, { apiResults: [{ index: 0, statusCode: 404, errorCode: "InventedNotFound" }] })];
+    for (const route of ["byDate", "list", "breakdown"]) assert.deepEqual(await linesOf(route, calls), [...owned.map(([, now]) => now), ...kept].sort(), route);
+    // Two failures under one reason share its line, which stays as it was.
+    assert.deepEqual(await linesOf("breakdown", ["/me/chats", "/me/events"].map((path, i) => at(path, i * 60, slow))), ["  - chats: ", "  - events: ", `- Timed out · Recorded: "MCP error 1004: Work IQ took too long to respond" ${both}`]);
+});

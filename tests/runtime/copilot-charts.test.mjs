@@ -2341,7 +2341,7 @@ test("where and version questions name each failure once under its reason; anyth
     const failuresOnly = { filters: { outcomes: ["failure"] } };
     const versions = (await query(several(4), { asked: ["version", "breakdown"], groupBy: "tool", ...failuresOnly })).text;
     assert.match(versions, /\/p0, Dec 11\*\* · Copilot at chat start: 1\.0\.0 · \[Open in WIRE\]/);
-    assert.match(versions, /\/p1, Dec 11\*\* · Copilot at chat start: 2\.0\.0 · \[Open in WIRE\]\([^)]+\) · Service error · Recorded: code InternalError, HTTP 500, "Invented reason 1\."/);
+    assert.match(versions, /\/p1, Dec 11\*\* · Copilot at chat start: 2\.0\.0 · \[Open in WIRE\]\([^)]+\) · WIRE: Service error; error code InternalError, HTTP 500, "Invented reason 1\."/);
     assert.doesNotMatch(versions, /Private prompt|What you can do|not a mapping/);
     const both = (await query(several(4), { asked: ["version", "failures"], groupBy: "tool", ...failuresOnly })).text;
     for (const i of [1, 2]) assert.equal(times(both, id(i)), 1, "asked about the failures too, their request IDs stay");
@@ -2441,7 +2441,7 @@ test("asked which services were behind the failures, each failure listed names i
         const input = calendarWeek(tool, { from: "2026-12-11", to: "2026-12-12", ...(tool === "wire_query" && { groupBy: "workload" }), asked: ["breakdown", "failures"], ...fields }, "Which services were behind my failures, and what should I do about each one?", source);
         const { textResultForLlm: text } = await toolResult(tool, input, () => tool === "wire_query" ? source.query(input) : source.findFailures(input)), list = text.split("**Why calls failed:**")[1]?.split("\n\n")[0] ?? "";
         // What stands between each failure's name and its error, without the links.
-        return { text, labels: list.split("\n").filter(line => /^ *- \*\*/.test(line) && !line.includes("What you can do")).map(line => line.replace(/^.*?\*\* · /, "").replace(/ · Service error.*$/, "").replace(/\]\([^)]*\)/g, "]")) };
+        return { text, labels: list.split("\n").filter(line => /^ *- \*\*/.test(line) && !line.includes("What you can do")).map(line => line.replace(/^.*?\*\* · /, "").replace(/ · (?:WIRE: )?Service error.*$/, "").replace(/\]\([^)]*\)/g, "]")) };
     };
     const explained = "Discovery (finds available API paths, schemas or agents; it does not run the data operation)", worked = { workload: "Teams", tool: "workiq-fetch", outcome: "success" };
     const several = [failed("Mail", "One."), failed("Discovery", "Two."), failed("Discovery", "Three."), failed("Unknown", "Four."), worked];
