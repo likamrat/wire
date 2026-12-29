@@ -1144,3 +1144,54 @@ test("a failure whose own row was cut from a long answer keeps the later call's 
     const { gapMs, runSpan } = sent.failureFacts.failures.find(entry => entry.operation === "/me/messages").laterInChat;
     assert.deepEqual([gapMs, runSpan], [45345, "2026-12-20T18:00:55.482Z/2026-12-20T18:01:40.906Z"]);
 });
+
+test("explaining failures asks for each one's recorded Work IQ request ID with its step, and names only fields Copilot was sent", async t => {
+    const failures = [["/me/messages", 0, "The invented index is rebuilding.", "11111111-2222-4333-8444-555555555555"], ["/me/events", 5, "The invented calendar is locked.", "66666666-7777-4888-9999-000000000000"]];
+    const calls = failures.map(([path, second, message, requestId]) => { const failed = attempt("fetch", second, { code: "failure", message }, { requestArgs: { entityUrls: [path] } }); failed.failureEvidence.diagnostic.requestId = requestId; return failed; });
+    const { byCard, byDate } = await routes(t, [calls]), found = {};
+    for (const [name, { sent }] of Object.entries({ "one request": byCard, "a day": byDate })) {
+        const { present, ...data } = resultData(sent), step = /what the user can do next[^;]*/.exec(present)[0];
+        // A guard, true before this rule changed: each ID is in its own failure's line and never in the other's.
+        for (const [at, [, , message, id]] of failures.entries()) {
+            const lines = data.parts.map(part => part.line).filter(line => line.includes(message));
+            assert.deepEqual(lines.map(line => [line.includes(id), line.includes(failures[1 - at][3])]), [[true, false]], `guard, ${name}`);
+        }
+        found[name] = { "named but not sent": [...step.matchAll(/`(\w+)`/g)].map(([, field]) => field).filter(field => !JSON.stringify(data).includes(`"${field}":`)),
+            "asks for a concrete step with each one's recorded ID": /\bone concrete step per failure or group, with recorded Work IQ request IDs\b/.test(step) };
+    }
+    const right = { "named but not sent": [], "asks for a concrete step with each one's recorded ID": true };
+    assert.deepEqual(found, { "one request": right, "a day": right });
+});
+
+test("an answer that isn't about IDs is told to leave out the ID list by its name, so a failure's own ID isn't taken for part of it", async t => {
+    const { ask } = await routes(t, [[attempt("fetch", 0, slow)]]), found = {};
+    for (const [about, words] of [["failure", "Why did this fail?"], ["timing", "How long did this take?"]]) {
+        const { sent } = await ask("wire_get_interaction", { interactionId: "request-0", about: [about] }, words, "getInteraction"), { present, ...data } = resultData(sent);
+        found[about] = { "left out": /otherwise ([^.]*)\./.exec(present)?.[1], "that list is sent": Boolean(data.idLines) };
+    }
+    const right = { "left out": "omit `idLines`", "that list is sent": true };
+    assert.deepEqual(found, { failure: right, timing: right });
+});
+
+test("guard: narrow questions aren't asked for support IDs, a missing ID stays missing beside one that's recorded, and ID questions keep their rule", async t => {
+    const id = "11111111-2222-4333-8444-555555555555", [known, missing] = [["/me/messages", 0, "The invented index is rebuilding."], ["/me/events", 5, "The invented calendar is locked."]]
+        .map(([path, second, message]) => attempt("fetch", second, { code: "failure", message }, { requestArgs: { entityUrls: [path] } }));
+    known.failureEvidence.diagnostic.requestId = id;
+    const { ask, byCard, byDate } = await routes(t, [[known, missing]]), about = async (asked, words) => resultData((await ask("wire_get_interaction", { interactionId: "request-0", about: asked }, words, "getInteraction")).sent);
+    for (const [asked, words] of [["timing", "How long did this take?"], ["ending", "How did this request end?"], ["effort", "What effort did this use?"]]) {
+        const { present, opening, answerBlock, parts } = await about([asked], words);
+        assert.doesNotMatch(present, /recorded Work IQ request IDs|nextStep/, asked);
+        if (asked !== "ending") assert.ok(!JSON.stringify([opening, answerBlock, parts]).includes(id), `${asked}: no ID in its ready words`);
+    }
+    for (const { sent } of [byCard, byDate]) {
+        const { present, parts } = resultData(sent), line = message => parts.find(part => part.line.includes(message)).line;
+        assert.match(line("The invented index is rebuilding."), new RegExp(`Work IQ request ID for support: ${id}\\.`));
+        assert.match(line("The invented calendar is locked."), /no HTTP status or Work IQ request ID recorded/);
+        assert.doesNotMatch(line("The invented calendar is locked."), /ID for support|if available/);
+        assert.match(present, /never hedged on an identifier WIRE didn't record/);
+        assert.deepEqual([...new Set([...sent.matchAll(/ID for support: ([^\s"\\]+?)\.?(?=[\s"\\])/g)].map(([, given]) => given))], [id], "only a recorded Work IQ request ID is offered for support");
+    }
+    const { present } = await about(["ids"], "What are the request IDs?");
+    assert.match(present, /give `idLines` as written, each ID with its label/);
+    assert.match(present, /those belong to that error, never to a Work IQ call/);
+});

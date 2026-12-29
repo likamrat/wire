@@ -2971,7 +2971,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
         "a failure without message text says so instead of null");
     assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
-    assert.match(failed.present, /one concrete step for every failure or failure group, even when the cause is unknown/, "no failure group goes without a next step");
+    assert.match(failed.present, /one concrete step per failure or group, with recorded Work IQ request IDs, even in comparisons or unexplained/, "no failure group goes without a next step");
     assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
     const transport = guide("wire_find_failures", { days: 7 }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 1 },
         groups: [{ tool: "workiq-fetch", codes: [], httpStatus: null, message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", count: 1 }] });
