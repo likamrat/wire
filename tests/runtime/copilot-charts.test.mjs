@@ -1386,13 +1386,13 @@ test("asked when a past period's failed calls were tried again, each one gives i
         "When were my failed calls tried again last week?", "What time was the failed fetch tried again?", "On which days were failed calls repeated?"]) {
         const { ready, data } = await ask(words, { ...period, repeatTimes: true });
         assert.match(ready, /50% \(1 of 2 failed calls\) had a later match[^\n]*\n\n\*\*Each failed call:\*\*\n/, words);
-        assert.match(ready, /\n- workiq-fetch \/plans, started Dec 9, 10:00:00 AM: First match: run A, started Dec 15, 9:30:00 AM, finish unknown, after the period asked about \(5 days 23 h between starts\); completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
+        assert.match(ready, /\n- workiq-fetch \/plans, started Dec 9, 10:00:00 AM: First match: run A, started Dec 15, 9:30:00 AM, finish unknown, after the period asked about \(5 days 23 h 30 min between starts\); completed\. \[Open in WIRE\]\([^)]*aaaa/, words);
         assert.match(ready, /\n- workiq-fetch \/plans, started Dec 10, 10:00:00 AM: not tried again in that chat\. \[Open in WIRE\]\([^)]*bbbb[^\n]*\n\n- \*\*First matching call/, `${words}: a later call in chat C isn't chat B's repeat`);
         assert.deepEqual([data.afterFailedCalls.failed, data.afterFailedCalls.repeated, data.afterFailedCalls.afterPeriod], [2, 1, 1], "the week keeps its two failed calls");
     }
     // Inside a period running to today: times only with the argument, and no "after the period".
     const inside = await ask("When was it tried again, and did it work?", { days: 30, repeatTimes: true });
-    assert.match(inside.ready, /started Dec 9, 10:00:00 AM: First match: run A, started Dec 15, 9:30:00 AM, finish unknown \(5 days 23 h between starts\); completed\./);
+    assert.match(inside.ready, /started Dec 9, 10:00:00 AM: First match: run A, started Dec 15, 9:30:00 AM, finish unknown \(5 days 23 h 30 min between starts\); completed\./);
     assert.doesNotMatch(inside.ready, /after the period/);
     for (const words of ["Were any of my failed Work IQ calls tried again?", "When was it tried again, and did it work?",
         "When a Work IQ call failed in the last 30 days, how often was the same call tried again, and did it work the second time?"])

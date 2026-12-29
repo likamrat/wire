@@ -21,12 +21,12 @@ const MAX_DETAILS = 5;
 const MAX_ROWS = 5;
 // Failed calls listed one by one with when each was tried again; the rest are counted.
 const EACH_CAP = 10;
-// How long after a failure its first repeat started, in whole units: "45 s", "12 min", "3 h 5 min", "5 days 23 h".
+// How long after a failure its first repeat started, in full to the nearest second: "45 s", "12 min", "3 h 5 min 20 s", "5 days 23 h 30 min".
 function gapText(gap) {
     if (!Number.isFinite(gap) || gap < 0) return null;
     if (gap < 1000) return `${gap} ms`;
-    const s = Math.round(gap / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
-    return s < 60 ? `${s} s` : m < 60 ? `${m} min` : h < 48 ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${d} days${h % 24 ? ` ${h % 24} h` : ""}`;
+    const s = Math.round(gap / 1000), hours = Math.floor(s / 3600), days = hours < 48 ? 0 : Math.floor(hours / 24);
+    return [[days, "days"], [hours - days * 24, "h"], [Math.floor(s / 60) % 60, "min"], [s % 60, "s"]].filter(([n]) => n).map(([n, unit]) => `${n} ${unit}`).join(" ");
 }
 // The save offer an eval answer ends with, word for word, so it reads the same in every chat and the completion check can find it.
 export const SAVE_OFFER_LINE = "To keep these cases, say \"Save the eval cases\" and I'll write them to a Markdown file in Documents\\WIRE eval cases. Nothing is saved in WIRE.";
