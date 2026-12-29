@@ -178,13 +178,15 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             return { repeated: null, completed: null, first: null, ...(missingOperation && { missingOperation: true }) };
         let firstAt = Infinity, uncertainAt = Infinity, first = null, completed = false, uncertainCompletion = false, firstCall = null;
         let firstTied = false, successAt = Infinity, successCall = null, successTied = false, possibleSuccessAt = Infinity;
+        // The end that every match with that start shares; not a number once one has another end or none.
+        let firstEnd = NaN, successEnd = NaN;
         for (const candidate of [...callsInChat.get(chat) ?? [], ...afterPeriodInChat.get(chat) ?? []]) {
             if (candidate === call || candidate.tool !== call.tool || candidate.source !== call.source) continue;
             const at = ms(candidate.startedAt);
             if (at < start) continue;
             const match = operationMatch(call.tool, call.operation, candidate);
             if (match === false) continue;
-            const outcome = candidate.outcome === "success" ? true : candidate.outcome === "failure" ? false : null;
+            const outcome = candidate.outcome === "success" ? true : candidate.outcome === "failure" ? false : null, end = ms(candidate.completedAt);
             const uncertainMatch = !match || !Number.isFinite(at) || at === start;
             // The first match can be a known failure while the earliest successful start is still uncertain.
             if (timed && outcome !== false && (uncertainMatch || outcome === null))
@@ -194,11 +196,11 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
                 uncertainCompletion ||= outcome !== false;
                 continue;
             }
-            if (at < firstAt) { firstAt = at; first = outcome; firstCall = candidate; firstTied = false; }
-            else if (at === firstAt) { first = null; firstTied = true; }
+            if (at < firstAt) { firstAt = at; first = outcome; firstCall = candidate; firstTied = false; firstEnd = end; }
+            else if (at === firstAt) { first = null; firstTied = true; if (end !== firstEnd) firstEnd = NaN; }
             if (timed && outcome === true) {
-                if (at < successAt) { successAt = at; successCall = candidate; successTied = false; }
-                else if (at === successAt) successTied = true;
+                if (at < successAt) { successAt = at; successCall = candidate; successTied = false; successEnd = end; }
+                else if (at === successAt) { successTied = true; if (end !== successEnd) successEnd = NaN; }
             }
             completed ||= outcome === true;
             uncertainCompletion ||= outcome === null;
@@ -207,7 +209,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             completed: completed ? true : uncertainCompletion ? null : false, first: firstAt < uncertainAt ? first : null,
             // When the first confirmed repeat started, and whether that was after the period asked about.
             ...(firstCall && { firstRepeat: { startedAt: firstCall.startedAt, started: timed ? firstCall.started : local(firstCall.startedAt), afterPeriod: Boolean(firstCall.afterPeriod) } }),
-            ...(timed && firstCall && { firstCall, firstTied, successCall, successTied, successOrderUnknown: Boolean(successCall) && possibleSuccessAt <= successAt }) };
+            ...(timed && firstCall && { firstCall, firstTied, firstEnd, successCall, successTied, successEnd, successOrderUnknown: Boolean(successCall) && possibleSuccessAt <= successAt }) };
     }
 
     function afterward(problemCalls) {
@@ -411,17 +413,17 @@ function timedCalls(items, outcomes) {
         if (!outcome.firstTied) name(outcome.firstCall);
         if (!outcome.successTied) name(outcome.successCall);
     }
-    const identity = (call, tied) => tied ? { tied: true } : { run: runs.get(call), ended: call.ended };
+    const identity = (call, tied, end) => tied ? { tied: true, ...(Number.isFinite(end) && { ended: call.ended }) } : { run: runs.get(call), ended: call.ended };
     return listed.map(({ call, outcome }) => {
-        const { repeated, completed, first, firstCall, firstTied, successCall, successTied } = outcome;
+        const { repeated, completed, first, firstCall, firstTied, firstEnd, successCall, successTied, successEnd } = outcome;
         return {
             tool: call.tool, operation: call.operation ?? null, timing: callTiming(call), run: runs.get(call),
             tried: repeated === true ? "yes" : repeated === false ? "no" : "unknown",
             ...(firstCall && { repeatedAt: firstCall.started, afterPeriod: Boolean(firstCall.afterPeriod),
-                after: gapText(ms(firstCall.startedAt) - ms(call.startedAt)), match: identity(firstCall, firstTied) }),
+                after: gapText(ms(firstCall.startedAt) - ms(call.startedAt)), match: identity(firstCall, firstTied, firstEnd) }),
             firstRepeat: repeated !== true ? null : first === true ? "completed" : first === false ? "failed" : "unknown",
             laterCompleted: completed,
-            ...(successCall && first !== true && { success: { ...identity(successCall, successTied), started: successCall.started,
+            ...(successCall && first !== true && { success: { ...identity(successCall, successTied, successEnd), started: successCall.started,
                 ...(outcome.successOrderUnknown && { orderUnknown: true }),
                 afterPeriod: Boolean(successCall.afterPeriod), sameStart: ms(successCall.startedAt) === ms(firstCall.startedAt) } }),
             ...(call.evidenceUrl && { evidenceUrl: call.evidenceUrl }),

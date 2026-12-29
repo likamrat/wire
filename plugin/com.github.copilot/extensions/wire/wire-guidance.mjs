@@ -1190,7 +1190,7 @@ export function repeatReading(item) {
     const { match, success } = item;
     const timing = ({ run, tied, ended }, started, afterPeriod) => [
         run && `run ${run}`, tied ? `starts tied at ${started}` : `started ${started}`,
-        ended ? `ended ${ended}` : !tied && "finish unknown", afterPeriod && "after the period asked about",
+        ended ? `${tied ? "all " : ""}ended ${ended}` : "finish unknown", afterPeriod && "after the period asked about",
     ].filter(Boolean).join(", ");
     const label = match.tied ? "First confirmed matches" : item.firstRepeat === "unknown" ? "First confirmed match" : "First match";
     const outcome = item.firstRepeat === "unknown" ? "first outcome unknown" : item.firstRepeat;

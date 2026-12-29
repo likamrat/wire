@@ -1149,17 +1149,36 @@ test("a day's list never says a call that started between two failures and finis
         + "No call that started after the last failure in this group completed.");
 });
 
+// What "When was it tried again?" says about the repeats of the first failure, from the text Copilot is sent.
+async function repeatsSaid(t, repeats) {
+    const { ask, day } = await routes(t, [[mailLookup(0, 2, slow)], repeats]);
+    const { sent } = await ask("wire_eval_patterns", { ...day, asked: ["retry"], repeatTimes: true }, "When was the failed call on Dec 20 tried again?", "evalPatterns");
+    return /First (?:match|confirmed matches): [^*[]*[^*[\s]/.exec(sent.replaceAll("\u202f", " "))?.[0];
+}
+const beside = (start, end, error = null, change = {}) => mailLookup(start, end, error, { toolCallId: "tied", startEventId: "start-tied", completionEventId: "end-tied", ...change });
+
 test("asked when a failure was tried again, a repeat without a usable end has an unknown finish, and one with an end keeps it", async t => {
-    const said = {};
-    for (const [name, completedAt, ...beside] of [["recorded", "2026-12-20T18:01:40.000Z"], ["missing", null], ["before its start", "2026-12-20T18:00:05.000Z"],
-        ["missing, beside a failed repeat that started with it", null, mailLookup(15, 40, slow, { toolCallId: "tied", startEventId: "start-tied", completionEventId: "end-tied" })]]) {
-        const { ask, day } = await routes(t, [[mailLookup(0, 2, slow)], [mailLookup(15, 100, null, { completedAt }), ...beside]]);
-        const { sent } = await ask("wire_eval_patterns", { ...day, asked: ["retry"], repeatTimes: true }, "When was the failed call on Dec 20 tried again?", "evalPatterns");
-        said[name] = /First (?:match|confirmed matches): [^*[]*[^*[\s]/.exec(sent.replaceAll("\u202f", " "))?.[0];
-    }
-    const unknown = "First match: started Dec 20, 6:00:15 PM, finish unknown (15 s between starts); completed.";
-    assert.deepEqual(said, { recorded: "First match: started Dec 20, 6:00:15 PM, ended Dec 20, 6:01:40 PM (15 s between starts); completed.", missing: unknown, "before its start": unknown,
-        "missing, beside a failed repeat that started with it": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM (15 s between starts); first outcome unknown. Run A at that time completed (finish unknown)." });
+    const ending = completedAt => mailLookup(15, 100, null, { completedAt }), unknown = "First match: started Dec 20, 6:00:15 PM, finish unknown (15 s between starts); completed.";
+    assert.deepEqual({ recorded: await repeatsSaid(t, [mailLookup(15, 100)]), missing: await repeatsSaid(t, [ending(null)]), "before its start": await repeatsSaid(t, [ending("2026-12-20T18:00:05.000Z")]),
+        "missing, beside a failed repeat that started with it": await repeatsSaid(t, [ending(null), beside(15, 40, slow)]) },
+    { recorded: "First match: started Dec 20, 6:00:15 PM, ended Dec 20, 6:01:40 PM (15 s between starts); completed.", missing: unknown, "before its start": unknown,
+        "missing, beside a failed repeat that started with it": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, finish unknown (15 s between starts); first outcome unknown. Run A at that time completed (finish unknown)." });
+});
+
+test("asked when a failure was tried again, repeats that started together without one shared end have an unknown finish", async t => {
+    const together = "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, finish unknown (15 s between starts); first outcome unknown. Multiple matches at that time completed.";
+    assert.deepEqual({ "different ends": await repeatsSaid(t, [mailLookup(15, 100), beside(15, 40)]), "one without an end": await repeatsSaid(t, [mailLookup(15, 100), beside(15, 40, null, { completedAt: null })]),
+        "neither with an end": await repeatsSaid(t, [mailLookup(15, 100, null, { completedAt: null }), beside(15, 40, null, { completedAt: null })]) },
+    { "different ends": together, "one without an end": together, "neither with an end": together });
+});
+
+test("asked when a failure was tried again, repeats that started together and ended together keep that shared end", async t => {
+    const failed = attempt => ({ code: "failure", message: `Invented repeat ${attempt} failed.` });
+    assert.deepEqual({ "both completed": await repeatsSaid(t, [mailLookup(15, 100), beside(15, 100)]),
+        "both failed, then two that completed together": await repeatsSaid(t, [mailLookup(15, 40, failed(1)), beside(15, 40, failed(2)),
+            mailLookup(60, 100, null, { toolCallId: "later", startEventId: "start-later", completionEventId: "end-later" }), beside(60, 100, null, { toolCallId: "later-tied", startEventId: "start-later-tied", completionEventId: "end-later-tied" })]) },
+    { "both completed": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, all ended Dec 20, 6:01:40 PM (15 s between starts); first outcome unknown. Multiple matches at that time completed.",
+        "both failed, then two that completed together": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, all ended Dec 20, 6:00:40 PM (15 s between starts); first outcome unknown. Earliest matches that completed: starts tied at Dec 20, 6:01:00 PM, all ended Dec 20, 6:01:40 PM." });
 });
 
 test("saying when a later call finished leaves no failure or support ID out of an answer that was already full", async t => {
