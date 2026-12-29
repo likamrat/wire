@@ -76,7 +76,7 @@ const NOT_KEPT = { "text-excluded": "the error text wasn't saved", "sensitive-ex
 export const missingText = status => NOT_KEPT[status] ?? "no message recorded";
 // A failed call's kept words and WIRE's advice travel beside its other fields and never reach the agent as data: it gets them
 // only as finished text. `MORE`: calls in the group kept other words too.
-export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended"), UNCOUNTED = Symbol("bytes of WIRE's sentences that aren't counted against an answer's room for failures");
+export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended"), UNCOUNTED = Symbol("bytes of WIRE's sentences that aren't counted against an answer's room for failures"), ALL_PAGES = Symbol("the shares by tool, and the codes in failures' own lines, over every page of a list");
 const OWNERS = { call: "the call", detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result's error" };
 const callWords = item => (item?.[WORDS] ?? []).filter(word => !word.entry);
 /** The words every one of these calls kept. A group never shows one call's words as all of theirs. */
@@ -2766,10 +2766,10 @@ export function closingOf(tool, out, input = {}) {
     const titles = (out.slideTitles ?? []).slice(1).map(title => String(title).replace(/^[^:]{1,40}:\s*/, ""));
     const deck = titles.find(title => HAS_FIGURE.test(title)) ?? titles.find(title => /\b\d[\d,]*\b.*\bsucceeded\b/i.test(title));
     // The main reason only when one leads: reasons tied for the most are named as tied, never one of them as "the" main reason.
-    const reasons = [.../- Main reasons: ([^\n]+)/.exec(out.whereLine ?? "")?.[1]?.matchAll(/([^,]+?) (\d+(?:\.\d+)?% \((\d+)\))(?:, |$)/g) ?? []].map(match => ({ text: `${match[1].trim()} ${match[2]}`, count: Number(match[3]) }));
-    const leading = reasons.filter(reason => reason.count === reasons[0]?.count);
     // Where most failures came from: the tool with the most, only when one leads, as its share of the failures.
     const byTool = (out.failedByTool ?? []).filter(item => item.count > 0).sort((a, b) => b.count - a.count), failedAll = byTool.reduce((sum, item) => sum + item.count, 0);
+    const reasons = out.whereLine ? reasonsByCount(byTool).map(([title, count]) => ({ text: `${kindName(title)} ${pct(count, failedAll)}% (${count})`, count })) : [];
+    const leading = reasons.filter(reason => reason.count === reasons[0].count);
     const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `${byTool[0].count * 2 > failedAll ? "most" : "the largest share"} from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
     const main = !reasons.length ? null : leading.length === 1 ? `main reason by WIRE's label: ${leading[0].text}` : `main reasons by WIRE's labels, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
@@ -3687,7 +3687,7 @@ export const unrecordedOf = (item, added = () => {}) => {
 };
 
 // The shares by tool and reason above a failure list already give this group's share when the group is all of that tool's calls with that
-// reason. Later pages don't carry those shares, so a paged list keeps every group's own.
+// reason, whichever page the group is on: every page goes into one reply.
 const sharesGiven = (byTool, group) => (byTool ?? []).some((item, _i, all) => item.tool === group.tool && (all.length > 1 || item.reasons?.length > 1)
     && item.reasons?.some(reason => reason.title === group.kindTitle && reason.count === (group.count ?? 1)));
 
@@ -3805,7 +3805,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     // Every failure group in full, each with what was asked when WIRE gave it: the largest first, then the rest in order.
     // Each group's share of the period's failed calls, in its own line, so it travels with the group however the reply is written.
     const failedAll = result.totals?.failed ?? 0, groupsAll = result.pages?.groups ?? (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0);
-    const shareOf = (count, group) => (result.pages || !sharesGiven(result.failedByTool, group)) && failedAll > 1 && groupsAll > 1 && count ? `${pct(count, failedAll)}% (${count} of ${failedAll}) of failures` : null;
+    const shareOf = (count, group) => !sharesGiven(result.failedByTool ?? result[ALL_PAGES]?.byTool, group) && failedAll > 1 && groupsAll > 1 && count ? `${pct(count, failedAll)}% (${count} of ${failedAll}) of failures` : null;
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`, share: shareOf(group.count ?? 1, group),
         recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null, message: group.message, [WORDS]: group[WORDS], [MORE]: group[MORE], [SILENT]: group[SILENT], [ADVICE]: group[ADVICE], meaning: noted(!group.message && group.noMessage, group.limit, result.reportFindings ? null : group[entryNote]), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
         count: group.count ?? 1, timing: group.timing, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
@@ -4150,9 +4150,11 @@ export function guide(tool, input, result) {
     const askedLines = tool === "wire_find_failures" && !week && !laterPage ? askedOf(input, result) : null;
     const reasons = input?.overviewAsked && !laterPage ? reasonsByCount(result.failedByTool ?? []) : [];
     const topReasons = reasons.filter(([, count]) => count === reasons[0][1]);
+    // One failed call's reason is in its own line, which comes right after the count.
+    const single = result.totals?.failed === 1;
     const error = groups?.length === 1 && !result.otherGroups?.length && !result.pages && (input?.errorsAsked || input?.failureScope === "one") ? groups[0] : null;
-    const finding = topReasons.length ? `By WIRE's labels, ${topReasons.map(([title]) => kindName(title)).join(" and ")}: ${pct(topReasons[0][1], result.totals.failed)}% (${topReasons[0][1]} of ${result.totals.failed}) of failures${topReasons.length > 1 ? " each" : ""}.`
-        : error ? `${error.tool}: ${error.kindTitle ? labelOf(error.kindTitle) : error.recorded}${error.kindTitle && error.codes?.length ? ` (${error.codes.join(", ")})` : ""}.` : null;
+    const finding = single ? null : topReasons.length ? `By WIRE's labels, ${topReasons.map(([title]) => kindName(title)).join(" and ")}: ${pct(topReasons[0][1], result.totals.failed)}% (${topReasons[0][1]} of ${result.totals.failed}) of failures${topReasons.length > 1 ? " each" : ""}.`
+        : error ? `${error.tool}: ${error.kindTitle ? labelOf(error.kindTitle) : error.recorded}.` : null;
     const opening = !week && !laterPage && tool === "wire_find_failures" && result.totals?.failed
         ? [askedLines ?? finding, !askedLines && say?.phrases?.failed && `**${say.phrases.failed}.**`, extra.reading?.interpretation,
             !askedLines && [...(groups ?? []), ...(result.otherGroups ?? []), ...(result[movedOn]?.groups ?? []), ...(result[movedOn]?.otherGroups ?? [])].some(group => group.kind === "delivery") && DELIVERY_LIMIT].filter(Boolean).join(" ") : null;
@@ -4184,18 +4186,25 @@ export function guide(tool, input, result) {
     const updateAnswer = tool === "wire_update" && !result.question && typeof result.answer === "string";
     const scopedDeck = tool === "wire_query" && input?.scopedDeck && responseType === "value";
     const handsOver = Boolean(scopedDeck || updateAnswer || extra.focused || chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
-    // Where failed calls came from: each tool's share of them and, as WIRE's "Why calls failed" shows it, its reasons as shares of the same
-    // total with every code their calls recorded. The summary the answer leads with, so none is written that the lines don't bear out.
+    // Where failed calls came from: each tool's share of them and its reasons as shares of the same total. Each figure is given once: a reason's
+    // share is in the first line when that leads with it, else beside its one tool, or added up across tools when it has several. A code is
+    // given here only when no failure's own line has it, or as the part of a reason's calls that recorded it.
     const byTool = result.failedByTool ?? [], allBad = byTool.reduce((sum, item) => sum + item.count, 0);
     // A tool used in this scope that never failed is an empty row, said as such, never left out.
     const unfailed = item => `${item.tool} 0% (0 of ${allBad}): none of its ${item.calls} call${item.calls === 1 ? "" : "s"} failed`;
-    const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${pct(coded, count)}% (${coded} of ${count}) of these calls` : ""}` : ""})`;
+    const codesIn = (count, codes, coded) => `${codes.join(", ")}${coded ? ` on ${pct(coded, count)}% (${coded} of ${count}) of these calls` : ""}`;
+    const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codesIn(count, codes, coded)}` : ""})`;
+    const lines = [...(failed?.parts ?? []).map(part => part.line), ...(failed?.otherParts ?? []), ...(result[reasonLines] ?? [])].join("\n");
+    const toolsWith = title => byTool.filter(item => item.reasons?.some(reason => reason.title === title)).length;
+    const led = new Set(finding && !askedLines ? topReasons.map(([title]) => title) : []), shared = reasonsByCount(byTool).filter(([title]) => toolsWith(title) > 1 && !led.has(title));
+    const reasonsOf = ({ count, reasons = [] }) => single || !reasons.length ? "" : `: ${reasons.map(({ title, count: own, codes = [], codedCalls }) => {
+        const left = codes.filter(code => codedCalls || !lines.includes(code) && !result[ALL_PAGES]?.codes.includes(code)), said = own === count || led.has(title) && toolsWith(title) === 1;
+        return `${own === count && own > 1 ? "all " : ""}${kindName(title)}${said ? left.length ? ` (${codesIn(own, left, codedCalls)})` : "" : ` ${shareOf(own, left, codedCalls)}`}`;
+    }).join(", ")}`;
     const whereLine = !failed || week ? null : byTool.some(item => item.reasons?.length) && (byTool.length > 1 || byTool[0].reasons.length > 1)
-        ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}, by WIRE's own labels):`,
-            // The main reasons across every tool first, each with its share, so no reason is named without one.
-            `- Main reasons: ${reasonsByCount(byTool).map(([title, count]) => `${kindName(title)} ${shareOf(count)}`).join(", ")}`,
-            "By tool:",
-            ...byTool.map(item => item.count ? `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${kindName(reason.title)} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}` : `- ${unfailed(item)}`)].join("\n")
+        ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}${single ? "" : ", by WIRE's own labels"}):`,
+            ...(shared.length ? [`- Main reasons: ${shared.map(([title, count]) => `${kindName(title)} ${shareOf(count)}`).join(", ")}`, "By tool:"] : []),
+            ...byTool.map(item => item.count ? `- ${item.tool} ${shareOf(item.count)}${reasonsOf(item)}` : `- ${unfailed(item)}`)].join("\n")
         : byTool.length > 1 ? `By tool: ${byTool.map(item => item.count ? `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)` : unfailed(item)).join("; ")}.` : null;
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
@@ -4213,7 +4222,7 @@ export function guide(tool, input, result) {
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(opening && { opening }), ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : opening ? "Required: start with `opening` as written. " : "Required: lead with the requested finding. ") + (whereLine ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own: WIRE's kind of failure is never contradicted. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                : opening ? "Required: start with `opening` as written. " : "Required: lead with the requested finding. ") + (whereLine && !single ? "Then `whereLine` as written. " : "") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own: WIRE's kind of failure is never contradicted. With `otherParts`, every entry under a short heading, its line written whole, the same way. " + (whereLine && single ? `Then \`whereLine\` as written${chartBlock ? ", then `chartBlock`" : ""}. ` : ""))
                 + (result.pages?.next ? `Before replying, call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. ")
                 + (structured ? "Put any offer before the final JSON block; nothing follows it. " : laterPage ? (result.pages?.next ? "" : "Then the first part's `nextBlock` as written. ") : "Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),

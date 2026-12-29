@@ -1726,7 +1726,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(sentFour.parts.length, 4);
     assert.ok(sentFour.parts.every(part => /\n  - 25% \(1 of 4\) of failures$/.test(part.line)), "each group's share travels in its own line, after its reason");
     const { PARTS_WHOLE: whole } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
-    assert.match(whole, /its `whereLine`, the share of failures by tool, written whole above them/);
+    assert.match(whole, /its `whereLine`, the share of failures by tool, written whole\) in `answer`'s order/);
     assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n.*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat/s);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
     // A failure of no known kind still says to check before asking again, never to repeat it "in WIRE".
@@ -6689,8 +6689,8 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
         failedByTool: [{ tool: "workiq-fetch", count: 6, reasons: [{ title: "Rejected as invalid", count: 4, codes: ["BadRequest", "HTTP 400"] }, { title: "Sign-in needed", count: 2, codes: [] }] },
             { tool: "workiq-ask", count: 4, reasons: [{ title: "Service error", count: 4, codes: ["PolicyUnavailable"], codedCalls: 2 }] }] };
     const guided = guide("wire_find_failures", { from: "2026-11-01", to: "2026-11-30" }, result);
-    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls, by WIRE's own labels):\n- Main reasons: Rejected as invalid 40% (4), Service error 40% (4), Sign-in needed 20% (2)\nBy tool:\n"
-        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 50% (2 of 4) of these calls)", "code coverage uses its own reason group, not all failures");
+    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls, by WIRE's own labels):\n"
+        + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): all Service error (PolicyUnavailable on 50% (2 of 4) of these calls)", "each share once; code coverage uses its own reason group, not all failures");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
     const overview = guide("wire_find_failures", { overviewAsked: true }, result);
     assert.match(overview.whereLine, /not each tool's failure rate/);
@@ -7155,8 +7155,8 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     // The closing answers the question asked, or there is none: never a tie named as "the" main reason, a request's completion rate
     // for a question about its ending, coverage for a finding, the overall rate for a fetch question, or nothing for an empty search.
     const failedPhrase = { totals: { failed: 4 }, period, say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } }, answerBlock: "40% (4 of 10 Work IQ tool calls) failed" };
-    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons by WIRE's labels, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
-    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason by WIRE's label: Blocked 75% \(3\)\.$/);
+    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- workiq-fetch 100% (4): Blocked 50% (2), Not found 50% (2)", failedByTool: [{ tool: "workiq-fetch", count: 4, reasons: [{ title: "Blocked", count: 2 }, { title: "Not found", count: 2 }] }] }), /; main reasons by WIRE's labels, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
+    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- workiq-fetch 100% (4): Blocked 75% (3), Not found 25% (1)", failedByTool: [{ tool: "workiq-fetch", count: 4, reasons: [{ title: "Blocked", count: 3 }, { title: "Not found", count: 1 }] }] }), /; main reason by WIRE's label: Blocked 75% \(3\)\.$/);
     // "Most" only past half: a tool with the largest share below that is named as the largest share.
     const byTool = (counts) => ({ ...failedPhrase, totals: { failed: counts.reduce((s, n) => s + n, 0) }, failedByTool: counts.map((count, i) => ({ tool: `tool-${i}`, count })) });
     assert.match(closingOf("wire_find_failures", { ...byTool([4, 3, 3]), say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } } }) ?? "", /the largest share from tool-0: 40% \(4 of 10\) of failures/);
@@ -7833,7 +7833,7 @@ test("a failure overview leads with the main reason and requests the next page b
     assert.equal(overview.reply, undefined);
     assert.equal(overview.parts.length + overview.otherParts.length, 3);
     assert.ok(!overview.groups && !overview.say, "paged overviews hand off each group once, not a second set of summaries");
-    assert.match(overview.whereLine, /200.*100/);
+    assert.match(overview.whereLine, /\n- workiq-fetch 66\.7% \(200\): all Service error\n- workiq-ask 33\.3% \(100\): all Timed out$/);
     assert.ok(overview.hidden.some && overview.unreadChats.includes("partly read"));
     assert.match(overview.opening, /other reading is interactions/);
     assert.match(overview.parts[0].line, /20% \(60 of 300\).*Internal error\..*g1/);

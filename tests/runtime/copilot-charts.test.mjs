@@ -2502,7 +2502,10 @@ test("a failure overview with empty rows groups every reason under its tool with
     ]);
     assert.deepEqual(JSON.parse(chart_spec.encodings.y.sortBy), data.values.map(row => row.k));
     assert.match(chart_spec.title, /across tools.*Service error.*75% \(3 of 4\)/i);
-    assert.match(answer.whereLine, /Main reasons: Service error 75% \(3\), Not found 25% \(1\).*workiq-retrieve 0% \(0 of 4\).*workiq-search_paths 0% \(0 of 4\)/s);
+    // The first line has the reason shared by two tools, with its total; each tool's own part of it and every other reason are beside the tool.
+    assert.match(answer.opening, /^By WIRE's labels, Service error: 75% \(3 of 4\) of failures\./);
+    assert.match(answer.whereLine, /\n- workiq-fetch 75% \(3\): Service error 50% \(2\), Not found 25% \(1\)\n- workiq-ask 25% \(1\): Service error\n- workiq-retrieve 0% \(0 of 4\).*\n- workiq-search_paths 0% \(0 of 4\)/);
+    assert.doesNotMatch(answer.whereLine, /Main reasons/);
 });
 
 function normalized(guard, name, args, source = evidence) {

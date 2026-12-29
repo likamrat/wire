@@ -1373,6 +1373,31 @@ test("a request's five failures all stay listed, each with its whole line, when 
     assert.ok(Buffer.byteLength(sent) <= 18000, `${Buffer.byteLength(sent)} bytes`);
 });
 
+test("asked how many calls failed on a day and why, the one failure's reason, code and share are each given once, beside the call or tool they're about", async t => {
+    const failed = attempt("fetch", 0, { code: "InventedBusy", message: "The invented index is rebuilding.", statusCode: 503 }, { requestArgs: { entityUrls: ["/me/messages"] } }), support = "10000000-0000-4000-8000-000000000000";
+    failed.failureEvidence.diagnostic.requestId = support;
+    const { ask, day } = await routes(t, [[failed, attempt("search_paths", 5, null)]]);
+    const { opening, whereLine, parts, answer } = resultData((await ask("wire_find_failures", { ...day, asked: ["overview"] }, "How many Work IQ calls failed on Dec 20, and why?", "findFailures")).sent);
+    // Everything WIRE asks Copilot to post for this question, each piece named by what it's about.
+    const posted = [["first line", opening], ...String(whereLine ?? "").split("\n").map(row => [`where they failed, ${/workiq-\w+/.exec(row)?.[0] ?? (/^\*\*/.test(row) ? "heading" : row.split(":")[0])}`, row]),
+        ...parts.map(({ line }) => [`own line of ${/\*\*(.+?), Dec 20/.exec(line)[1]}`, line])].map(([about, text]) => [about, unlinked(text)]);
+    const places = fact => posted.flatMap(([about, text]) => Array(text.split(fact).length - 1).fill(about)), own = ["own line of workiq-fetch /me/messages"];
+    const expected = {
+        // Of all calls that day.
+        "50% (1 of 2 Work IQ tool calls) failed": ["first line"],
+        "Service unavailable": own, "WIRE: Service unavailable;": own, "InventedBusy": own, "HTTP 503": own, "The invented index is rebuilding.": own, [support]: own, "[Open in WIRE](link)": own,
+        "Wait a while. Ask Copilot to repeat only this lookup, not the whole request.": own,
+        // Of that request's calls.
+        "Tool calls completed in this request: 50% (1 of 2)": own,
+        // Of the day's failed calls: a tool's share of them, never its own failure rate.
+        "shares of the 1 failed Work IQ tool call": ["where they failed, heading"], "100% (1": ["where they failed, workiq-fetch"], "workiq-fetch 100% (1)": ["where they failed, workiq-fetch"],
+        "0% (0 of 1): none of its 1 call failed": ["where they failed, workiq-search_paths"],
+    };
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(fact => [fact, places(fact)])), expected);
+    // How many, then why and what to do, then the shares and the chart: the reason never comes last.
+    assert.deepEqual([...new Set(answer.match(/`(?:opening|parts|whereLine|chartBlock)`/g))], ["`opening`", "`parts`", "`whereLine`", "`chartBlock`"]);
+});
+
 test("an older WIRE's start and gap get names that say what they hold, with no end", async t => {
     const failed = mailLookup(0, 2, slow), older = values => snapshot => { snapshot.scenarios.find(item => item.failureFacts).failureFacts.failures[0].laterInChat = { calls: 1, repeats: 0, completed: 1, ...values }; return snapshot; };
     for (const [sent, given] of [[{ firstCompletedAfterMs: 15000, firstCompletedAt: "2026-12-20T18:00:15.000Z" }, { laterCallStartAfterMs: 15000, laterCallStarted: "2026-12-20T18:00:15.000Z" }],

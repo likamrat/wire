@@ -1,5 +1,5 @@
 import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, kept, keptWords, laidOutFrom, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { ADVICE, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -2424,6 +2424,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const ranked = failureTotals([...grouped.groups, ...(grouped.otherGroups ?? [])].map(group => ({ ...group, message: group.message ?? group.recorded })));
             const chartBars = ranked.length > 8 ? [...ranked.slice(0, 7), { label: "Other", count: ranked.slice(7).reduce((sum, bar) => sum + bar.count, 0) }] : ranked;
             const paging = pageCount > 1 ? { pages: { page: at, of: pageCount, groups: groupCount, ...(at < pageCount && { next: at + 1 }) }, ...(at === 1 && { chartBars }) } : {};
+            // What the whole list says, so no page repeats another's.
+            const allPages = pageCount > 1 && { [ALL_PAGES]: { byTool: failedByTool, codes: [...grouped.groups, ...(grouped.otherGroups ?? [])].flatMap(group => [...(group.codes ?? []), ...(group.httpStatus ? [`HTTP ${group.httpStatus}`] : [])]) } };
             const pageFindings = findings && [...(at === 1 ? findings.slice(0, grouped.groups.length) : []), ...pages[at - 1].map(group => findings[findingAt.get(group)])];
             grouped = at === 1 ? { ...grouped, otherGroups: pages[0] } : { groups: [], otherGroups: pages[at - 1], ...(grouped.kinds && { kinds: grouped.kinds }) };
             if (!grouped.otherGroups.length) delete grouped.otherGroups;
@@ -2450,7 +2452,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
-                ...grouped, ...paging, ...(pageFindings?.length && { reportFindings: pageFindings }),
+                ...grouped, ...paging, ...allPages, ...(pageFindings?.length && { reportFindings: pageFindings }),
                 ...(details ? at === 1 ? detail : {}
                     : { details: "Per-call details and each request's facts are left out to keep this short; ask again with details: true (and a tool, service or date) for them." }),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
