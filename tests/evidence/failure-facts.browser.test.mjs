@@ -62,7 +62,7 @@ test("a failure group's counted facts appear once in the reader, on its first ca
     for (const id of ["pair-call-0", "pair-call-1"]) {
         const call = page.locator(`[data-tool-call-id="${id}"]`);
         await expect(call).toContainText("workiq-ask");
-        await expect(call.locator(".reader-failure-kind")).toHaveText("Timed out");
+        await expect(call.locator(".reader-failure-kind")).toHaveText("WIRE calls this Timed out");
         await expect(call).toContainText("MCP error 1004");
     }
     const facts = page.locator(".reader-failure-facts");
@@ -120,6 +120,28 @@ test("a failure its returned entries explain keeps WIRE's counted facts in the r
     await expect(call.locator(".reader-failure-insight")).toHaveText([
         "Later in this chat: A later workiq-fetch call to /me/calendarView completed, on the same path. It started Nov 20, 2026, 5:00:11 PM, UTC, about 10 seconds after the failed call started. That later call finished Nov 20, 2026, 5:00:13 PM, UTC.",
         "Arguments: The one completed workiq-fetch call to /me/calendarView WIRE kept since Nov 9 asked for the same fields and arguments as this one, with its own values."]);
+});
+
+test("the card and reader say once per failure that \"Service unavailable\" is WIRE's name for a recorded HTTP 503", async t => {
+    const { context } = await privateFixture(t, chat("run", 20, [["workiq-ask", { code: "failure", statusCode: 503 }], ["workiq-retrieve", { code: "failure", statusCode: 503, message: "The invented gateway is closed." }]]));
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    const card = page.locator("#activityList article", { hasText: "Invented request run." });
+    await card.getByRole("link", { name: /Opens on its failed calls$/ }).click();
+    const [silent, worded] = ["run-call-0", "run-call-1"].map(id => page.locator(`[data-tool-call-id="${id}"]`));
+    for (const call of [silent, worded]) await expect(call.locator(".reader-failure-kind")).toHaveText("WIRE calls this Service unavailable");
+    // Result lists both failures: the name once, then what each call itself recorded.
+    await expect(page.locator(".reader-result-why")).toHaveText(["WIRE calls this Service unavailable. Work IQ reported HTTP 503; no error message was recorded.",
+        "WIRE calls this Service unavailable. Work IQ reported “The invented gateway is closed.” (HTTP 503)."]);
+    // Nowhere else on the card or in the reader does the name stand alone or hold the recorded status.
+    const shown = (await page.locator("#activityList article, #requestContent").allInnerTexts()).join("\n").split("\n").filter(line => /Service unavailable/.test(line));
+    expect(shown.filter(line => !/WIRE calls this Service unavailable(?! \(HTTP)/.test(line))).toEqual([]);
 });
 
 test("the failure list and card reader use the same start-to-start gap and withhold unsupported times", async t => {

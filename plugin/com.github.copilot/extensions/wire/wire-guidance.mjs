@@ -76,7 +76,7 @@ const NOT_KEPT = { "text-excluded": "the error text wasn't saved", "sensitive-ex
 export const missingText = status => NOT_KEPT[status] ?? "no message recorded";
 // A failed call's kept words and WIRE's advice travel beside its other fields and never reach the agent as data: it gets them
 // only as finished text. `MORE`: calls in the group kept other words too.
-export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), ENDING = Symbol("how the one request asked about ended");
+export const WORDS = Symbol("the words a failed call kept, each with its owner"), ADVICE = Symbol("what asking again could do"), MORE = Symbol("words only some calls kept"), SILENT = Symbol("no error message came with these calls, and WIRE left none out"), ENDING = Symbol("how the one request asked about ended");
 const OWNERS = { call: "the call", detail: "a detail of its error", result: "its result", "result-detail": "a detail of its result's error" };
 const callWords = item => (item?.[WORDS] ?? []).filter(word => !word.entry);
 /** The words every one of these calls kept. A group never shows one call's words as all of theirs. */
@@ -86,7 +86,8 @@ export function groupWords(calls) {
     // What their returned entries add: the errors they kept, and that some were left out, for a line that doesn't list the entries.
     const quote = entriesSaid(calls), gaps = [...new Set(calls.flatMap(call => call?.failure?.[WORDS] ?? []).filter(word => word.entry && word.gap).map(word => word.gap))];
     const entries = (quote || gaps.length) && { entry: true, quote, gaps: gaps.map(gap => missingText(gap).replace("the error text", "a returned entry's error text")) };
-    return { ...((shared.length || entries) && { [WORDS]: [...shared.map(word => JSON.parse(word)), ...(entries ? [entries] : [])] }), ...(lists.some(list => list.length > shared.length) && { [MORE]: true }) };
+    const silent = calls.length > 0 && calls.every(({ failure } = {}) => failure && !failure.message && !NOT_KEPT[failure.messageStatus] && !(failure[WORDS] ?? []).some(word => word.text || word.gap));
+    return { ...(silent && { [SILENT]: true }), ...((shared.length || entries) && { [WORDS]: [...shared.map(word => JSON.parse(word)), ...(entries ? [entries] : [])] }), ...(lists.some(list => list.length > shared.length) && { [MORE]: true }) };
 }
 /** One advice for these calls, safe for every one of them whichever comes first. Without WIRE's decision, or without every call (`all`),
  * asking again might repeat something. */
@@ -126,16 +127,20 @@ export const entriesOf = item => (item?.[WORDS] ?? []).find(word => word.entry =
 const says = item => { const said = saidOf(item), text = said ?? item.recorded ?? "no message recorded";
     const gaps = [...(said || /marked sensitive|excluded for privacy|saving limit|couldn['’]t read|didn['’]t keep/.test(text) ? [] : callWords(item).filter(word => word.gap && word.owner !== "call").map(gapOf)), ...entriesOf(item).gaps];
     return !gaps.length ? text : /\.$/.test(text) ? `${text} ${sentenceCase(gaps.join("; "))}.` : [text, ...gaps].join("; "); };
+// A code or status without any words of the call's own: said in its line, so WIRE's name for the failure never passes for them.
+const wordless = item => item[SILENT] && !saidOf(item) && !/no message/i.test(says(item));
 const wordsText = item => { const texts = callWords(item).map(word => word.text).filter(Boolean); return texts.length ? texts : item.message ? [item.message] : []; };
 // "Recorded: " before what was recorded, unless WIRE's own summary already starts that way.
 const labelled = (label, text) => /^Recorded /.test(text) ? text : `${label}: ${text}`;
-// One failure's kind, Copilot's own record of it and its recorded error, each with its owner: "WIRE:" before WIRE's kind, "error" before the call's
-// quoted words with their code and status, and Copilot's sentence after them, so a status never reads as Copilot's. It takes the bytes the usual
-// line takes. That one stays for anything else: no kind, no words of the call's own, or an error that is a returned entry's.
+// WIRE's kind for a failure, said to be WIRE's own name for it, without the status the call recorded: that isn't WIRE's.
+const kindName = kind => kind.replace(/ \(HTTP \d{3}\)$/, "");
+export const labelOf = kind => /^Error /.test(kind) ? `WIRE: ${kind}` : `WIRE calls this ${kindName(kind)}`;
+// One failure's kind, its recorded error and Copilot's own record of it, each with its owner, for every line that says them. Copilot's sentence
+// comes last, so a status never reads as Copilot's. The call's own quoted words come right after WIRE's name for them.
+const ownWords = (item, text) => !item[ADVICE]?.entry && /^(?:(?:code [^\s",;]+|HTTP \d{3}), )*"/.test(text);
 const owned = (item, text, after, label = "Recorded") => {
     const { kindTitle: kind, copilotFailure: copilot } = item;
-    return kind && label === "Recorded" && !item[ADVICE]?.entry && /^(?:(?:code [^\s",;]+|HTTP \d{3}), )*"/.test(text)
-        ? `WIRE: ${kind}; error ${text}${after}${copilot ? ` · ${copilot}` : ""}` : [kind, copilot, labelled(label, text) + after].filter(Boolean).join(" · "); };
+    return [...(kind && label === "Recorded" && ownWords(item, text) ? [`WIRE: ${kindName(kind)}; error ${text}${after}`] : [kind && labelOf(kind), labelled(label, text) + after]), copilot].filter(Boolean).join(" · "); };
 // The recorded codes (never Copilot's generic "failure" marker) and HTTP status a message doesn't already name ("code InternalError, "),
 // so a quoted message never hides them.
 const codesBefore = (item, recorded) => { const text = String(recorded ?? "");
@@ -1258,13 +1263,13 @@ function callContext(result, failed, shownIds) {
     const lines = failed.map(call => {
         const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
         const message = call.failure?.message ?? fact?.message;
-        const item = { message, [ADVICE]: groupAdvice([call]), ...call.failure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes,
+        const item = { message, [ADVICE]: groupAdvice([call]), ...call.failure, ...groupWords([call]), kindTitle: call.failureTitle, copilotFailure: call.copilotFacts?.plain?.copilotFailure, httpStatus: call.httpStatus ?? fact?.status, codes: call.failure?.codes ?? fact?.codes,
             requestId: call.failure?.requestId ?? (fact?.toolCallIds?.length === 1 ? fact.requestId : null),
             recorded: message ?? call.failure?.summary ?? denial(missingText(call.failure?.messageStatus ?? fact?.messageStatus), [call]), kind: fact?.kind };
         const value = says(item);
         const start = !call.ended && call.started && shownIds && shownIds.includes(`- ${call.tool}, ${call.started}: `) ? null : callTiming(call);
-        return `- ${[call.tool, call.operation, start, call.failureTitle, call.copilotFacts?.plain?.copilotFailure].filter(Boolean).join(" · ")}: `
-            + `${codesBefore(item, value)}${value}${item.httpStatus == null ? " (no call HTTP status recorded)" : ""}${!item.requestId && !GUID.test(value) ? " (no Work IQ request ID recorded)" : ""} · ${stepFor(item, said(item))}`;
+        return `- ${[call.tool, call.operation, start].filter(Boolean).join(" · ")}: ${owned(item, codesBefore(item, value) + value, (wordless(item) ? " (no error message recorded)" : "") + (item.httpStatus == null ? " (no call HTTP status recorded)" : "")
+            + (!item.requestId && !GUID.test(value) ? " (no Work IQ request ID recorded)" : ""))} · ${stepFor(item, said(item))}`;
     });
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
 }
@@ -2718,6 +2723,8 @@ function closingWords(item, cut) {
     if (!first) return (item.recorded ?? item.summary ?? "no message recorded").replace(/^(?:Recorded|No) /, start => start.toLowerCase());
     return !word || word.owner === "call" ? `recorded "${cut(first)}"` : `${noOwnMessage(item)}; ${OWNERS[word.owner]} says "${cut(first)}"`;
 }
+// WIRE's name for it is in the answer's own line, so a closing gives it only when the call recorded nothing to give.
+const closingOn = (kind, item, cut) => { const words = closingWords(item, cut); return kind && !words.startsWith("recorded ") ? `${labelOf(kind)}; ${words}` : words; };
 // A question WIRE's result can't answer in one sentence of its own: no closing sentence, and no fallback line in its place.
 const NONE = Symbol("no closing sentence");
 export function closingOf(tool, out, input = {}) {
@@ -2761,7 +2768,7 @@ export function closingOf(tool, out, input = {}) {
     // Where most failures came from: the tool with the most, only when one leads, as its share of the failures.
     const byTool = (out.failedByTool ?? []).filter(item => item.count > 0).sort((a, b) => b.count - a.count), failedAll = byTool.reduce((sum, item) => sum + item.count, 0);
     const most = byTool.length > 1 && byTool[0].count > byTool[1].count ? `${byTool[0].count * 2 > failedAll ? "most" : "the largest share"} from ${byTool[0].tool}: ${tenth(byTool[0].count / failedAll * 100)}% (${byTool[0].count} of ${failedAll}) of failures` : null;
-    const main = !reasons.length ? null : leading.length === 1 ? `main reason: ${leading[0].text}` : `main reasons, tied: ${leading.map(reason => reason.text).join(" and ")}`;
+    const main = !reasons.length ? null : leading.length === 1 ? `main reason by WIRE's label: ${leading[0].text}` : `main reasons by WIRE's labels, tied: ${leading.map(reason => reason.text).join(" and ")}`;
     const overall = /^Overall, (.+?)\.?$/m.exec(out.seriesLines ?? "")?.[1];
     // A breakdown (by tool, model or service) closes on the group with the most calls and, when WIRE names one, the weakest group:
     // the ranking it was asked for, never only the period's overall rate.
@@ -2788,12 +2795,12 @@ export function closingOf(tool, out, input = {}) {
     // and the cut is marked.
     const quoted = text => { if (text.length <= 140) return text; const head = text.slice(0, 141), stop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
         return stop >= 40 ? `${text.slice(0, stop + 1).replace(/;$/, "")} …` : `${text.slice(0, 140).replace(/\s+\S*$/, "").replace(/[\s:;,]+$/, "")}…`; };
-    const oneFailure = onlyPart && (input.failureScope !== "period" || input.errorsAsked && !input.reportAsked) && `${onlyPart.head}: ${onlyPart.kindTitle ? `${onlyPart.kindTitle}, ` : ""}${closingWords(onlyPart, quoted)}`;
+    const oneFailure = onlyPart && (input.failureScope !== "period" || input.errorsAsked && !input.reportAsked) && `${onlyPart.head}: ${closingOn(onlyPart.kindTitle, onlyPart, quoted)}`;
     // A request read asked why it failed closes on what WIRE recorded for its failed calls, each kind once; asked about paging, on each
     // call's own page and repeat sentences; asked for IDs, on those `requestIds` picks from the list.
     const requestCalls = Array.isArray(out.calls) ? out.calls.filter(call => call && typeof call === "object") : [];
     const failedCalls = requestCalls.filter(call => call.outcome === "failure");
-    const failedKind = call => `${call.failureTitle ? `${call.failureTitle}, ` : ""}${closingWords(call.failure ?? {}, quoted)}`;
+    const failedKind = call => closingOn(call.failureTitle, { ...call.failure, ...groupWords([call]) }, quoted);
     const whyFailed = (() => {
         if (!failedCalls.length) return null;
         if (failedCalls.length === 1 && failedCalls[0].failureBasis === "returned-entry" && out.finding) return out.finding;
@@ -3597,8 +3604,8 @@ const lookupsSaid = () => { let said = false; return item => { const { repeat, s
     return repeat === "lookup" && !support && (said = true) && again; }; };
 const SUPPORT_DETAILS = "the tool, operation, time and error";
 // What a request's failures may take of a result, beside its own record.
-// When the later call finished isn't counted, so saying it never leaves a failure out.
-const ONE_REQUEST_ROOM = 6500, FINISH = / (?:That \w+ call finished [^.]+|WIRE doesn’t know when that \w+ call finished)\./;
+// When the later call finished, and that no error message was recorded, aren't counted, so saying them never leaves a failure out.
+const ONE_REQUEST_ROOM = 6500, UNCOUNTED = / (?:That \w+ call finished [^.]+|WIRE doesn’t know when that \w+ call finished)\.| \(no error message recorded\)|error message(?:,| or) /g;
 const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 // An error that mentions contacting support already says when to. The step points to those words, and never turns them into an order.
 export function supportStep({ repeat, several }) {
@@ -3606,7 +3613,7 @@ export function supportStep({ repeat, several }) {
         : `Follow what the error recorded in WIRE says about contacting support. If you contact them, give them ${SUPPORT_DETAILS}.`,
         repeat === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : REPEAT.check].join(" ");
 }
-const entryFinding = (failed, title) => `${failed}; ${title ? `the failure kind (${title}) describes a returned entry` : "the returned entry shows an error"}, not a confirmed cause.`;
+const entryFinding = (failed, title) => `${failed}; ${title ? `WIRE's name for it (${kindName(title)}) describes a returned entry` : "the returned entry shows an error"}, not a confirmed cause.`;
 // The card's access note recommends requesting permission to the target. An entry may refer to a different item.
 const entryLimit = item => item.kind === "access" && item.limit ? "The entry alone doesn't show whether the call needed different permissions." : item.limit;
 // What helps with this kind of failure goes around the sentence about asking again and never replaces it.
@@ -3670,8 +3677,8 @@ const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
 export const unrecordedOf = item => {
     const text = `${says(item)} ${item.kindTitle ?? ""}`;
     const status = item.returnedStatuses?.length || callWords(item).some(word => word.status !== null) ? "call HTTP status" : !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status";
-    const missing = [item.httpStatus == null && status, !item.requestIdElsewhere && !item.requestId && !item.requestIds?.length && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
-    return missing.length ? `no ${missing.join(" or ")} recorded` : null;
+    const missing = [wordless(item) && "error message", item.httpStatus == null && status, !item.requestIdElsewhere && !item.requestId && !item.requestIds?.length && !GUID.test(text) && !/\bWork IQ request IDs? /.test(item.request ?? "") && "Work IQ request ID"].filter(Boolean);
+    return missing.length ? `no ${[missing.slice(0, -1).join(", "), missing.at(-1)].filter(Boolean).join(" or ")} recorded` : null;
 };
 
 // The shares by tool and reason above a failure list already give this group's share when the group is all of that tool's calls with that
@@ -3717,11 +3724,12 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
     const idOf = call => call.failure?.requestId;
     // What WIRE recorded, in one line. That no request ID was recorded is said here only when none of the failures under it has one.
     const reasonOf = (group, noId = false, alone = false) => {
-        const given = recordedOf(ownedGap(group)), note = (tool === "wire_find_failures" ? entryNoteOf(group, group.members) : null) ?? leftOutThenQuoted(given);
+        const listed = tool === "wire_find_failures", given = { ...recordedOf(ownedGap(group)), ...(!listed && { [SILENT]: false }) }, note = (tool === "wire_find_failures" ? entryNoteOf(group, group.members) : null) ?? leftOutThenQuoted(given);
         const item = !group.message && group.requestId ? { ...given, recorded: given.recorded.replace(ONE_ID, "") } : given;
         const missing = unrecordedOf(noId ? item : { ...item, requestId: "said beside its card" });
         const text = `${group.message || group.summary ? codesBefore(item, says(item)) : ""}${says(item)}`, after = `${missing ? ` (${missing})` : ""}${note ? ` ${note}` : ""}`;
-        return alone ? owned(group, text, after) : [group.kindTitle, group.copilotFailure, labelled("Recorded", text) + after].filter(Boolean).join(" · ");
+        // A usage answer's reasons, asked for a period, keep their words.
+        return listed || alone && ownWords(group, text) ? owned(group, text, after) : [group.kindTitle, group.copilotFailure, labelled("Recorded", text) + after].filter(Boolean).join(" · ");
     };
     // Each call keeps its own day and request ID beside its card, so a failure with several calls never leaves them to be matched up.
     // Several calls carry their share unless the list above gives it; an ID the error text already gives for every call isn't repeated.
@@ -3794,7 +3802,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     const failedAll = result.totals?.failed ?? 0, groupsAll = result.pages?.groups ?? (result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0);
     const shareOf = (count, group) => (result.pages || !sharesGiven(result.failedByTool, group)) && failedAll > 1 && groupsAll > 1 && count ? `${pct(count, failedAll)}% (${count} of ${failedAll}) of failures` : null;
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`, share: shareOf(group.count ?? 1, group),
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null, message: group.message, [WORDS]: group[WORDS], [MORE]: group[MORE], [ADVICE]: group[ADVICE], meaning: noted(!group.message && group.noMessage, group.limit, result.reportFindings ? null : group[entryNote]), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null, message: group.message, [WORDS]: group[WORDS], [MORE]: group[MORE], [SILENT]: group[SILENT], [ADVICE]: group[ADVICE], meaning: noted(!group.message && group.noMessage, group.limit, result.reportFindings ? null : group[entryNote]), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
         count: group.count ?? 1, timing: group.timing, inRequest: group.inRequest ?? null, history: group.history ?? null, modelSplit: group.modelSplit ?? null,
         request: group.requestAgain ?? group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).map((entry, index) => {
@@ -3831,7 +3839,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     const more = rest.length, paged = result.pages ?? null, later = (paged?.page ?? 1) > 1;
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const compact = overview && all > 7;
-    const brief = (group, again) => lineOf({ message: group.message ?? (group.messageRecorded ? group.recorded : null), [WORDS]: group[WORDS], [MORE]: group[MORE], [ADVICE]: group[ADVICE], head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
+    const brief = (group, again) => lineOf({ message: group.message ?? (group.messageRecorded ? group.recorded : null), [WORDS]: group[WORDS], [MORE]: group[MORE], [SILENT]: group[SILENT], [ADVICE]: group[ADVICE], head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, copilotFailure: group.copilotFailure ?? null,
         kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, requestIdElsewhere: group.requestIdElsewhere, link: group.evidenceUrl ?? null, count: group.count ?? 1, timing: group.timing, modelSplit: group.modelSplit ?? null,
         request: group.requestAgain ?? group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null), share: shareOf(group.count ?? 1, group),
@@ -3846,8 +3854,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
         const words = says(item), recorded = `${mcp}${codesBefore(source, words)}${words}`;
         if (compact) {
             const missing = unrecordedOf(item);
-            return "- " + [`**${item.head}**`, item.share?.replace(/ of failures$/, ""), item.kindTitle, item.copilotFailure,
-                recorded + (missing ? ` (${missing})` : ""), item.entries, /^\d+: /.test(item.request) ? `Request ${item.request}` : item.request, item.timing,
+            return "- " + [`**${item.head}**`, item.share?.replace(/ of failures$/, ""), owned(item, recorded, missing ? ` (${missing})` : ""), item.entries, /^\d+: /.test(item.request) ? `Request ${item.request}` : item.request, item.timing,
                 item.modelSplit, item.meaning, item.inRequest, item.history, briefStep(item, again) + supportIds(item) + (item.link ? ` [Open in WIRE](${item.link})` : "")]
                 .filter(Boolean).join(" · ");
         }
@@ -3868,7 +3875,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     // could repeat something still say so.
     const inOrder = (items, write, said = lookupsSaid()) => items.map(item => write(item, !sizing && said(item)));
     const lines = inOrder(failures, lineOf), others = inOrder(rest, brief), unlisted = [];
-    if (result.failureFacts) while (lines.length > 4 && lines.reduce((sum, line) => sum + Buffer.byteLength(line.replace(FINISH, "")), 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
+    if (result.failureFacts) while (lines.length > 4 && lines.reduce((sum, line) => sum + Buffer.byteLength(line.replace(UNCOUNTED, "")), 0) > ONE_REQUEST_ROOM) { lines.pop(); unlisted.unshift(failures[lines.length]); }
     if (unlisted.length) {
         const calls = unlisted.reduce((sum, item) => sum + item.count, 0), more = `${unlisted.length} more reason${unlisted.length === 1 ? "" : "s"}`;
         lines.push([`- **${more} (${calls} failed call${calls === 1 ? "" : "s"}) in this request aren't listed here.** [Open in WIRE](${result.evidenceUrl})`,
@@ -3889,7 +3896,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
         /Tool calls completed in this request: \d+(?:\.\d+)?% \(\d+ of \d+\)/.exec(item.inRequest ?? "")?.[0]]).filter(Boolean);
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
-    const parts = failures.slice(0, lines.length - (unlisted.length ? 1 : 0)).map((item, index) => ({ line: lines[index], head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", message: item.message, [WORDS]: item[WORDS], ...(item.kindTitle && { kindTitle: item.kindTitle }),
+    const parts = failures.slice(0, lines.length - (unlisted.length ? 1 : 0)).map((item, index) => ({ line: lines[index], head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", message: item.message, [WORDS]: item[WORDS], [SILENT]: item[SILENT], ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
     if (unlisted.length) parts.push({ line: lines.at(-1) });
     return { answerBlock: block, parts, ...(more && { otherParts: others, more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), pagedOverview: compact, mustContain: [...new Set(mustContain)].map(text => changed.get(text) ?? text) };
@@ -3898,7 +3905,8 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
 // Why a count's failed calls failed, one line per group, ready to paste: what WIRE recorded word for word, the next step and the
 // evidence link, then one link to all of them in WIRE. An answer that reports failures never gives only their number.
 function failureLines(failures) {
-    const all = [...(failures?.groups ?? []).map(group => recordedOf(ownedGap(group))), ...(failures?.otherGroups ?? [])];
+    // These answer a question about usage over a period, whose reasons keep their words.
+    const all = [...(failures?.groups ?? []).map(group => recordedOf(ownedGap(group))), ...(failures?.otherGroups ?? [])].map(group => ({ ...group, [SILENT]: false }));
     if (!all.length) return null;
     if (failures[reasonLines]) return [...failures[reasonLines], ...(failures.wireUrl ? ["", allFailedLink(failures.wireUrl)] : [])].join("\n");
     const said = lookupsSaid(), line = given => {
@@ -3949,10 +3957,10 @@ function incidentAnswer(result, item, input = {}) {
     const added = [...(saidOf(item) || /WIRE (?:left|didn)/.test(text) ? [] : leftOutOf(item)), quote, ...gaps].filter(Boolean);
     const recorded = added.length ? [(quote ? beforeMark(text) : text).trim().replace(/\.$/, ""), ...added].filter(Boolean).join("; ") : text;
     const fromEntry = item.failureBasis === "returned-entry";
-    const status = [!fromEntry && item.kindTitle, item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
+    const status = [item.httpStatus && `HTTP ${item.httpStatus}`, item.mcpError && `MCP error ${item.mcpError}`,
         ...(item.codes ?? []).filter(code => code && code !== "failure" && !recorded.includes(code)).map(code => `code ${code}`)].filter(Boolean).join(", ");
-    const failed = `${operation} failed${status ? ` (${status})` : ""}`;
-    const finding = fromEntry ? entryFinding(failed, item.kindTitle) : `${failed}.`;
+    const failed = `${operation} failed${status ? ` (${status})` : ""}`, named = !fromEntry && item.kindTitle ? labelOf(item.kindTitle) : null;
+    const headline = fromEntry ? entryFinding(failed, item.kindTitle) : `${[failed, named].filter(Boolean).join("; ")}.`, finding = fromEntry || !status ? headline : `${failed}.`;
     const limit = fromEntry ? entryLimit(item) : item.limit;
     const when = item.timing ?? item.when ?? `Time not recorded for ${chartRange(result)}`;
     const entries = item.entries ? "Call: " : codesBefore({ returnedStatuses: item.returnedStatuses?.filter(code => code !== item.httpStatus) }, recorded);
@@ -3967,7 +3975,7 @@ function incidentAnswer(result, item, input = {}) {
         + `${later.completed ? "; a completed repeat doesn't show it returned the requested item" : ""}.`].join(" ") : null;
     const answerBlock = [
         lead,
-        lead ? `**What failed:** ${operation}${status ? ` (${status})` : ""}, ${when}, ${timeZoneName(result.period.timeZone)}: ${reason}` : `**${finding}** ${sentenceCase(when)}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,
+        lead ? `**What failed:** ${operation}${status || named ? ` (${[status, named].filter(Boolean).join("; ")})` : ""}, ${when}, ${timeZoneName(result.period.timeZone)}: ${reason}` : `**${headline}** ${sentenceCase(when)}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,
         item.entries, item.kind === "delivery" && DELIVERY_LIMIT, item.inRequest, item.history, result[ENDING], item.copilotFailure, result.copilotNotes,
         `**Next step:** ${action}${limit ? ` ${limit}` : ""}`,
         supportIds({ ...item, recorded }).trim(),
@@ -3976,7 +3984,7 @@ function incidentAnswer(result, item, input = {}) {
         !later && input.failureScope === "period" && result.totals?.calls > 1 && `It was the only failed call: ${pct(1, result.totals.calls)}% (1 of ${result.totals.calls} ${result.filters?.tool ? `${result.filters.tool} calls` : "Work IQ tool calls"}) failed, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}.`,
         result.hidden && "Some activity is hidden. This covers visible calls only.",
     ].filter(Boolean).join("\n\n");
-    return { responseType: "value", incidentAnswer: true, answerBlock, finding: item.later ? `${failed} (${when}). ${item.later}` : finding, reply: REPLY_FIRST,
+    return { responseType: "value", incidentAnswer: true, answerBlock, finding: item.later ? `${failed} (${when})${named && !status ? `; ${named}` : ""}. ${item.later}` : finding, reply: REPLY_FIRST,
         period: result.period, wireView: result.wireView, hidden: result.hidden, unreadChats: result.unreadChats };
 }
 
@@ -4129,8 +4137,8 @@ export function guide(tool, input, result) {
     const reasons = input?.overviewAsked && !laterPage ? reasonsByCount(result.failedByTool ?? []) : [];
     const topReasons = reasons.filter(([, count]) => count === reasons[0][1]);
     const error = groups?.length === 1 && !result.otherGroups?.length && !result.pages && (input?.errorsAsked || input?.failureScope === "one") ? groups[0] : null;
-    const finding = topReasons.length ? `${topReasons.map(([title]) => title).join(" and ")}: ${pct(topReasons[0][1], result.totals.failed)}% (${topReasons[0][1]} of ${result.totals.failed}) of failures${topReasons.length > 1 ? " each" : ""}.`
-        : error ? `${error.tool}: ${error.kindTitle ?? error.recorded}${error.kindTitle && error.codes?.length ? ` (${error.codes.join(", ")})` : ""}.` : null;
+    const finding = topReasons.length ? `By WIRE's labels, ${topReasons.map(([title]) => kindName(title)).join(" and ")}: ${pct(topReasons[0][1], result.totals.failed)}% (${topReasons[0][1]} of ${result.totals.failed}) of failures${topReasons.length > 1 ? " each" : ""}.`
+        : error ? `${error.tool}: ${error.kindTitle ? labelOf(error.kindTitle) : error.recorded}${error.kindTitle && error.codes?.length ? ` (${error.codes.join(", ")})` : ""}.` : null;
     const opening = !week && !laterPage && tool === "wire_find_failures" && result.totals?.failed
         ? [askedLines ?? finding, !askedLines && say?.phrases?.failed && `**${say.phrases.failed}.**`, extra.reading?.interpretation,
             !askedLines && [...(groups ?? []), ...(result.otherGroups ?? []), ...(result[movedOn]?.groups ?? []), ...(result[movedOn]?.otherGroups ?? [])].some(group => group.kind === "delivery") && DELIVERY_LIMIT].filter(Boolean).join(" ") : null;
@@ -4169,11 +4177,11 @@ export function guide(tool, input, result) {
     const unfailed = item => `${item.tool} 0% (0 of ${allBad}): none of its ${item.calls} call${item.calls === 1 ? "" : "s"} failed`;
     const shareOf = (count, codes = [], coded = null) => `${pct(count, allBad)}% (${count}${codes.length ? `; ${codes.join(", ")}${coded ? ` on ${pct(coded, count)}% (${coded} of ${count}) of these calls` : ""}` : ""})`;
     const whereLine = !failed || week ? null : byTool.some(item => item.reasons?.length) && (byTool.length > 1 || byTool[0].reasons.length > 1)
-        ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}):`,
+        ? [`**Where they failed** (shares of the ${allBad} failed Work IQ tool calls${input.overviewAsked ? ", not each tool's failure rate" : ""}, by WIRE's own labels):`,
             // The main reasons across every tool first, each with its share, so no reason is named without one.
-            `- Main reasons: ${reasonsByCount(byTool).map(([title, count]) => `${title} ${shareOf(count)}`).join(", ")}`,
+            `- Main reasons: ${reasonsByCount(byTool).map(([title, count]) => `${kindName(title)} ${shareOf(count)}`).join(", ")}`,
             "By tool:",
-            ...byTool.map(item => item.count ? `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${reason.title} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}` : `- ${unfailed(item)}`)].join("\n")
+            ...byTool.map(item => item.count ? `- ${item.tool} ${shareOf(item.count)}${item.reasons?.length ? `: ${item.reasons.map(reason => `${kindName(reason.title)} ${shareOf(reason.count, reason.codes, reason.codedCalls)}`).join(", ")}` : ""}` : `- ${unfailed(item)}`)].join("\n")
         : byTool.length > 1 ? `By tool: ${byTool.map(item => item.count ? `${item.tool} ${pct(item.count, allBad)}% (${item.count} of ${allBad} failed Work IQ tool calls)` : unfailed(item)).join("; ")}.` : null;
     // A ready answer that already opens with the reading line: the agent writes that line once, never one of its own before it.
     // The WIRE view's link, ready, named by the dates it opens (read from the link itself), so no label says another period.
@@ -4235,7 +4243,7 @@ function askedOf(input, result) {
     if (!asked.length) return null;
     const all = [...(result.groups ?? []), ...(result.otherGroups ?? [])];
     const ids = group => [...new Set([...(group.requestIds ?? []), ...(group.requestId ? [group.requestId] : [])])];
-    const what = group => [group.tool, group.kindTitle, group.timing ?? group.when].filter(Boolean).join(", ");
+    const what = group => [group.tool, group.kindTitle && labelOf(group.kindTitle), group.timing ?? group.when].filter(Boolean).join(", ");
     const lines = [];
     if (asked.includes("requestId")) {
         const withIds = all.filter(group => ids(group).length), named = withIds.filter(asksForId);
@@ -4251,7 +4259,7 @@ function askedOf(input, result) {
         if (coded.length || !result.pages) lines.push(coded.length ? `**Recorded codes:**\n${coded.map(([group, codes]) => `- ${what(group)}: ${codes.join(", ")}`).join("\n")}` : "These failed calls have no error code or HTTP status of their own.");
     }
     if (asked.includes("time")) {
-        const times = all.map(group => `- ${[group.tool, group.kindTitle].filter(Boolean).join(", ")}: ${group.timing ?? (group.when ? `call starts: ${group.when}` : "start and end not recorded")}`).join("\n");
+        const times = all.map(group => `- ${[group.tool, group.kindTitle && labelOf(group.kindTitle)].filter(Boolean).join(", ")}: ${group.timing ?? (group.when ? `call starts: ${group.when}` : "start and end not recorded")}`).join("\n");
         if (input.failureClock) lines.unshift(`**${FAILURE_CLOCK}**\n${times}`);
         else lines.push(`**Exact failure time not recorded separately.**\n${times}`);
     }

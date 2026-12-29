@@ -1066,7 +1066,7 @@ test("two different refusals under one WIRE label say the label is WIRE's and ea
     assert.deepEqual({ byDate: answerOf(byDate), list: answerOf(list) }, { byDate: expected, list: expected });
 });
 
-test("WIRE's label, a call's own error and Copilot's record each have an owner in the same bytes, and lines that can't stay as they were", async t => {
+test("WIRE's label, a call's own error and Copilot's record each have an owner, with or without words of the call's own", async t => {
     const at = (path, second, error, change) => attempt("fetch", second, error, { requestArgs: { entityUrls: [path] }, ...change }), copilot = "Copilot recorded a server error during the call", id = "(no Work IQ request ID recorded)", both = "(no HTTP status or Work IQ request ID recorded)";
     const linesOf = async (route, calls) => {
         const read = await routes(t, calls.map(call => [call]), snapshot => { for (const row of snapshot.analytics.calls) if (/messages|contacts/.test(JSON.stringify(row))) row.copilotFacts = { version: 1, kept: true, recorded: true, plain: { copilotFailure: copilot } }; return snapshot; });
@@ -1076,14 +1076,101 @@ test("WIRE's label, a call's own error and Copilot's record each have an owner i
     const owned = [[`- chats: Timed out · Recorded: "MCP error 1004: Work IQ took too long to respond" ${both}`, `- chats: WIRE: Timed out; error "MCP error 1004: Work IQ took too long to respond" ${both}`],
         [`- messages: Rejected as invalid · ${copilot} · Recorded: HTTP 400, "Invented rule: closed." ${id}`, `- messages: WIRE: Rejected as invalid; error HTTP 400, "Invented rule: closed." ${id} · ${copilot}`]];
     for (const [was, now] of owned) assert.equal(Buffer.byteLength(now), Buffer.byteLength(was));
-    // A code or status alone, a returned entry and WIRE's own note keep today's words: with an owner they'd be shorter.
-    const kept = [`- contacts: Service error · ${copilot} · Recorded error code InternalServerError. ${both}`, `- people: Recorded: No error code was recorded. The source sent no message either; it only marked the call as failed. ${both}`,
-        `- photo: Not found · Recorded a returned entry with InventedNotFound, HTTP 404. (no call HTTP status or Work IQ request ID recorded)`];
+    // A code or status alone, or a returned entry's, says whose name comes first and that no error message came with it. WIRE's own note has no name to own.
+    const kept = [`- contacts: WIRE calls this Service error · Recorded error code InternalServerError. (no error message, HTTP status or Work IQ request ID recorded) · ${copilot}`, `- people: Recorded: No error code was recorded. The source sent no message either; it only marked the call as failed. ${both}`,
+        `- photo: WIRE calls this Not found · Recorded a returned entry with InventedNotFound, HTTP 404. (no error message, call HTTP status or Work IQ request ID recorded)`];
     const calls = [at("/me/chats", 0, slow), at("/me/messages", 60, { code: "failure", message: "Invented rule: closed.", statusCode: 400 }), at("/me/contacts", 120, { code: "InternalServerError" }), at("/me/people", 180, { code: "failure" }),
         at("/me/photo", 240, { code: "failure" }, { apiResults: [{ index: 0, statusCode: 404, errorCode: "InventedNotFound" }] })];
-    for (const route of ["byDate", "list", "breakdown"]) assert.deepEqual(await linesOf(route, calls), [...owned.map(([, now]) => now), ...kept].sort(), route);
+    for (const route of ["byDate", "list"]) assert.deepEqual(await linesOf(route, calls), [...owned.map(([, now]) => now), ...kept].sort(), route);
+    // A question about usage over a period keeps its own words for the ones without any.
+    assert.deepEqual(await linesOf("breakdown", calls), [...owned.map(([, now]) => now), `- contacts: Service error · ${copilot} · Recorded error code InternalServerError. ${both}`, kept[1], "- photo: Not found · Recorded a returned entry with InventedNotFound, HTTP 404. (no call HTTP status or Work IQ request ID recorded)"].sort());
     // Two failures under one reason share its line, which stays as it was.
     assert.deepEqual(await linesOf("breakdown", ["/me/chats", "/me/events"].map((path, i) => at(path, i * 60, slow))), ["  - chats: ", "  - events: ", `- Timed out · Recorded: "MCP error 1004: Work IQ took too long to respond" ${both}`]);
+});
+
+const unlinked = text => straight(text).replaceAll("\u202f", " ").replace(/\(http:[^)]*\)/g, "(link)");
+test("a day's list says \"Service unavailable\" is WIRE's label when all the call recorded is HTTP 503", async t => {
+    const { list } = await routes(t, [[attempt("fetch", 0, { code: "failure", statusCode: 503 })]]);
+    // The whole line: WIRE names the failure, the status is all that was recorded, and nothing gives that name to anyone else.
+    assert.equal(unlinked(resultData(list.sent).parts[0].line).split("\n")[0], "- **workiq-fetch /me/messages/{id}, Dec 20** · WIRE calls this Service unavailable · Recorded HTTP 503. (no error message or Work IQ request ID recorded) [Open in WIRE](link)");
+});
+
+// The lines that give WIRE's name for these failures without saying that it's WIRE's, or with the status the call recorded. One heading can say it for its list.
+const NAMED = /(?:WIRE calls this |WIRE: |WIRE's labels, |WIRE's label: )Service unavailable(?! \(HTTP)|[^\n]*by WIRE's own labels\):(?:\n(?:(?!unavailable \(HTTP)[^\n])+)*/g;
+const unowned = (...texts) => texts.filter(Boolean).flatMap(text => straight(text).replace(NAMED, "").split("\n").filter(line => line.includes("Service unavailable")));
+const CLOSED = "The invented gateway is closed.", COPILOT = "Copilot recorded a server error during the call";
+const STATUS_ONLY = "WIRE calls this Service unavailable · Recorded HTTP 503. (no error message or Work IQ request ID recorded)";
+const WITH_WORDS = `WIRE: Service unavailable; error HTTP 503, "${CLOSED}" (no Work IQ request ID recorded) · ${COPILOT}`;
+// Copilot's own note belongs to the calls to /me/events only.
+const noted = snapshot => { for (const row of snapshot.analytics.calls) if (row.endpoint?.path === "/me/events") row.copilotFacts = { version: 1, kept: true, recorded: true, plain: { copilotFailure: COPILOT } }; return snapshot; };
+
+test("a call that recorded only HTTP 503 never takes the words, or Copilot's note, of another call WIRE names the same", async t => {
+    const at = (path, second, error, change) => attempt("fetch", second, error, { requestArgs: { entityUrls: [path] }, ...change }), silent = { code: "failure", statusCode: 503 }, closed = { code: "failure", statusCode: 503, message: CLOSED };
+    const about = (lines, path) => lines.map(unlinked).filter(line => line.includes(`${path}, Dec 20`));
+    // Two calls share one reason; the third has its own.
+    const few = (await routes(t, [[at("/me/messages", 0, silent), at("/me/chats", 5, silent), at("/me/events", 10, closed)]], noted)).reasons, reasons = resultData(few.sent).failuresByReason;
+    const shared = reasons.find(line => line.includes("/me/messages")).split("\n").map(unlinked);
+    assert.deepEqual(shared.slice(0, 3), [`- ${STATUS_ONLY}`, "  - **workiq-fetch /me/chats, Dec 20** · [Open in WIRE](link)", "  - **workiq-fetch /me/messages, Dec 20** · [Open in WIRE](link)"]);
+    assert.equal(about(reasons, "/me/events")[0].split("\n")[0], `- **workiq-fetch /me/events, Dec 20** · [Open in WIRE](link) · ${WITH_WORDS}`);
+    assert.deepEqual(unowned(few.text, few.closing, resultData(few.sent).opening, resultData(few.sent).whereLine), []);
+    // More than seven groups, one of them a send with the same status, so each has its own compact line.
+    const others = ["people", "contacts", "calendarView", "joinedTeams", "mailFolders", "photo"].map((name, i) => at(`/me/${name}`, 20 + i, { code: "failure", message: `Invented rule ${i}.` }));
+    const { reasons: many } = await routes(t, [[at("/me/messages", 0, silent), attempt("do_action", 5, silent), at("/me/events", 10, closed), ...others]], noted), { parts, otherParts = [], opening, whereLine } = resultData(many.sent);
+    const lines = [...parts.map(part => part.line), ...otherParts];
+    assert.equal(lines.length, 9);
+    for (const [path, words, never] of [["/me/messages", STATUS_ONLY, /gateway|Copilot recorded/], ["/me/sendMail", STATUS_ONLY, /gateway|Copilot recorded/], ["/me/events", WITH_WORDS, /no error message/]]) {
+        const [line] = about(lines, path);
+        assert.ok(line.includes(` · ${words} · `) && !never.test(line), line);
+    }
+    assert.deepEqual(unowned(many.text, many.closing, opening, whereLine), []);
+});
+
+test("an answer about one failure, or one call of several, says once whose name \"Service unavailable\" is, and its closing gives what was recorded", async t => {
+    const silent = attempt("fetch", 0, { code: "failure", statusCode: 503 }), recorded = "Recorded HTTP 503. (no error message or Work IQ request ID recorded)", first = text => unlinked(text).split("\n- ")[0];
+    const { byCard, byDate, again } = await routes(t, [[silent]]), operation = "workiq-fetch /me/messages/{id}";
+    assert.equal(unlinked(resultData(byCard.sent).parts[0].line).split("\n")[0], `- **${operation}, started Dec 20, 6:00:00 PM** · ${recorded} [Open in WIRE](link)`);
+    assert.equal(unlinked(byCard.closing), "workiq-fetch, started Dec 20, 6:00:00 PM: recorded HTTP 503.");
+    assert.ok(unlinked(byDate.text).startsWith(`**${operation} failed (HTTP 503); WIRE calls this Service unavailable.** Started Dec 20, 6:00:00 PM, UTC\n\n${recorded}\n`), first(byDate.text));
+    assert.equal(unlinked(byDate.closing), `${operation} failed (HTTP 503).`);
+    assert.ok(unlinked(again.sent).includes(`**What failed:** ${operation} (HTTP 503; WIRE calls this Service unavailable), started Dec 20, 6:00:00 PM, UTC: ${recorded}`), again.text);
+    assert.match(unlinked(again.closing), /^workiq-fetch \/me\/messages\/\{id\} failed \(HTTP 503\) \(started Dec 20, 6:00:00 PM\)\. Not tried again: /);
+    // Asked about one call of two that WIRE names the same: the other's words and Copilot's note stay out.
+    const { ask } = await routes(t, [[silent, attempt("fetch", 5, { code: "failure", statusCode: 503, message: CLOSED }, { requestArgs: { entityUrls: ["/me/events"] } })]], noted);
+    const { sent } = await ask("wire_get_interaction", { interactionId: "request-0", selectedFailureId: "fetch-0", about: ["timing"] }, "How long did that failed call take?", "getInteraction"), context = unlinked(resultData(sent).failureContext);
+    assert.ok(context.includes(`\n- workiq-fetch · /me/messages/{id} · started Dec 20, 6:00:00 PM: WIRE calls this Service unavailable · Recorded HTTP 503. (no error message recorded) (no Work IQ request ID recorded) · Wait a while.`), context);
+    assert.doesNotMatch(context, /gateway|Copilot recorded/);
+    for (const { text, closing } of [byCard, byDate, again]) assert.deepEqual(unowned(text, closing), []);
+});
+
+test("a day's failures asked for by code or time say whose name \"Service unavailable\" is", async t => {
+    const { ask, day } = await routes(t, [[attempt("fetch", 0, { code: "failure", statusCode: 503 })]]);
+    const { sent } = await ask("wire_find_failures", { ...day, asked: ["list", "code", "time"] }, "What codes and times did my failures on Dec 20 have?", "findFailures"), { askedLines } = resultData(sent);
+    assert.match(unlinked(askedLines), /workiq-fetch, WIRE calls this Service unavailable, started Dec 20, 6:00:00 PM: HTTP 503/);
+    assert.deepEqual(unowned(askedLines), []);
+});
+
+test("asked whether failures were tried again, each reason says once whose name \"Service unavailable\" is", async t => {
+    const calls = [[attempt("fetch", 0, { code: "failure", statusCode: 503 })], [attempt("fetch", 5, { code: "failure", statusCode: 503, message: CLOSED }, { requestArgs: { entityUrls: ["/me/events"] } })]];
+    const { ask, day, again } = await routes(t, calls, noted), wide = await ask("wire_eval_patterns", { ...day, retryAsked: true, asked: ["retry"] }, "Were any problems on Dec 20 tried again?", "evalPatterns");
+    const heads = text => unlinked(text).split("\n").filter(line => /^- (?:\*\*)?workiq-fetch/.test(line)).sort();
+    assert.deepEqual(heads(again.sent), ["- **workiq-fetch /me/events · WIRE calls this Service unavailable (recorded: HTTP 503)**, Dec 20", "- **workiq-fetch /me/messages/{id} · WIRE calls this Service unavailable (recorded: HTTP 503)**, Dec 20"]);
+    assert.ok(unlinked(again.sent).includes(`(recorded: HTTP 503)**, Dec 20\n  - "${CLOSED}"\n`), again.sent);
+    for (const { text, closing } of [again, wide]) assert.deepEqual(unowned(text, closing), []);
+});
+
+test("guard: beside a recorded HTTP 503, error text that's absent, left out or unreadable stays told apart, and a returned entry's 503 stays the entry's", async t => {
+    const left = status => ({ failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: status, messageSignal: null, diagnostic: { version: 1, source: "completion-error", status, code: "failure", statusCode: 503 } } });
+    const own = "Recorded HTTP 503. (no Work IQ request ID recorded)", failed = change => attempt("fetch", 0, { code: "failure" }, change);
+    const cases = { absent: [attempt("fetch", 0, { code: "failure", statusCode: 503 }), "Recorded HTTP 503. (no error message or Work IQ request ID recorded)", undefined], withheld: [failed(left("sensitive-excluded")), own, "The error text was excluded for privacy."],
+        unreadable: [failed(left("unsupported-format")), own, "WIRE couldn't read the error text."], "too long to save": [failed(left("size-excluded")), own, "The error text exceeded the saving limit."],
+        "an entry's": [failed({ apiResults: [{ index: 0, statusCode: 503 }] }), "Recorded a returned entry with HTTP 503. (no error message, call HTTP status or Work IQ request ID recorded)", undefined] };
+    const said = {}, expected = {};
+    for (const [name, [call, recorded, note]] of Object.entries(cases)) {
+        const line = unlinked(resultData((await routes(t, [[call]])).list.sent).parts[0].line);
+        said[name] = [line.split("\n")[0], /WIRE's note: ([^·]*[^·\s])/.exec(line)?.[1]];
+        expected[name] = [`- **workiq-fetch /me/messages/{id}, Dec 20** · WIRE calls this Service unavailable · ${recorded} [Open in WIRE](link)`, note];
+    }
+    assert.deepEqual(said, expected);
 });
 
 test("Copilot gets the real end of the later call that completed, and never its start as the time it finished", async t => {
@@ -1181,7 +1268,7 @@ test("asked when a failure was tried again, repeats that started together and en
         "both failed, then two that completed together": "First confirmed matches: starts tied at Dec 20, 6:00:15 PM, all ended Dec 20, 6:00:40 PM (15 s between starts); first outcome unknown. Earliest matches that completed: starts tied at Dec 20, 6:01:00 PM, all ended Dec 20, 6:01:40 PM." });
 });
 
-test("saying when a later call finished leaves no failure or support ID out of an answer that was already full", async t => {
+test("saying when a later call finished, or that no error message was recorded, leaves no failure or support ID out of an answer that was already full", async t => {
     const paths = ["messages", "events", "chats", "people", "contacts", "calendarView", "drive/root", "planner/tasks", "joinedTeams", "mailFolders", "todo/lists"].map(name => ({ requestArgs: { entityUrls: [`/me/${name}`] } }));
     const at = second => new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), id = i => `${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`;
     // Each failure has its own long error and support ID, and a later call that completed, with or without an end.
@@ -1201,6 +1288,9 @@ test("saying when a later call finished leaves no failure or support ID out of a
     }
     const nine = await read(9, 440, false), { sent } = await nine.ask("wire_eval_patterns", { ...nine.day, asked: ["retry", "calls"], repeatTimes: true }, "When were they tried again?", "evalPatterns");
     found["9 failures, when each was tried again"] = { missing: sent.match(/\d+ more not listed here/g) ?? [], "over the limit": Buffer.byteLength(sent) > 18000 };
+    // Eight that recorded only a status and a support ID: each keeps its own line.
+    const { byCard: { sent: eight } } = await routes(t, [paths.slice(0, 8).map((path, i) => { const failed = attempt("fetch", i * 3, { code: "failure", statusCode: 503 }, path); failed.failureEvidence.diagnostic.requestId = id(i); return failed; })]);
+    found["8 failures without a message"] = { missing: Array.from({ length: 8 }, (_, i) => id(i)).filter(own => !resultData(eight).parts.some(({ line }) => line.includes(own))), "over the limit": Buffer.byteLength(eight) > 18000 };
     for (const [name, result] of Object.entries(found)) assert.deepEqual(result, { missing: [], "over the limit": false }, name);
 });
 

@@ -821,6 +821,8 @@ export function createRecordedResults({ screen = false } = {}) {
         invalid: "Rejected as invalid", service: "Service error", unknown: "Other error", withheld: "Error text withheld as sensitive",
         "not-kept": "Error text not kept", unreadable: "Error WIRE couldn’t read", "not-recorded": "No reason recorded",
     };
+    // A failure's kind where the card and reader name it: said to be WIRE's name for it, without the status, which is the record's.
+    function failureLabel({ kind, title }) { return kind === "unknown" ? title : `WIRE calls this ${title.replace(/ \(HTTP \d{3}\)$/, "")}`; }
     function failureKindTitle(kind) { return Object.hasOwn(failureKindTitles, kind) ? failureKindTitles[kind] : null; }
     // One failed call's place in "Why calls failed" and every failure reader: its kind, the row's words, and the code or
     // status it recorded as the person reads it. A missing reason is named by why it's missing, never guessed.
@@ -934,7 +936,7 @@ export function createRecordedResults({ screen = false } = {}) {
             + (said ? `${several ? `; ${said.fromDetail ? "a detail of " : ""}entry ${said.entry} says ` : said.fromDetail ? "; a detail of it says " : ": "}“${sourceExcerpt(said.message)}”` : "") + (refs.length ? ` (${refs.join(", ")})` : "") : null;
         const reported = returnedReport ?? (first && !ownWords ? `${ownGap(call)} ${saidElsewhere(words)}${ownRefs.length ? ` Recorded with it: ${ownRefs.join(", ")}.` : ""}` : first && cause && !cause.replace(/\s+/g, " ").includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
             : plain ? `${subject} reported “${quoted}”${ownRefs.length ? ` (${ownRefs.join(", ")})` : ""}`
-            : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`);
+            : refs.length ? `${subject} reported ${refs.join(", ")}${missingReason(call) === "not-recorded" ? "; no error message was recorded" : ""}` : `${subject} reported: ${cause}`);
         const after = calls === 1 && Number.isFinite(call.durationMs) && call.durationMs > 0 ? ` after ${secondsText(call.durationMs)}` : "";
         // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
         const reference = requestIdOf(call);
@@ -1408,5 +1410,5 @@ export function createRecordedResults({ screen = false } = {}) {
             // With no words anywhere, the call's own error text that WIRE left out says why, or else its result's.
             messageStatus: !message && !elsewhere.some(word => word.text) && keptWords(call).find(word => word.gap && !word.entry)?.gap || (diagnostic?.status ?? evidence.messageStatus ?? null), codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failedStep, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, keptWords, groupCall, repeatOf, repeatSentence, stoppedStep, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failedStep, failureClass, failureKindTitle, failureLabel, runCompletion, failureFacts, failureInsights, keptWords, groupCall, repeatOf, repeatSentence, stoppedStep, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

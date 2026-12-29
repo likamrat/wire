@@ -212,7 +212,7 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     await link.press("Enter");
     const row = page.locator('[data-tool-call-id="workshop-search"]');
     await expect(row.locator(".reader-entry-label")).toHaveText("Call #1");
-    await expect(row.locator(".reader-failure-kind")).toHaveText("Service error");
+    await expect(row.locator(".reader-failure-kind")).toHaveText("WIRE calls this Service error");
     await expectNextStep(row, "Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. Asking for the whole request again could repeat anything it sent or changed.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
@@ -313,7 +313,7 @@ test("a failed call's recorded reason says what happened, what it means and what
     await readCall("Open the invented roadmap.", 1);
     const unreached = page.locator('[data-tool-call-id="unreached"]');
     await expect(unreached).toContainText("workiq-fetch");
-    await expect(unreached.locator(".reader-failure-kind")).toHaveText("Not delivered to Work IQ");
+    await expect(unreached.locator(".reader-failure-kind")).toHaveText("WIRE calls this Not delivered to Work IQ");
     await expect(unreached).toContainText("Recorded reason: MCP request failed: Transport send error: Client error: HTTP 404 Not Found (status 404)");
     await expect(unreached.locator(".reader-failure-meaning")).toHaveText("What this means: Copilot couldn’t deliver the call to Work IQ, so Work IQ never ran it. The transport error doesn’t identify which component responded or why.");
     await expectNextStep(unreached, "Check the Work IQ connector in the Copilot app. Ask Copilot to repeat only this lookup, not the whole request.");
@@ -324,7 +324,7 @@ test("a failed call's recorded reason says what happened, what it means and what
         ["proxy", "workiq-fetch", "Service unreachable", "Connector proxy unavailable"]]) {
         const call = page.locator(`[data-tool-call-id="${id}"]`);
         await expect(call).toContainText(tool);
-        await expect(call.locator(".reader-failure-kind")).toHaveText(kind);
+        await expect(call.locator(".reader-failure-kind")).toHaveText(`WIRE calls this ${kind}`);
         await expect(call).toContainText(`Recorded reason: MCP server 'cc-invented': McpError: MCP error 1004: ${words}`);
     }
     const row = page.locator('[data-tool-call-id="slow-search"]');

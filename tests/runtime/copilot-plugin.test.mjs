@@ -1741,7 +1741,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     const withIds = { ...four, groups: [{ ...four.groups[0], kindTitle: "Service error", timing: "started Nov 9, 7:13:05 AM", message: "Policy could not be loaded. Contact support with the request ID.", requestId: supportIds[0], requestIds: supportIds },
         { ...four.groups[1], requestId: "e3e4b9be-0f68-4865-aeb7-fad757b7e6e7" }] };
     const askedId = guide("wire_find_failures", { days: 7, valueAsked: ["requestId"] }, withIds);
-    assert.equal(askedId.askedLines, `**Work IQ request IDs WIRE recorded:** ${supportIds.join(", ")} (workiq-fetch, Service error, started Nov 9, 7:13:05 AM).`);
+    assert.equal(askedId.askedLines, `**Work IQ request IDs WIRE recorded:** ${supportIds.join(", ")} (workiq-fetch, WIRE calls this Service error, started Nov 9, 7:13:05 AM).`);
     assert.ok(askedId.opening.startsWith(askedId.askedLines));
     assert.ok(askedId.answerBlock.startsWith(askedId.askedLines), "the ready text leads with it too");
     assert.equal(guide("wire_find_failures", { days: 7 }, withIds).askedLines, undefined);
@@ -6689,7 +6689,7 @@ test("a failures answer leads with WIRE's own tool-by-reason summary, every shar
         failedByTool: [{ tool: "workiq-fetch", count: 6, reasons: [{ title: "Rejected as invalid", count: 4, codes: ["BadRequest", "HTTP 400"] }, { title: "Sign-in needed", count: 2, codes: [] }] },
             { tool: "workiq-ask", count: 4, reasons: [{ title: "Service error", count: 4, codes: ["PolicyUnavailable"], codedCalls: 2 }] }] };
     const guided = guide("wire_find_failures", { from: "2026-11-01", to: "2026-11-30" }, result);
-    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls):\n- Main reasons: Rejected as invalid 40% (4), Service error 40% (4), Sign-in needed 20% (2)\nBy tool:\n"
+    assert.equal(guided.whereLine, "**Where they failed** (shares of the 10 failed Work IQ tool calls, by WIRE's own labels):\n- Main reasons: Rejected as invalid 40% (4), Service error 40% (4), Sign-in needed 20% (2)\nBy tool:\n"
         + "- workiq-fetch 60% (6): Rejected as invalid 40% (4; BadRequest, HTTP 400), Sign-in needed 20% (2)\n- workiq-ask 40% (4): Service error 40% (4; PolicyUnavailable on 50% (2 of 4) of these calls)", "code coverage uses its own reason group, not all failures");
     assert.match(guided.answer, /Then `whereLine` as written\. Then each entry in `parts`/, "it leads, ahead of the finer groups");
     const overview = guide("wire_find_failures", { overviewAsked: true }, result);
@@ -6775,7 +6775,7 @@ test("Copilot's own record of a call reads as WIRE's drawer says it: its failure
                 copilotFacts: { kept: true, recorded: true, plain: { copilotFailure: "Copilot recorded a server error during the call" } } }] };
     const { copilotNotesOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     const guided = guide("wire_get_interaction", {}, { ...result, copilotNotes: copilotNotesOf(result.calls) });
-    assert.ok(guided.parts[0].line.includes(" · Copilot recorded a server error during the call · Recorded:"), guided.parts[0].line);
+    assert.match(guided.parts[0].line, / · Recorded: "Internal error\." \([^)]*\) · Copilot recorded a server error during the call /);
     assert.equal(guided.copilotNotes, `- workiq-fetch, Dec 3, 9:00:10 AM: ${plain.largeResult}; chat ${plain.chatFullness}\n${plain.whyFile}`);
     const focus = calendarWeek("wire_get_interaction", {}, "Which failure type did Copilot record?");
     const failure = guide("wire_get_interaction", focus, { ...result, copilotNotes: guided.copilotNotes });
@@ -7110,7 +7110,7 @@ test("an answer leads with what was asked: a named model first, each retry outco
     assert.deepEqual(selected.details.map(item => item.id), [eligible.patterns[0].id]);
     assert.doesNotMatch(summary.limits.join(" "), /wrong answer|correctness judgment/);
     assert.match(summary.overall, /Of those interactions, 50% \(1 of 2 interactions\) had the same tool and operation called again, /);
-    assert.match(summary.retryLines, /- workiq-ask · Timed out \(no message recorded\), Dec 2: not called again\n- workiq-retrieve · Not delivered \(no message recorded\), Dec 1: called again and a later call completed/);
+    assert.match(summary.retryLines, /- workiq-ask · WIRE calls this Timed out \(no message recorded\), Dec 2: not called again\n- workiq-retrieve · WIRE calls this Not delivered \(no message recorded\), Dec 1: called again and a later call completed/);
     assert.ok(summary.patterns.some(pattern => pattern.severityWhy === "no later call to the same tool and operation completed; it wasn't called again"), "never read as a retry that failed");
     // A question about calls tried again is charted on that, out of the interactions with a problem, and says it shows order, not a retry.
     const repeated = guide("wire_eval_patterns", { days: 30, retryAsked: true }, { ...summary, period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" } });
@@ -7155,8 +7155,8 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     // The closing answers the question asked, or there is none: never a tie named as "the" main reason, a request's completion rate
     // for a question about its ending, coverage for a finding, the overall rate for a fetch question, or nothing for an empty search.
     const failedPhrase = { totals: { failed: 4 }, period, say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } }, answerBlock: "40% (4 of 10 Work IQ tool calls) failed" };
-    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
-    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason: Blocked 75% \(3\)\.$/);
+    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 50% (2), Not found 50% (2)" }), /; main reasons by WIRE's labels, tied: Blocked 50% \(2\) and Not found 50% \(2\)\.$/);
+    assert.match(closingOf("wire_find_failures", { ...failedPhrase, whereLine: "- Main reasons: Blocked 75% (3), Not found 25% (1)" }), /; main reason by WIRE's label: Blocked 75% \(3\)\.$/);
     // "Most" only past half: a tool with the largest share below that is named as the largest share.
     const byTool = (counts) => ({ ...failedPhrase, totals: { failed: counts.reduce((s, n) => s + n, 0) }, failedByTool: counts.map((count, i) => ({ tool: `tool-${i}`, count })) });
     assert.match(closingOf("wire_find_failures", { ...byTool([4, 3, 3]), say: { phrases: { failed: "40% (4 of 10 Work IQ tool calls) failed" } } }) ?? "", /the largest share from tool-0: 40% \(4 of 10\) of failures/);
@@ -7173,7 +7173,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     // About one failure, the close is what WIRE recorded for it; about a recorded value, that value: never the day's failure rate.
     const oneFailure = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 8, succeeded: 7, failed: 1 },
         groups: [{ tool: "tool-x", kind: "delivery", kindTitle: "Not delivered", when: "Dec 3", count: 1, message: "Invented transport error.", requestId: "00000000-0000-4000-8000-000000000001", requestIds: ["00000000-0000-4000-8000-000000000001"], evidenceUrl: "http://127.0.0.1:4999/request?record=x" }] });
-    assert.equal(closingOf("wire_find_failures", oneFailure), "tool-x, Dec 3: Not delivered, recorded \"Invented transport error.\"");
+    assert.equal(closingOf("wire_find_failures", oneFailure), "tool-x, Dec 3: recorded \"Invented transport error.\"");
     const idAsked = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03", valueAsked: ["requestId"] }, { ...oneFailure, groups: oneFailure.groups.map(group => ({ ...group, message: "Invented transport error." })) });
     assert.match(closingOf("wire_find_failures", idAsked), /^Work IQ request IDs? WIRE recorded: 00000000-0000-4000-8000-000000000001 /);
     // A request read: a general question closes on its share of calls that completed; a specific one on its own line, or none.
@@ -7245,7 +7245,7 @@ test("every WIRE answer hands task_complete one ready closing sentence from its 
     const failures = { period, totals: { calls: 97, succeeded: 90, failed: 7 }, failedByTool: [{ tool: "workiq-fetch", count: 5, reasons: [{ title: "Not delivered to Work IQ", count: 4 }, { title: "Access refused", count: 1 }] },
         { tool: "workiq-ask", count: 2, reasons: [{ title: "Timed out", count: 2 }] }],
         groups: [{ tool: "workiq-fetch", kind: "service", count: 4, message: "Not delivered." }, { tool: "workiq-ask", kind: "timeout", count: 2, message: "Took too long." }, { tool: "workiq-fetch", kind: "access", count: 1, message: "Denied." }] };
-    assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", { days: 30 }, failures)), "Nov 12 to Dec 11: 7.2% (7 of 97 Work IQ tool calls) failed; most from workiq-fetch: 71.4% (5 of 7) of failures; main reason: Not delivered to Work IQ 57.1% (4).");
+    assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", { days: 30 }, failures)), "Nov 12 to Dec 11: 7.2% (7 of 97 Work IQ tool calls) failed; most from workiq-fetch: 71.4% (5 of 7) of failures; main reason by WIRE's label: Not delivered to Work IQ 57.1% (4).");
     // A sentence never carries a figure the reply doesn't: a timing answer gives no success rate, so it closes on its own first line with a figure.
     assert.equal(closingOf("wire_query", { responseType: "value", period, say: { phrases: { overall: "75% (6 of 8 Work IQ tool calls) succeeded" } },
         answerBlock: "Call times, Nov 12 to Dec 11.\n\n- workiq-ask: 50% (4 of 8) of calls took over 2 s" }), "workiq-ask: 50% (4 of 8) of calls took over 2 s, Nov 12 to Dec 11.");
@@ -7420,7 +7420,7 @@ test("a closing sentence answers the question's own subject: a period's failures
     for (const words of ["List the Work IQ failures I had during the previous seven days, linked.", "How many Work IQ calls of mine broke down and failed in these seven days?", "Draft a bug report about my Work IQ failures from these seven days for a teammate's agent."])
         assert.equal(close("wire_find_failures", words, { from: "2026-12-07", to: "2026-12-13" }, one), "Dec 7 to Dec 13: 33.3% (1 of 3 Work IQ tool calls) failed.", words);
     assert.equal(close("wire_find_failures", "Why did that Work IQ request fail on Oct 21 at about 2 PM?", { from: "2026-12-07", to: "2026-12-13" }, one),
-        "tool-x, Dec 13: Not found, recorded \"Recorded error code Invented_ResourceMissing; a returned entry with HTTP 404. …\"");
+        "tool-x, Dec 13: recorded \"Recorded error code Invented_ResourceMissing; a returned entry with HTTP 404. …\"");
     assert.equal(close("wire_find_failures", "Which retry and timeout configuration was Work IQ on when a call broke on Oct 21?", { from: "2026-12-13", to: "2026-12-13" }, { ...one, period: { ...week, from: "2026-12-13" } }), null);
     // A later page of failure groups has no rate phrase: no closing sentence, never one group's line in its place.
     assert.equal(closingOf("wire_find_failures", guide("wire_find_failures", {}, { ...one, groups: [one.groups[0], { ...one.groups[0], tool: "tool-y" }], pages: { page: 2, of: 2 } }), {}), null);
@@ -7430,7 +7430,7 @@ test("a closing sentence answers the question's own subject: a period's failures
     const read = { recordedAt: "2026-12-01T14:35:00Z", timeZone: "UTC", say: { phrases: { "this request": "33.3% (1 of 3 Work IQ tool calls) completed" } },
         answerBlock: "- Tool calls completed in this request: 33.3% (1 of 3)", calls: [failedCall("tool-f"), failedCall("tool-g"),
             { tool: "tool-fetch", started: "Dec 1, 6:37:00 AM", outcome: "success", fetchPattern: { plain: { nextPage: "Next page unknown: the result has no page information WIRE can read" } } }] };
-    assert.equal(close("wire_get_interaction", "So why did that one fail?", {}, read), "tool-f and tool-g failed in this request: Not delivered to Work IQ, recorded \"Invented transport error: HTTP 404 Not Found\".");
+    assert.equal(close("wire_get_interaction", "So why did that one fail?", {}, read), "tool-f and tool-g failed in this request: recorded \"Invented transport error: HTTP 404 Not Found\".");
     assert.equal(close("wire_get_interaction", "In my latest Work IQ request, did the third fetch ask for the next page?", {}, read), null,
         "a result's own next-page marker cannot establish how the call relates to the previous fetch");
     assert.equal(close("wire_get_interaction", "Does the result point to a next page?", {}, read), "tool-fetch, Dec 1, 6:37:00 AM: Next page unknown: the result has no page information WIRE can read.");
@@ -7829,7 +7829,7 @@ test("a failure overview leads with the main reason and requests the next page b
     const args = { from: result.period.from, to: result.period.to };
     const first = await toolResult("wire_find_failures", { ...args, overviewAsked: true }, async () => ({ ...result, hidden: { some: true }, unreadChats: "One chat was only partly read." }));
     const overview = JSON.parse(first.textResultForLlm);
-    assert.match(overview.opening, /^Service error.*66\.7% \(200 of 300\).*Jan 1 to Dec 11/);
+    assert.match(overview.opening, /^By WIRE's labels, Service error: 66\.7% \(200 of 300\).*Jan 1 to Dec 11/);
     assert.equal(overview.reply, undefined);
     assert.equal(overview.parts.length + overview.otherParts.length, 3);
     assert.ok(!overview.groups && !overview.say, "paged overviews hand off each group once, not a second set of summaries");

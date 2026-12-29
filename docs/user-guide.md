@@ -544,8 +544,9 @@ them beside WIRE's reading, never in its place.
   when this call finished**.
 - **Copilot's failure record:** for a failed call, Copilot's own failure type
   and the step it failed at, such as **Server error (server_error), during the
-  call (invoke)**. The failure's kind line adds it too: **Service error ·
-  Copilot recorded a server error during the call**.
+  call (invoke)**. The failure's kind line adds it too: **WIRE calls this
+  Service error · Copilot recorded a server error during the call**. The kind
+  is WIRE's name for the failure, not words from Work IQ.
 - **Model and effort:** under **This request**, look for **First model
   request**. It shows the model and effort when known. If WIRE can't
   identify that request, **First request effort** explains the gap.

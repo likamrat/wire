@@ -7207,7 +7207,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const overflow = sorted.slice(CAP), shown = sorted.slice(0, CAP);
             const rowsList = el("dl", "card-problem-rows"), steps = [];
             const titleOf = (group, guide) => group.tone === "unknown" ? results.missingResultReason(sourceCallFor(group.rows[0]))
-                : guide?.title ?? (group.entries.length ? "Returned errors" : !group.rows.every(r => r.outcome === "failure") ? "Result error"
+                : guide ? results.failureLabel(guide) : (group.entries.length ? "Returned errors" : !group.rows.every(r => r.outcome === "failure") ? "Result error"
                     : group.message ? results.failureClass(sourceCallFor(group.rows[0])).title : "Failed");
             let previousTool, previousTitle;
             for (const group of shown) {
@@ -7271,7 +7271,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 rest.append(overflow.map(group => {
                     const guide = group.rows.every(r => r.outcome === "failure") && !group.entries.length
                         ? results.failureGuide(results.groupCall(group.rows.map(sourceCallFor)), group.rows.length) : null;
-                    return `${group.rows[0].tool || "Tool not recorded"} (${[callsOf(group), titleOf(group, guide).toLowerCase()].filter(Boolean).join(", ")})`;
+                    const kind = titleOf(group, guide);
+                    return `${group.rows[0].tool || "Tool not recorded"} (${[callsOf(group), kind.startsWith("WIRE ") ? kind : kind.toLowerCase()].filter(Boolean).join(", ")})`;
                 }).join(", ") + ".");
                 // A folded reason's restriction still shows: the steps above can be about lookups only.
                 const folded = results.groupCall(overflow.flatMap(group => group.rows).map(sourceCallFor));
@@ -8487,7 +8488,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (guide) {
                 const note = el("div", "reader-call-evidence reader-failure-guide");
                 // The card's row names what happened; the reader leads with the same words before the full explanation.
-                const kind = el("p", "reader-failure-kind", guide.title);
+                const kind = el("p", "reader-failure-kind", results.failureLabel(guide));
                 // Copilot's own failure type sits beside WIRE's kind; it never replaces it.
                 if (copilotCall?.plain?.copilotFailure) kind.append(el("span", "reader-failure-copilot", ` · ${copilotCall.plain.copilotFailure}`));
                 if (timeout && !copilotCall?.plain?.copilotFailure && explanations.length === 1) kind.classList.add("visually-hidden");
@@ -8765,7 +8766,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const guide = results.failureGuide(tool);
                 const apiRows = fullRowsFor(selectedScenario.scenarioId, "reported-api")?.filter(entry => entry.parentCallId === row.id);
                 const why = el("p", "reader-result-why");
-                if (guide) why.append(el("strong", "reader-result-kind", guide.title + "."), " ", guide.reported);
+                if (guide) why.append(el("strong", "reader-result-kind", results.failureLabel(guide) + "."), " ", guide.reported);
                 else {
                     // Without a recognized reason, the call's own recorded cue, else each returned entry's.
                     const issue = results.cardIssues([row], apiRows, () => tool)[0];

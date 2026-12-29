@@ -6,7 +6,7 @@
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { denial, inRoomOf, NO_EFFORT, plain, pointed, reasoned } from "./wire-entry-errors.mjs";
 import { safeView, views } from "./wire-views.mjs";
-import { ADVICE, callTiming, dayLabel, entriesOf, groupAdvice, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, supportStep, WORDS } from "./wire-guidance.mjs";
+import { ADVICE, callTiming, dayLabel, entriesOf, groupAdvice, labelOf, missingText, periodLabel, groupWords, REPEAT, repeatReading, saidOf, spanEnds, supportStep, WORDS } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -447,12 +447,17 @@ const statusFacts = (reason, pattern) => [reason.httpStatus && `HTTP ${reason.ht
     ...(reason.returnedStatuses ?? []).filter(status => status !== reason.httpStatus).map(status => `a returned entry with HTTP ${status}`)]
     .filter(value => value && value !== pattern.recordedAs);
 
+// A pattern's kind in a line of its own. A failure's kind is WIRE's name for it, beside what the calls recorded.
+function patternName({ problemClass, kind, kindLabel }, recorded) {
+    if (problemClass !== "failed" || ["unknown", "not-recorded", "unclassified"].includes(kind)) return `${kindLabel}${recorded.length ? ` (${recorded.join(", ")})` : ""}`;
+    return `${labelOf(kindLabel)}${recorded.length ? ` (${/^(?:no|the|WIRE) /.test(plain(recorded[0])) ? "" : "recorded: "}${recorded.join(", ")})` : ""}`;
+}
 // A requested breakdown, one failure group at a time: its operation, status and recorded reason first, then what happened later in
 // that chat in words, then each failed call's own time and support ID beside its request, so a call's time is never read as another's.
 function breakdownLines(pattern, counts, calls, requests, origin, repeatTimes) {
     const [first, ...others] = pattern.recorded;
     const status = [pattern.recordedAs, ...(first && !others.length ? statusFacts(first, pattern) : [])].filter(Boolean);
-    const head = `- **${[pattern.tool, pattern.operation].filter(Boolean).join(" ")} · ${pattern.kindLabel}${status.length ? ` (${status.join(", ")})` : ""}**, `
+    const head = `- **${[pattern.tool, pattern.operation].filter(Boolean).join(" ")} · ${patternName(pattern, status)}**, `
         + `${pattern.when ?? "date unknown"}${counts.failed > 1 ? ` · ${counts.failed} failed calls` : ""}`;
     const reasons = pattern.recorded.map(reason => {
         const facts = others.length ? statusFacts(reason, pattern) : [];
@@ -749,7 +754,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         // what WIRE recorded for it word for word (its status and support request ID are in that text or named after it) and its link.
         ...(retrySummary && items.length && { retrySummary: true }),
         ...(retry && !retrySummary && items.length && { retryLines: ranked.filter(pattern => !byPattern || byPattern.has(pattern.id)).slice(0, 8).map(pattern => {
-            const label = `${pattern.tool}${byPattern && pattern.operation ? ` ${pattern.operation}` : ""} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}, ${pattern.when ?? "date unknown"}`;
+            const label = `${pattern.tool}${byPattern && pattern.operation ? ` ${pattern.operation}` : ""} · ${patternName(pattern, [pattern.recordedAs].filter(Boolean))}, ${pattern.when ?? "date unknown"}`;
             if (byPattern) return breakdownLines(pattern, { ...callTotals(byPattern.get(pattern.id)), hiding: analysis.hiding }, callsByKey, requests, origin, repeatTimes);
             const { interactions: again = 0, of = 0 } = pattern.retried ?? {}, done = pattern.recovered?.interactions ?? 0;
             const share = (n, whole) => whole > 1 ? ` in ${ofInteractions(n, whole)} of its interactions` : "";
